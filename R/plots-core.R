@@ -457,6 +457,7 @@ galbraith.brma <- function(x, ...) radial(x, ...)
   value
 }
 
+# Central interval with equal tails of probability (1 - level / 100) / 2.
 .chart_probs <- function(level) {
   .chart_number(level, "confidence level")
   .plot_require(level > 0 && level < 100, "Use a confidence level between 0 and 100.")
@@ -473,6 +474,7 @@ galbraith.brma <- function(x, ...) radial(x, ...)
   range(pretty(range(x)))
 }
 
+# Model and estimand in `.chart_hd()`.
 .chart_rows <- function(n, max_samples) {
   .plot_require(is.numeric(max_samples) && length(max_samples) == 1L &&
                   !is.na(max_samples) && max_samples >= 1 && max_samples == floor(max_samples),
@@ -482,6 +484,7 @@ galbraith.brma <- function(x, ...) radial(x, ...)
   round(seq(1, n, length.out = max_samples))
 }
 
+# Model and estimand in `.chart_hd()`.
 .chart_hd_weights <- function(n, probs) {
   fractions <- seq.int(0L, n) / n
   matrix(vapply(probs, function(p) {
@@ -489,12 +492,49 @@ galbraith.brma <- function(x, ...) radial(x, ...)
   }, numeric(n)), nrow = n)
 }
 
+# Model and estimand in `.chart_hd()`.
 .chart_hd_vector <- function(y, weights) {
   sorted <- sort(y)
   anchor <- sorted[ceiling(length(sorted) / 2)]
   as.numeric(anchor + crossprod(sorted - anchor, weights))
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Pointwise posterior bands
+#'
+#' Computes Harrell-Davis limits for continuous regression and z density curves.
+#'
+#' @section Model and estimand of curve quantiles:
+#' For each grid column let \eqn{x_{(i)}} be the sorted values of a function
+#' of \eqn{n} posterior draws. The Harrell-Davis estimate at \eqn{0<p<1}
+#' averages the empirical quantile at a random probability
+#' \eqn{U\sim\mathrm{Beta}((n+1)p,(n+1)(1-p))}.
+#'
+#' @section Derivation:
+#' 1. With a draw budget, `.chart_rows()` takes evenly spaced rounded
+#'    row indices, or the central row for a budget of one.
+#' 2. The empirical quantile is \eqn{x_{(i)}} on \eqn{((i-1)/n,i/n]}.
+#'    Difference the beta CDF at `fractions` to obtain `weights` \eqn{w_i}.
+#' 3. Since \eqn{\sum_i w_i=1}, the weighted quantile equals
+#'    \eqn{a+\sum_i w_i(x_{(i)}-a)} for the middle order statistic `anchor`.
+#'
+#' @section What must not change:
+#' Sort each grid column separately. These are pointwise posterior
+#' quantiles. Predictive intervals invert a predictive mixture.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-plots.R`
+#' * `tests/testthat/test-zplot.R`
+#'
+#' @param x Draw by grid matrix.
+#' @param probs Interior probabilities.
+#' @return A probability by grid matrix.
+#' @noRd
 .chart_hd <- function(x, probs) {
   n <- nrow(x)
   .plot_require(n > 0 && ncol(x) > 0 && all(is.finite(x)), "Nonfinite or missing posterior band.")

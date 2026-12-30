@@ -60,6 +60,7 @@
   seq_along(a$mv$blocks)
 }
 
+# Model and estimand in `.prediction_geometry()`.
 .prediction_group <- function(spec, newdata) {
   missing <- setdiff(spec$columns, names(newdata))
   if (length(missing)) {
@@ -86,6 +87,7 @@
   group
 }
 
+# Model and estimand in `.prediction_geometry()`.
 .prediction_design <- function(plan, spec, newdata) {
   if (!is.null(plan$design)) return(bt_design_at(plan$design, newdata))
   if (length(spec$axis) > 1L) {
@@ -104,6 +106,44 @@
 
 # The kernel order and the (i,j) coefficient pairs are declared at fit
 # time. Preserve that order when evaluating a new design.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Random design and marginal SDs
+#'
+#' Builds covariance terms for scale prediction and `.prediction_random()`.
+#'
+#' @section Model and estimand of predictive random covariance:
+#' For a block, coefficients in groups \eqn{g,h} are jointly Gaussian with
+#' cross covariance \eqn{R_{gh}G}. Their row contributions are \eqn{u_i=t_i z_i^Tb_{g_i}}.
+#' Scale prediction returns the square root of the diagonal of the sum
+#' of the requested independent block covariances.
+#'
+#' @section Derivation:
+#' 1. Map grouping tuples to `group`. Form `R` from group identity or the
+#'    declared covariance. Obtain `Z` from `BayesTools::bt_design_at()`
+#'    on the fitted design and new rows, or select fitted indicator columns.
+#' 2. Expand \eqn{C_{ik}=t_i t_k R_{g_i g_k}z_i^TGz_k}. Each unique pair
+#'    \eqn{l\le r} contributes a `kernel`
+#'    \deqn{K_{lr,ik}=R_{g_i g_k}(z_{il}z_{kr}+1\{l\ne r\}z_{ir}z_{kl}).}
+#' 3. Multiply the kernel diagonals by their `weights`, then by `sd`
+#'    squared. Sum over group members before taking roots. Component
+#'    outputs condition on their own active block union.
+#'
+#' @section What must not change:
+#' Keep both cross terms and the fitted pair order. Allocation enters
+#' once, via weights or the component scales. Keep known group diagonals.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-prediction-parity.R`
+#'
+#' @param a Prepared analysis.
+#' @param newdata Prediction rows or NULL for fitted design.
+#' @return Grouping indices, kernels and block owners.
+#' @noRd
 .prediction_geometry <- function(a, newdata) {
   mv <- a$mv
   if (is.null(newdata)) return(list(groups = mv$terms, kernel = mv$kernel, owner = .block_owner(a)))
@@ -137,6 +177,7 @@
 # A common SD uses the fitted kernel weights, including their variance
 # allocations. Separate SD sources already include their allocations.
 # Never multiply an allocation twice.
+# Model and estimand in `.prediction_geometry()`.
 .prediction_scales <- function(a, newdata = NULL) {
   if (is.null(a$component_scale)) return(.tau_draws(a, newdata))
   .component_scales(a, a$draws, newdata)
@@ -327,6 +368,47 @@
 
 # Inclusion of a block requires every switch between that block and its
 # root. A collection contributes if at least one of its blocks is active.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Inclusion and positive variance
+#'
+#' Defines populations for conditional scales, allocations, plots and posterior draws.
+#'
+#' @section Model and estimand of active random sources:
+#' Let \eqn{A_j} be the inclusion event for block \eqn{j}. For group \eqn{B} use
+#' \eqn{\bigcup_{j\in B}A_j}. A variance proportion compares target and
+#' competing blocks within the same denominator. Conditional allocation
+#' summaries require variation on both sides of that split.
+#'
+#' @section Derivation:
+#' 1. Use the intersection of gates along each `path`, or the event
+#'    for the owning SD or switch. Form the union into `active`.
+#' 2. Distinguish inclusion from positive support. A mixture assigns mass
+#'    \eqn{\sum_k p_k 1\{U_k>0\}} to positive scales for its nonnegative
+#'    components with upper bounds \eqn{U_k}. Read the selected prior or null
+#'    branch and its component choices for the realized positive-root mask.
+#' 3. Cluster allocation combines its inclusion with positive common SD.
+#'    `.share_active()` uses the positive common root and, for gated or
+#'    component models, both block unions. Competing gates outside the
+#'    common target path can further restrict that population.
+#'
+#' @section What must not change:
+#' An included point zero and an excluded nonzero null are different events.
+#' Never classify inclusion by thresholding a posterior coefficient.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-draws.R`
+#' * `tests/testthat/test-component-scale.R`
+#' * `tests/testthat/test-prediction-parity.R`
+#'
+#' @param a Prepared analysis.
+#' @param keys Requested block keys.
+#' @return Logical mask over posterior draws.
+#' @noRd
 .block_active <- function(a, keys) {
   n <- nrow(a$events)
   if (!length(keys)) return(.heterogeneity_event(a))
@@ -348,6 +430,7 @@
 }
 
 # Declared positive-SD probability of a scalar or bt_mixture prior/null law.
+# Model and estimand in `.block_active()`.
 .law_positive_prob <- function(law) {
   if (is.null(law)) return(0)
   if (inherits(law, "bt_mixture")) {
@@ -357,6 +440,7 @@
 
 # Declared positive-SD indicator for a root SD parameter (e.g., "tau" or a
 # component-scale root id), without reconstructing semantics from draws.
+# Model and estimand in `.block_active()`.
 .root_positive_event <- function(a, id) {
   if (is.null(a$events)) return(logical())
   n <- nrow(a$events)
@@ -377,6 +461,7 @@
   out
 }
 
+# Model and estimand in `.block_active()`.
 .tau_positive_event <- function(a) {
   if (is.null(a$events)) return(logical())
   if (!is.null(a$component_scale)) return(rep(TRUE, nrow(a$events)))
@@ -397,6 +482,7 @@
 
 # The allocation between and within clusters has no effect on the
 # observations without heterogeneity, as the variance shares of BMA.mv().
+# Model and estimand in `.block_active()`.
 .cluster_allocation_event <- function(a) a$events[, "rho"] & .tau_positive_event(a)
 
 # A variance proportion V(target_keys) / V(denom_keys) is non-degenerate in
@@ -404,6 +490,7 @@
 # least one competing block in denom_keys \ target_keys also has active variance.
 # Ungated shared-root splits depend only on positive root variance (not on
 # whether a nonzero heterogeneity null was selected).
+# Model and estimand in `.block_active()`.
 .share_active <- function(a, target_keys, denom_keys = names(a$mv$blocks)) {
   n <- nrow(a$events)
   other_keys <- setdiff(denom_keys, target_keys)
@@ -418,6 +505,7 @@
 # Declared check for whether competing blocks in the same split carry gates
 # outside every target block's gate set (so conditional shares restrict beyond
 # target inclusion alone).
+# Model and estimand in `.block_active()`.
 .share_has_competing_gate <- function(a, target_keys, denom_keys = names(a$mv$blocks)) {
   other_keys <- setdiff(denom_keys, target_keys)
   if (!length(target_keys) || !length(other_keys)) return(FALSE)
@@ -430,6 +518,7 @@
   any(vapply(other_keys, function(k) length(setdiff(key_gates(k), tgt_gates)) > 0L, logical(1L)))
 }
 
+# Model and estimand in `.block_active()`.
 .scale_event <- function(a, keys) {
   if (!is.null(a$component_scale) && length(keys)) {
     roots <- Filter(function(root) any(root$blocks %in% keys), a$component_scale$roots)
@@ -439,6 +528,7 @@
   "tau"
 }
 
+# Model and estimand in `.prediction_geometry()`.
 .prediction_variances <- function(a, newdata, tau) {
   geometry <- .prediction_geometry(a, newdata)
   weights <- .mv_weights(a, a$draws)
@@ -455,12 +545,14 @@
   out
 }
 
+# Model and estimand in `.prediction_geometry()`.
 .new_random_scale <- function(a, newdata, tau) {
   if (!length(a$mv$blocks)) return(tau)
   if (!is.null(a$component_scale)) tau <- .prediction_scales(a, newdata)
   sqrt(Reduce("+", .prediction_variances(a, newdata, tau)))
 }
 
+# Model and estimand in `.prediction_geometry()`.
 .scale_predictions <- function(a, newdata, probs, conditional) {
   variance <- .prediction_variances(a, newdata, .prediction_scales(a, newdata))
   groups <- .scale_groups(a)
@@ -477,6 +569,46 @@
 
 # Draw every block afresh, with one shared value for repeated grouping
 # labels. A structured block can have a draw-specific covariance shape.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Joint Gaussian innovations
+#'
+#' Samples new random contributions and supplies Gaussian noise to prediction.
+#'
+#' @section Model and estimand of fresh Gaussian rows:
+#' Given a posterior draw and design, new independent blocks have laws
+#' \eqn{N(0,D_j M_j D_j)} with diagonal SD matrices \eqn{D_j} and
+#' \eqn{M_j=\sum_l h_{jl}K_{jl}} from `.prediction_geometry()`.
+#' The marginal contribution is their joint rowwise sum.
+#'
+#' @section Derivation:
+#' 1. For a single kernel take \eqn{\sqrt h} outside the draw. Otherwise
+#'    assemble `M` for each draw in each independent set of rows.
+#' 2. For `root` \eqn{L} with \eqn{L^TL=M}, a row \eqn{z} of independent standard
+#'    normals gives \eqn{\mathrm{Cov}((zL)^T)=L^TL}. Use diagonal SDs,
+#'    Cholesky or \eqn{L=\Lambda_+^{1/2}Q_+^T} on the positive eigenspace.
+#'    Multiply the result by `sd` and sum independent contributions.
+#' 3. The same construction draws sampling noise for a supplied `V_new`.
+#'    Variance vectors give diagonal matrices, lists give block diagonals
+#'    and a shared loading gives \eqn{\mathrm{diag}(d)+ll^T}. SEs are
+#'    the square roots of its diagonal.
+#'
+#' @section What must not change:
+#' Preserve singular directions, repeated labels and cross-row dependence.
+#' New draws never reuse fitted effects at matching labels.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-prediction-parity.R`
+#'
+#' @param a Prepared analysis.
+#' @param geometry Group kernels and owners.
+#' @param tau Shared or component scales.
+#' @return A draw by prediction matrix.
+#' @noRd
 .prediction_random <- function(a, geometry, tau) {
   weights <- .mv_weights(a, a$draws)
   result <- 0 * .block_sd(tau, 1L)
@@ -503,6 +635,7 @@
 
 # Matrix L returns jointly Gaussian rows Z %*% L with the requested
 # covariance, including deterministic coordinates of singular designs.
+# Model and estimand in `.prediction_random()`.
 .prediction_root <- function(M) {
   k <- ncol(M)
   if (!is.matrix(M) || !is.numeric(M) || nrow(M) != k || !k || any(!is.finite(M)) ||
@@ -519,6 +652,7 @@
   sqrt(eig$values[keep]) * t(eig$vectors[, keep, drop = FALSE])
 }
 
+# Model and estimand in `.prediction_random()`.
 .gaussian_rows <- function(n, M) {
   if (all(M[row(M) != col(M)] == 0)) {
     if (any(diag(M) < 0)) .invalid("Negative predictive sampling variance.")
@@ -528,12 +662,14 @@
   matrix(stats::rnorm(n * nrow(root)), n) %*% root
 }
 
+# Model and estimand in `.prediction_random()`.
 .gaussian_sample <- function(cov) drop(.gaussian_rows(1L, cov))
 
 # Condition a diagonal random effect against a shared sampling error
 # without a dense solve per draw. Conditional on the common innovation
 # the effects are independent, with a second variance term for uncertainty
 # about that innovation.
+# Model and estimand in `.gaussian_update()`.
 .rank_one_conditional <- function(plan, tau, base, residual, simulate) {
   scale <- t(tau)
   G <- plan$kernel * scale^2
@@ -553,6 +689,53 @@
 # Conditional Gaussian update used for known sampling covariance, retained
 # selection sources, and cluster effects. Keep the two uncertainty terms
 # separate to avoid subtracting nearly equal posterior variances.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Conditional Gaussian innovation
+#'
+#' Updates integrated effects for prediction and selection reconstruction.
+#'
+#' @section Model and estimand of conditional Gaussian effects:
+#' Let \eqn{r=u+e}, \eqn{u\sim N(0,G)} and \eqn{e\sim N(0,V)} independently.
+#' Return the mean and marginal variances of \eqn{u\mid r}, or a joint draw.
+#'
+#' @section Derivation:
+#' 1. Put \eqn{A=G(G+V)^{-1}} (`gain`). The innovation \eqn{u-Ar} has
+#'    covariance \eqn{G-A(G+V)=0} with \eqn{r}, hence is independent of it.
+#'    Its covariance is
+#'    \deqn{C=(I-A)G(I-A)^T+AVA^T=G-AG.}
+#' 2. Use `shift` \eqn{Ar} and compute the diagonal by rowwise inner products.
+#'    For simulation add \eqn{(I-A)u'-Ae'} from fresh independent draws.
+#'    The remaining variance is then zero.
+#' 3. For diagonal \eqn{G} and \eqn{V=\mathrm{diag}(d)+ll^T}, condition first
+#'    on the common standard normal error. With \eqn{M_i=G_{ii}+d_i},
+#'    its posterior precision is `information` \eqn{q=1+\sum_i l_i^2/M_i}.
+#'    At fixed common error the scalar gain is \eqn{k_i=G_{ii}/M_i} and
+#'    conditional variance \eqn{k_i d_i}. Integrating that error adds
+#'    \eqn{ss^T} with `shared` \eqn{s_i=k_i l_i/\sqrt q}. A common sign reversal
+#'    of this centered innovation preserves its joint law. The mean uses
+#'    the same solve as `.mv_random_shifts()`.
+#'
+#' @section What must not change:
+#' A single shared innovation per draw preserves conditional correlation.
+#' Keep both covariance terms even when one is small.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `maths/checks/m4.wl`
+#' * `tests/testthat/test-maths-m4.R`
+#' * `tests/testthat/test-prediction-parity.R`
+#'
+#' @param G,V Latent and sampling covariance.
+#' @param residual Observed minus expected outcome.
+#' @param draw Posterior index.
+#' @param simulate Generate a realization.
+#' @param error Optional independent sampling innovation.
+#' @return Shift and remaining marginal variances.
+#' @noRd
 .gaussian_update <- function(G, V, residual, draw, simulate, error = NULL) {
   gain <- G %*% .precision(G + V, draw)
   complement <- diag(ncol(G)) - gain
@@ -571,6 +754,52 @@
 
 # Condition on each draw's retained latent coordinates. For a known V,
 # add a joint Gaussian innovation to the conditional mean.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Latent uncertainty at fitted rows
+#'
+#' Constructs fitted true effects and new estimates in fitted clusters for prediction.
+#'
+#' @section Model and estimand of fitted truth:
+#' Given the posterior row and retained effects, write \eqn{y_i=c_i+u_i+e_i}
+#' with independent \eqn{u_i\sim N(0,h_i)} and sampling variance \eqn{s_i^2}.
+#' Estimate depth conditions on the fitted observation. Cluster depth
+#' predicts a fresh \eqn{u_i} with the fitted cluster contribution retained.
+#'
+#' @section Derivation:
+#' 1. After retaining the cluster, `within` is \eqn{\sqrt{h_i}}. For
+#'    cluster depth return this variance around `center`. For fitted
+#'    counts use the sampled standardized effect times `within`.
+#' 2. For Gaussian estimates, normalize
+#'    \eqn{N(u_i;0,h_i)N(y_i;c_i+u_i,s_i^2)^{w_i}} over \eqn{u_i}.
+#'    With \eqn{v_i=s_i^2/w_i} the exponent depends on \eqn{u_i} through
+#'    \deqn{-\frac{h_i+v_i}{2h_i v_i}\left[u_i-\frac{h_i(y_i-c_i)}{h_i+v_i}\right]^2.}
+#'    Thus `gain` is \eqn{h_i/(h_i+v_i)} and remaining variance is
+#'    `gain` times \eqn{v_i}, also valid at \eqn{h_i=0} by continuity.
+#' 3. For known covariance use `.gaussian_update()` blockwise, its
+#'    scalar or shared-error form, or `C_rm_mv_cond_moments` for moments.
+#'    Selection uses `.reconstruct_selection()` or `.selection_cluster()`.
+#'    `.true_draws()` adds independent noise only for remaining variances.
+#'
+#' @section What must not change:
+#' Subtract the unadjusted center from observations. A conditional mean
+#' alone omits latent posterior uncertainty.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-prediction-parity.R`
+#' * `tests/testthat/test-selection-predictions.R`
+#' * `tests/testthat/test-maths-m4.R`
+#'
+#' @param a Prepared analysis.
+#' @param bias_adjusted Remove regression bias in output.
+#' @param depth Estimate or cluster.
+#' @param simulate Sample correlated innovations.
+#' @return Centers and remaining marginal variances.
+#' @noRd
 .conditional_effect_moments <- function(a, bias_adjusted = FALSE, depth = "estimate", simulate = FALSE) {
   if (!depth %in% c("estimate", "cluster")) .invalid("Expected estimate or cluster conditioning.")
   if (depth == "cluster" && (!a$multilevel || !is.null(a$mv))) {
@@ -649,6 +878,7 @@
   list(mean = center + gain * residual, variance = sweep(gain, 2L, variance, "*"))
 }
 
+# Model and estimand in `.conditional_effect_moments()`.
 .true_draws <- function(a, bias_adjusted = TRUE) {
   result <- .conditional_effect_moments(a, bias_adjusted, simulate = TRUE)
   if (all(result$variance == 0)) return(result$mean)
@@ -704,6 +934,7 @@
   newdata
 }
 
+# Model and estimand in `.prediction_random()`.
 .prediction_covariance <- function(value, n) {
   if (inherits(value, "known_v_factor")) {
     factor <- known_v_factor(value$diagonal, value$loading)
@@ -730,6 +961,7 @@
   (M + t(M)) / 2
 }
 
+# Model and estimand in `.prediction_random()`.
 .prediction_se <- function(data, V, measure) {
   known <- if (!is.null(V)) diag(V)
   .gaussian_domain(known, "diag(V_new)", measure, allow_zero = TRUE)
@@ -754,6 +986,7 @@
   se
 }
 
+# Model and estimand in `predict.brma()`.
 .prediction_context <- function(a, data, type, adjusted, V_new) {
   explicit <- is.data.frame(data)
   gaussian <- a$family == "normal"
@@ -798,6 +1031,7 @@
   list(data = data, bias = bias, se = se, V = V, selected = selected, joint = joint, shift = shift)
 }
 
+# Model and estimand in `predict.brma()`.
 .prediction_cluster <- function(a, data) {
   if (is.null(data)) return(a$cluster)
   if (!is.null(a$mv$between)) {
@@ -817,6 +1051,7 @@
   match(ids, unique(ids))
 }
 
+# Model and estimand in `.count_response()`.
 .new_count_sizes <- function(a, newdata) {
   if (is.null(newdata)) return(a$counts[c("n1", "n2")])
   n <- nrow(newdata)
@@ -845,6 +1080,7 @@
 # Resolve the same retained and integrated Gaussian sources on new rows.
 # The publication identifier only links rows when a best-result rule is
 # active. An ordinary product rule needs no extra grouping column.
+# Model and estimand in `.selection_predict()`.
 .selection_for_prediction <- function(a, context) {
   data <- context$data
   if (is.null(data)) return(a)
@@ -917,6 +1153,53 @@
 # Conditional reconstruction is after selection. Given the realized y,
 # the selection probabilities cancel. Only an observed powered row uses
 # the adjusted sampling variance. Replication always uses raw V.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Reconstruction after publication
+#'
+#' Recovers fitted and simulated truth or individual block means after observing the response.
+#'
+#' @section Model and estimand of selection reconstruction:
+#' Condition on a posterior row and retained sources. Let \eqn{u\sim N(0,G)}
+#' be the sum of integrated effects and \eqn{y=c+u+e} with independent
+#' sampling error \eqn{e\sim N(0,V)}. Selection weights the joint law by
+#' \eqn{W(y)/E[W(Y)]}. The target is the law of the truth given \eqn{y}.
+#'
+#' @section Derivation:
+#' 1. At fixed \eqn{y} both weight and normalizer cancel from the conditional
+#'    ratio. Form `residual` \eqn{r=y-c} using `frame`'s observed location.
+#'    A retained sampling error is already in \eqn{c}, so the missing total
+#'    is exactly \eqn{r}. Otherwise fitted powered rows use the normalized
+#'    augmentation of `.conditional_effect_moments()` with \eqn{V_{ii}/w_i}.
+#' 2. For \eqn{G=\sum G_j}, the mean contribution of integrated block \eqn{j} is
+#'    \eqn{G_j(G+V)^{-1}r}. Add retained parts unchanged. The compiled scores
+#'    and moments use this same system on active rows. For the total
+#'    use `.gaussian_update()` with `base` set to the requested bias scale.
+#' 3. For cluster prediction retain a sampled cluster or project only its
+#'    covariance `C` against `N`, the remaining sampling and integrated
+#'    estimate covariance. When `N` vanishes the residual fixes the cluster.
+#'
+#' @section What must not change:
+#' Keep the supplied posterior rows. Never select again when reconstructing
+#' truth at a given response. Fresh sampling uses unpowered variance.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-selection-predictions.R`
+#' * `tests/testthat/test-maths-m4.R`
+#'
+#' @param a Prepared analysis.
+#' @param frame Conditional Gaussian sources.
+#' @param y Realized outcomes.
+#' @param adjusted Remove regression bias.
+#' @param simulate Sample latent uncertainty.
+#' @param fitted Apply fitted powers.
+#' @param decompose Return separate block means.
+#' @return Conditional moments or contributions.
+#' @noRd
 .reconstruct_selection <- function(a, frame, y, adjusted, simulate = FALSE, fitted = TRUE,
                                    decompose = FALSE) {
   sampled_error <- frame$sampled_error
@@ -1034,6 +1317,7 @@
   list(mean = output, variance = variance)
 }
 
+# Model and estimand in `.reconstruct_selection()`.
 .fitted_selection <- function(a, adjusted, simulate = FALSE, decompose = FALSE) {
   frame <- .selection_frame(a, a$draws, .location(a), .tau_draws(a))
   y <- matrix(a$y, nrow(a$draws), length(a$y), byrow = TRUE)
@@ -1042,6 +1326,7 @@
 
 # Draw or average the fitted cluster component before generating a new
 # estimate within that cluster. A retained estimate belongs to the old row.
+# Model and estimand in `.reconstruct_selection()`.
 .selection_cluster <- function(a, adjusted, simulate = FALSE) {
   if (!a$multilevel || !is.null(a$mv)) .invalid("Cluster depth requires an explicit cluster model.")
   mu <- .location(a)
@@ -1067,6 +1352,7 @@
   list(mean = center, variance = variance)
 }
 
+# Model and estimand in `.selection_predict()`.
 .selection_replication <- function(a, depth, response) {
   fitted <- depth == "estimate"
   mu <- if (fitted) .true_draws(a, FALSE) else .selection_cluster(a, FALSE, TRUE)$mean
@@ -1098,6 +1384,50 @@
   .reconstruct_selection(a, frame, y, adjusted = FALSE, simulate = TRUE, fitted = FALSE)$mean
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Joint selected prediction
+#'
+#' Generates a new publication event for unadjusted latent and response prediction.
+#'
+#' @section Model and estimand of published replications:
+#' Conditional on retained context \eqn{H}, let \eqn{P_H=N(c,G+V)} be the
+#' preselection response law. The published law is
+#' \deqn{dP_H^*(y)=\frac{W(y)\,dP_H(y)}{\int W(v)\,dP_H(v)}.}
+#' Here \eqn{W} multiplies eligible row weights or the weights of the best
+#' eligible results within declared publication groups.
+#'
+#' @section Derivation:
+#' 1. Rebuild kernels and publication groups at the prediction design.
+#'    Generate conditioned sources jointly before weighting. Integrated
+#'    dependencies must respect best-result groups.
+#' 2. Marginal prediction uses fresh sources. At estimate depth draw
+#'    fitted truth and hold it fixed for replication. Cluster depth retains
+#'    only the fitted cluster, with a new within-cluster source.
+#' 3. Add a conditioned sampling error to `center` or include `V` in
+#'    the covariance. Pass this law to `.selected_joint_rng()`. If all
+#'    sources are fixed the positive weight cancels. Return the response
+#'    or reconstruct latent terms using `.reconstruct_selection()`.
+#'
+#' @section What must not change:
+#' Publication groups and covariance blocks have different roles. Conditioned
+#' sources can link groups. Do not copy fitted sampling errors into replications.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-selection-predictions.R`
+#' * `tests/testthat/test-prediction-parity.R`
+#'
+#' @param a Prepared analysis.
+#' @param context Target rows and sampling law.
+#' @param mu,tau Fixed locations and scales.
+#' @param depth Conditioning depth.
+#' @param response Return responses.
+#' @return Draw by prediction matrix.
+#' @noRd
 .selection_predict <- function(a, context, mu, tau, depth, response) {
   if (depth != "marginal") return(.selection_replication(a, depth, response))
   target <- .selection_for_prediction(a, context)
@@ -1107,6 +1437,7 @@
   .reconstruct_selection(target, frame, y, adjusted = FALSE, simulate = TRUE, fitted = FALSE)$mean
 }
 
+# Model and estimand in `predict.brma()`.
 .prediction_draws <- function(a, context, mu, tau, depth, response, adjusted, as_measure) {
   if (context$joint) return(.selection_predict(a, context, mu, tau, depth, response))
   data <- context$data
@@ -1160,6 +1491,67 @@
   }
   target
 }
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Prediction by design and conditioning depth
+#'
+#' Constructs location, scale, latent and response samples for `predict()`.
+#'
+#' @section Model and estimand of posterior prediction:
+#' For each posterior draw let \eqn{\theta=X\beta+b+u} with centered
+#' Gaussian random contribution \eqn{u} and optional signed PET or PEESE
+#' offset \eqn{b}. Gaussian observations add \eqn{e\sim N(0,V)} independently
+#' before any selection. Count outcomes follow `.count_response()`.
+#' Terms return the fixed part. Scale returns random SDs. Estimate and
+#' response return draws of \eqn{\theta} and \eqn{Y}, respectively.
+#'
+#' @section Derivation:
+#' 1. Evaluate `BayesTools::bt_formula_at()` on the fit and target design.
+#'    Unadjusted prediction includes applicable offsets using the target SE.
+#'    Location returns the fixed part, fitted cluster draws or estimate
+#'    BLUPs according to depth. Scale uses `.prediction_geometry()`.
+#' 2. Marginal prediction generates new random effects. For a cluster model
+#'    the contribution is
+#'    \deqn{u_i=\tau_i[\sqrt{\rho}\gamma_{g_i}+\sqrt{1-\rho}\epsilon_i]}
+#'    with independent standard normals. Cluster depth keeps the fitted
+#'    \eqn{\gamma} and draws a new \eqn{\epsilon}. Estimate depth uses `.true_draws()`.
+#'    For random formulas draw jointly with `.prediction_random()`.
+#' 3. For pooled rows use `rowMeans` of locations and `.pooled_scale()`.
+#'    A new cluster location uses only \eqn{\sqrt{\rho}} times that SD.
+#'    For individual responses add fresh noise with covariance `V`.
+#'    Unadjusted selection uses `.selection_predict()` or `.selected_prediction()`.
+#' 4. Transform effect draws individually and apply `keep` from `.estimate_rows()`.
+#'    Scale uses heterogeneity inclusion, or component events for separate SDs.
+#'
+#' @section What must not change:
+#' Design identity, conditioning depth and model inclusion are separate.
+#' Preserve full sampling dependence and original response variance.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-prediction-parity.R`
+#' * `tests/testthat/test-selection-predictions.R`
+#'
+#' @param object Fitted analysis.
+#' @param newdata Fitted, explicit or pooled rows.
+#' @param type Target quantity.
+#' @param as_measure Convert counts to effects.
+#' @param output_measure,transform Output map.
+#' @param probs Summary probabilities.
+#' @param bias_adjusted Remove bias mechanism.
+#' @param quiet Suppress messages.
+#' @param conditional Restrict to inclusion.
+#' @param V_new New sampling covariance.
+#' @param conditioning_depth Retained fitted sources.
+#' @param ... Extra arguments.
+#' @return Posterior samples or component samples.
+#' @name predict.brma
+#' @noRd
+NULL
 
 predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TRUE,
                          output_measure = NULL, transform = NULL, probs = c(.025, .5, .975),
@@ -1367,6 +1759,7 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
 # predictors. The SD of a scale formula is the one at its intercept, also
 # returned as its logarithm. The sampled shares of ordered terms and auxiliary
 # coordinates stay as fitted.
+# Model and estimand in `.public_draws()`.
 .scaled_draws <- function(a, standardized) {
   draws <- a$draws
   fallback <- character()
@@ -1416,6 +1809,7 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
 
 # The event that defines each reported quantity of the conditional summary, by
 # the coordinate of the draws. Other coordinates are not conditioned.
+# Model and estimand in `.public_draws()`.
 .draw_events <- function(a) {
   events <- list()
   groups <- a$fit$model$groups
@@ -1437,6 +1831,7 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
 # The events of the reported random effects: those of the table, and for a
 # quantity that the table leaves out those of its plot and test. A variance has
 # the event of its SD, and a multiplier, as in the table, that of its block.
+# Model and estimand in `.public_draws()`.
 .random_draw_events <- function(object, a, labels, standardized) {
   known <- list()
   for (block in .summary_blocks(object, a, standardized)) {
@@ -1467,6 +1862,48 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
   known[labels]
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Reported joint posterior coordinates
+#'
+#' Aligns posterior exports with summary coefficients, random quantities and events.
+#'
+#' @section Model and estimand of reported posterior draws:
+#' For joint draw \eqn{\theta_d} report \eqn{h_j(\theta_d)} in coordinate \eqn{j}
+#' on its defining population \eqn{A_j}. Conditional exports mark the
+#' complement of each \eqn{A_j} missing while preserving the joint row index.
+#'
+#' @section Derivation:
+#' 1. For raw locations use `BayesTools::bt_basis_inputs()` with the model
+#'    and draws. Keep any induced intercept and sum transformed increments
+#'    to recover ordered totals. For log scales apply `BayesTools::bt_basis()`
+#'    to the design and multiply its matrix by \eqn{(0,\alpha)^T}.
+#'    Add the first element to \eqn{\log t} and exponentiate for an SD.
+#' 2. Resolve inclusion by model group, bias branch or the random coordinate's
+#'    summary event. Variances inherit SD events and multipliers their block
+#'    event. Append reported random measures on those same rows.
+#' 3. `given` masks excluded entries. Undefined correlations and log zero
+#'    are missing. Preserve structural zeros on the SD scale.
+#'
+#' @section What must not change:
+#' Do not independently compact columns. Leave model states and auxiliary
+#' draws aligned. Basis fallback must remain visible.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-draws.R`
+#' * `tests/testthat/test-summary.R`
+#'
+#' @param object Fitted analysis.
+#' @param a Prepared analysis.
+#' @param include_auxiliary Include sampler coordinates.
+#' @param standardized Use fitted coordinates.
+#' @param conditional Mask outside inclusion.
+#' @return Joint draw matrix.
+#' @noRd
 .public_draws <- function(object, a, include_auxiliary = FALSE, standardized = FALSE, conditional = FALSE) {
   layout <- a$layout
   scaled <- .scaled_draws(a, standardized)
@@ -1528,6 +1965,46 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
   draws
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Two-arm response prediction
+#'
+#' Simulates arm counts or their effect estimators for `predict.brma()`.
+#'
+#' @section Model and estimand of count replications:
+#' For effect \eqn{\theta} and shared midpoint \eqn{\eta} set
+#' \eqn{\eta_1=\eta+\theta/2}, \eqn{\eta_2=\eta-\theta/2}.
+#' Conditional arms are independent binomials with sizes \eqn{n_j} and
+#' probabilities \eqn{\mathrm{logit}^{-1}(\eta_j)}, or Poissons with
+#' means \eqn{n_j\exp(\eta_j)} for exposures \eqn{n_j}.
+#'
+#' @section Derivation:
+#' 1. Use posterior `pi` or `phi` at estimate depth. Otherwise pass the
+#'    midpoint prior and `S*K` to `BayesTools::bt_rng()`. Apply the logit
+#'    to the binomial midpoint only. Simulate `x1` and `x2`.
+#' 2. Return both counts or subtract the second arm statistic from the
+#'    first. For binomial data use \eqn{\log[(x_j+c)/(n_j-x_j+c)]} with
+#'    \eqn{c=1/2} if any cell is zero and zero otherwise. For Poisson data
+#'    use \eqn{\log[(x_j+c)/n_j]} with \eqn{c=1/2} if either count is zero.
+#'
+#' @section What must not change:
+#' Use the same midpoint and correction for both arms. New midpoint
+#' draws make marginal and cluster predictions partly prior predictive.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-prediction-parity.R`
+#'
+#' @param a Prepared analysis.
+#' @param effect Latent contrasts.
+#' @param depth Conditioning depth.
+#' @param as_measure Return effect estimates.
+#' @param newdata Target sizes or exposures.
+#' @return Effect or alternating arm columns.
+#' @noRd
 .count_response <- function(a, effect, depth, as_measure, newdata) {
   bin <- a$family == "binomial"
   S <- nrow(effect)
@@ -1568,6 +2045,46 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
 # Select a publication interval using its log probability. Within the
 # chosen interval, interpolate on the smaller tail to avoid rounding a
 # far-tail CDF to one before applying the inverse Normal CDF.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Independent publication intervals
+#'
+#' Samples unadjusted outcomes or latent effects for independent selection rows.
+#'
+#' @section Model and estimand of scalar selected prediction:
+#' On the signed scale \eqn{Y=T+e}, \eqn{T\sim N(\mu,\tau^2)} and
+#' \eqn{e\sim N(0,s^2)} independently. Publication multiplies the density
+#' on interval \eqn{j} by \eqn{\omega_j}. Let \eqn{\sigma^2=\tau^2+s^2}.
+#'
+#' @section Derivation:
+#' 1. Standardize signed effect boundaries to `lo` and `hi`. Each bin
+#'    has unnormalized mass \eqn{a_j=\omega_j[\Phi(h_j)-\Phi(l_j)]}.
+#'    The normalized density there is
+#'    \deqn{f(y)=\frac{\omega_j\phi((y-\mu)/\sigma)}{\sigma\sum_k a_k}.}
+#' 2. Draw the interval using cumulative `mass` after subtracting the
+#'    maximum log mass and exponentiating. Invert a uniform CDF value
+#'    between its endpoints. Reflect right tails by \eqn{\Phi(-x)=1-\Phi(x)}.
+#' 3. At realized \eqn{y} the weight cancels. Draw truth with mean
+#'    \eqn{\mu+k(y-\mu)} and variance \eqn{ks^2}, `gain` \eqn{k=\tau^2/\sigma^2}.
+#'    Exempt rows use their ordinary marginal law. Undo the sign.
+#'
+#' @section What must not change:
+#' Use sampling SEs for cutpoints and total SD for standardization.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-selection-predictions.R`
+#' * `tests/testthat/test-prediction-parity.R`
+#'
+#' @param a Prepared analysis.
+#' @param center,tau Conditional locations and latent SDs.
+#' @param response Return observations.
+#' @param context Bias settings and SEs.
+#' @return Draw by prediction matrix.
+#' @noRd
 .selected_prediction <- function(a, center, tau, response, context) {
   b <- context$bias
   n <- nrow(center)
