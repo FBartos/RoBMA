@@ -126,6 +126,19 @@
 #' 3. For an atom map its location directly to \eqn{wX^p} or \eqn{w\log X}
 #'    using `weights`, `power` and `logged`. Continuous densities require the
 #'    inverse Jacobian in `.scalar_prior()`. Leave normalization to the caller.
+#' 4. For a region and its complement let \eqn{p} and \eqn{q} be its prior
+#'    and posterior probabilities under the same event. The Bayes factor
+#'    for the region is \eqn{[q/(1-q)]/[p/(1-p)]}. `.hypothesis_source()`
+#'    supplies `BayesTools::bt_hypothesis_source()` with the contrast, prior
+#'    partition, projected draws, point evaluation, chains and labels.
+#'    `BayesTools::bt_hypothesis()` compares the requested regions.
+#' 5. For a continuous point null with the induced conditional nuisance
+#'    prior, `.point_evidence()` returns the log evidence against the point,
+#'    \deqn{\log BF_{10}=\log f_{\rm prior}(x\mid E)-\log f_{\rm post}(x\mid E).}
+#'    A common nonsingular Jacobian cancels. In particular at positive
+#'    variance \eqn{v}, both SD densities take the factor \eqn{1/(2\sqrt v)}.
+#'    At zero use the variance limits. An atom at the null precludes this
+#'    density comparison.
 #'
 #' @section What must not change:
 #' Preserve the distinction between branch membership (`rows`), eligibility
@@ -136,7 +149,7 @@
 #'
 #' @section Checks:
 #' * `tests/testthat/test-hypothesis-allocations.R`
-#' * `tests/testthat/test-maths-m5.R`
+#' * `tests/testthat/test-milestone6-allocations.R`
 #'
 #' @param target Scalar definition with cases and reporting map.
 #' @param conditional Whether to require the inclusion event.
