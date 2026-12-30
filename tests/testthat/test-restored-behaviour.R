@@ -996,15 +996,23 @@ test_that("tests and plots of a name select the quantity that the tables give it
                set_contrast_factor_predictors = "meandif")
   expect_equal(unname(unclass(as_draws_matrix(slopes))[1L, "tau(poly(x, 2):week:f)"]),
                .3 / stats::sd(stats::poly(d$x, 2)[, 1L]) / stats::sd(week$week))
-  slopes <- mv(mods = ~ f, random = ~ id(0 + poly(x, 2, raw = TRUE):f | study), prior_heterogeneity = prior("point", list(.3)),
-               set_contrast_factor_predictors = "meandif")
   name <- "tau(poly(x, 2, raw = TRUE):f)"
-  expect_false(name %in% colnames(as_draws_matrix(slopes)))
-  expect_error(hypothesis(slopes, paste0("`", name, "` > 0.1")), class = "RoBMA_unavailable")
-  for (type in c("prior", "posterior")) {
-    expect_error(prepare_plot(slopes, type, name, standardized_coefficients = FALSE), class = "RoBMA_unavailable")
-    expect_equal(unique(prepare_plot(slopes, type, name, standardized_coefficients = TRUE)$payload$spikes$x), .3)
+  for (random in list(~ id(0 + poly(x, 2, raw = TRUE):f | study), ~ diag(0 + poly(x, 2, raw = TRUE):f | study))) {
+    slopes <- mv(mods = ~ f, random = random, prior_heterogeneity = prior("point", list(.3)), set_contrast_factor_predictors = "meandif")
+    expect_equal(as.data.frame(summary_heterogeneity(slopes))$Mean, c(.3, .3^2))
+    expect_false(name %in% colnames(as_draws_matrix(slopes)))
+    expect_error(hypothesis(slopes, paste0("`", name, "` > 0.1")), class = "RoBMA_unavailable")
+    for (type in c("prior", "posterior")) {
+      expect_error(prepare_plot(slopes, type, name, standardized_coefficients = FALSE), class = "RoBMA_unavailable")
+      expect_equal(unique(prepare_plot(slopes, type, name, standardized_coefficients = TRUE)$payload$spikes$x), .3)
+    }
   }
+  slopes <- mv(mods = ~ f, random = ~ id(0 + poly(x, 2, raw = TRUE):f | study), prior_heterogeneity = prior("point", list(.3)),
+               set_contrast_factor_predictors = "meandif", formula_parsing = "R")
+  name <- "tau(poly(x, 2, raw = TRUE)2:f[a])"
+  expected <- .3 / stats::sd(d$x^2)
+  expect_equal(unname(unclass(as_draws_matrix(slopes))[1L, name]), expected)
+  expect_equal(unique(prepare_plot(slopes, "prior", name, standardized_coefficients = FALSE)$payload$spikes$x), expected)
   for (term in c("u:f", "poly(x, 2)")) {
     slopes <- mv(random = stats::as.formula(paste("~ id(0 +", term, "| study)")), prior_heterogeneity = prior("point", list(.3)))
     draws <- unclass(as_draws_matrix(slopes))

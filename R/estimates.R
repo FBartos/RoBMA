@@ -731,11 +731,15 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
     if (any(variance < 0)) .numeric_error("Negative random coefficient variance on the original scale.")
     marginal[, j] <- sqrt(variance)
   }
+  # Slopes are in the units of their predictor. Columns with different
+  # units, as in poly(x, 2, raw = TRUE), have no common SD.
+  common_units <- function(column) {
+    values <- marginal[, .sd_group(plan, column), drop = FALSE]
+    all(abs(values - values[, 1L]) <= 1e-8 * values[, 1L])
+  }
   if (.one_sd_term(plan)) {
-    # Slopes are in the units of their predictor. Columns with different
-    # units, as in poly(x, 2, raw = TRUE), have no common SD.
     key <- unique(plan$design$terms)
-    if (all(abs(marginal - marginal[, 1L]) <= 1e-8 * marginal[, 1L])) {
+    if (common_units(1L)) {
       result[[paste0("tau(", key, ")")]] <- sqrt(common) * marginal[, 1L]
       result[[paste0("tau2(", key, ")")]] <- common * marginal[, 1L]^2
     }
@@ -745,12 +749,7 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
   # exchangeable unit. A change of continuous predictor units must
   # preserve that common scale across the whole subspace.
   columns <- .sd_columns(plan)
-  for (unit in plan$units) {
-    values <- marginal[,unit$columns,drop=FALSE]
-    if (any(abs(values - values[,1L]) > 1e-8 * pmax(1,abs(values)))) {
-      .unsupported("A change of basis giving distinct SDs to one exchangeable factor")
-    }
-  }
+  reported <- which(vapply(columns, common_units, logical(1)))
   if (heterogeneous || all_coordinates || length(plan$units)) {
     variances <- lapply(columns, function(j) {
       if (ncol(tau) == 1L) {
@@ -760,8 +759,8 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
       if (!length(rows)) .unsupported("A random coefficient with no observed design rows")
       rowMeans(tau[, rows, drop = FALSE]^2) * marginal[, j]^2
     })
-    for (j in seq_along(columns)) result[[label("tau", j)]] <- sqrt(variances[[j]])
-    for (j in seq_along(columns)) result[[label("tau2", j)]] <- variances[[j]]
+    for (j in reported) result[[label("tau", j)]] <- sqrt(variances[[j]])
+    for (j in reported) result[[label("tau2", j)]] <- variances[[j]]
   }
   defined <- if (is.null(plan$cor_id) || !is.null(a$mv$components) || !is.null(a$component_scale)) {
     common > 0

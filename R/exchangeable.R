@@ -52,15 +52,24 @@
 # Rotations of the coefficients of one term with these contrasts represent
 # the same SD.
 .one_sd_term <- function(plan) {
-  plan$type == "id" && length(unique(plan$design$terms)) == 1L && any(plan$design$contrast %in% c("meandif", "orthonormal"))
+  term <- unique(plan$design$terms)
+  plan$type == "id" && length(term) == 1L && any(plan$design$term_contrast[[term]] %in% c("meandif", "orthonormal"))
+}
+
+# The columns that share the SD of a column
+.sd_group <- function(plan, column) {
+  if (.one_sd_term(plan)) return(seq_along(plan$labels))
+  for (unit in plan$units) if (column %in% unit$columns) return(unit$columns)
+  column
 }
 
 # The column that represents an SD in original units. Its coefficients can
 # have different units, as the columns of poly(x, 2, raw = TRUE).
 .sd_column <- function(plan, position) {
   column <- .sd_columns(plan)[position]
-  if (is.na(column) || !.one_sd_term(plan)) return(column)
-  multiple <- abs(diag(.random_basis(plan$design)))[seq_along(plan$labels)]
+  group <- if (is.na(column)) column else .sd_group(plan, column)
+  if (length(group) == 1L) return(column)
+  multiple <- abs(diag(.random_basis(plan$design)))[group]
   if (any(abs(multiple - multiple[1L]) > 1e-8 * multiple[1L])) {
     .unsupported("One SD in original units for coefficients with different units")
   }
