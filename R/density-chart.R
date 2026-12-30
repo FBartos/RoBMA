@@ -27,7 +27,9 @@
       low <- pmax(low, pmin(first, last))
       high <- pmin(high, pmax(first, last))
     }
-    sum(vapply(at, function(value) sum(low <= value & value <= high), 0))
+    bulk <- stats::quantile(x[use], c(.05, .95), names = FALSE)
+    inner <- at[at >= bulk[1L] & at <= bulk[2L]]
+    min(vapply(if (length(inner)) inner else at, function(value) sum(low <= value & value <= high), 0))
   }
   # do the priors allow the value for the draws of the other coefficients?
   reachable <- function(use, j) {
@@ -65,7 +67,7 @@
     if (limited) {
       count <- vapply(c(changes, list(direction[use, , drop = FALSE][1L, j])), function(change) covered(use, j, change), 0)
       # the ratios of IWMDE vary less in the first directions, if a twentieth of the draws contributes
-      enough <- min(max(count) / 10, if (method == "IWMDE") length(at) * sum(use) / 20)
+      enough <- min(max(count) / 4, if (method == "IWMDE" && length(at) == 1L) sum(use) / 20)
       best <- which(count >= enough)[1L]
       if (best > length(changes) || max(count) == 0 && reachable(use, j)) unverified <- TRUE
       if (best > length(changes)) next

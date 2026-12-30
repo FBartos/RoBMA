@@ -351,10 +351,11 @@
     .invalid("Refer to the marginal mean with '.' in the hypothesis, such as '. = 0'.")
   }
   method <- .density_method(.chart_or(options$density_method, .chart_or(density_method, RoBMA.get_option("default_density_method.hypothesis"))))
-  if (!is.null(density_method)) .density_controls(density_method, control)
+  curves <- .chart_or(density_method, RoBMA.get_option("default_density_method.plot"))
   # controls that only the plots use
   controlled <- function(method) !method %in% c("KDE", "normal")
-  if (!controlled(method) && controlled(.chart_or(density_method, RoBMA.get_option("default_density_method.plot")))) control <- NULL
+  if (!is.null(density_method) || controlled(curves)) .density_controls(curves, control)
+  if (!controlled(method) && controlled(curves)) control <- NULL
   if (!is.null(options$density_control)) control <- options$density_control
   list(hypothesis = trimws(statement), conditional = .flag(.chart_or(options$conditional, TRUE), "conditional"),
        density_method = method, density_control = .density_controls(method, control))
@@ -921,7 +922,7 @@ summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.
       list(list(text = paste0(
         sprintf("The Bayes factors compare '%s' with '%s', where '.' is the marginal mean of the row",
                 if (BF01) compared[2L] else compared[1L], if (BF01) compared[1L] else compared[2L]),
-        if (converted) paste(" as a", .effect_label(a$measure)), ".",
+        if (converted) paste0(" on the ", .effect_label(a$measure), " scale"), ".",
         if (unconditional) " They do not condition on the inclusion of the term."), columns = bf_col_name))
     } else list(),
     warnings = warn_list,

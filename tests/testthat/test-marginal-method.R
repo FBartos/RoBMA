@@ -182,6 +182,7 @@ test_that("the limits of a prior do not prevent a density at a value that few dr
   total <- integrate(Vectorize(function(m) dexp(m, 80) / .45 * integrate(function(s) likelihood(m, s), -.05, .4, rel.tol = 1e-9)$value), 0, .5, rel.tol = 1e-8)$value
   bf <- integrate(prior_at, 0, .05)$value * total / integrate(function(m) prior_at(m) * likelihood(m, -m), 0, .05)$value
   expect_lt(abs(log(result$BF / bf)), .3)
+  expect_no_error(prepare_plot(marginal_means(fit, parameter = "f", density_method = "qCMDE"), "marginal_means", "f"))
 })
 
 test_that("a narrow prior of a coefficient does not prevent a density in the tail", {
@@ -195,6 +196,8 @@ test_that("a narrow prior of a coefficient does not prevent a density in the tai
                 sample = 2000, burnin = 500, adapt = 500, chains = 2, seed = 1, silent = TRUE)
     result <- suppressWarnings(hypothesis(marginal_means(fit, parameter = "f"), "f[b] = 0"))
     expect_lt(abs(log(result$BF / case[[3L]])), .3)
+    # the draws with the uniform prior have an effective size of 47, below the limit
+    if (case[[1L]] != "uniform") expect_no_error(prepare_plot(marginal_means(fit, parameter = "f", density_method = "qCMDE"), "marginal_means", "f"))
   }
 })
 
@@ -209,10 +212,10 @@ test_that("the summary of the marginal means describes its test", {
   }
   expect_match(note(), "compare '. > 0.1' with '. <= 0.1', where '.' is the marginal mean of the row.", fixed = TRUE)
   expect_match(note(BF01 = TRUE), "compare '. <= 0.1' with '. > 0.1'", fixed = TRUE)
-  expect_match(note(output_measure = "COR"), "the marginal mean of the row as a log odds ratio.", fixed = TRUE)
-  expect_match(note(transform = "EXP"), "the marginal mean of the row as a log odds ratio.", fixed = TRUE)
+  expect_match(note(output_measure = "COR"), "the marginal mean of the row on the log odds ratio scale.", fixed = TRUE)
+  expect_match(note(transform = "EXP"), "the marginal mean of the row on the log odds ratio scale.", fixed = TRUE)
   expect_no_match(note(hypothesis = ". = 0"), "compare", fixed = TRUE)
-  expect_match(note(hypothesis = ". = 0", transform = "EXP"), "as a log odds ratio.", fixed = TRUE)
+  expect_match(note(hypothesis = ". = 0", transform = "EXP"), "on the log odds ratio scale.", fixed = TRUE)
   expect_match(note(hypothesis = ". = 0", conditional = FALSE), "do not condition on the inclusion of the term", fixed = TRUE)
   expect_error(marginal_means(fit, normal_approximation = TRUE, hypothesis_control = list(density_method = "qCMDE")), "either normal", class = "RoBMA_input_error")
   expect_error(marginal_means(fit, normal_approximation = TRUE, hypothesis_control = list(density_method = NA_character_)), class = "RoBMA_input_error")
