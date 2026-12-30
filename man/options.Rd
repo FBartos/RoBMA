@@ -82,11 +82,11 @@ In selection models with several sampled random effects per study, or with
 crossed or correlated groups, fixed effects, their inclusion, SDs, variance
 shares and correlations also move jointly with these effects, along
 directions that leave the likelihood unchanged. \code{"off"} disables this.
-In averages over models of publication bias of independent estimates, every
-iteration also proposes a bias model, the included effects and new values of
-all their parameters from normal approximations of each model. This includes
-\code{RoBMA.mv()} with diagonal sampling covariance and an independent
-random intercept per estimate integrated into its variance. Clustered and
+When the model allows it, the sampler also proposes a joint update of the
+publication bias model, the included effects and their parameters using
+normal approximations for each model. This applies to averages over bias
+models for independent estimates, including \code{RoBMA.mv()} when sampling
+errors and integrated random effects leave estimates independent. Clustered and
 correlated estimates and priors that JAGS samples through another parameter,
 such as the inverse gamma, do not use these jumps, nor does \code{"off"}.
 A gate move can transport its whole slab between the prior and working

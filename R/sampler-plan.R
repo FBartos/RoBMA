@@ -456,9 +456,9 @@
 
 # Models of publication bias of independent estimates. Their weights, slopes,
 # heterogeneity and effects change together when the label changes. Sampled
-# random effects would have to follow the label as well. A random intercept
-# per estimate leaves rows independent. Check the covariance and publication
-# partitions, since either can link rows.
+# random effects would have to follow the label as well. Integrated effects
+# are eligible when estimates remain independent. Check both the covariance
+# and publication partitions, since either can link rows.
 .bias_model_jumps <- function(spec, sites) {
   policy <- spec$sampler_policy
   roles <- vapply(sites, function(site) site$role, "")
