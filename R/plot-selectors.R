@@ -211,7 +211,7 @@
     return(.resolved_selector(parameter, "bias"))
   }
   if (component == "random") {
-    .plot_require(.random_coordinate(parameter) || !is.null(.random_id(a, parameter)) ||
+    .plot_require(.random_coordinate(parameter, a) || !is.null(.random_id(a, parameter)) ||
                   parameter %in% c("tau", "heterogeneity"),
                   "Unknown random-effect target.")
     return(.resolved_selector(if (parameter %in% c("tau", "heterogeneity") &&
@@ -226,13 +226,13 @@
   }
   parameter <- .plot_term(parameter)
   if (component == "auto" && parameter %in% a$design$terms &&
-      (.random_coordinate(parameter) || !is.null(.random_id(a, parameter)) || parameter %in% c("tau", "tau2"))) {
+      (.random_coordinate(parameter, a) || !is.null(.random_id(a, parameter)) || parameter %in% c("tau", "tau2"))) {
     .plot_error(paste0("Ambiguous term '", parameter, "'. Select parameter_mods or component = 'random'."))
   }
   if (parameter == "tau" && (length(a$mv$switches) || !is.null(a$component_scale))) {
     return(.resolved_selector("tau_total", "random"))
   }
-  if (.random_coordinate(parameter) || !is.null(.random_id(a, parameter))) {
+  if (.random_coordinate(parameter, a) || !is.null(.random_id(a, parameter))) {
     return(.resolved_selector(parameter, "random"))
   }
   if (parameter %in% a$design$terms) return(.resolved_selector(parameter, "mods"))
@@ -294,10 +294,6 @@
     return(ref$field)
   }
   key
-}
-
-.random_coordinate <- function(parameter) {
-  .is_random_coordinate(parameter)
 }
 
 .random_gate <- function(a, quantity) {
@@ -556,7 +552,7 @@
   zero <- fixed & root == 0
   atom <- fixed
   include <- .heterogeneity_event(a)
-  ref <- .parse_parameter_ref(parameter)
+  ref <- .parse_parameter_ref(parameter, blocks = .random_owners(a))
   key <- if (is.null(ref$arg)) parameter else ref$arg
   proportion <- ref$family == "proportion"
   multiplier <- ref$family == "multiplier"
@@ -694,7 +690,7 @@
   target <- .scale_reference(fit, parameter)
   if (!is.null(target)) return(.plot_root_values(fit, target, standardized))
   if (parameter == "tau" && length(fit$mv$switches)) parameter <- "tau_total"
-  if ((!is.null(.block_label(fit, parameter)) || .random_coordinate(parameter)) && is.null(.random_id(fit, parameter))) {
+  if ((!is.null(.block_label(fit, parameter)) || .random_coordinate(parameter, fit)) && is.null(.random_id(fit, parameter))) {
     return(.random_display(fit, parameter, standardized))
   }
   if (!is.null(.random_id(fit, parameter))) {
@@ -768,7 +764,7 @@
   scale <- startsWith(parameter, "scale:")
   if (scale) parameter <- substring(parameter, 7L)
   resolved_comp <- if (scale) "scale" else if (identical(comp, "bias") || parameter %in% c("PET","PEESE","omega")) "bias" else
-    if (identical(comp, "random") || (parameter == "rho" && .has_random_rho(a)) || .random_coordinate(parameter)) "random" else
+    if (identical(comp, "random") || (parameter == "rho" && .has_random_rho(a)) || .random_coordinate(parameter, a)) "random" else
       if (parameter == "tau") "auto" else "mods"
   .prior_panel(object, parameter, list(conditional = conditional, standardized_coefficients = standardized,
                                       component = resolved_comp),

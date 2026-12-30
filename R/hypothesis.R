@@ -396,7 +396,7 @@
     return(label(text))
   }
   if (!inherits(object, "scalar_posterior")) {
-    text <- BayesTools::bt_quote_labels(text, .statement_names(object))
+    text <- BayesTools::bt_quote_labels(text, c(.statement_names(object), .random_labels(text, context)))
   }
   has_arith <- length(tryCatch(BayesTools::bt_tokens(text, "[+\\-*/]", outside = TRUE)$op,
                                error = function(e) character(0))) > 0L
