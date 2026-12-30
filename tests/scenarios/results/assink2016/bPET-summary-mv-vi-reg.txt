@@ -2,18 +2,18 @@
 Bayesian Multivariate Mixed-Effect PET Model (k = 100)
 
 Common Estimates
-                       Mean    SD 0.025   0.5 0.975 error(MCMC) error(MCMC)/SD  ESS R-hat
-tau_total             0.449 0.066 0.340 0.442 0.602     0.00099          0.015 4519 1.000
-tau2_prop(study:esid) 0.387 0.115 0.183 0.382 0.623     0.00163          0.014 5035 1.001
-tau2_prop(study)      0.613 0.115 0.377 0.618 0.817     0.00163          0.014 5035 1.001
+                       Mean    SD 0.025   0.5 0.975 error(MCMC) error(MCMC)/SD   ESS R-hat
+tau_total             0.452 0.067 0.340 0.445 0.605     0.00074          0.011  8228 1.000
+tau2_prop(study:esid) 0.385 0.115 0.181 0.379 0.625     0.00114          0.010 10305 1.000
+tau2_prop(study)      0.615 0.115 0.375 0.621 0.819     0.00114          0.010 10305 1.000
 
 Meta-Regression
-                   Mean    SD  0.025    0.5  0.975 error(MCMC) error(MCMC)/SD  ESS R-hat
-intercept        -0.411 0.205 -0.810 -0.412 -0.015     0.00524          0.026 1554 1.002
-deltype[general]  0.515 0.156  0.208  0.514  0.819     0.00331          0.021 2214 1.001
-deltype[overt]    0.289 0.171 -0.050  0.291  0.621     0.00301          0.018 3233 1.001
+                   Mean    SD  0.025    0.5 0.975 error(MCMC) error(MCMC)/SD  ESS R-hat
+intercept        -0.398 0.202 -0.797 -0.399 0.008     0.00514          0.025 1547 1.003
+deltype[general]  0.508 0.152  0.203  0.508 0.796     0.00308          0.020 2432 1.002
+deltype[overt]    0.280 0.170 -0.059  0.282 0.608     0.00304          0.018 3141 1.001
 
 Publication Bias
      Mean    SD 0.025   0.5 0.975 error(MCMC) error(MCMC)/SD  ESS R-hat
-PET 1.753 0.529 0.707 1.756 2.788     0.00966          0.018 3028 1.001
+PET 1.731 0.526 0.670 1.739 2.748     0.00946          0.018 3092 1.001
 

@@ -1,7 +1,7 @@
 Method: stacking
 ------
                       weight
-fit_brma.mv           0.251 
-fit_brma.mv_no_study  0.550 
+fit_brma.mv           0.248 
+fit_brma.mv_no_study  0.553 
 fit_brma.mv_no_effect 0.094 
 fit_brma.mv_fixed     0.105 

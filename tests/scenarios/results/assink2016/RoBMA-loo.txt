@@ -1,2 +1,2 @@
   structure      uni  cluster  mv.diag     mv.V
-1   default 189.9084 130.3533 130.3533 126.4017
+1   default 189.9084 129.8848 129.8848 126.3646
