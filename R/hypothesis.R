@@ -396,9 +396,7 @@
     return(label(text))
   }
   if (!inherits(object, "scalar_posterior")) {
-    # In arithmetic, `study: tau(x)` would lose the space after the name.
-    random <- grep(": ", c(.scalar_catalog(context), names(.component_scale_local_map(context))), fixed = TRUE, value = TRUE)
-    text <- BayesTools::bt_quote_labels(text, c(.statement_names(object), random))
+    text <- BayesTools::bt_quote_labels(text, c(.statement_names(object), .random_labels(text, context)))
   }
   has_arith <- length(tryCatch(BayesTools::bt_tokens(text, "[+\\-*/]", outside = TRUE)$op,
                                error = function(e) character(0))) > 0L
