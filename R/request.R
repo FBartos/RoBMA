@@ -557,24 +557,13 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
       if (!all(names(null$weights) %in% ids)) return("proper")
       null$weights <- vapply(ids, function(id) sum(null$weights[names(null$weights) == id]), 0)
     }
-    # the coefficients of a term are included together
-    values <- lapply(unique(terms), function(term) {
-      own <- which(terms == term)
-      unique(do.call(rbind, lapply(names(laws[[own[1L]]]), function(state) {
-        do.call(cbind, lapply(own, function(j) .effect_values(laws[[j]][[state]], ids[j], sd)))
-      })))
-    })
-    if (prod(vapply(values, nrow, 0L)) > limit) {
+    states <- .joint_states(terms, laws, function(law, j) .effect_values(law, ids[j], sd), limit)
+    if (is.null(states)) {
       # the constraints for varying effects hold in every state
       state <- .constraint_state(constraints, X, spec$y, laws, rep(NA_real_, length(ids)), null)
       return(if (state == "inconsistent") state else "uncertain")
     }
-    states <- expand.grid(lapply(values, function(v) seq_len(nrow(v))))
-    vapply(seq_len(nrow(states)), function(i) {
-      state <- rep(NA_real_, length(ids))
-      for (j in seq_along(values)) state[terms == unique(terms)[j]] <- values[[j]][states[i, j], ]
-      .constraint_state(constraints, X, spec$y, laws, state, null)
-    }, "")
+    vapply(seq_len(nrow(states)), function(i) .constraint_state(constraints, X, spec$y, laws, states[i, ], null), "")
   }))
   if ("improper" %in% results) "improper" else if ("uncertain" %in% results) "uncertain" else "proper"
 }
@@ -651,26 +640,31 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   !is.na(value) && value >= law$lower - 1e-9 && value <= law$upper + 1e-9
 }
 
-# The covariance of the random effects without correlations, for slopes of the
-# scale without a special relation. Kernels that are not a covariance belong to
-# correlations.
-.interior_covariance <- function(spec) {
+# The covariance of the random effects without correlations, by default for slopes
+# of the scale without a special relation. Kernels that are not a covariance
+# belong to correlations.
+.interior_covariance <- function(spec, slopes = .scale_states(spec)[[1L]]) {
   kernel <- Filter(function(K) min(eigen(K, symmetric = TRUE, only.values = TRUE)$values) > -1e-10 * max(abs(K)), spec$mv$kernel)
   share <- .jeffreys_shares(spec)[1L]
   if (length(kernel) == 2L && !is.null(spec$priors[["rho"]])) kernel <- kernel[c(share < 1, share > 0)]
   covariance <- Reduce("+", kernel)
   if (is.null(spec$scale)) return(covariance)
-  size <- drop(spec$scale$matrix[, -1L, drop = FALSE] %*% .scale_states(spec)[[1L]])
+  size <- drop(spec$scale$matrix[, -1L, drop = FALSE] %*% slopes)
   covariance * tcrossprod(exp(size - max(size)))
 }
 
 .check_redundant <- function(spec) {
   if (is.null(spec$component_scale)) {
-    covariance <- spec$V + .interior_covariance(spec)
-    size <- sqrt(diag(covariance))
-    if (qr(t(covariance / size) / size, tol = 1e-10)$rank < length(spec$y)) {
-      .invalid(paste("The covariance of the estimates is singular for any heterogeneity.",
-                     "Remove redundant estimates or add a random effect of each estimate."))
+    singular <- vapply(.scale_states(spec), function(slopes) {
+      covariance <- spec$V + .interior_covariance(spec, slopes)
+      size <- sqrt(diag(covariance))
+      qr(t(covariance / size) / size, tol = 1e-10)$rank < length(spec$y)
+    }, NA)
+    if (any(singular)) {
+      .invalid(paste0("The covariance of the estimates is singular for any heterogeneity",
+                      if (!all(singular)) " if a slope of the scale is excluded",
+                      ". Remove redundant estimates", if (!all(singular)) ", remove the null prior of the scale",
+                      " or add a random effect of each estimate."))
     }
   }
   result <- .redundancy(spec)

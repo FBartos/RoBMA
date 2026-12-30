@@ -41,8 +41,8 @@ test_that("redundant estimates are refused if the posterior is improper and give
   different <- d$y + c(0, 0, .3, 0, 0, 0)
   accepted(prior_heterogeneity = normal, y = different)
   # the random effect of a study does not separate duplicated estimates
-  duplicated <- function(random, ..., yi = c(.1, .1, .3, .2)) {
-    brma.mv(yi = yi, V = kronecker(diag(c(.02, .03)), matrix(c(1, 1, 1, 1), 2)) + diag(c(0, 0, .01, .01)),
+  duplicated <- function(random, ..., yi = c(.1, .1, .3, .2), f = brma.mv) {
+    f(yi = yi, V = kronecker(diag(c(.02, .03)), matrix(c(1, 1, 1, 1), 2)) + diag(c(0, 0, .01, .01)),
             data = data.frame(id = 1:4, study = c(1, 1, 2, 2), arm = 1:4), random = random, ..., measure = "GEN", prior_unit_information_sd = 1,
             only_priors = TRUE, silent = TRUE)
   }
@@ -50,6 +50,14 @@ test_that("redundant estimates are refused if the posterior is improper and give
   expect_error(duplicated(~ 1 | id), "posterior is improper", class = "RoBMA_input_error")
   expect_error(duplicated(~ 1 | study, scale = ~ arm > 2), "singular for any heterogeneity", class = "RoBMA_input_error")
   expect_no_error(suppressWarnings(duplicated(~ 1 | study, scale = ~ arm, yi = c(.1, .4, .3, .2))))
+  expect_error(duplicated(~ 1 | study, scale = ~ arm, yi = c(.1, .4, .3, .2), prior_heterogeneity_null = NULL, f = BMA.mv), "slope of the scale is excluded",
+               class = "RoBMA_input_error")
+  scales <- data.frame(id = 1:8, study = rep(1:4, each = 2), x1 = c(1, 0, 0, 1, 0, 1, 0, 1), x2 = c(1, 0, 0, 0, 1, 0, 1, 1), x3 = c(0, 1, 0, 0, 0, 1, 1, 1))
+  V <- kronecker(diag(c(.02, .03, .04, .05)), matrix(1, 2, 2)) + diag(c(0, 0, rep(.01, 6)))
+  for (scale in c(~ x1 + x2 + x3, ~ x3 + x2 + x1)) {
+    expect_no_error(brma.mv(yi = c(.1, .4, .3, .2, -.1, .4, .1, .2), V = V, data = scales, random = ~ 1 | study, scale = scale, measure = "GEN",
+                            prior_unit_information_sd = 1, standardize_continuous_predictors = FALSE, only_priors = TRUE, silent = TRUE))
+  }
 
   # the Jeffreys priors
   flat <- prior_jeffreys("location")
@@ -83,6 +91,11 @@ test_that("redundant estimates are refused if the posterior is improper and give
                 prior_heterogeneity = normal, prior_heterogeneity_null = NULL, only_priors = TRUE, silent = TRUE))
   }
   factors(expect_no_error, arms)
+  # and each has its own component of a mixture
+  points <- BayesTools::prior_mixture(list(prior("point", list(-.1)), prior("point", list(.1))))
+  expect_error(brma.mv(yi = d$y, V = d$V, data = data.frame(id = 1:6, type = factor(c("B", "A", "C", "A", "A", "A"))), random = ~ 1 | id, mods = ~ type,
+                       set_contrast_factor_predictors = "treatment", measure = "GEN", prior_unit_information_sd = 1, prior_mods = list(type = points),
+                       prior_heterogeneity = normal, only_priors = TRUE, silent = TRUE), "posterior is improper", class = "RoBMA_input_error")
   factors(function(x) expect_error(x, "posterior is improper", class = "RoBMA_input_error"), rep(d$y[1:3], 3))
   # the heterogeneity cannot be zero
   expect_error(declare(prior_heterogeneity = list(normal, zero), prior_heterogeneity_null = NULL, y = different, f = BMA.mv), "nonsingular")
