@@ -150,10 +150,33 @@
   sites
 }
 
+# Exchange is worthwhile only where a dense Gaussian integral is needed.
+# Adding diagonal heterogeneity preserves both cheap decompositions. For
+# other integrated kernels we retain the ordinary correction. At execution
+# the domain hook also checks each actual covariance at both endpoints.
+.dense_selection_exchange <- function(spec) {
+  s <- spec$selection
+  if (is.null(s) || s$sampling || !all(spec$weights == 1) ||
+      !any(spec$bias$kind == "selection" & !s$best)) return(FALSE)
+  for (rows in s$partition[lengths(s$partition) >= 5L]) {
+    V <- s$known[rows, rows, drop = FALSE]
+    off <- row(V) != col(V)
+    if (!any(V[off] != 0)) next
+    if (any(vapply(s$kernels[s$integrated], function(K) {
+      any(K[rows, rows, drop = FALSE][off] != 0)
+    }, TRUE))) next
+    if (is.null(.publication_factor(V)) && is.null(.publication_nested(V, spec$se[rows]))) {
+      return(TRUE)
+    }
+  }
+  FALSE
+}
+
 .sampler_groups <- function(spec, sites, gaussian, working) {
   policy <- spec$sampler_policy
   if (policy$selection.sampler=="jags.default") return(list())
   corrected <- policy$selection.sampler=="slice.coarse" && .selected(spec) && !policy$all_sources_conditioned
+  exchange <- corrected && spec$family == "normal" && .dense_selection_exchange(spec)
   joint <- policy$sampler.joint
   available <- names(sites)
   roles <- vapply(sites,function(x) x$role,"")
@@ -166,6 +189,7 @@
     coarse <- coarse && !is.null(spec$selection) && any(lengths(spec$selection$partition)>1L)
     groups[[length(groups)+1L]] <<- list(method=method,nodes=keys,coarse=coarse,
                                          scale_share_mode=as.integer(scale_share_mode))
+    if (coarse && exchange) groups[[length(groups)]]$exchange <<- TRUE
     available <<- setdiff(available,keys)
   }
   if (length(trace)) for (key in trace) assign_group("FiniteReadout",key,FALSE)

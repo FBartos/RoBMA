@@ -1079,6 +1079,45 @@ double Event::normalizer_r1(const double* mu, const double* load, const double* 
   }
 
 
+// Proposal only. Weight each row once and match the first two moments
+// of the remaining signed outcomes, keeping all their covariances.
+static double projected_log_mass(const Event& e, const double* mu, const double* cov) {
+  const int n=e.n;
+  ActiveCuts ac;
+  ac.build(e.cuts,e.weights,e.bins);
+  Vec m(mu,mu+n), v(cov,cov+std::size_t(n)*n);
+  for(double& x:m) x*=e.sign;
+  double log_mass=0.;
+  for(int i=0;i<n;++i) {
+    if(!e.region[i]) continue;
+    const double var=v[i*n+i];
+    if(!(var>0.)) return NAN;
+    const double sd=std::sqrt(var);
+    const double mass=eval_active_row(m[i],e.se[i],sd,ac);
+    if(!(mass>0.) || !std::isfinite(mass)) return NAN;
+    log_mass+=std::log(mass);
+    if(i+1==n) break;
+    // The first and centered second weighted moments of a standard
+    // normal are sums of steps times phi(z) and z*phi(z), respectively.
+    double a=0., b=0.;
+    for(int k=0;k<ac.n_cuts;++k) {
+      const double z=(ac.cuts[k]*e.se[i]-m[i])/sd;
+      const double term=(ac.w[k]-ac.w[k+1])*phi(z);
+      a+=term;
+      b+=z*term;
+    }
+    const double shift=a/(mass*sd);
+    const double change=b/(mass*var)-shift*shift;
+    if(!std::isfinite(shift) || !std::isfinite(change)) return NAN;
+    for(int j=i+1;j<n;++j) {
+      const double c=v[j*n+i];
+      m[j]+=c*shift;
+      for(int k=i+1;k<=j;++k) v[j*n+k]+=c*v[k*n+i]*change;
+    }
+  }
+  return log_mass;
+}
+
 double Event::proposal(const double* mu,const double* cov,const Gaussian& g,rm::Surrogate& request) const {
     if(publication) return publications([&](const Event& e){return e.proposal(mu,cov,g,request);});
     const auto& grid=request.grid;
@@ -1105,6 +1144,13 @@ double Event::proposal(const double* mu,const double* cov,const Gaussian& g,rm::
       anchor.W[int(rank[j])]=w[j];
     }
     anchor.weights=w.data();
+    // Only the dense, non-tensor proposal is replaced. Its projected
+    // mass is cheaper to recompute than to cache. Keep caching the exact
+    // normalizers and the original proposal on a failed projection.
+    if(request.exchange && !best && n>=5 && n<=8 && !proposal_rule(grid.max_rules,n-1,true)) {
+      const double projected=projected_log_mass(anchor,center.data(),variance.data());
+      if(std::isfinite(projected)) return projected;
+    }
     std::string key;
     if(normalizer_cache().enabled()) {
       key=anchor.cache_key(center.data(),variance.data(),&grid);

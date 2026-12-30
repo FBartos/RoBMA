@@ -13,6 +13,7 @@ struct Grid {
 struct Surrogate {
   Grid grid;
   bool used = false;
+  bool exchange = false;
 };
 
 // Versioned BayesTools C ABI table validated once on package load.

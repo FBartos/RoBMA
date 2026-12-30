@@ -59,8 +59,17 @@ variance and log weight spacings, in units of the largest sampling SE,
 its square and natural log units. Zero retains the original coordinate.
 \code{selection.coarse_max_rules} limits the candidate quadrature rules.
 An unresolved proposal can use a unit normalizer. Each proposal is corrected
-against the declared full target. A sampler with per-direction acceptance
-below \code{selection.coarse_min_acceptance} after 50 correction attempts
+against the declared full target.
+
+For blocks of at least five estimates with dense sampling covariance and
+at most diagonal integrated heterogeneity, product selection can use
+auxiliary draws to correct proposals. Blocks of up to eight estimates can
+use a Gaussian moment approximation for the proposal. The correction
+uses the original selection model. Rank-one and nested covariances retain
+their ordinary integration rules.
+
+A sampler with per-direction acceptance
+below \code{selection.coarse_min_acceptance} after 50 corrections by integration
 during adaptation uses exact updates thereafter. Width and fallback
 adaptation stop before burn-in.
 
