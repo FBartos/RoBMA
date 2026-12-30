@@ -299,6 +299,9 @@
 .random_gate <- function(a, quantity) {
   loc <- .component_scale_local_map(a)
   if (quantity %in% names(loc)) return(loc[[quantity]]$root$id)
+  if (!is.null(a$component_scale) && quantity %in% names(.allocation_axis(a)$selectors)) {
+    return(.allocation_axis(a)$selectors[[quantity]]$sd)
+  }
   block <- .block_label(a, quantity)
   if (!is.null(block)) return(.scale_event(a, block$key))
   ref <- .parse_parameter_ref(quantity)
@@ -366,6 +369,49 @@
   point & (fixed == 0 | .fixed_origin(a, root$design, standardized))
 }
 
+# The draws of a quantity of an allocation tree that are included, fixed and defined.
+.allocation_state <- function(a, parameter) {
+  defined <- rep(TRUE, nrow(a$draws))
+  tree <- .allocation_axis(a)
+  definition <- tree$selectors[[parameter]]
+  target <- tryCatch(.allocation_cases(a, tree, parameter),
+                     RoBMA_density_method_unavailable = function(e) NULL)
+  if (!is.null(target)) {
+    proj_all <- tryCatch(.scalar_projection(a, target, conditional = FALSE),
+                         RoBMA_density_method_unavailable = function(e) NULL)
+    proj_inc <- tryCatch(.scalar_projection(a, target, conditional = TRUE),
+                         RoBMA_density_method_unavailable = function(e) NULL)
+    include <- if (is.null(proj_inc)) rep(FALSE, nrow(a$draws)) else proj_inc$event
+    atom <- rep(TRUE, nrow(a$draws))
+    if (!is.null(proj_all)) {
+      atom[proj_all$event] <- as.logical(proj_all$atom)
+      defined <- proj_all$event
+    } else {
+      defined[] <- FALSE
+    }
+  } else {
+    paths <- tree$path[definition$keys]
+    match_prefix <- function(p, pref) {
+      length(p) >= length(pref) && all(vapply(seq_along(pref), function(i) {
+        identical(p[[i]]$id, pref[[i]]$id) && identical(p[[i]]$index, pref[[i]]$index)
+      }, logical(1L)))
+    }
+    tgt_keys <- names(paths)[vapply(paths, match_prefix, logical(1L), pref = definition$path)]
+    if (definition$proportion) {
+      den_keys <- if (definition$local) {
+        names(paths)[vapply(paths, match_prefix, logical(1L), pref = definition$path[-length(definition$path)])]
+      } else names(paths)
+      include <- .share_active(a, tgt_keys, den_keys)
+      atom <- !include
+    } else {
+      include <- .block_active(a, tgt_keys)
+      zero <- .point_state(a, definition$sd)
+      atom <- !include | !is.na(zero) & zero == 0
+    }
+  }
+  list(included = include, atom = atom, defined = defined)
+}
+
 .component_display <- function(a, parameter, standardized) {
   roots <- a$component_scale$roots
   keys <- names(a$mv$blocks)
@@ -393,6 +439,14 @@
     return(list(values = matrix(val, ncol = 1L, dimnames = list(NULL, entry$public_label)),
                 labels = entry$public_label, atom = matrix(at, ncol = 1L),
                 included = matrix(inc, ncol = 1L), defined = !is.na(val), bounds = list(c(0, Inf))))
+  }
+  selector <- .allocation_axis(a)$selectors[[parameter]]
+  if (!is.null(selector)) {
+    value <- .random_quantities(a, standardized)[, parameter, drop = FALSE]
+    state <- .allocation_state(a, parameter)
+    return(list(values = value, labels = parameter, atom = matrix(state$atom, ncol = 1L),
+                included = matrix(state$included, ncol = 1L), defined = state$defined & !is.na(value[, 1L]),
+                bounds = list(c(0, if (selector$proportion) 1 else Inf))))
   }
   zero <- fixed <- active <- matrix(FALSE, n, length(roots))
   for (j in seq_along(roots)) {
@@ -580,41 +634,10 @@
       multipliers <- vapply(paths, function(path) prod(vapply(path, function(step) step$multiplier, 0)), 0)
       atom <- counts == 0L | zero | (fixed & counts == ncol(active) & length(unique(multipliers)) == 1L)
     } else if (!is.null(.allocation_axis(a)$selectors[[parameter]])) {
-      tree <- .allocation_axis(a)
-      target <- tryCatch(.allocation_cases(a, tree, parameter),
-                         RoBMA_density_method_unavailable = function(e) NULL)
-      if (!is.null(target)) {
-        proj_all <- tryCatch(.scalar_projection(a, target, conditional = FALSE),
-                             RoBMA_density_method_unavailable = function(e) NULL)
-        proj_inc <- tryCatch(.scalar_projection(a, target, conditional = TRUE),
-                             RoBMA_density_method_unavailable = function(e) NULL)
-        include <- if (is.null(proj_inc)) rep(FALSE, nrow(a$draws)) else proj_inc$event
-        atom <- rep(TRUE, nrow(a$draws))
-        if (!is.null(proj_all)) {
-          atom[proj_all$event] <- as.logical(proj_all$atom)
-          defined <- defined & proj_all$event
-        } else {
-          defined[] <- FALSE
-        }
-      } else {
-        def <- tree$selectors[[parameter]]
-        match_prefix <- function(p, pref) {
-          length(p) >= length(pref) && all(vapply(seq_along(pref), function(i) {
-            identical(p[[i]]$id, pref[[i]]$id) && identical(p[[i]]$index, pref[[i]]$index)
-          }, logical(1L)))
-        }
-        tgt_keys <- names(paths)[vapply(paths, match_prefix, logical(1L), pref = def$path)]
-        if (proportion) {
-          den_keys <- if (def$local) {
-            names(paths)[vapply(paths, match_prefix, logical(1L), pref = def$path[-length(def$path)])]
-          } else names(paths)
-          include <- .share_active(a, tgt_keys, den_keys)
-          atom <- !include
-        } else {
-          include <- .block_active(a, tgt_keys)
-          atom <- !include | zero
-        }
-      }
+      state <- .allocation_state(a, parameter)
+      include <- state$included
+      atom <- state$atom
+      defined <- defined & state$defined
     } else .unsupported("A derived covariance coefficient on this allocation tree")
   } else if (is.null(plan) && (key %in% names(a$mv$blocks) || key %in% c("within", "between"))) {
     ids <- if (!is.null(a$cluster) && is.null(a$mv)) c("within", "between") else names(a$mv$blocks)

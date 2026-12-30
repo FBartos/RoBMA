@@ -163,9 +163,7 @@
   if (!is.null(cov$structure) && !identical(cov$structure,block$kind)) {
     .invalid("The prior covariance structure does not match the formula.")
   }
-  if (!is.null(config$sd_source) || !is.null(config$terms)) {
-    .unsupported("Custom coefficient scale sources")
-  }
+  if (!is.null(config$sd_source)) .unsupported("Custom coefficient scale sources")
   d <- index <- NULL
   if (block$kind %in% c("cs","hcs","ar","har","car")) {
     axes <- .index_axes(expr)
@@ -339,9 +337,18 @@
     allocation_source <- sources[[1L]]
     sources <- list()
   }
-  has_sd <- function(x) !is.null(x$sd) || !is.null(x$covariance$sd)
-  complete <- is.null(settings$allocation) && (has_sd(settings) ||
+  has_sd <- function(x) !is.null(x$sd) || !is.null(x$covariance$sd) || length(x$terms) > 0L
+  roots <- .allocation_roots(settings, names(terms), has_sd)
+  if (!is.null(roots)) {
+    if (!is.null(allocation_source)) .invalid("An allocation must have one unambiguous root SD source.")
+    settings$allocation <- roots$allocation
+    roots <- roots$roots
+  }
+  complete <- !is.null(roots) || is.null(settings$allocation) && (has_sd(settings) ||
     any(vapply(settings$blocks, has_sd, logical(1))))
+  for (key in names(terms)) if (length(settings$blocks[[key]]$terms) && !complete) {
+    .invalid("An allocated block already has an SD source. Remove the SD priors of its coefficients or the allocation.")
+  }
   component_map <- .component_names(forms)
   component_names <- vapply(seq_along(forms), function(i) {
     f <- forms[[i]]
@@ -399,7 +406,7 @@
       length(settings$blocks) || !is.null(settings$cor) || !is.null(settings$covariance) ||
       !is.null(settings$allocation)
     if (extended) {
-      result <- .kernel_plan(forms, blocks, settings, data, standardize, coding)
+      result <- .kernel_plan(forms, blocks, settings, data, standardize, coding, !is.null(roots))
       if (!is.null(result$root)) root <- result$root
       components <- result$components
       owner <- result$owner
@@ -411,7 +418,7 @@
   if (!is.null(root) && !inherits(root,c("bt_law","bt_gate")) && !alternatives) .invalid("Specify a scalar prior on the SD.")
   c(list(blocks = blocks, terms = terms, controls = controls, mode = mode, structure = structure, root = root,
        settings = settings, sources = sources, allocation_source = allocation_source,
-       complete = complete, component_names = component_names, component_map = component_map,
+       complete = complete, roots = roots, component_names = component_names, component_map = component_map,
        independent = length(forms) > 1L, components = components,
        component_plan = component_plan, owner = owner,
        singular = min(ev) <= max(ev) * nrow(V) * .Machine$double.eps * 10),

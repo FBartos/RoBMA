@@ -49,6 +49,11 @@
   a$mv$structure
 }
 
+# A block whose SD is a share of that of a separate allocation.
+.is_allocated <- function(a, j) {
+  !is.null(a$component_scale) && isTRUE(a$component_scale$roots[[a$component_scale$block_root[j]]]$allocated)
+}
+
 .block_owner <- function(a) {
   if (!is.null(a$mv$owner)) return(a$mv$owner)
   if (length(a$mv$blocks) == 1L) return(rep(1L, length(a$mv$kernel)))

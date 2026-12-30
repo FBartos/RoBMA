@@ -882,7 +882,8 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
     alias <- entry$alias
     scale <- entry$scale
     tau_unavail <- NULL
-    if (identical(term, "tau") && !identical(entry$comp, "mods") && !is.null(.allocation_axis(a))) {
+    if (identical(term, "tau") && !identical(entry$comp, "mods") && is.null(a$component_scale) &&
+        !is.null(.allocation_axis(a))) {
       tau_unavail <- tryCatch({
         .allocation_cases(a, .allocation_axis(a), "tau_total")
         NULL

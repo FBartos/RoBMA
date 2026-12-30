@@ -1,9 +1,13 @@
 # Compile a scalar selector from the same declared paths as the fitted
 # covariance. A step refers to one member of a Dirichlet split. Never infer
 # its sibling set, parent or inclusion event from posterior values.
+# Separate allocations have one tree each. Their selectors carry the SD that
+# is divided and the blocks of their tree.
 .allocation_axis <- function(a) {
   path <- a$mv$component_plan$paths
-  if (!length(path) || !is.null(a$component_scale)) return(NULL)
+  separate <- Filter(function(root) isTRUE(root$allocated), a$component_scale$roots)
+  if (!length(path) || !is.null(a$component_scale) && !length(separate)) return(NULL)
+  if (length(separate)) path <- path[unlist(lapply(separate, `[[`, "blocks"), use.names = FALSE)]
   mv <- a$mv
   axes <- list()
   for (key in names(path)) {
@@ -55,13 +59,19 @@
                                local = local, global = global)
   }
   root <- names(axes)[1L]
-  add("tau_total", list(), root, global = TRUE)
-  add("tau2_total", list(), root, global = TRUE)
+  if (!length(separate)) {
+    add("tau_total", list(), root, global = TRUE)
+    add("tau2_total", list(), root, global = TRUE)
+  }
+  # A share of all random effects needs one SD that is divided among them. With
+  # separate allocations it is the share of the allocation, and named by it.
+  share <- function(label, steps) {
+    owner <- if (length(separate)) paste0(axes[[steps[[1L]]$id]]$name, ": ")
+    add(paste0(owner, "tau2_prop(", label, ")"), steps, proportion = TRUE, global = TRUE)
+  }
   for (key in names(path)) {
-    for (field in c("tau", "tau2", "tau2_prop")) {
-      add(paste0(field, "(", key, ")"), path[[key]], proportion = field == "tau2_prop",
-          global = field == "tau2_prop")
-    }
+    for (field in c("tau", "tau2")) add(paste0(field, "(", key, ")"), path[[key]])
+    share(key, path[[key]])
   }
   for (entry in axes) {
     if (!is.null(entry$name)) {
@@ -87,13 +97,18 @@
         }, logical(1L)))
       }, logical(1L))]
       child_total <- if (length(child_ids) == 1L) child_ids[1L] else NULL
-      for (field in c("tau", "tau2", "tau2_prop")) {
-        add(paste0(field, "(", label, ")"), full_path,
-            total = if (field == "tau2_prop") NULL else child_total,
-            proportion = field == "tau2_prop", global = field == "tau2_prop")
-      }
+      for (field in c("tau", "tau2")) add(paste0(field, "(", label, ")"), full_path, total = child_total)
+      if (!length(separate) || length(full_path) > 1L) share(label, full_path)
     }
   }
+  top <- function(id) if (length(axes[[id]]$prefix)) axes[[id]]$prefix[[1L]]$id else id
+  owner <- vapply(path, function(steps) steps[[1L]]$id, "")
+  sd <- vapply(separate, function(root) root$id, "")
+  names(sd) <- vapply(separate, function(root) owner[[root$blocks[1L]]], "")
+  selectors <- lapply(selectors, function(x) {
+    id <- if (length(x$path)) top(x$path[[1L]]$id) else top(x$total)
+    c(x, list(root = id, keys = names(path)[owner == id], sd = if (length(separate)) sd[[id]] else "tau"))
+  })
   list(path = path, axes = axes, root = root, selectors = selectors)
 }
 
@@ -110,6 +125,7 @@
 }
 
 .gate_display_name <- function(a, g) {
+  for (root in a$component_scale$roots) if (identical(root$id, g)) return(.scale_root_label(a, root))
   if (identical(g, "tau")) return("tau")
   if (identical(g, "rho")) return("rho")
   lbl <- if (!is.null(a$mv)) .gate_label(a$mv, g) else g
@@ -206,7 +222,7 @@
   out <- list()
   for (r_idx in seq_along(roots)) {
     root <- roots[[r_idx]]
-    if (length(root$blocks) <= 1L) next
+    if (length(root$blocks) <= 1L || isTRUE(root$allocated)) next
     sub_keys <- root$blocks
     sub_idx <- match(sub_keys, keys)
     pub_lbl <- .scale_root_label(a, root)
@@ -313,12 +329,15 @@
   prop <- definition$proportion
   steps <- definition$path
   terminal <- definition$total
-  root <- tree$root
+  root <- definition$root
+  sd <- definition$sd
   if (definition$global) {
-    dimensions <- vapply(tree$path, function(path) prod(vapply(path, function(s) s$multiplier, 0)), 0)
+    dimensions <- vapply(tree$path[definition$keys], function(path) prod(vapply(path, function(s) s$multiplier, 0)), 0)
     # Sums of shares over a partition are beta distributed. A partially
     # removed descendant changes the denominator by a random amount.
-    child_gate <- any(vapply(axes[setdiff(names(axes), root)], function(x) any(nzchar(x$gates)), logical(1)))
+    child_gate <- any(vapply(axes, function(x) {
+      length(x$prefix) > 0L && identical(x$prefix[[1L]]$id, root) && any(nzchar(x$gates))
+    }, logical(1)))
     if (length(unique(dimensions)) != 1L || child_gate) {
       .density_stop("The retained total mixes different scale paths or lower-level gates. Select a block SD or a local split.", kind = "method")
     }
@@ -367,7 +386,7 @@
     gate_list <- c(gate_list, axes[[terminal]]$gates)
   }
   gates <- unique(gate_list[nzchar(gate_list)])
-  if (!is.null(a$nulls$tau)) gates <- c(gates, "tau")
+  if (!is.null(a$nulls[[sd]])) gates <- c(gates, sd)
   if (length(gates) > 12L) .density_stop("More than 4096 allocation states require a smaller target.", kind = "method")
   inclusion <- a$model$inclusion[gates]
   zero <- prior("point", list(0))
@@ -382,13 +401,13 @@
     rows <- if (is.null(a$draws)) logical() else if (!length(gates)) rep(TRUE, nrow(a$draws)) else {
       rowSums(sweep(a$events[, gates, drop = FALSE], 2L, on, "!=")) == 0L
     }
-    included <- !"tau" %in% gates || "tau" %in% enabled
-    law <- if (included) a$priors$tau else a$nulls$tau
+    included <- !sd %in% gates || sd %in% enabled
+    law <- if (included) a$priors[[sd]] else a$nulls[[sd]]
     sub_laws <- if (inherits(law, "bt_mixture")) law$laws else list(law)
     sub_probs <- if (inherits(law, "bt_mixture")) law$probability else 1
     law_has_zero <- inherits(law, "bt_mixture") && any(vapply(sub_laws, function(l) l$upper == 0, logical(1L)))
     choice_vec <- if (inherits(law, "bt_mixture") && !is.null(a$draws)) {
-      .mixture_choice(a, "tau", included)
+      .mixture_choice(a, sd, included)
     } else NULL
     Filter(Negate(is.null), lapply(seq_along(sub_laws), function(m) {
       sub_law <- sub_laws[[m]]
@@ -436,7 +455,7 @@
         if (length(gates)) included_on[[length(included_on) + 1L]] <<- on
         if (prop && law_has_zero) tau_restricted <<- TRUE
       }
-      state <- .scalar_case("tau", value, sub_rows, sub_prob, condition, slope = sqrt(unname(multiplier)))
+      state <- .scalar_case(sd, value, sub_rows, sub_prob, condition, slope = sqrt(unname(multiplier)))
       for (split in shares) state <- .append_share(state, split)
       .normalize_scalar_branch(state)
     }))
