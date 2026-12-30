@@ -262,7 +262,8 @@
     laws <- c(a$priors[id], a$nulls[id])
     bounds <- if (is.null(case)) unlist(lapply(Filter(Negate(is.null), laws), .law_limits)) else .scalar_bounds(z)
     if (all(abs(value - bounds) > 1e-10)) return(invisible(NULL))
-    if (value == 0 && grepl("^(.*: )?(rho|rho_total|correlation)([(].*)?$", target$term)) return(invisible(NULL))
+    field <- .parse_parameter_ref(target$term, .random_owners(a))$key
+    if (value == 0 && field %in% c("rho", "rho_total", "correlation")) return(invisible(NULL))
   }
   .improper_prior("With a Jeffreys prior of the heterogeneity, this limit of an allocation or a correlation cannot be tested. Fit the model without this part of the random effects and compare the models with bf().")
 }

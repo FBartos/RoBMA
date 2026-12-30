@@ -190,6 +190,8 @@ test_that("hypotheses at the limits of allocations and correlations are refused"
   # the name of the group does not matter
   data$correlation_id <- data$study
   data$rho <- data$study
+  named <- fit(list(~ re(1 + x | study, covariance = "diag", name = "rho(pre,post)"), ~ 1 | es))
+  test(refused, named, "rho(pre,post): tau2_prop(x) = 0")
   for (group in c("correlation_id", "rho")) {
     blocks <- fit(list(stats::reformulate(sprintf("diag(1 + x | %s)", group)), ~ 1 | es))
     for (null in c("tau2_prop(x) = 0", "tau2_mult(x) = 0")) test(refused, blocks, paste0(group, ": ", null))

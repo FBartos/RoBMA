@@ -90,9 +90,10 @@ in a model-averaged analysis, so that it has no inclusion Bayes factor. \code{\l
 \code{\link{post_prob}()} refuse models that do not have the same improper priors of the same parameters,
 with flat moderators in the same units and coding. Models that share these priors can be compared, and
 parameters with proper priors can be tested. The exception are point hypotheses with a Jeffreys prior of
-the heterogeneity at the limits of the prior of an allocation, a multiplier or a correlation of the random effects, such as an
+the heterogeneity at a limit of an allocation, a multiplier or a correlation of the random effects or of its prior, such as an
 allocation of one: fit the model without this part instead. A zero correlation can be tested, and so can a share of zero or one
-of two random intercepts, as in \code{~ 1 | study/es}, if the other one differs between all estimates. A point hypothesis on the slopes of the
+of two random intercepts, as in \code{~ 1 | study/es}, if the covariance of the other one has the same rank as the one of both. This is the case
+if it is independent and differs between all estimates. A point hypothesis on the slopes of the
 scale is refused if the estimates do not inform the heterogeneity under it.
 The value of \code{\link{logml}()}
 includes the arbitrary constant. Compare the fitted models, not these values.
