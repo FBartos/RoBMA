@@ -3,6 +3,7 @@
 # its sibling set, parent or inclusion event from posterior values.
 # Separate allocations have one tree each. Their selectors carry the SD that
 # is divided and the blocks of their tree.
+# Model and estimand in .allocation_cases().
 .allocation_axis <- function(a) {
   path <- a$mv$component_plan$paths
   separate <- Filter(function(root) isTRUE(root$allocated), a$component_scale$roots)
@@ -117,6 +118,7 @@
 # Multiplying independent variance shares leaves one SD coordinate for
 # replacement. All other shares retain their fitted values. The third
 # split and deeper support region tests without claiming a point density.
+# Model and estimand in .allocation_cases().
 .append_share <- function(state, share) {
   if (is.null(share) || state$fixed && state$shift == 0) return(state)
   if (is.null(state$split)) state$split <- share else if (is.null(state$secondary)) {
@@ -216,6 +218,7 @@
 # Local nested variance splits and unscaled subtotals owned by individual
 # component-scale roots (independent of other roots and of within-root scale
 # predictors, which cancel out of within-root shares).
+# Model and estimand in .component_scale_local_target().
 .component_scale_local_map <- function(a) {
   if (is.null(a$component_scale) || is.null(a$mv$component_plan$paths)) return(list())
   roots <- a$component_scale$roots
@@ -269,6 +272,42 @@
   out
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Local shares of a shared component scale
+#'
+#' Selects a total or share for scalar tests and prior plots when several blocks use one scale root.
+#'
+#' @section Model and estimand of a component root share:
+#' For a component scale \eqn{T} divided among blocks as
+#' \eqn{V_j=T^2 W_j}, with independent Dirichlet vector \eqn{W}, the target
+#' is \eqn{V_j/\sum_k V_k=W_j} given \eqn{T>0}. The total SD is \eqn{T}.
+#'
+#' @section Derivation:
+#' 1. With inclusion probability `m_r` and positive probabilities under the
+#'    alternative and null, the defining probability is
+#'    \deqn{P(T>0)=m_r p_{\rm on}+(1-m_r)p_{\rm off}.}
+#' 2. A positive probability leaves the independent beta margin from
+#'    `.allocation_share()` unchanged. Restrict posterior rows by the actual
+#'    positive-root event. Otherwise return no share cases.
+#' 3. For totals use `.scale_target()` for this root and square for variance.
+#'
+#' @section What must not change:
+#' Root inclusion and root positivity can differ. Never pool unrelated scales.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-hypothesis-allocations.R`
+#'
+#' @param a Prepared analysis.
+#' @param label Component scale selector.
+#' @param standardized Whether to retain fitted units.
+#' @param component Requested model component.
+#' @return A local scalar target or NULL for a different selector.
+#' @noRd
 .component_scale_local_target <- function(a, label, standardized, component = "auto") {
   loc <- .component_scale_local_map(a)
   if (!length(loc)) return(NULL)
@@ -325,16 +364,79 @@
 }
 
 # The products of the scale multipliers above the blocks of an allocation tree
+# Model and estimand in .allocation_cases().
 .path_multipliers <- function(tree, keys = names(tree$path)) {
   vapply(tree$path[keys], function(path) prod(vapply(path, function(step) step$multiplier, 0)), 0)
 }
 
 # Whether the total of the random effects is the SD that an allocation divides
+# Model and estimand in .allocation_cases().
 .total_is_root <- function(a) {
   tree <- .allocation_axis(a)
   is.null(tree) || all(.path_multipliers(tree) == 1)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' SDs and shares after allocation gates
+#'
+#' Builds the prior branches and posterior row sets used in scalar hypotheses and prior displays.
+#'
+#' @section Model and estimand of a retained variance allocation:
+#' Let \eqn{T} be the SD of the selected root. At each split \eqn{s},
+#' draw independent Dirichlet proportions \eqn{W_s}, with declared variance
+#' factor \eqn{m_s} and active children \eqn{A_s} determined by the gates.
+#' A child gets \eqn{Q_{sj}=W_{sj}\mathbf{1}_{j\in A_s}} under removal.
+#' Under redistribution divide this by \eqn{\sum_{k\in A_s}W_{sk}} when nonempty.
+#' For a path to block \eqn{b} its scale variance is
+#' \deqn{V_b=T^2\prod_{(s,j)\in b}m_s Q_{sj}.}
+#' A realized total is the sum of retained variances in its tree, and its SD
+#' is the square root. A global share divides a subtree sum by the retained
+#' total. A local share divides by the retained sum at its named split.
+#' Shares require a positive denominator.
+#'
+#' @section Derivation:
+#' 1. `.allocation_axis()` binds `steps`, `terminal` and `sd` to the declared
+#'    split and root. Products of variance factors give `dimensions`. A common
+#'    factor cancels in a share. Different factors or gates below the split
+#'    can invalidate a simple beta sum and are rejected here.
+#' 2. Enumerate the relevant distinct gates once. For indicators \eqn{g_i},
+#'    inclusion probabilities \eqn{\pi_i}, and root mixture weight \eqn{w_k},
+#'    \deqn{p_{gk}=w_k\prod_i\pi_i^{g_i}(1-\pi_i)^{1-g_i}.}
+#'    `sub_prob` is this prior mass. `sub_rows` matches both the gate pattern
+#'    and sampled mixture choice. Select the alternative or null SD law accordingly.
+#' 3. For an SD keep ancestor fractions. For a local share check the ancestors
+#'    are active but cancel their common scale. Normalize over active siblings
+#'    for redistribution and at the share denominator. `.allocation_share()`
+#'    gives each beta ratio. At a terminal split with removal include the
+#'    sum of active weights. A closed path gives zero unless the denominator
+#'    itself vanishes, in which case omit the share.
+#' 4. For SDs use `slope` \eqn{\sqrt{\prod_s m_s}} and let `.append_share()`
+#'    attach each square-root factor once. For shares start from one. Set
+#'    `power` to two for variance or a product of proportions. A single share
+#'    can instead use its beta law directly, preserving its boundary density.
+#' 5. Conditional SDs require root and path inclusion and retain any spike
+#'    inside the included prior. Conditional shares require positive root
+#'    variance, an active target and a competing active fraction. Unconditional
+#'    shares retain defined zeros and ones. `.scalar_prior()` normalizes the
+#'    retained masses. Posterior tests restrict the same rows.
+#'
+#' @section What must not change:
+#' An unrelated sibling gate cannot remove a local share. A separate allocation
+#' has its own realized total. Do not equate the SD before switching with the retained SD.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-hypothesis-allocations.R`
+#'
+#' @param a Prepared analysis.
+#' @param tree Declared axes and selectors.
+#' @param selector Requested SD, variance or share.
+#' @return Scalar target with weighted cases, reporting power and conditioning text.
+#' @noRd
 .allocation_cases <- function(a, tree, selector) {
   definition <- tree$selectors[[selector]]
   if (is.null(definition)) .invalid("Unknown variance allocation target.")
@@ -460,6 +562,7 @@
        power = if (squared) 2L else 1L, cases = cases, offset = 0, condition_text = cond_text)
 }
 
+# Model and estimand in .beta_product_interval_mass().
 .gl_unit_rule <- function(n) {
   j <- seq_len(n - 1L)
   J <- matrix(0, n, n)
@@ -468,6 +571,7 @@
   list(x = (rule$values + 1) / 2, w = rule$vectors[1L, ]^2)
 }
 
+# Model and estimand in .beta_product_probability().
 .extract_beta_shapes <- function(splits) {
   ok <- vapply(splits, function(sp) {
     law <- sp$law
@@ -485,6 +589,7 @@
   list(alpha = alpha, beta = beta)
 }
 
+# Model and estimand in .beta_product_probability().
 .reduce_beta_shapes <- function(alpha, beta) {
   changed <- TRUE
   while (changed && length(alpha) > 1L) {
@@ -508,12 +613,14 @@
   list(alpha = alpha, beta = beta)
 }
 
+# Model and estimand in .beta_product_probability().
 .is_iid_beta_one <- function(alpha, beta) {
   length(alpha) >= 2L &&
     all(abs(beta - 1) <= 1e-13) &&
     all(abs(alpha - alpha[1L]) <= 1e-12 * max(1, alpha[1L]))
 }
 
+# Model and estimand in .beta_product_interval_mass().
 .beta_product_approx_u_knots <- function(alpha, beta) {
   if (min(alpha) < 1 || sum(beta) < 1) return(numeric(0))
   mu_s <- sum(digamma(alpha + beta) - digamma(alpha))
@@ -527,6 +634,7 @@
   sort(unique(u_q[is.finite(u_q) & u_q > 0 & u_q < 1]))
 }
 
+# Model and estimand in .beta_product_interval_mass().
 .beta_product_interval_breaks <- function(alpha, beta, lo, hi) {
   u_k <- .beta_product_approx_u_knots(alpha, beta)
   # Geometric ladders away from u = 0 (when lo > 0) and u = 1 (when hi < 1)
@@ -554,6 +662,51 @@
   br
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Probability in an interval of a product of fractions
+#'
+#' Integrates the product law for `.beta_product_probability()`. The node helper represents the same law over its full support.
+#'
+#' @section Model and estimand of the mass of a product interval:
+#' Let \eqn{U=\prod_i U_i} for independent \eqn{U_i\sim\operatorname{Beta}(a_i,b_i)}.
+#' The required mass is \eqn{\int_l^h f_U(u)\,du}. Equivalently, for
+#' \eqn{S=-\log U}, integrate \eqn{f_S} from \eqn{-\log h} to \eqn{-\log l}.
+#'
+#' @section Derivation:
+#' 1. After `.reduce_beta_shapes()` use a beta CDF difference for one factor or
+#'    a gamma CDF difference for identical \eqn{b_i=1,a_i=a} as derived in
+#'    `.beta_product_probability()`. Otherwise pass the shapes and nodes to
+#'    `BayesTools::bt_beta_product_log_pdf()`, with `log_scale` true for \eqn{S}.
+#' 2. Differentiating \eqn{\log B(a_i+t,b_i)} at zero gives
+#'    \deqn{\mu_S=\sum_i[\psi(a_i+b_i)-\psi(a_i)],\qquad v_S=\sum_i[\psi_1(a_i)-\psi_1(a_i+b_i)].}
+#'    Gamma quantiles with shape \eqn{\mu_S^2/v_S} and rate
+#'    \eqn{\mu_S/v_S} only place panel boundaries alongside geometric cuts.
+#' 3. The orthonormal Legendre recurrence has off-diagonals
+#'    \eqn{j/\sqrt{4j^2-1}} in `J` plus its transpose. Shift eigenvalues to
+#'    \eqn{[0,1]} by \eqn{x=(1+\lambda)/2}. Halving the interval cancels
+#'    the original weight factor two, leaving squared first eigenvector entries.
+#' 4. On a panel of width \eqn{w}, measure distance from an endpoint by
+#'    \eqn{w x^p}. Multiply each density by \eqn{wp\,x^{p-1}}. Use the log coordinate near one.
+#'    The adaptive fallback integrates panels separately. `.beta_product_nodes()`
+#'    uses both half intervals and normalizes after checking total mass, or
+#'    transforms gamma quantiles directly for identical power laws.
+#'
+#' @section What must not change:
+#' The gamma fit for knots must not replace the product density.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-maths-m5.R`
+#'
+#' @param alpha,beta Shape vectors.
+#' @param lo,hi Lower and upper product bounds.
+#' @param n Quadrature order per panel.
+#' @return Prior probability of the interval.
+#' @noRd
 .beta_product_interval_mass <- function(alpha, beta, lo, hi, n = 48L) {
   if (hi <= lo) return(0)
   red <- .reduce_beta_shapes(alpha, beta)
@@ -610,6 +763,7 @@
   acc
 }
 
+# Model and estimand in .beta_product_interval_mass().
 .beta_product_interval_mass_adaptive <- function(alpha, beta, lo, hi) {
   if (hi <= lo) return(0)
   a_min <- min(alpha)
@@ -663,6 +817,7 @@
   }, error = function(e) NA_real_)
 }
 
+# Model and estimand in .beta_product_interval_mass().
 .beta_product_nodes <- function(alpha, beta, n_half = 48L) {
   if (.is_iid_beta_one(alpha, beta)) {
     d <- length(alpha)
@@ -701,6 +856,70 @@
 
 # Exact 1D C++20 log-Beta convolution for arbitrary Beta/Uniform allocation depth
 # (including single-split and reduced multi-split allocations).
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Prior probabilities of a nested SD
+#'
+#' Supplies strict tails and the continuous ordinate for `.scalar_probability()`.
+#'
+#' @section Model and estimand of the SD along an allocation path:
+#' Within one gate and mixture state, let \eqn{T=b+aR\ge0} be the root SD
+#' including fixed multipliers. Independent fractions \eqn{U_i} have beta
+#' shapes \eqn{\alpha_i,\beta_i}. The SD is \eqn{Y=T\sqrt U} with
+#' \eqn{U=\prod_i U_i}. The test needs \eqn{P(Y<x),P(Y>x)} and, when
+#' requested, \eqn{f_Y(x)}. A zero root atom belongs to a separate case.
+#'
+#' @section Derivation:
+#' 1. Reverse a beta fraction by swapping its shapes. Uniform fractions have
+#'    both shapes one. For \eqn{X\sim\operatorname{Beta}(a,b)},
+#'    \eqn{E[X^z]=B(a+z,b)/B(a,b)}. Multiplying by the moment for
+#'    \eqn{\operatorname{Beta}(a+b,c)} cancels the shared gamma factors,
+#'    giving \eqn{B(a+z,b+c)/B(a,b+c)}. Moments determine the law on
+#'    \eqn{[0,1]}, so `.reduce_beta_shapes()` combines these two factors.
+#' 2. If all reduced fractions are \eqn{\operatorname{Beta}(a,1)},
+#'    \eqn{P(-\log U_i>s)=e^{-as}}. Thus \eqn{S=-\log U} is gamma
+#'    with shape equal to the count and rate \eqn{a}. Its upper tail gives
+#'    the lower product tail.
+#' 3. For fixed \eqn{T=k>0} compare \eqn{U} with `u0` \eqn{=(x/k)^2}.
+#'    Use beta or gamma tails when available and `.beta_product_interval_mass()`
+#'    otherwise. The density is \eqn{2x f_U((x/k)^2)/k^2}, using
+#'    `BayesTools::bt_beta_product_log_pdf()` at `u0` with the reduced shapes.
+#'    At \eqn{x=k} put \eqn{B_*=\sum_i\beta_i}. By the endpoint expansion
+#'    in `.beta_product_scale_upper_density()` the limit is infinite for
+#'    \eqn{B_*<1}, zero for \eqn{B_*>1}, and otherwise
+#'    \deqn{\frac{2}{k}\prod_i\frac{\Gamma(\alpha_i+\beta_i)}{\Gamma(\alpha_i)}.}
+#' 4. For continuous \eqn{T} and a beta or gamma reduction, condition on
+#'    \eqn{T}. Add `base_below` from `BayesTools::bt_law_probability()`
+#'    with the root law, `at`, `slope` and `shift`. For \eqn{t>x} use
+#'    \eqn{s=2\log(t/x)}, hence \eqn{dt=t\,ds/2}.
+#'    \deqn{P(Y<x)=F_T(x)+\int_{s\ge0} F_U(e^{-s}) f_T(x e^{s/2})\frac{x e^{s/2}}{2}\,ds.}
+#'    For `above` use only the integral with the complementary tail.
+#' 5. For other products condition on \eqn{U} and average
+#'    \eqn{F_T(x/\sqrt u)} and its upper tail against \eqn{f_U}.
+#'    Below `u1` \eqn{=(x/t_{\max})^2} the whole mass goes below. Above
+#'    `u2` \eqn{=(x/t_{\min})^2} it goes above, clipping both cuts to support.
+#'    Use `.beta_product_scale_density()` for the density and the split
+#'    limits at zero. Compare quadrature orders and check total mass before
+#'    normalizing. Unrequested fields may be placeholders.
+#'
+#' @section What must not change:
+#' Use each independent fraction once, preserve truncation and compute each tail directly.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `maths/checks/m5.wl`
+#' * `tests/testthat/test-maths-m5.R`
+#' * `tests/testthat/test-hypothesis-allocations.R`
+#'
+#' @param state Scalar case with root and split laws.
+#' @param shapes Beta shapes in path order.
+#' @param at Threshold on the SD scale.
+#' @param need Requested probability, density or both.
+#' @return Requested density and tails with zero atom mass for a continuous branch.
+#' @noRd
 .beta_product_probability <- function(state, shapes, at, need = "all") {
   parts <- Filter(Negate(is.null), c(list(state$split, state$secondary), state$additional))
   if (at < 0) return(list(density = 0, below = 0, above = 1, atom = 0))
@@ -1244,6 +1463,45 @@
 }
 
 # Exact 1D C++20 log-Beta convolution for arbitrary nested allocation depth.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Region tests with general allocation fractions
+#'
+#' Integrates non-beta or truncated paths for `.scalar_probability()`.
+#'
+#' @section Model and estimand of a region under nested allocation:
+#' For independent continuous split laws and independent root \eqn{T},
+#' the event is \eqn{T\sqrt{\prod_i U_i}<x} or its strict reverse.
+#'
+#' @section Derivation:
+#' 1. Delegate full beta products to `.beta_product_probability()`. Otherwise
+#'    construct independent quadrature nodes using `BayesTools::bt_quantile()`
+#'    on each split at \eqn{p=u^2(3-2u)}, with weight factor \eqn{6u(1-u)}.
+#'    A reversed split uses \eqn{1-Q(1-p)}. Multiply node values and masses
+#'    separately to form `product` and `weight`.
+#' 2. For a fixed root integrate all but the last fraction. If their product
+#'    is \eqn{v}, use `BayesTools::bt_cdf()` for the final law at
+#'    \eqn{x^2/(T^2v)}, complementing both argument and CDF for a reversed split.
+#' 3. Otherwise integrate all splits. At \eqn{x/\sqrt v} use
+#'    `BayesTools::bt_law_probability()` with the root law and affine map.
+#'    For two fractions the density also takes the factor \eqn{1/\sqrt v}.
+#'    Compare successive orders for each returned quantity.
+#'
+#' @section What must not change:
+#' Limit this fallback to four numerical dimensions. An unavailable density is not zero evidence.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-hypothesis-allocations.R`
+#'
+#' @param state Scalar case with nested fractions.
+#' @param at SD threshold.
+#' @param need Requested fields for the beta product method.
+#' @return Strict tails, atom mass and density where available.
+#' @noRd
 .deep_probability <- function(state, at, need = "all") {
   parts <- c(list(state$split, state$secondary), state$additional)
   count <- length(parts)
@@ -1342,6 +1600,42 @@
   names(.cpc_labels(plan))
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Correlation in a named covariance block
+#'
+#' Binds a local pair to its fitted coordinates for `.block_target()`.
+#'
+#' @section Model and estimand of a block correlation:
+#' For Gaussian coefficients of block \eqn{b} with covariance \eqn{\Sigma_b},
+#' the target is \eqn{\Sigma_{b,ij}/\sqrt{\Sigma_{b,ii}\Sigma_{b,jj}}}
+#' on draws with the block active and both variances positive.
+#'
+#' @section Derivation:
+#' 1. Intersect every gate on the block path in `enabled`. Require positive
+#'    root scale or, for independent axes, the corresponding positive SD event.
+#'    A common positive variance factor cancels from the ratio.
+#' 2. For exchangeable units use `.unit_target()`. Otherwise use the original
+#'    basis rotation, direct scalar law or `.cpc_target()` for a partial
+#'    correlation representation. Map local identifiers through `ids` and
+#'    attach the qualifying `rows`.
+#'
+#' @section What must not change:
+#' Keep the selected block's prior and draw columns together even when labels repeat.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-hypothesis-allocations.R`
+#' * `tests/testthat/test-exchangeable.R`
+#'
+#' @param a Prepared analysis.
+#' @param block Qualified correlation selector.
+#' @param standardized Whether to retain fitted units.
+#' @return Scalar target for the selected correlation.
+#' @noRd
 .block_correlation <- function(a, block, standardized) {
   plan <- a$mv$components[[block$index]]
   if (!block$field %in% .correlation_aliases(plan)) .invalid("No such correlation in the named random block.")
