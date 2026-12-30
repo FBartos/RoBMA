@@ -6,6 +6,7 @@
        class = c("RoBMA_publication_rng_error", "RoBMA_numerical_unavailable")))
 }
 
+# See `.selected_joint_rng()` for the model and derivation.
 .publication_intervals <- function(mu, sd, se, b, weight) {
   cuts <- (b$z * se - b$sign * mu) / sd
   n <- length(weight)
@@ -18,11 +19,13 @@
   list(lo = lo, hi = hi, mass = mass, total = .log_total(mass))
 }
 
+# See `.selected_joint_rng()` for the model and derivation.
 .publication_index <- function(log_mass) {
   if (length(log_mass) == 1L) return(1L)
   sample.int(length(log_mass), 1L, prob = exp(log_mass - max(log_mass)))
 }
 
+# See `.selected_joint_rng()` for the model and derivation.
 .publication_innovation <- function(intervals, sign) {
   j <- .publication_index(intervals$mass)
   lo <- intervals$lo[j]
@@ -40,6 +43,52 @@
 # One eligible anchor is sampled from its selected marginal and the full
 # vector is drawn conditionally on that coordinate. The Gaussian update
 # also works for singular covariance and retains every exempt neighbour.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Joint publication sampling from a selected anchor
+#'
+#' Used for best-result events and singular product blocks in `.selected_joint_rng()`.
+#'
+#' @section Model and estimand of the anchor proposal:
+#' For \eqn{Y\sim P=N(\mu,M)} let \eqn{w_i(Y_i)} be eligible row
+#' weights scaled to a maximum of one. Write \eqn{A_i=E_P w_i(Y_i)}.
+#' The required law is \eqn{W(y)dP(y)/E_P W(Y)}, where \eqn{W} is either
+#' the product of eligible weights or the weight of the eligible row
+#' with the smallest p-value in this publication.
+#'
+#' @section Derivation:
+#' 1. Given anchor \eqn{j}, draw its marginal tilted by \eqn{w_j/A_j}.
+#'    For a base Gaussian deviation `noise` and selected deviation `target`,
+#'    replace the deviation vector by
+#'    \deqn{\epsilon+M_{\cdot j}(\mathrm{target}-\epsilon_j)/M_{jj}.}
+#'    This preserves the Gaussian residual independent of coordinate \eqn{j}.
+#'    For a fixed anchor leave the vector alone. The proposal relative to
+#'    \eqn{P} is now \eqn{w_j/A_j}, including on singular support.
+#' 2. For a product choose the smallest `log_mass` and accept with
+#'    \eqn{\prod_{i\ne j} w_i}. This leaves \eqn{W/A_j} relative to \eqn{P}.
+#' 3. For best selection mix anchors with probabilities \eqn{A_j/\sum_i A_i}.
+#'    The mixture has relative density \eqn{\sum_i w_i/\sum_i A_i}.
+#'    Accept with probability \eqn{W/\sum_i w_i}, at most one since the
+#'    winner contributes to the sum. Both routes leave a constant times
+#'    \eqn{W}, hence the required distribution after acceptance.
+#'
+#' @section What must not change:
+#' Rank by p-value even when a better rank carries less weight. Exempt coordinates share the conditional update.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-selected-joint-rng.R` and `tests/testthat/test-maths-m3.R`.
+#'
+#' @param mu,M Gaussian mean and covariance.
+#' @param se,b Original SEs and publication bins.
+#' @param weight,eligible Scaled weights and eligibility flags.
+#' @param ranks Bin ranks or NULL for product selection.
+#' @param budget Maximum attempts.
+#' @return One accepted vector.
+#' @noRd
 .publication_anchor <- function(mu, M, se, b, weight, eligible, ranks, budget) {
   sd <- sqrt(diag(M))
   root <- .prediction_root(M)
@@ -91,6 +140,7 @@
 # Identify D + u u' only when every off-diagonal entry agrees. A dense
 # residual is never discarded. Solving on the correlation scale avoids
 # using the units of any one outcome as a tolerance.
+# See `.publication_tilt_nested()` for the model and derivation.
 .publication_factor <- function(M) {
   k <- nrow(M)
   if (k < 3L || any(diag(M) <= 0)) return(NULL)
@@ -118,6 +168,7 @@
 # Identify an exact two-level nested covariance on unit = se or unit = 1:
 # M_ij = u_i u_j (common + extra_g * I(g_i == g_j) + v_i * I(i == j))
 # with common >= 0, extra_g >= 0, v_i > 0, and 1 < G < k groups.
+# See `.publication_tilt_nested()` for the model and derivation.
 .publication_nested <- function(M, se) {
   k <- nrow(M)
   if (k < 3L || any(diag(M) <= 0)) return(NULL)
@@ -170,6 +221,7 @@
 
 # Exact upper bound on sum_i log P_i(Y_i) when mean_i lies in [small_i, large_i].
 # small and large are E x C matrices (E eligible items, C cells).
+# See `.publication_tilt_nested()` for the model and derivation.
 .box_envelope <- function(small, large, residual, se, cuts, weight) {
   baseline <- min(weight)
   E <- nrow(small)
@@ -199,6 +251,71 @@
 # Proposes Z_0 from a piecewise-constant envelope over M_cell >= h_direct * prod_g tilde_P_g,
 # then Z_g | Z_0 independently from each group's exact piecewise-constant proposal
 # (normalizer tilde_P_g), and accepts with the exact ratio so all quadrature error is zero.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Tilting common and group factors for product selection
+#'
+#' Used by `.publication_product()` when the covariance has an exact factor representation.
+#'
+#' @section Model and estimand of factor sampling under publication:
+#' With independent standard normals and group \eqn{g=g(i)}, let
+#' \deqn{Y_i=\mu_i+u_i(aZ_0+b_g Z_g+d_i\epsilon_i).}
+#' The nested plan uses `unit` \eqn{u}, `parent` \eqn{a}, `extra` \eqn{b}
+#' and `sd` \eqn{d}. The single-factor form uses arbitrary loadings and
+#' independent residuals. The target is this joint law multiplied by the
+#' product of eligible row weights and normalized. Thus, writing
+#' \eqn{A_i(z)=E[w_i(Y_i)|Z=z]}, the factor density is proportional to
+#' \eqn{\phi(z_0)\prod_g\phi(z_g)\prod_i A_i(z)}. Exempt rows have \eqn{A_i=1}.
+#'
+#' @section Derivation:
+#' 1. `.publication_factor()` solves \eqn{R_{ij}=l_i l_j} on the correlation
+#'    scale using \eqn{l_i^2=R_{ij}R_{ih}/R_{jh}}. Restore row SDs for
+#'    loadings and residuals. `.publication_nested()` divides by \eqn{u_i u_j}
+#'    for SE or unit scaling. The minimum off-diagonal gives \eqn{a^2},
+#'    the within-group excess gives \eqn{b_g^2}, and the diagonal remainder
+#'    gives \eqn{d_i^2}. Check all off-diagonals and positive residuals.
+#' 2. For a factor cell, write the step expectation as
+#'    \eqn{w_{\min}+\sum_j(w_j-w_{\min})P_j}. Each Gaussian bin probability
+#'    is largest at the attainable mean nearest its midpoint, by differentiating
+#'    the CDF difference. Use one as a bound at an unbounded optimum.
+#'    `.box_envelope()` and `.factor_envelope()` multiply these row bounds
+#'    after capping each at one. Monotone steps also admit endpoint bounds.
+#' 3. For one factor `.publication_tilt()` proposes a cell in proportion to
+#'    its Gaussian mass times its bound, then draws a truncated normal.
+#'    Accepting with the product of varying \eqn{A_i} divided by the bound
+#'    leaves the required factor density. Constant terms cancel.
+#' 4. For nested groups let \eqn{h_g=\prod_{i\in g} A_i}, with cell bound
+#'    \eqn{U_g(z_0,z_g)}. Let \eqn{T_g(z_0)=\int\phi(t)U_g(z_0,t)\,dt}
+#'    (`log_tp` on the log scale). Groups with no extra loading or just
+#'    one eligible row contribute directly to \eqn{h_D(z_0)} after integrating
+#'    their group factor. Choose a parent bound \eqn{B\ge h_D\prod_g T_g}.
+#'    The proposal relative to independent normals is proportional to
+#'    \eqn{B\prod_g U_g/T_g}. Accept with probability
+#'    \deqn{\frac{h_D\prod_g T_g}{B}\prod_g\frac{h_g}{U_g}.}
+#'    The two ratios have logs `log_z0_ratio` and `log_g_ratio`. Multiplying them
+#'    by the proposal leaves exactly the desired tilt.
+#' 5. Given accepted factors draw selected residuals independently. If
+#'    one eligible row was drawn with its group variance integrated, set
+#'    \eqn{r=(y_i-\mu_i)/u_i-a z_0}. Regress \eqn{Z_g} on
+#'    \eqn{b_g Z_g+d_i\epsilon_i} to share a draw with its exempt siblings:
+#'    \deqn{Z_g|r\sim N(b_g r/(b_g^2+d_i^2),d_i^2/(b_g^2+d_i^2)).}
+#'
+#' @section What must not change:
+#' Include both unbounded cells. Refinement after rejection must preserve an upper bound. Keep shared variation for exempt siblings.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-phase-ab-regressions.R` and `tests/testthat/test-selected-joint-rng.R`.
+#'
+#' @param mu,plan Gaussian means and factor representation.
+#' @param se,b Original SEs and publication bins.
+#' @param weight,eligible Scaled bin weights and eligibility.
+#' @param budget Maximum attempts.
+#' @return One selected Gaussian vector.
+#' @noRd
 .publication_tilt_nested <- function(mu, plan, se, b, weight, eligible, budget) {
   G <- length(plan$groups)
   if (plan$common == 0 || !any(eligible)) {
@@ -536,6 +653,7 @@
 # bin probability is largest at the attainable mean nearest its midpoint.
 # Summing these individual upper bounds provides an envelope for any
 # nonnegative step weights, including non-monotone and two-sided rules.
+# See `.publication_tilt_nested()` for the model and derivation.
 .factor_envelope <- function(left, right, center, loading, residual, se, cuts, weight) {
   start <- center + outer(loading, left)
   end <- center + outer(loading, right)
@@ -563,6 +681,7 @@
   colSums(pmin(top, 0))
 }
 
+# See `.publication_tilt_nested()` for the model and derivation.
 .publication_tilt <- function(mu, plan, se, b, weight, eligible, budget) {
   loading <- plan$loading
   sd <- plan$residual
@@ -616,6 +735,7 @@
 # For a nonsingular product block, sample successive selected conditional
 # innovations. The omitted conditional normalizers depend on the earlier
 # draws and must enter the rejection correction. Constant normalizers cancel.
+# See `.selected_joint_rng()` for the model and derivation.
 .publication_product <- function(mu, M, se, b, weight, eligible, budget) {
   # A deterministic coordinate contributes a constant to the product.
   # Keep the support check, then cancel its positive weight before
@@ -670,6 +790,62 @@
   .publication_error("Conditional publication sampling exhausted its proposal budget. Increase max_points_per_scramble or check the publication event.")
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Replicating a Gaussian publication event
+#'
+#' Generates joint outcomes for `.selection_predict()` and `.selection_replication()`.
+#'
+#' @section Model and estimand of joint response draws:
+#' For each supplied context let \eqn{P=N(\mu,M)} be the candidate
+#' distribution with location shifts from retained sources and covariance
+#' from integrated sources. A fresh publication event has law
+#' \deqn{P_{\rm pub}(dy)=W(y)P(dy)/E_P W(Y).}
+#' Product selection multiplies eligible bin weights. Best selection uses
+#' one weight per publication at its smallest eligible p-value. Empty events
+#' and unselected branches have \eqn{W=1}. The draw includes exempt rows.
+#'
+#' @section Derivation:
+#' 1. Split only across independent blocks. Scaling all weights by their
+#'    maximum changes numerator and denominator by the same factor. For
+#'    a constant positive tilt use `.gaussian_sample()` for a deviation
+#'    with covariance \eqn{M}. A fixed block returns its mean.
+#' 2. For a Gaussian row with conditional center \eqn{c}, SD \eqn{d} and
+#'    direction \eqn{s}, `.publication_intervals()` maps descending z cuts
+#'    to \eqn{a_j=(\mathrm{se}_i z_j-sc)/d}. The signed standardized
+#'    density is standard normal since the Jacobian is \eqn{d}.
+#'    Draw a bin proportional to
+#'    \deqn{w_j[\Phi(a_j)-\Phi(a_{j+1})].}
+#'    `.publication_innovation()` interpolates uniformly between its CDF
+#'    endpoints, inverts, and restores direction. Reflect right tails first.
+#' 3. Best events use `.publication_anchor()`. Product blocks first try
+#'    `rm_selected_joint_rng_block()`. `.publication_product()` cancels
+#'    positive deterministic factors and uses the factor methods described
+#'    in `.publication_tilt_nested()` where available.
+#' 4. Otherwise order eligible rows first. With \eqn{M=LL^\top}, the next
+#'    center is \eqn{\mu_i+\sum_{j<i}L_{ij}\epsilon_j} and SD is
+#'    \eqn{L_{ii}}. The selected conditional proposal multiplies the base
+#'    by \eqn{\prod_i w_i/A_i}, where \eqn{A_i} sums the bin masses in
+#'    step 2. Accept each dependent step with probability \eqn{A_i}.
+#'    This cancels all varying denominators. Complete exempt innovations
+#'    with ordinary normals, apply \eqn{L}, and undo the permutation.
+#'    Singular blocks can instead use the anchor proposal.
+#'
+#' @section What must not change:
+#' Use the original SE for selection. Preserve joint dependence and the fresh event. Exhausting the rejection budget is a failure.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-selected-joint-rng.R` and `tests/testthat/test-maths-m3.R`.
+#'
+#' @param a Prepared prediction target.
+#' @param location,covariance Candidate means and covariances by draw.
+#' @param draws Parameter draws including branch and weights.
+#' @return A matrix of outcomes in input row order, one vector per draw.
+#' @noRd
 .selected_joint_rng <- function(a, location, covariance, draws) {
   plan <- a$selection
   b <- a$bias
