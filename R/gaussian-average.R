@@ -70,7 +70,7 @@
     Z <- blocks[[1L]]$design
     q <- ncol(Z)
     group <- blocks[[1L]]$group
-    if (!q %in% 2:3 || is.null(V) || any(V[outer(group, group, "!=")] != 0)) return(NULL)
+    if (!q %in% 2:3 || is.null(.average_blocks(V, group))) return(NULL)
     if (split_scale) {
       type <- "nested"
       second <- blocks[[2L]]$group
@@ -142,9 +142,10 @@
           !all(selection$kernels[[1L]] == diag(n))) return(NULL)
       V <- selection$known
       group <- blocks[[1L]]$group
-      if (any(V[outer(group, group, "!=")] != 0)) return(NULL)
+      rows <- .average_blocks(V, group)
+      if (is.null(rows)) return(NULL)
       # A common unknown diagonal variance commutes with the rotation.
-      for (h in split(seq_len(n), group)) {
+      for (h in rows) {
         e <- tryCatch(eigen(V[h, h, drop = FALSE], symmetric = TRUE), error = function(e) NULL)
         if (is.null(e)) return(NULL)
         variance[h] <- e$values
@@ -168,4 +169,18 @@
   list(type = type, nodes = unname(nodes), gates = as.integer(g$group), group = as.integer(group),
        second = as.integer(second), design = unname(M), variance = as.numeric(variance),
        diagonal = as.numeric(diagonal), sticks = as.character(sticks), component = component)
+}
+
+# The graph and the collapsed update factor the same covariance separately.
+# Near singularity their rounding errors can exceed the likelihood check.
+# Decide before sampling, on the correlation scale to allow unequal SEs.
+.average_blocks <- function(V, group) {
+  if (is.null(V) || any(V[outer(group, group, "!=")] != 0)) return(NULL)
+  rows <- split(seq_along(group), group)
+  for (h in rows) {
+    if (length(h) < 2L) next
+    rc <- rcond(stats::cov2cor(V[h, h, drop = FALSE]))
+    if (!is.finite(rc) || rc < 1e-7) return(NULL)
+  }
+  rows
 }

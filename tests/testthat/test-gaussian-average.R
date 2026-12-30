@@ -55,6 +55,16 @@ test_that("the Gaussian update checks the grouping and covariance structure", {
   known <- diag(d$se^2)
   known[1, 2] <- known[2, 1] <- .006
   expect_identical(run(~ 1 | study / row, V = known)$type, "cluster")
+
+  # One nearly singular but positive-definite block is enough to keep
+  # both whitening and rotation on the original sampler.
+  known[1, 2] <- known[2, 1] <- prod(d$se[1:2]) * (1 - 1e-10)
+  expect_true(all(diag(chol(known)) > 0))
+  expect_null(run(cs, prior_heterogeneity = fixed(.5), V = known))
+  expect_null(run(~ 1 | study / row, V = known))
+  known[1, 2] <- known[2, 1] <- prod(d$se[1:2]) * (1 - 1e-6)
+  expect_identical(run(cs, prior_heterogeneity = fixed(.5), V = known)$type, "fixed")
+  expect_identical(run(~ 1 | study / row, V = known)$type, "cluster")
 })
 
 # Integrate the Gaussian branches in observation space. After integrating
