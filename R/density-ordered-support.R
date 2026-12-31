@@ -1169,7 +1169,7 @@
 #' with shapes \eqn{A>1,B>0}. At fixed replacement totals and nuisance
 #' coordinates, compute the log ratio of likelihood averages under
 #' \eqn{\mathrm{Beta}(A-1,B)} and \eqn{\mathrm{Beta}(A,B)}.
-#' Broader inferential use: Not stated.
+#' The broader inferential purpose remains `Not stated`.
 #'
 #' @section Derivation:
 #' 1. Hold relative shares fixed. At each replacement total \eqn{T'_j},
