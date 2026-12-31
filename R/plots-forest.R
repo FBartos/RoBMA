@@ -224,7 +224,7 @@
 #' true effect \eqn{T_d\sim N(m_d,t_d^2)}.
 #'
 #' @section Derivation:
-#' 1. With tail probability \eqn{p=(1-\mathrm{level}/100)/2} the pivot
+#' 1. For lower probability \eqn{p} from `.chart_probs()`, the pivot
 #'    \eqn{(Y_i-\theta_i)/s_i} gives `studies` limits \eqn{y_i\pm\Phi^{-1}(1-p)s_i}.
 #' 2. Use `pooled_effect.brma()` or terms at `newdata`. Compute the mean
 #'    and empirical quantiles of `mu`. Pair it with `tau` from the pooled
