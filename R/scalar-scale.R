@@ -38,7 +38,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' * `tests/testthat/test-maths-m5.R`
+#' * `tests/testthat/test-astra-final-fixes.R` (original origin)
 #'
 #' @param a Prepared analysis.
 #' @param label Reported intercept label.
