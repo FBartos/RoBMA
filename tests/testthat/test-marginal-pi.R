@@ -469,6 +469,18 @@ test_that("the mean and the heterogeneity of a row use the same predictor values
   object <- suppressWarnings(brma(yi = y, sei = se, mods = ~ flag, scale = ~ z + flag + I(z * flag), data = flagged, measure = "SMD", formula_parsing = "R",
                                   chains = 1L, sample = 60L, burnin = 50L, adapt = 50L, seed = 1L, silent = TRUE, convergence_checks = NULL))
   a <- .analysis(object)
+  for (formulas in list(list(~ flag, ~ I(z * flag), NULL), list(~ factor(flag), ~ factor(flag), NULL), list(~ z * flag, ~ I(z * flag), NULL),
+                        list(~ flag, ~ I(1 - flag), NULL), list(~ flag, ~ I(1 - flag), "R"), list(~ z + flag, ~ z + flag + I(z * flag), "R"))) {
+    both <- do.call(brma, c(list(yi = quote(y), sei = quote(se), mods = formulas[[1L]], scale = formulas[[2L]], data = flagged, measure = "SMD", chains = 1L,
+                                 sample = 60L, burnin = 50L, adapt = 50L, seed = 1L, silent = TRUE, convergence_checks = NULL),
+                            if (!is.null(formulas[[3L]])) list(formula_parsing = formulas[[3L]]))) |> suppressWarnings()
+    expect_true(all(is.finite(as.data.frame(summary(marginal_means(both, bf = FALSE)))$PI_0.975)))
+    term <- if (identical(formulas[[1L]], ~ factor(flag))) "factor(flag)" else "flag"
+    own <- rows(both, term)
+    expect_type(own$grid$flag, "logical")
+    at <- transform(own$grid, z = mean(data$z))
+    expect_equal(unname(own$tau), unname(as.matrix(predict(both, newdata = at, type = "scale"))), tolerance = 1e-10, ignore_attr = TRUE)
+  }
   for (value in c(FALSE, TRUE)) {
     expect_equal(as.numeric(.marginal_scale(a, "flag", data.frame(flag = as.double(value)))),
                  as.numeric(as.matrix(predict(object, newdata = data.frame(flag = value, z = mean(data$z)), type = "scale"))), tolerance = 1e-10)

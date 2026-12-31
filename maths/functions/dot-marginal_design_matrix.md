@@ -33,7 +33,10 @@ predictor with a numeric coding, meets a function or a design of its two levels,
 ## What must not change
 
 The location and the heterogeneity of a row use the same values of the data columns,
-whatever functions of them each formula has.
+whatever functions of them each formula has. Outside of its own term, a logical
+predictor that is a factor in one formula and only part of a function such as
+`I(z * flag)` in the other one is an exception: the first gives its levels equal weight,
+the second uses its training mean.
 
 ## Decisions
 

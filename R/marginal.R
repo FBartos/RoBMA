@@ -694,6 +694,10 @@ marginal_grid <- function(object, parameter) {
       logical_values[[v]] <- if (is.null(value)) default else as.double(value)
       next
     }
+    if (is.logical(values)) {
+      cols[[v]] <- as.logical(as.character(value))
+      next
+    }
     if (is.numeric(default)) {
       # A logical predictor of the location can be numeric here.
       if (v %in% d$logical_numeric && !is.null(value) && !is.numeric(value)) value <- as.numeric(as.logical(as.character(value)))
@@ -738,7 +742,10 @@ marginal_grid <- function(object, parameter) {
 #'
 #' @section What must not change:
 #' The location and the heterogeneity of a row use the same values of the data columns,
-#' whatever functions of them each formula has.
+#' whatever functions of them each formula has. Outside of its own term, a logical
+#' predictor that is a factor in one formula and only part of a function such as
+#' `I(z * flag)` in the other one is an exception: the first gives its levels equal weight,
+#' the second uses its training mean.
 #'
 #' @section Decisions:
 #' None recorded
