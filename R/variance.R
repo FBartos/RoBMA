@@ -204,9 +204,13 @@
 #'    AR and HAR use \eqn{\rho^{|j-k|}} in level order. CAR uses
 #'    \eqn{\rho^{|x_j-x_k|}} at numeric positions `index`.
 #'    HCS and HAR allow distinct SDs.
-#' 3. Pass `Z`, `kernel`, structure, correlation prior and scale,
-#'    labels, positions, allocation weights, design and factor units
-#'    to `BayesTools::bt_covariance()` for the kernel expansion.
+#' 3. For \eqn{K} heterogeneous SD units sharing a scale, assign share
+#'    \eqn{w_j} to unit \eqn{j}. With no explicit split or with
+#'    `mean_variance`, \eqn{D_{jj}=\sqrt{K w_j}} keeps the mean variance
+#'    at one. With `total_variance` use \eqn{\sqrt{w_j}} so the variances
+#'    sum to one. Count an exchangeable unit once. Splits across blocks
+#'    always allocate total variance.
+#' 4. `BayesTools::bt_covariance()` expands the resulting kernel.
 #'    For ordinary US blocks the default is LKJ(1). Within a
 #'    multi-column exchangeable unit the columns share an SD and
 #'    have zero mutual correlations. Scalar defaults are uniform
@@ -347,8 +351,12 @@
 #' Assigns each random block a design, a group covariance and a source of scale.
 #'
 #' @section Model and estimand of the multivariate variance plan:
-#' Before selection, \eqn{y=X\beta+u+e} with independent
-#' \eqn{e\sim N(0,V)} and \eqn{u\sim N(0,T)}. For independent
+#' Before selection, \eqn{y=X\beta+a+u+e} with independent
+#' \eqn{e\sim N(0,V)} and \eqn{u\sim N(0,T)}. Given the branch,
+#' `.multivariate_graph()` adds the offset
+#' \deqn{a_i=s(1-E_i)(\mathrm{PET}\,\mathrm{se}_i+\mathrm{PEESE}\,\mathrm{se}_i^2),}
+#' where \eqn{s} is the effect direction, \eqn{E_i} indicates exemption
+#' and inactive slopes are zero. The covariance is unchanged. For independent
 #' blocks with row SDs \eqn{d_{ib}} and unit kernels \eqn{H_b},
 #' \deqn{M_{ij}=V_{ij}+T_{ij}=V_{ij}+\sum_b d_{ib}d_{jb}H_{b,ij}.}
 #' The plan specifies the kernels and ownership of the scales.
@@ -719,15 +727,17 @@
 
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
-#' Pooled heterogeneity draws
+#' Mean of the row scales
 #'
-#' @section Model and estimand of the pooled row SD:
+#' @section Model and estimand of the mean row SD:
 #' For `newdata = TRUE` the target in each draw is
 #' \eqn{n^{-1}\sum_i t_i} over the fitted rows, otherwise the individual SDs.
 #'
 #' @section Derivation:
 #' Take row means of the draw by row matrix from `.study_scales()`
-#' after the exponential and any variance addition.
+#' after the exponential and any variance addition. For multivariate
+#' prediction, `.pooled_scale()` averages each block's SD and design
+#' columns before combining the block variances.
 #'
 #' @section Decisions:
 #' None recorded
