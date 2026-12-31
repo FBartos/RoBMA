@@ -96,12 +96,35 @@ test_that("the likelihood of separated arms stays below its limit and finite sco
   profile <- .Call(C_rm_pair_profile_scores, matrix(d), matrix(0, 5L), list(.pair_profile(a, 1L)))
   exact <- vapply(d, function(d) .midpoint_integral(a$midpoint, TRUE, c(5, 0, 5, 5), d), 0)
   expect_true(all(profile < 0) && all(diff(profile) >= 0))
-  expect_lt(max(abs(profile - exact)), .06)
-  expect_lt(max(abs(profile - exact)[1:2]), 1e-4)
+  expect_lt(max(abs(profile - exact)), 5e-5)
   # a draw without an adaptive result does not change the others
   scores <- .pair_marginal(a, matrix(d), matrix(0, 5L))
   alone <- vapply(d, function(d) .pair_marginal(a, matrix(d), matrix(0))[1L], 0)
   expect_identical(as.numeric(scores), alone)
+})
+
+test_that("the tails of the likelihood profile keep the posterior of any weight proper", {
+  # Integrate the log mean of the first arm or the log odds of both arms on fine grids.
+  exact <- list(
+    poisson = function(d, y) log(stats::integrate(function(t) stats::dpois(y, exp(t)) * exp(-exp(t - d)) * stats::dcauchy(t - log(50) - d/2, -2, 1),
+                                                  if (y) -40 else -Inf, 8, rel.tol = 1e-9, abs.tol = 0, subdivisions = 500L)$value),
+    binomial = function(d) {
+      f <- function(x) exp(5 * (stats::plogis(x + d/2, log.p = TRUE) + stats::plogis(d/2 - x, log.p = TRUE)) +
+        .1 * (stats::plogis(x, log.p = TRUE) + stats::plogis(-x, log.p = TRUE)) - lbeta(.1, .1))
+      at <- sort(unique(c(-d/2 + c(-300, -20, 0, 20), 0, d/2 + c(-20, 0, 20, 300))))
+      log(sum(vapply(seq_along(at)[-1L], function(i) stats::integrate(f, at[i - 1L], at[i], rel.tol = 1e-9, abs.tol = 0, subdivisions = 500L)$value, 0)))
+    })
+  score <- function(a, d) drop(.Call(C_rm_pair_profile_scores, matrix(d), matrix(0, length(d)), list(.pair_profile(a, 1L))))
+  d <- c(10, 60, 300, 1000, 6000)
+  far <- c(1e5, 1e7, 1e9)
+  for (y in c(0, 3)) {
+    a <- list(family = "poisson", midpoint = prior("cauchy", list(-2, 1)), counts = data.frame(x1 = y, x2 = 0, n1 = 50, n2 = 50))
+    expect_lt(max(abs(score(a, d) - vapply(d, exact$poisson, 0, y = y))), 2e-4)
+    # The prior density falls with the squared distance, and its tail mass with the distance.
+    expect_lt(max(abs(diff(score(a, far)) + (if (y) 2 else 1) * diff(log(far)))), .01)
+  }
+  a <- list(family = "binomial", midpoint = prior("beta", list(.1, .1)), counts = data.frame(x1 = 5, x2 = 0, n1 = 5, n2 = 5))
+  expect_lt(max(abs(score(a, d) - vapply(d, exact$binomial, 0))), 5e-5)
 })
 
 test_that("the repetitions of a weighted pair share the cluster effect", {

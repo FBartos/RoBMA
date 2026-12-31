@@ -30,13 +30,16 @@ It depends on the counts and the midpoint prior and on no sampled parameter.
    Beyond the ends of that integral the likelihood is constant and multiplies
    the prior mass.
    Start from knots around the observed log ratio that become wider with the
-   distance, up to 60 from it or until $`l`$ is $`10^6`$ below its maximum.
+   distance, up to $`10^5`$ from it or until $`l`$ is $`10^6`$ below its maximum.
 2. A cubic spline through the knots gives values and slopes. Halve every
    interval whose midpoint it misses by more than $`10^{-5}`$, relaxed in
    proportion to the distance of $`l`$ from its maximum.
-3. Beyond the last knot the native factor continues $`l`$ along its
-   slope, or as a constant if $`l`$ still rises there. It rises to a finite
-   limit if one arm has only events and the other none.
+3. Beyond the last knot the native factor continues $`l`$ with the
+   logarithm of the distance, or as a constant if $`l`$ still rises there. It
+   rises to a finite limit if one arm has only events and the other none. A prior
+   with polynomial tails gives $`l(d)\approx A-k\log|d|`$, and any other
+   decline is faster. For weights below one the factor therefore grows more slowly
+   than the likelihood of the sampled repetition falls.
 
 ## What must not change
 

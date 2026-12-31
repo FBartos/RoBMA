@@ -7,7 +7,8 @@
 #include <limits>
 
 namespace rm {
-// Piecewise cubic with the values and slopes at the knots, linear outside.
+// Piecewise cubic with the values and slopes at the knots. Outside it declines with the
+// logarithm of the distance, the slowest decline that a proper midpoint prior gives.
 // A pair with only events in one arm and none in the other rises to a finite limit,
 // so the likelihood never increases beyond the last knot.
 struct PairProfile {
@@ -17,9 +18,11 @@ struct PairProfile {
     const double *value = knot + m, *rate = value + m;
     if (d <= knot[0] || d >= knot[m - 1]) {
       const int end = d <= knot[0] ? 0 : m - 1;
-      slope = end ? std::min(rate[end], 0.) : std::max(rate[end], 0.);
-      curvature = 0.;
-      return value[end] + slope * (d - knot[end]);
+      const double scale = .5 * (knot[m - 1] - knot[0]), ratio = 1. + std::abs(d - knot[end]) / scale;
+      const double decline = end ? std::min(rate[end], 0.) : std::max(rate[end], 0.);
+      slope = decline / ratio;
+      curvature = std::abs(decline) / (scale * ratio * ratio);
+      return value[end] - std::abs(decline) * scale * std::log(ratio);
     }
     const int i = static_cast<int>(std::upper_bound(knot, knot + m, d) - knot) - 1;
     const double h = knot[i + 1] - knot[i], t = d - knot[i], secant = (value[i + 1] - value[i]) / h;
