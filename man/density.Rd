@@ -137,8 +137,11 @@ active sub-splits and need not sum to one. Block SDs depend only on
 gates along their own paths. An ungated
 sibling remains active when its neighbour closes. The prior integrates
 each independent fraction once, using the
-Gamma law of the negative log product for uniform fractions. With more
-than two independent fractions, only region tests are available.
+Gamma law of the negative log product for uniform fractions. Beyond
+two independent fractions, point tests remain available for products
+of full beta laws, including uniforms on the unit interval. The general
+fallback for other or truncated fractions supports only region tests
+at this depth.
 A global share that mixes distinct scale paths or lower-level exclusions
 requires a different calculation. Use a block SD or a local share.
 
