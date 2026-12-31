@@ -75,7 +75,7 @@ integrates over the corresponding beta sum of Dirichlet increments.
 The smooth portions of hierarchical shrinkage and allocated SD priors
 are computed by deterministic quadrature over their declared scale laws.
 This display approximation does not enter posterior inference. The
-plot omits exact singularities at zero and represents atoms separately.
+plot omits flagged singularities at zero and represents atoms separately.
 
 For a scale regression, \code{"log_tau_intercept"} returns the log-SD
 intercept. \code{"exp(intercept)"} and \code{"tau"} display its natural
@@ -87,8 +87,13 @@ Use \code{component = "random"} to disambiguate a selection.
 Explicit independent SD priors apply to each coefficient axis. With
 several random blocks, qualify the selector, for example
 \code{"study: tau(intercept)"}. For identical independent half-normal
-SD laws, the squared root-mean-square SD has a gamma law. Prior
-multipliers and variance shares require a declared allocation.
+SD laws, the squared root-mean-square SD has a gamma law. Variance shares
+and multipliers are also available without a declared allocation for
+these axes and for fixed SDs with a positive sum of squares.
+For independently switched random intercepts use \code{tau_total} and
+\code{tau2_total} for the retained SD and variance. Standalone prior
+plots and printing currently show the pre-switch laws for \code{tau}
+and \code{tau2}.
 Prepare an independent plot record with
 \code{prepare_plot(x, "prior", parameter)}. The continuous curve includes its
 probability weight, while point masses appear separately. The location prior
