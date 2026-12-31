@@ -387,7 +387,7 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
 #'    the specified comparison of \eqn{d y/s} with \eqn{z}.
 #'
 #' @section What must not change:
-#' Keep the fitted outcome scale. Assign ties directly without recomputing p-values. Preserve physical bins for exempt rows.
+#' Assign ties in outcome units. Keep shared and branch-specific reflection flags and physical bins for exempt rows.
 #'
 #' @section Decisions:
 #' None recorded
