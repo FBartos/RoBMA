@@ -273,7 +273,10 @@ std::vector<BlockSlice> slice_blocks(const MvInputs& mv, SEXP part_s) {
 //' @section Model and estimand of the post-fit block covariance:
 //' For one draw let \eqn{G} be the covariance of the random effects in
 //' the block and \eqn{V} the fixed contribution `Vb`. Return \eqn{G} alone
-//' or the covariance \eqn{M=V+G} including independent sampling noise.
+//' or \eqn{M=V+G} including sampling noise independent of the effects.
+//' The caller supplies both terms for its target. For weighted leverage
+//' and GVIF, `.marginal_inputs()` divides sampling and within-cluster variances
+//' by the case power and leaves shared cluster covariance unchanged.
 //'
 //' @section Derivation:
 //' 1. A covariance basis `Kb` has coefficient \eqn{w_j} from `weights`.
@@ -723,8 +726,9 @@ extern "C" SEXP rm_mv_terms(SEXP y_s, SEXP loc_s, SEXP V_s, SEXP kernels_s,
 //'
 //' @section What must not change:
 //' Leave a structurally zero residual's standardized value undefined.
-//' `.gls_geometry()` averages after standardization and handles extra
-//' likelihood powers in residual variances separately.
+//' With case powers, `.gls_geometry()` uses the fitting projection but computes
+//' residual variances in R using the original observation covariance.
+//' Average after standardization.
 //'
 //' @section Decisions:
 //' None recorded
@@ -1054,12 +1058,16 @@ extern "C" SEXP rm_mv_gls_geometry(SEXP y_s, SEXP V_s, SEXP kernels_s, SEXP weig
 // Record the decision in BayesToolsVerse (.agents/decisions/).
 //' The conditional latent moments
 //'
-//' Computes the fitted moments of multi-row blocks for `.conditional_effect_moments()`.
+//' Computes block moments for `.conditional_effect_moments()` and `.reconstruct_selection()`.
 //'
 //' @section Model and estimand of the conditional latent moments:
 //' At one draw the observed deviation `delta` is \eqn{d=u+e}, with
 //' independent \eqn{u\sim N(0,G)} and \eqn{e\sim N(0,V)}. Return row means
 //' and variances of \eqn{\mathrm{base}+u\mid d} for fitted effects.
+//' In selection reconstruction, conditioning on the response and retained
+//' sources cancels the publication factors. For fitted powered rows divide
+//' only \eqn{V_{ii}} by the case power, keeping \eqn{G} fixed. Fresh responses
+//' use the original sampling variance.
 //'
 //' @section Derivation:
 //' 1. Since \eqn{\operatorname{Cov}(u,d)=G}, the regression coefficient
@@ -1966,7 +1974,10 @@ extern "C" SEXP rm_normal_selection_cond_loglik(
 //' @section Model and estimand of the Gaussian block location score:
 //' For residual \eqn{r=y-m} and fixed outcome covariance \eqn{M} return
 //' the score \eqn{\nabla_m\log N(y;m,M)=M^{-1}r} or the same linear map
-//' on the supplied right side for conditional prediction.
+//' on the supplied right side for conditional prediction. For fitted
+//' selection components `.reconstruct_selection()` multiplies this result by
+//' each component covariance, using the same powered sampling variance
+//' as `rm_mv_cond_moments()`.
 //'
 //' @section Derivation:
 //' 1. Differentiating \eqn{-r^\top M^{-1}r/2} gives the positive sign.
@@ -2119,7 +2130,7 @@ inline void neumaier_add(double& sum, double& comp, double val) {
 //'
 //' @section Derivation:
 //' 1. In bin \eqn{j}, `prefix[j]` holds all earlier continuous mass.
-//'    `pts_le` counts atoms at or below `x`. Integration gives
+//'    At or below `x`, `pts_le` sums atom masses and `n_pts_le` counts atoms.
 //' \deqn{F(x)=\sum_{x_k\le x}v_k+\mathrm{prefix}_j+\sum_i a_{ij}[H_i(x)-H_i(b_j)].}
 //' 2. `pdf` is \eqn{\sum_i a_{ij}\phi((x-\mu_i)/s_i)/s_i} away from
 //'    boundaries. Use a bracketed Newton step or bisect, retaining equality
@@ -2130,8 +2141,9 @@ inline void neumaier_add(double& sum, double& comp, double val) {
 //'    For total masses \eqn{L,R} on the two sides the residual is
 //' \deqn{F(x)-q=(1-q)L-qR+\sum_{\mu_i>x}F_i(x)-\sum_{\mu_i\le x}S_i(x),}
 //'    where \eqn{F_i,S_i} include the adjusted component masses. Accumulate
-//'    small tails directly and compare their log sums for near ties.
-//'    Equal-mass empirical fractions can cancel the first terms exactly.
+//'    small tails directly. An exact tie in equal-mass counts cancels the
+//'    bulk term \eqn{(1-q)L-qR}. When its magnitude is within `bulk_tol` and
+//'    both tails are at most \eqn{10^{-12}}, compare only the log tail sums.
 //' 4. Process increasing probabilities, carrying the lower bound forward.
 //'    Return the upper endpoint or the first atom in the final bracket.
 //'
@@ -2713,13 +2725,14 @@ extern "C" SEXP rm_selected_mixture_quantiles(SEXP probs_s, SEXP mu_s, SEXP sd_s
 //' 2. Set `adj` to \eqn{p_i\omega_{ij}/A_i}. Sum \eqn{\mathrm{adj}_{ij}P_{ij}}
 //'    into `bin_tot` and then `prefix`. Use compensated sums and, for tiny
 //'    normalizers, `log_norm_interval()` and log weights.
-//' 3. Include atom locations in the bracket from the component means plus
-//'    or minus twelve SDs. `solve_selected_quantiles()` checks the bracket
-//'    and adds the jumps. Return `status` and successful values.
+//' 3. Extend the range of \eqn{\mu_i\pm12s_i} to include all atoms.
+//'    `solve_selected_quantiles()` checks the upper endpoint but skips the
+//'    lower check at an atom, so it can return that atom for a quantile
+//'    strictly below it.
 //'
 //' @section What must not change:
-//' Each component retains its original probability. A failed normalizer
-//' or insufficient bracket cannot supply a quantile.
+//' Each component retains its original probability. A jump at the lower
+//' endpoint \eqn{l} crosses the target when \eqn{F(l^-)<q\le F(l)}.
 //'
 //' @section Decisions:
 //' None recorded
@@ -3011,6 +3024,9 @@ extern "C" SEXP rm_z_slices(SEXP grid_s, SEXP mu_s, SEXP sd_s, SEXP inv_s,
 //'    `w_th` and `w_res`. Add the squared norm of the first to `prec_out`
 //'    and their dot product to `grad_out`. A singleton divides products by
 //'    its variance. With no random kernels reuse the sampling factor.
+//' 3. The shortcut requires positive singleton variances and successful
+//'    block Cholesky factors but omits the prescribed reciprocal condition
+//'    check. `.ordinate_plan()` reports factorization failure as singularity.
 //'
 //' @section What must not change:
 //' The caller adds prior terms. A coordinate that changes covariance or
@@ -4432,14 +4448,17 @@ ZclGridPlan zcl_build_grid_plan(const double* grid, int G) {
   return plan;
 }
 
+// See `zcl_integrate_1d()` for the lower tail.
 inline double zcl_norm_cdf(double z) {
   return (z <= 0.0) ? (0.5 * std::erfc(-z * kInvSqrt2)) : (1.0 - 0.5 * std::erfc(z * kInvSqrt2));
 }
 
+// See `zcl_integrate_1d()` for the upper tail.
 inline double zcl_norm_sf(double z) {
   return (z >= 0.0) ? (0.5 * std::erfc(z * kInvSqrt2)) : (1.0 - 0.5 * std::erfc(-z * kInvSqrt2));
 }
 
+// See `zcl_integrate_density()` for the Gaussian density.
 inline double zcl_norm_pdf(double x, double m, double s) {
   const double z = (x - m) / s;
   return (kInvSqrt2Pi / s) * std::exp(-0.5 * z * z);
@@ -4562,9 +4581,10 @@ inline void zcl_add_gaussian_grid(const ZclGridPlan& plan, const double* run_q,
 //'    bin cancels its SD factor and gives
 //' \deqn{A(m)=\sum_j w_j[\Phi(a_{j+1})-\Phi(a_j)].}
 //' 2. `prev_tail` and `cur_tail` hold the smaller tails. Reflect positive
-//'    bins, subtract both exterior tails across zero and use one tail
-//'    at an infinite endpoint. `zcl_log_sel_norm()` uses `log_norm_interval()`
-//'    and a maximum-shifted sum for the logarithm.
+//'    bins. Across zero, add the two half-erf terms when both bounds
+//'    are within one SD of zero to avoid cancellation. Otherwise subtract
+//'    the exterior tails from one. `zcl_log_sel_norm()` combines log interval
+//'    masses from `log_norm_interval()` with a maximum-shifted sum.
 //'
 //' @section What must not change:
 //' These cuts are already in z units and increase. The likelihood's
@@ -5252,18 +5272,21 @@ int zcl_integrate_density(double c, double s, double sigma, const double* cuts, 
 //' or of extrapolated mass and two-sided tail mass.
 //'
 //' @section Derivation:
-//' 1. `.z_cluster()` obtains location contributions from BayesTools
-//'    `bt_contributions()` with the model and selected draws. R supplies
-//'    means and SDs in z units. Dividing the outcome by its SE changes
-//'    the density by that SE, already included by using the z SD.
-//' 2. Conditional selection normalizes each row before averaging. Given
+//' 1. For a new cluster, divide the location and between-cluster SD by
+//'    the SE \eqn{e} to get \eqn{c,s}. With within-cluster variance \eqn{h},
+//'    \eqn{\sigma=\sqrt{1+h/e^2}}. Extrapolation removes the regression bias shift.
+//' 2. At estimate depth, condition on the fitted cluster center \eqn{b}
+//'    and observation \eqn{y}. For case power \eqn{p}, put \eqn{d=e^2/p} and
+//'    \eqn{k=h/(h+d)}. Gaussian updating gives \eqn{c=[b+k(y-b)]/e},
+//'    \eqn{s=\sqrt{kd}/e}. Fresh sampling error has \eqn{\sigma=1}.
+//' 3. Conditional selection normalizes each row before averaging. Given
 //'    context, all other independent normalized rows integrate to one.
 //'    `zcl_integrate_density()` gives \eqn{E[f_m(z)/A(m)]}. Multiply by
 //'    `w_grid` for fitted ordinates and omit this multiplier for extrapolation.
-//' 3. Integrating the extrapolated intensity over the line and over
+//' 4. Integrating the extrapolated intensity over the line and over
 //'    \eqn{|z|>t} gives the pair in `zcl_integrate_1d()`. For exempt or
 //'    unit-weight rows use \eqn{N(c,s^2+\sigma^2)} directly.
-//' 4. Multiply the study totals by `inv_K`. A failure identifies draw,
+//' 5. Multiply the study totals by `inv_K`. A failure identifies draw,
 //'    study and cause instead of giving a usable partial mean.
 //'
 //' @section What must not change:
@@ -5479,6 +5502,7 @@ namespace {
 
 // Probability of an interval of the standard normal from the log tails of its
 // endpoints. Subtract on the side with the smaller CDF.
+// See `rm_selection_step()` for the paired log tails.
 struct LogTails {
   double x, lower, upper;
   explicit LogTails(double x_) : x(x_) { Rf_pnorm_both(x_, &lower, &upper, 2, 1); }
@@ -5512,9 +5536,10 @@ inline double log_add(double x, double y) {
 //'
 //' @section Model and estimand of the step-weighted moments and tails:
 //' Let \eqn{X=\mu+sU}, \eqn{s>0}, \eqn{U\sim N(0,1)}. Give descending bins
-//' weights \eqn{w_j} with \eqn{A=E[w(X)]}. Return \eqn{\log A} and, unless
-//' `mass_only`, mean and variance under \eqn{w\,dP/A}. At a supplied limit
-//' also return the two log masses before normalization.
+//' weights \eqn{w_j} with \eqn{A=E[w(X)]}. With `mass_only` return just
+//' \eqn{\log A}. Otherwise also return mean and variance under \eqn{w\,dP/A}
+//' and both unnormalized log tail masses at `limit`, or two \eqn{-\infty}
+//' placeholders if no limit is supplied.
 //'
 //' @section Derivation:
 //' 1. Standardize descending `edges` to \eqn{a_j}. The density factor
@@ -5530,8 +5555,9 @@ inline double log_add(double x, double y) {
 //'    \eqn{s^2(1+\mathrm{second}-\mathrm{first}^2)}.
 //'
 //' @section What must not change:
-//' The tails sum to \eqn{A} on the probability scale. `.selection_step()`
-//' handles a scalar zero SD separately. At zero SD the law is a point mass.
+//' At a supplied limit the tails sum to \eqn{A} on the probability scale.
+//' `.selection_step()` handles a scalar zero SD as a point mass, but zeros
+//' in an SD vector reach this positive-SD calculation and can lose the atom.
 //'
 //' @section Decisions:
 //' None recorded
@@ -5651,7 +5677,8 @@ inline double log_residual_volume(double* A, int N, int p, int first) {
 //' Computes the determinant ratio for each term in the GLS design.
 //'
 //' @section Model and estimand of draw-specific generalized variance inflation:
-//' Given the fitted covariance \eqn{M} and design for this model member,
+//' Given the fitting covariance \eqn{M} from `.marginal_inputs()` as in
+//' `rm_mv_gls_geometry()` and the design for this model member,
 //' whiten the selected term to \eqn{T}. For the whitened intercept span
 //' \eqn{I} and all other columns' span \eqn{N}, let \eqn{\Pi_B} project
 //' onto span \eqn{B}. `.vif_draws()` requests
