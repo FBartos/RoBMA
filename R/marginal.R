@@ -642,9 +642,10 @@ marginal_grid <- function(object, parameter) {
 #' its row is \eqn{(1-x)X_{\rm FALSE}+xX_{\rm TRUE}}.
 #'
 #' @section Derivation:
-#' 1. `.marginal_design_spec()` matches `active_vars` to `row_data` by
-#'    name and collects inactive factors in `average`. It converts active
-#'    logical values for numeric columns and saves numeric settings for
+#' 1. `.marginal_scale()` splits the location term at colons.
+#'    `.marginal_design_spec()` treats a variable in `d$variables` as active
+#'    only if its name occurs both in that list and in `row_data`.
+#'    It collects nuisance factors in `average` and numeric settings for
 #'    logical factors in `logical_values`.
 #' 2. Expand one such factor at a time. Distributivity gives products
 #'    of the interpolation weights for interactions. At each leaf,
@@ -653,8 +654,9 @@ marginal_grid <- function(object, parameter) {
 #'    levels itself to apply the exponential before averaging.
 #'
 #' @section What must not change:
-#' A transformed term and its input may have different names. The target
-#' matches the underlying input setting across designs.
+#' Match the original inputs across designs. Literal matching can leave
+#' `x` at its mean for a location term `log(x)`, and a transformed scale
+#' term can stop the summary if its input or a single term mean is missing.
 #'
 #' @section Decisions:
 #' None recorded
@@ -1028,35 +1030,39 @@ marginal_grid <- function(object, parameter) {
 #' @section Model and estimand of a marginal summary:
 #' For one row let \eqn{\mu_s} be the location from `.grid()` and
 #' \eqn{\tau_s} its SD from `.marginal_scale()` at joint draw \eqn{s}.
-#' Use all draws for averaged estimates. For conditional estimates retain
+#' Estimates use all draws by default. For conditional estimates retain
 #' draws including at least one contributor to this row. An always included
-#' contributor keeps all draws. Single-model spikes remain averaged.
+#' contributor keeps all draws.
 #' For \eqn{n} retained draws, the displayed location has empirical law
 #' \eqn{n^{-1}\sum_s\delta_{g(\mu_s)}} under display conversion \eqn{g}.
 #' The fitted-scale predictive law for one new true effect is
 #' \deqn{P_*=\frac{1}{n}\sum_s \mathrm N(\mu_s,\tau_s^2),\qquad \mathrm N(\mu,0)=\delta_\mu.}
-#' A separate test compares hypotheses about the fitted-scale mean.
-#' By default the null is \eqn{\mu=0} and the alternative unrestricted.
+#' Bayes factors default on for model-averaged fits. The default row test
+#' compares the unrestricted fitted-scale mean with \eqn{\mu=0}, conditional
+#' on inclusion of the final contrast. Both estimates and tests average
+#' over single-model spikes.
 #'
 #' @section Derivation:
 #' 1. `.target()` supplies `X`. For each row `.mapped_projection()`
 #'    gives `x_raw` and `keep`. An all-zero row gives zero on every draw.
 #'    Convert draws with `.effect_transform()`. Pass the resulting `x`
 #'    and `probs` to `BayesTools::bt_summary()` for the arithmetic mean,
-#'    sample SD and empirical quantiles (`CI`).
+#'    sample SD and R's type-7 interpolated quantiles (`CI`).
 #' 2. Pass `x_raw`, `tau_row[keep]`, `probs` and `conversion` to
 #'    `.mixture_intervals()`. For interior probability \eqn{p}, the
 #'    predictive limit is \eqn{g(\inf\{y:P_*((-\infty,y])\ge p\})}.
-#'    If the SD is unavailable return missing `PI` entries.
+#'    At zero and one use the transformed support limits where defined.
+#'    A missing SD (`NULL`) gives missing `PI` entries.
 #' 3. When `bf` is requested, `.hypothesis_source()` binds the dot to
 #'    the current weight row. `.run_hypothesis()` tests `test$hypothesis`
 #'    under `test$conditional`, independently of the summary's `type`.
 #'    For a comparison with another level, subtract that row before
-#'    selecting the inclusion event. Preserve single-model spikes.
+#'    selecting the inclusion event.
 #' 4. Keep `raw_log_bf10` and the reported percentage error. Negate the
 #'    log ratio for `BF01` and exponentiate unless `logBF` is requested.
-#'    A fixed mean or a self-comparison may have no test. Unavailable
-#'    ordinates leave the row estimates intact.
+#'    A fixed mean or self-comparison may have no test. Handled ordinate
+#'    failures leave the estimates and a missing Bayes factor. Attempting
+#'    to estimate a GLMM ordinate with IWMDE stops the summary.
 #'
 #' @section What must not change:
 #' Pair each SD with its own location. Transform draws before summarizing
@@ -1067,9 +1073,7 @@ marginal_grid <- function(object, parameter) {
 #'
 #' @section Checks:
 #' `tests/testthat/test-marginal-method.R` and `tests/testthat/test-marginal-pi.R`
-#' @name summary.marginal_means.brma
 #' @noRd
-NULL
 summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.975), logBF = FALSE,
                                         BF01 = FALSE, bf = NULL, output_measure = NULL, transform = NULL, ...) {
   a <- .analysis(object)
