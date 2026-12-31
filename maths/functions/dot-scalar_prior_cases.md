@@ -64,8 +64,16 @@ prior, [`.point_evidence()`](dot-point_evidence.md) returns the log evidence aga
 
 A common nonsingular Jacobian cancels. In particular at positive
 variance $`v`$, both SD densities take the factor $`1/(2\sqrt v)`$.
-At zero use the variance limits. An atom at the null precludes this
-density comparison.
+At zero, for independent $`S\sim N(\mu,\sigma^2)`$ and SD $`T`$,
+conditioning on $`S`$ gives
+
+```math
+f_{T^2 e^{2S}}(0+)=f_{T^2}(0+) E[e^{-2S}]=f_{T^2}(0+) e^{-2\mu+2\sigma^2}.
+```
+
+For a random shift, `.scalar_prior()` currently returns zero when
+the SD density vanishes, losing any nonzero variance limit.
+An atom at the null precludes this density comparison.
 
 ## What must not change
 

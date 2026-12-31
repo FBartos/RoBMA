@@ -24,9 +24,10 @@ behaves as $`C_R d^{g-1}`$, then $`f_T(H-d)\sim C_T d^{g-1}`$
 with `coeff` $`C_T=C_R/|a|^g`$. The inverse distance is $`d/|a|`$
 and the Jacobian is $`1/|a|`$. A negative slope exchanges endpoints.
 A regular positive density has `order` $`g=1`$. At a natural beta
-endpoint use its corresponding shape, and at gamma or Weibull zero
-use the shape. A moment prior vanishing to degree $`2k`$ gives
-$`g=2k+1`$ and cannot give a nonzero upper limit here.
+endpoint or gamma zero use the corresponding shape. The helper also
+handles Weibull zero, though `prior()` rejects Weibull laws. At a
+moment zero of degree $`2k`$, $`g=2k+1`$. The stored zero
+coefficient denotes a vanishing upper limit here.
 
 **Step 2.** To retain truncation constants, subtract the log kernel from
 `BayesTools::bt_log_density()` at an interior `x0`. The kernels are

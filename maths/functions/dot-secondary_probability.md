@@ -34,7 +34,9 @@ f_X(x)=\int_l^1 f_U(l/v)\frac{2x}{M^2v} f_V(v)\,dv.
 ```
 
 `BayesTools::bt_cdf()` and `BayesTools::bt_log_density()` evaluate the
-secondary law. At zero use `.multi_split_zero_density()`.
+secondary law directly. This fallback applies reversal only to the
+primary split, so the secondary law must already describe $`V`$.
+At zero use `.multi_split_zero_density()`.
 
 ## What must not change
 
@@ -47,3 +49,5 @@ None recorded
 ## Checks
 
 * `tests/testthat/test-maths-m5.R`
+* `tests/testthat/test-maths-m5-identities.R`
+* `maths/checks/m5-identities.wl`

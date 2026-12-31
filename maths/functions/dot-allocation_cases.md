@@ -15,8 +15,8 @@ Builds the prior branches and posterior row sets used in scalar hypotheses and p
 Let $`T`$ be the SD of the selected root. At each split $`s`$,
 draw independent Dirichlet proportions $`W_s`$, with declared variance
 factor $`m_s`$ and active children $`A_s`$ determined by the gates.
-A child gets $`Q_{sj}=W_{sj}\mathbf{1}_{j\in A_s}`$ under removal.
-Under redistribution divide this by $`\sum_{k\in A_s}W_{sk}`$ when nonempty.
+With `gate_action = "remove"` a child retains
+$`Q_{sj}=W_{sj}\mathbf{1}_{j\in A_s}`$. Closed children lose their variance.
 For a path to block $`b`$ its scale variance is
 
 ```math
@@ -47,8 +47,8 @@ and sampled mixture choice. Select the alternative or null SD law accordingly.
 
 **Step 3.** For an SD keep ancestor fractions. For a local share check the ancestors
 are active but cancel their common scale. Normalize over active siblings
-for redistribution and at the share denominator. [`.allocation_share()`](dot-allocation_share.md)
-gives each beta ratio. At a terminal split with removal include the
+at the share denominator. [`.allocation_share()`](dot-allocation_share.md) gives each beta ratio.
+At a terminal split include the
 sum of active weights. A closed path gives zero unless the denominator
 itself vanishes, in which case omit the share.
 
@@ -67,6 +67,8 @@ retained masses. Posterior tests restrict the same rows.
 
 An unrelated sibling gate cannot remove a local share. A separate allocation
 has its own realized total. Do not equate the SD before switching with the retained SD.
+The internal redistribution branch rescales surviving weights to sum to one,
+but `.validate_random_ownership()` rejects that declaration.
 
 ## Decisions
 

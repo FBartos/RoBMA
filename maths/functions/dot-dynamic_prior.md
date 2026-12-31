@@ -31,6 +31,11 @@ Use these `centers` and SDs at the source nodes with a standard normal
 base in [`.integrated_values()`](dot-integrated_values.md). If both sums are constant use the
 affine source law or a point when $`\mu_B=0`$.
 
+**Step 3.** For fixed $`A`$, nondegenerate normal $`B`$ and atom-free
+$`S`$, the scale Jacobian gives $`f_Y(A)=f_B(0)E[1/|S|]`$.
+The finite node sum can miss a pole at $`A`$ when this moment
+diverges and distort nearby densities.
+
 ## What must not change
 
 Use the same source value throughout the row. A source also entering as

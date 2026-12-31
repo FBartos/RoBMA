@@ -46,6 +46,10 @@ For positive `c`, integrate over $`r<y`$ using the upper tail of
 $`U`$ for `below`. For negative `c`, include all $`r\le y`$ (`lo`)
 and integrate the lower tail over $`r>y`$. For the density integrate
 $`f_U(u)|du/dy|`$ over the variable part alone.
+At a point mass $`r=y`$ the density needs a one-sided limit.
+For positive `c` the inclusive CDF currently includes equality in
+the integral, so a pole at $`u=1`$ can give an unresolved product
+of zero and infinity.
 
 **Step 3.** For $`|c|<0.05`$ and a nonconstant correlation, fix $`u`$ instead.
 Squaring step 1 gives $`r^2+2t(1-y^2)r+t^2(1-y^2)-y^2=0`$.

@@ -40,5 +40,5 @@ None recorded
 
 ## Checks
 
-* `tests/testthat/test-maths-m5.R`
+* `tests/testthat/test-astra-final-fixes.R`
 * `tests/testthat/test-prior-display.R`

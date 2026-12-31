@@ -36,6 +36,9 @@ respective laws, with weight $`(1-p)/r`$ on the unit interval.
 **Step 2.** Multiply `multiplier` by the component's SD factor. A fixed fraction
 rescales the root. A positive fixed root gives the square-root map of
 the fraction. Either zero gives a point at zero with unchanged mass.
+For a positive fixed root and an unreduced product, `.fraction_density()`
+returns zero at both endpoints even when the one-sided SD or variance
+density is positive or infinite.
 
 **Step 3.** For a continuous root and beta product retain the affine root parameters
 for [`.beta_product_scale_density()`](dot-beta_product_scale_density.md) and both SD and variance limits at
@@ -56,5 +59,4 @@ None recorded
 
 ## Checks
 
-* `tests/testthat/test-maths-m5.R`
 * `tests/testthat/test-hypothesis-allocations.R`

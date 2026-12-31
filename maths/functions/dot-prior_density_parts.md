@@ -33,11 +33,13 @@ Accumulate `y` with `.prior_pdf()`. Divide by `jacobian` using
 $`1,e^x,1-\tanh^2 x`$ for identity, exponential or hyperbolic
 tangent, or the derivative from [`.effect_transform()`](dot-effect_transform.md).
 
-**Step 3.** A supplied `window` fixes source limits. Otherwise use [`.curve_range()`](dot-curve_range.md),
-support boundaries, component quantiles and any overlay range. Keep
-gaps and bounded density steps distinct. Omit unresolved ordinates
-and avoid singular grid points. Map bounds, poles and finite quantile
-guides to display units.
+**Step 3.** A supplied `window` starts with equally spaced source points and can
+miss gaps. Automatic grids use [`.curve_range()`](dot-curve_range.md) and add support and
+gap points as space permits. Both omit flagged singular endpoints
+and missing densities. Only automatic grids retry unavailable linear
+evaluations pointwise and drop infinite densities when at least two
+finite points remain. Map bounds, poles and available quantile guides
+to display units.
 
 ## What must not change
 
@@ -51,4 +53,5 @@ None recorded
 ## Checks
 
 * `tests/testthat/test-maths-m5.R`
+* `tests/testthat/test-maths-m5-identities.R`
 * `tests/testthat/test-prior-display.R`

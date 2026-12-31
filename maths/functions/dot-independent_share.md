@@ -48,4 +48,3 @@ None recorded
 ## Checks
 
 * `tests/testthat/test-explicit-sd.R`
-* `tests/testthat/test-maths-m5.R`

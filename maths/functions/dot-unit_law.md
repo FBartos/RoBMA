@@ -8,7 +8,7 @@ it with finite draws of the same quantity from [`.unit_correlation()`](dot-unit_
 | --- | --- |
 | Function | `.unit_law()` in [R/exchangeable.R](../../R/exchangeable.R) |
 | Refers to | [`.unit_correlation()`](dot-unit_correlation.md) |
-| Referred to by | none |
+| Referred to by | [`.block_correlation()`](dot-block_correlation.md) |
 | Name also occurs in | `.unit_prior()`, `.unit_target()` |
 
 ## Model and estimand of projected correlation probabilities

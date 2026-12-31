@@ -55,4 +55,3 @@ None recorded
 
 * `tests/testthat/test-explicit-sd.R`
 * `tests/testthat/test-prior-display.R`
-* `tests/testthat/test-maths-m5.R`

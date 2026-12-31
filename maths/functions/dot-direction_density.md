@@ -68,5 +68,7 @@ None recorded
 ## Checks
 
 * `maths/checks/m5.wl`
+* `maths/checks/m5-identities.wl`
 * `tests/testthat/test-maths-m5.R`
-* `tests/testthat/test-explicit-sd.R`
+* `tests/testthat/test-maths-m5-identities.R`
+* `tests/testthat/test-graphics.R`

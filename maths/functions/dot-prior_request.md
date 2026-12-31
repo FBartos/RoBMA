@@ -27,8 +27,11 @@ Use prior weights also when the object has posterior draws.
 1. For a standalone mixture `BayesTools::bt_components()` takes the law
    and supplies component laws and weights. For a model use the requested
    inclusion event. A single model averaging its own spikes keeps both states.
-2. Select the owner of the reported random quantity. A slab SD precedes
-   switching. A realized total or share uses [`.allocation_prior_cases()`](dot-allocation_prior_cases.md)
+2. With gated random totals, `tau_slab` precedes switching and `tau_total`
+   and `tau2_total` report retained SD and variance. Standalone prior
+   plots and printing currently use the slab for `tau` and `tau2` where
+   regional tests use the retained totals.
+   A realized total or share uses [`.allocation_prior_cases()`](dot-allocation_prior_cases.md)
    or [`.random_prior()`](dot-random_prior.md). Explicit axes use [`.axis_prior()`](dot-axis_prior.md) and a scale
    intercept uses [`.scale_prior()`](dot-scale_prior.md). A paired midpoint takes its declared law.
 3. For a level or coefficient form its fitted contrast row `W` on the
