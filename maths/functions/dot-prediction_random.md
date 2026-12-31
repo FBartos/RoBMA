@@ -20,7 +20,7 @@ The marginal contribution is their joint rowwise sum.
 ## Derivation
 
 1. For a single kernel take $`\sqrt h`$ outside the draw. Otherwise
-   take an orthonormal basis $`Q`$ of the column space of all
+   take an orthonormal basis $`Q`$ of the column space of all rescaled
    $`K_{jl}`$ in each independent set of rows. Then
    $`M_j=Q(\sum_l h_{jl}Q^TK_{jl}Q)Q^T`$, and `.weighted_rows()` factors the
    inner matrix for all draws.
