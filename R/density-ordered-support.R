@@ -112,9 +112,12 @@
 #'
 #' @section Model and estimand of a row law:
 #' For gate \eqn{G} and component choice \eqn{K}, the conditional prior is
-#' \eqn{X\mid G=g,K=k\sim F_{gk}}. Index `law_on` or `law_off` by
-#' `events` and then its component by `choices`. `moving` marks a resolved
-#' law other than a point law.
+#' \eqn{X\mid G=g,K=k\sim F_{gk}}. The coordinate moves in a draw
+#' exactly when its active law exists and is not a point mass.
+#'
+#' @section Derivation:
+#' Select `law_on` or `law_off` by `events`, then index its component by
+#' `choices` to obtain the row's `law_key` and `moving` flag.
 #'
 #' @section What must not change:
 #' A point component stays fixed even inside a mixture with continuous mass.
