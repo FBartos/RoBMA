@@ -1,14 +1,14 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Ordered density conditional on the totals
 
-`.ordinate_plan()` varies one group mass for a fixed-total contrast or
+[`.ordinate_plan()`](dot-ordinate_plan.md) varies one group mass for a fixed-total contrast or
 a finite boundary supplied by the allocation.
 
 | | |
 | --- | --- |
 | Function | `.ordered_share_chart_plan()` in [R/density-merge.R](../../R/density-merge.R) |
-| Refers to | none |
-| Referred to by | none |
+| Refers to | [`.ordinate_plan()`](dot-ordinate_plan.md), [`.ordinate_result()`](dot-ordinate_result.md) |
+| Referred to by | [`.ordinate_plan()`](dot-ordinate_plan.md) |
 | Name also occurs in | `.ordinate_plan()` |
 
 ## Model and estimand of the conditional share density
@@ -49,7 +49,7 @@ share. `q_cur` keeps the sampled CDF away from numerical endpoints.
 **Step 4.** At a one-sign zero with $`A=1`$, use $`u_*=0,b(0)=B`$.
 Only the side with sign $`\mathrm{sign}(Ta)`$ receives this row.
 For two-sided support the paired mean gives it half weight, subject
-to the compatibility check in `.ordinate_result()`.
+to the compatibility check in [`.ordinate_result()`](dot-ordinate_result.md).
 
 ## What must not change
 

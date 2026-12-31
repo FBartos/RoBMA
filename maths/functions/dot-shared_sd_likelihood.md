@@ -1,13 +1,13 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Joint likelihood with a shared moderator and SD
 
-`.ordinate_plan()` uses this score when a moderator supplies the common SD.
+[`.ordinate_plan()`](dot-ordinate_plan.md) uses this score when a moderator supplies the common SD.
 
 | | |
 | --- | --- |
 | Function | `.shared_sd_likelihood()` in [R/density-control.R](../../R/density-control.R) |
-| Refers to | none |
-| Referred to by | none |
+| Refers to | [`.ordinate_plan()`](dot-ordinate_plan.md) |
+| Referred to by | [`.ordinate_plan()`](dot-ordinate_plan.md), [`.scalar_plan()`](dot-scalar_plan.md) |
 | Name also occurs in | `.ordinate_plan()`, `.scalar_plan()` |
 
 ## Model and estimand of the shared coefficient likelihood

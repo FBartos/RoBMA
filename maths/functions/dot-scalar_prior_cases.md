@@ -1,14 +1,14 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Prior mixture for a scalar hypothesis
 
-Expands the branches used by `.scalar_prior()`, [`.allocation_prior_cases()`](dot-allocation_prior_cases.md)
+Expands the branches used by [`.scalar_prior()`](dot-scalar_prior.md), [`.allocation_prior_cases()`](dot-allocation_prior_cases.md)
 and point-mass comparisons. Posterior projection uses the same case selection.
 
 | | |
 | --- | --- |
 | Function | `.scalar_prior_cases()` in [R/scalar-case.R](../../R/scalar-case.R) |
-| Refers to | [`.allocation_prior_cases()`](dot-allocation_prior_cases.md), [`.hypothesis_source()`](dot-hypothesis_source.md), [`.point_evidence()`](dot-point_evidence.md) |
-| Referred to by | [`.allocation_prior_cases()`](dot-allocation_prior_cases.md), [`.prior_partition_masses()`](dot-prior_partition_masses.md) |
+| Refers to | [`.allocation_prior_cases()`](dot-allocation_prior_cases.md), [`.hypothesis_source()`](dot-hypothesis_source.md), [`.point_evidence()`](dot-point_evidence.md), [`.scalar_prior()`](dot-scalar_prior.md) |
+| Referred to by | [`.allocation_prior_cases()`](dot-allocation_prior_cases.md), [`.prior_partition_masses()`](dot-prior_partition_masses.md), [`.scalar_prior()`](dot-scalar_prior.md) |
 | Name also occurs in | `.allocation_prior_cases()`, `.prior_partition_masses()`, `.scalar_prior()` |
 
 ## Model and estimand of a scalar under the selected event
@@ -46,7 +46,7 @@ and exchangeable units retain their own joint maps.
 
 **Step 3.** For an atom map its location directly to $`wX^p`$ or $`w\log X`$
 using `weights`, `power` and `logged`. Continuous densities require the
-inverse Jacobian in `.scalar_prior()`. Leave normalization to the caller.
+inverse Jacobian in [`.scalar_prior()`](dot-scalar_prior.md). Leave normalization to the caller.
 
 **Step 4.** For a region and its complement let $`p`$ and $`q`$ be its prior
 and posterior probabilities under the same event. The Bayes factor
@@ -71,7 +71,7 @@ conditioning on $`S`$ gives
 f_{T^2 e^{2S}}(0+)=f_{T^2}(0+) E[e^{-2S}]=f_{T^2}(0+) e^{-2\mu+2\sigma^2}.
 ```
 
-For a random shift, `.scalar_prior()` currently returns zero when
+For a random shift, [`.scalar_prior()`](dot-scalar_prior.md) currently returns zero when
 the SD density vanishes, losing any nonzero variance limit.
 An atom at the null precludes this density comparison.
 

@@ -1,13 +1,13 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Active prior law of a coordinate
 
-`.ordinate_plan()` and [`.ordered_joint_wu_zero_eval()`](dot-ordered_joint_wu_zero_eval.md) use these labels
+[`.ordinate_plan()`](dot-ordinate_plan.md) and [`.ordered_joint_wu_zero_eval()`](dot-ordered_joint_wu_zero_eval.md) use these labels
 to hold gate and mixture states fixed during replacement.
 
 | | |
 | --- | --- |
 | Function | `.coordinate_row_laws()` in [R/density-ordered-support.R](../../R/density-ordered-support.R) |
-| Refers to | [`.ordered_joint_wu_zero_eval()`](dot-ordered_joint_wu_zero_eval.md) |
+| Refers to | [`.ordered_joint_wu_zero_eval()`](dot-ordered_joint_wu_zero_eval.md), [`.ordinate_plan()`](dot-ordinate_plan.md) |
 | Referred to by | none |
 | Name also occurs in | `.ordered_joint_wu_zero_eval()`, `.ordered_special_point_groups()`, `.ordinate_plan()` |
 

@@ -6,8 +6,8 @@ Builds the prior branches and posterior row sets used in scalar hypotheses and p
 | | |
 | --- | --- |
 | Function | `.allocation_cases()` in [R/hypothesis-allocation.R](../../R/hypothesis-allocation.R) |
-| Refers to | [`.allocation_share()`](dot-allocation_share.md) |
-| Referred to by | [`.block_target()`](dot-block_target.md) |
+| Refers to | [`.allocation_share()`](dot-allocation_share.md), [`.scalar_prior()`](dot-scalar_prior.md) |
+| Referred to by | [`.block_target()`](dot-block_target.md), [`.scalar_target()`](dot-scalar_target.md) |
 | Name also occurs in | `.allocation_state()`, `.block_target()`, `.scalar_target()`, `hypothesis_quantities.brma()` |
 
 ## Model and estimand of a retained variance allocation
@@ -60,7 +60,7 @@ can instead use its beta law directly, preserving its boundary density.
 **Step 5.** Conditional SDs require root and path inclusion and retain any spike
 inside the included prior. Conditional shares require positive root
 variance, an active target and a competing active fraction. Unconditional
-shares retain defined zeros and ones. `.scalar_prior()` normalizes the
+shares retain defined zeros and ones. [`.scalar_prior()`](dot-scalar_prior.md) normalizes the
 retained masses. Posterior tests restrict the same rows.
 
 ## What must not change

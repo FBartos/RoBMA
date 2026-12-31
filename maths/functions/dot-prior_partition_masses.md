@@ -6,7 +6,7 @@ Partitions the target in its own units for directional and logical tests.
 | | |
 | --- | --- |
 | Function | `.prior_partition_masses()` in [R/hypothesis.R](../../R/hypothesis.R) |
-| Refers to | [`.scalar_prior_cases()`](dot-scalar_prior_cases.md) |
+| Refers to | [`.scalar_prior_cases()`](dot-scalar_prior_cases.md), [`.scalar_probability()`](dot-scalar_probability.md) |
 | Referred to by | [`.hypothesis_source()`](dot-hypothesis_source.md) |
 | Name also occurs in | `.hypothesis_source()` |
 
@@ -42,7 +42,7 @@ P(T\in C\mid E)=\sum_{k\in E}\pi_k P(w h(X_k)\in C\mid k).
 For separate atoms retain the raw point and its probability so
 each logical comparison evaluates that same point in its own units.
 
-**Step 4.** Otherwise put $`y=t_i/w`$. Use `.scalar_probability()` at
+**Step 4.** Otherwise put $`y=t_i/w`$. Use [`.scalar_probability()`](dot-scalar_probability.md) at
 $`y`$, $`\sqrt y`$ for nonnegative variance bounds, or
 $`\exp y`$ for log SD. A negative variance bound lies below
 support. Swap strict tails when $`w<0`$, retaining equality mass.

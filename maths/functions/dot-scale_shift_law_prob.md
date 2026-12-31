@@ -6,7 +6,7 @@ Integrates a normal slope shift for scalar tests and projected prior densities.
 | | |
 | --- | --- |
 | Function | `.scale_shift_law_prob()` in [R/scalar-scale.R](../../R/scalar-scale.R) |
-| Refers to | none |
+| Refers to | [`.scalar_prior()`](dot-scalar_prior.md) |
 | Referred to by | [`.scale_prior()`](dot-scale_prior.md) |
 | Name also occurs in | `.prior_pdf()`, `.scale_probability()` |
 
@@ -60,7 +60,7 @@ slope mixture probabilities.
 ## What must not change
 
 The density alone needs the inverse scale factor. For a log intercept
-`.scalar_prior()` applies a further factor $`e^z`$ at log threshold $`z`$.
+[`.scalar_prior()`](dot-scalar_prior.md) applies a further factor $`e^z`$ at log threshold $`z`$.
 
 ## Decisions
 

@@ -5,7 +5,7 @@
 | --- | --- |
 | Function | `.point_masses()` in [R/hypothesis.R](../../R/hypothesis.R) |
 | Refers to | none |
-| Referred to by | [`.prior_density_parts()`](dot-prior_density_parts.md) |
+| Referred to by | [`.posterior_density()`](dot-posterior_density.md), [`.prior_density_parts()`](dot-prior_density_parts.md) |
 | Name also occurs in | `.density_panel()`, `.posterior_density()`, `.prior_density_parts()` |
 
 ## Model and estimand of displayed atoms

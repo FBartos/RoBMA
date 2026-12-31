@@ -1,0 +1,40 @@
+<!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
+# Right limit of a variance density
+
+| | |
+| --- | --- |
+| Function | `.law_variance_zero_density()` in [R/scalar-evaluate.R](../../R/scalar-evaluate.R) |
+| Refers to | [`.law_zero_order()`](dot-law_zero_order.md) |
+| Referred to by | [`.scalar_plan()`](dot-scalar_plan.md), [`.scalar_prior()`](dot-scalar_prior.md), [`.split_zero_density()`](dot-split_zero_density.md) |
+| Name also occurs in | `.multi_split_zero_density()`, `.scalar_plan()`, `.scalar_prior()`, `.split_zero_density()` |
+
+## Model and estimand of the variance ordinate at zero
+
+For nonnegative $`T`$ with density $`f(t)\sim Ct^{a-1}`$,
+return the continuous density of $`V=(sT)^2`$ at zero from above,
+where `scale` $`s>0`$.
+
+## Derivation
+
+For $`v>0`$ the inverse is $`\sqrt v/s`$, so
+
+```math
+f_V(v)=\frac{f(\sqrt v/s)}{2s\sqrt v}\sim\frac{C}{2s^a}v^{a/2-1}.
+```
+
+[`.law_zero_order()`](dot-law_zero_order.md) below two gives infinity and above two gives
+zero. At two, `slope` approximates $`C`$ by
+$`f(\epsilon)/\epsilon`$ with $`\epsilon=\min(10^{-8},10^{-4}h)`$
+for upper bound $`h`$, using `BayesTools::bt_log_density()`.
+
+## What must not change
+
+Use the one-sided limit before evaluating the singular derivative.
+
+## Decisions
+
+None recorded
+
+## Checks
+
+`maths/checks/density-m10-variance.wl` and `tests/testthat/test-maths-m10.R`.

@@ -7,7 +7,7 @@ Converts a location draw or a point on a density curve to display units.
 | --- | --- |
 | Function | `.effect_transform()` in [R/transform.R](../../R/transform.R) |
 | Refers to | none |
-| Referred to by | [`.prior_density_parts()`](dot-prior_density_parts.md), [`summary.marginal_means.brma()`](summary.marginal_means.brma.md) |
+| Referred to by | [`.prior_density_parts()`](dot-prior_density_parts.md), [`.transform_posterior()`](dot-transform_posterior.md), [`summary.marginal_means.brma()`](summary.marginal_means.brma.md) |
 | Name also occurs in | `.est_effect()`, `.mixture_intervals()`, `.prior_density_parts()`, `.transform_bounds_pair()`, `.transform_posterior()`, `marginal_means.brma()`, `predict.brma()`, `summary.marginal_means.brma()` |
 
 ## Model and estimand of the displayed effect

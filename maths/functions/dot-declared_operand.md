@@ -6,7 +6,7 @@ Resolves one operand before arithmetic or selection of the test event.
 | | |
 | --- | --- |
 | Function | `.declared_operand()` in [R/hypothesis.R](../../R/hypothesis.R) |
-| Refers to | [`.grid()`](dot-grid.md), [`.term_matrix()`](dot-term_matrix.md) |
+| Refers to | [`.grid()`](dot-grid.md), [`.scalar_target()`](dot-scalar_target.md), [`.term_matrix()`](dot-term_matrix.md) |
 | Referred to by | none |
 | Name also occurs in | `.operand()` |
 
@@ -15,7 +15,7 @@ Resolves one operand before arithmetic or selection of the test event.
 A named coefficient or level is a scalar $`w^\top\beta`$ in the
 requested predictor units. A marginal level is the entire fitted
 location $`W(u)\gamma`$ from [`.grid()`](dot-grid.md). A derived scalar has the
-law specified by `.scalar_target()` on the states where it is defined.
+law specified by [`.scalar_target()`](dot-scalar_target.md) on the states where it is defined.
 Standalone draws represent one scalar with the supplied prior.
 
 ## Derivation

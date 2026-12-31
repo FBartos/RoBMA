@@ -1,13 +1,13 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Prior probabilities of a nested SD
 
-Supplies strict tails and the continuous ordinate for `.scalar_probability()`.
+Supplies strict tails and the continuous ordinate for [`.scalar_probability()`](dot-scalar_probability.md).
 
 | | |
 | --- | --- |
 | Function | `.beta_product_probability()` in [R/hypothesis-allocation.R](../../R/hypothesis-allocation.R) |
-| Refers to | [`.beta_product_interval_mass()`](dot-beta_product_interval_mass.md), [`.beta_product_scale_density()`](dot-beta_product_scale_density.md), [`.beta_product_scale_upper_density()`](dot-beta_product_scale_upper_density.md) |
-| Referred to by | [`.allocated_sd()`](dot-allocated_sd.md), [`.beta_product_interval_mass()`](dot-beta_product_interval_mass.md), [`.beta_product_scale_density()`](dot-beta_product_scale_density.md), [`.beta_product_scale_upper_density()`](dot-beta_product_scale_upper_density.md), [`.deep_probability()`](dot-deep_probability.md) |
+| Refers to | [`.beta_product_interval_mass()`](dot-beta_product_interval_mass.md), [`.beta_product_scale_density()`](dot-beta_product_scale_density.md), [`.beta_product_scale_upper_density()`](dot-beta_product_scale_upper_density.md), [`.scalar_probability()`](dot-scalar_probability.md) |
+| Referred to by | [`.allocated_sd()`](dot-allocated_sd.md), [`.beta_product_interval_mass()`](dot-beta_product_interval_mass.md), [`.beta_product_scale_density()`](dot-beta_product_scale_density.md), [`.beta_product_scale_upper_density()`](dot-beta_product_scale_upper_density.md), [`.deep_probability()`](dot-deep_probability.md), [`.scalar_probability()`](dot-scalar_probability.md) |
 | Name also occurs in | `.deep_probability()`, `.scalar_probability()` |
 
 ## Model and estimand of the SD along an allocation path

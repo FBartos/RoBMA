@@ -1,14 +1,14 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # One posterior population across disjoint density plans
 
-`.ordinate_plan()` and `.merge_plan_list()` combine branches before the
-single call to `BayesTools::bt_ordinate()` in `.ordinate_result()`.
+[`.ordinate_plan()`](dot-ordinate_plan.md) and `.merge_plan_list()` combine branches before the
+single call to `BayesTools::bt_ordinate()` in [`.ordinate_result()`](dot-ordinate_result.md).
 
 | | |
 | --- | --- |
 | Function | `.merge_ordinate_plans()` in [R/density-merge.R](../../R/density-merge.R) |
-| Refers to | [`.robma_ordinate_plan()`](dot-robma_ordinate_plan.md) |
-| Referred to by | none |
+| Refers to | [`.ordinate_plan()`](dot-ordinate_plan.md), [`.ordinate_result()`](dot-ordinate_result.md), [`.robma_ordinate_plan()`](dot-robma_ordinate_plan.md) |
+| Referred to by | [`.ordinate_plan()`](dot-ordinate_plan.md) |
 | Name also occurs in | `.merge_plan_list()`, `.ordinate_plan()` |
 
 ## Model and estimand of a mixture ordinate
@@ -34,7 +34,7 @@ Branch supports may overlap even though the row sets are disjoint.
    kernels, inverse values, log Jacobians and direct densities back in
    request order. Keep the maximum quadrature diagnostic. For directional
    limits, ordinary rows need the same physical point `at_zero` on both
-   sides and in the mean. For repeated targets `.ordinate_plan()` leaves
+   sides and in the mean. For repeated targets [`.ordinate_plan()`](dot-ordinate_plan.md) leaves
    it unset, so ordinary rows receive the direction codes instead.
 3. `.merge_plan_list()` repeats the operation on sorted unions of indices.
    [`.robma_ordinate_plan()`](dot-robma_ordinate_plan.md) passes the combined rows for one budget and one

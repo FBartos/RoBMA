@@ -1,14 +1,14 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Conditional coordinates for a posterior density
 
-`.ordinate_plan()` and the scalar and ordered plans pass one record per
-active draw to `.ordinate_result()` for hypotheses and plots.
+[`.ordinate_plan()`](dot-ordinate_plan.md) and the scalar and ordered plans pass one record per
+active draw to [`.ordinate_result()`](dot-ordinate_result.md) for hypotheses and plots.
 
 | | |
 | --- | --- |
 | Function | `.robma_ordinate_plan()` in [R/density-control.R](../../R/density-control.R) |
-| Refers to | [`.point_evidence()`](dot-point_evidence.md) |
-| Referred to by | [`.merge_ordinate_plans()`](dot-merge_ordinate_plans.md) |
+| Refers to | [`.ordinate_plan()`](dot-ordinate_plan.md), [`.ordinate_result()`](dot-ordinate_result.md), [`.point_evidence()`](dot-point_evidence.md) |
+| Referred to by | [`.merge_ordinate_plans()`](dot-merge_ordinate_plans.md), [`.ordinate_plan()`](dot-ordinate_plan.md), [`.scalar_plan()`](dot-scalar_plan.md) |
 | Name also occurs in | `.merge_ordinate_plans()`, `.ordered_joint_tu_plan()`, `.ordered_joint_uv_zero_plan()`, `.ordered_share_chart_plan()`, `.ordinate_plan()`, `.scalar_plan()` |
 
 ## Model and estimand of a posterior ordinate
@@ -49,7 +49,7 @@ rows. For each of the batch and between-chain variances compute
 V(D_+-D_-)=2V(D_+)+2V(D_-)-4V((D_++D_-)/2).
 ```
 
-Use the larger variance for the paired standard error. `.ordinate_result()`
+Use the larger variance for the paired standard error. [`.ordinate_result()`](dot-ordinate_result.md)
 refuses a side with no finite terms opposite a positive limit, or a gap
 exceeding both 3.5 paired standard errors and 2% of the larger limit.
 Otherwise it reports the paired mean.

@@ -6,8 +6,8 @@ Provides draws and single-threshold prior evaluations for inference.
 | | |
 | --- | --- |
 | Function | `.project_target()` in [R/hypothesis.R](../../R/hypothesis.R) |
-| Refers to | none |
-| Referred to by | [`.hypothesis_source()`](dot-hypothesis_source.md), [`.point_evidence()`](dot-point_evidence.md) |
+| Refers to | [`.scalar_prior()`](dot-scalar_prior.md), [`.scalar_projection()`](dot-scalar_projection.md) |
+| Referred to by | [`.hypothesis_source()`](dot-hypothesis_source.md), [`.point_evidence()`](dot-point_evidence.md), [`.posterior_density()`](dot-posterior_density.md) |
 | Name also occurs in | `.hypothesis_source()`, `.point_evidence()`, `.posterior_density()` |
 
 ## Model and estimand of an eligible contrast
@@ -33,7 +33,7 @@ $`P(T\in A\mid E,y)`$. Each retained draw has equal posterior weight.
    flag and gate to `BayesTools::bt_linear_probability()` for the
    density, strict tails and mass at the threshold. Additional domain
    restrictions on nuisance states must leave that prior law intact.
-4. For scalar branches `.scalar_projection()` and `.scalar_prior()`
+4. For scalar branches [`.scalar_projection()`](dot-scalar_projection.md) and [`.scalar_prior()`](dot-scalar_prior.md)
    use the same case selection. The former keeps the sampled rows of
    eligible cases. The latter renormalizes their declared prior weights.
 

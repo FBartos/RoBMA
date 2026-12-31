@@ -1,14 +1,14 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Ordered density with three groups of increments
 
-`.ordinate_plan()` integrates mixed-sign contrasts at zero or an interior
+[`.ordinate_plan()`](dot-ordinate_plan.md) integrates mixed-sign contrasts at zero or an interior
 point and three-weight contrasts at a nonzero support extreme.
 
 | | |
 | --- | --- |
 | Function | `.ordered_joint_uv_zero_plan()` in [R/density-joint-uv.R](../../R/density-joint-uv.R) |
-| Refers to | [`.ordered_inv_t_nodes()`](dot-ordered_inv_t_nodes.md), [`.ordered_prior_t_nodes()`](dot-ordered_prior_t_nodes.md), [`.row_pure_gaussian_info()`](dot-row_pure_gaussian_info.md) |
-| Referred to by | [`.ordered_inv_t_nodes()`](dot-ordered_inv_t_nodes.md) |
+| Refers to | [`.ordered_inv_t_nodes()`](dot-ordered_inv_t_nodes.md), [`.ordered_prior_t_nodes()`](dot-ordered_prior_t_nodes.md), [`.ordinate_plan()`](dot-ordinate_plan.md), [`.row_pure_gaussian_info()`](dot-row_pure_gaussian_info.md) |
+| Referred to by | [`.ordered_inv_t_nodes()`](dot-ordered_inv_t_nodes.md), [`.ordinate_plan()`](dot-ordinate_plan.md) |
 | Name also occurs in | `.ordinate_plan()` |
 
 ## Model and estimand of the nested share integral

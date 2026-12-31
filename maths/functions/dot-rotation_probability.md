@@ -1,14 +1,14 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Correlation after moving the intercept
 
-Evaluates prior ordinates and region probabilities for `.scalar_probability()`
+Evaluates prior ordinates and region probabilities for [`.scalar_probability()`](dot-scalar_probability.md)
 and `.prior_pdf()`. Posterior density calculations use the same inverses.
 
 | | |
 | --- | --- |
 | Function | `.rotation_probability()` in [R/scalar-correlations.R](../../R/scalar-correlations.R) |
-| Refers to | none |
-| Referred to by | [`.random_prior()`](dot-random_prior.md) |
+| Refers to | [`.scalar_probability()`](dot-scalar_probability.md) |
+| Referred to by | [`.random_prior()`](dot-random_prior.md), [`.scalar_plan()`](dot-scalar_plan.md), [`.scalar_probability()`](dot-scalar_probability.md) |
 | Name also occurs in | `.prior_pdf()`, `.scalar_probability()` |
 
 ## Model and estimand of the original intercept and slope correlation

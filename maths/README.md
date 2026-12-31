@@ -47,12 +47,29 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`.component_scales()`](functions/dot-component_scales.md) | Scale multipliers of multivariate random blocks |
 | [`.component_scale_display()`](functions/dot-component_scale_display.md) | Reporting the component scale intercept |
 
+## R/density-chart.R
+
+| Name | Computes |
+| --- | --- |
+| [`.posterior_direction()`](functions/dot-posterior_direction.md) | Direction for a conditional contrast |
+| [`.ordinate_plan()`](functions/dot-ordinate_plan.md) | Conditional posterior of a linear or ordered contrast |
+
 ## R/density-control.R
 
 | Name | Computes |
 | --- | --- |
 | [`.robma_ordinate_plan()`](functions/dot-robma_ordinate_plan.md) | Conditional coordinates for a posterior density |
 | [`.shared_sd_likelihood()`](functions/dot-shared_sd_likelihood.md) | Joint likelihood with a shared moderator and SD |
+
+## R/density-evaluate.R
+
+| Name | Computes |
+| --- | --- |
+| [`.ordinate_result()`](functions/dot-ordinate_result.md) | Marginal posterior density for a point test or a curve |
+| [`.density_check_curve()`](functions/dot-density_check_curve.md) | Precision of a posterior density curve |
+| [`.density_diagnostics_row()`](functions/dot-density_diagnostics_row.md) | Reliability of a likelihood-aware point ordinate |
+| [`.posterior_density()`](functions/dot-posterior_density.md) | Posterior curves and structural spikes |
+| [`.transform_posterior()`](functions/dot-transform_posterior.md) | Density in displayed units |
 
 ## R/density-joint-tu.R
 
@@ -92,6 +109,15 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`.ordered_prior_t_nodes()`](functions/dot-ordered_prior_t_nodes.md) | Integration with respect to the total prior |
 | [`.row_pure_gaussian_info()`](functions/dot-row_pure_gaussian_info.md) | Gaussian likelihood along ordered directions |
 | [`.ordered_shared_zero_log_ratio()`](functions/dot-ordered_shared_zero_log_ratio.md) | Ratio of two allocation averages |
+
+## R/density-scalar.R
+
+| Name | Computes |
+| --- | --- |
+| [`.split_oriented_law()`](functions/dot-split_oriented_law.md) | Prior probability coordinate of a variance share |
+| [`.split_log_density_combined()`](functions/dot-split_log_density_combined.md) | Jacobian from a component size to a prior probability |
+| [`.select_varying_split()`](functions/dot-select_varying_split.md) | Choice of coordinate at a zero endpoint |
+| [`.scalar_plan()`](functions/dot-scalar_plan.md) | Conditional posterior coordinates for a scalar test |
 
 ## R/estimates.R
 
@@ -338,6 +364,22 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | --- | --- |
 | [`.cpc_target()`](functions/dot-cpc_target.md) | Pairwise correlation in an unrestricted random block |
 | [`.rotation_probability()`](functions/dot-rotation_probability.md) | Correlation after moving the intercept |
+
+## R/scalar-evaluate.R
+
+| Name | Computes |
+| --- | --- |
+| [`.scalar_target()`](functions/dot-scalar_target.md) | Scalar test branches and their inclusion events |
+| [`.split_values()`](functions/dot-split_values.md) | Realized fraction of retained variance |
+| [`.law_zero_order()`](functions/dot-law_zero_order.md) | Power of a prior density near zero |
+| [`.law_inv_moment()`](functions/dot-law_inv_moment.md) | Inverse moment of a positive root |
+| [`.law_variance_zero_density()`](functions/dot-law_variance_zero_density.md) | Right limit of a variance density |
+| [`.split_zero_density()`](functions/dot-split_zero_density.md) | Density at zero after a variance split |
+| [`.multi_split_zero_density()`](functions/dot-multi_split_zero_density.md) | Zero limit along a nested variance path |
+| [`.scalar_probability()`](functions/dot-scalar_probability.md) | Prior density and strict tails within a scalar branch |
+| [`.scalar_prior()`](functions/dot-scalar_prior.md) | Prior law on the reported test scale |
+| [`.scalar_projection()`](functions/dot-scalar_projection.md) | Posterior draws of a reported scalar |
+| [`.scalar_bounds()`](functions/dot-scalar_bounds.md) | Bounds of a continuous scalar projection |
 
 ## R/scalar-scale.R
 

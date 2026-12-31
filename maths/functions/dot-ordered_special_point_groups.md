@@ -1,13 +1,13 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Support points requiring separate ordered density calculations
 
-`.ordinate_result()` partitions a grid before building the conditional plans.
+[`.ordinate_result()`](dot-ordinate_result.md) partitions a grid before building the conditional plans.
 
 | | |
 | --- | --- |
 | Function | `.ordered_special_point_groups()` in [R/density-merge.R](../../R/density-merge.R) |
-| Refers to | none |
-| Referred to by | [`.ordered_2val_endpoint_corners()`](dot-ordered_2val_endpoint_corners.md) |
+| Refers to | [`.ordinate_result()`](dot-ordinate_result.md) |
+| Referred to by | [`.ordered_2val_endpoint_corners()`](dot-ordered_2val_endpoint_corners.md), [`.ordinate_result()`](dot-ordinate_result.md) |
 | Name also occurs in | `.ordinate_result()` |
 
 ## Model and estimand of ordered support points
@@ -42,7 +42,7 @@ r_0=y-D,\qquad r_e=y-D-s_et_e.
 ```
 
 Assign each position to its first exact zero residual. The remainder
-shares a bulk plan. `.ordinate_result()` restores the original order.
+shares a bulk plan. [`.ordinate_result()`](dot-ordinate_result.md) restores the original order.
 
 ## What must not change
 

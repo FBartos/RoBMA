@@ -7,7 +7,7 @@ Builds scalar hypotheses for the scale intercept, its logarithm and its variance
 | --- | --- |
 | Function | `.scale_target()` in [R/scalar-scale.R](../../R/scalar-scale.R) |
 | Refers to | none |
-| Referred to by | [`.block_target()`](dot-block_target.md), [`.component_scale_local_target()`](dot-component_scale_local_target.md) |
+| Referred to by | [`.block_target()`](dot-block_target.md), [`.component_scale_local_target()`](dot-component_scale_local_target.md), [`.scalar_target()`](dot-scalar_target.md) |
 | Name also occurs in | `.block_target()`, `.component_scale_local_target()`, `.scalar_target()`, `.scale_total_target()` |
 
 ## Model and estimand of the scale intercept

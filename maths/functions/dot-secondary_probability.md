@@ -1,13 +1,13 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Two fractions of a fixed variance
 
-Handles the fixed-root fallback of `.scalar_probability()` when the beta product method does not apply.
+Handles the fixed-root fallback of [`.scalar_probability()`](dot-scalar_probability.md) when the beta product method does not apply.
 
 | | |
 | --- | --- |
 | Function | `.secondary_probability()` in [R/scalar-blocks.R](../../R/scalar-blocks.R) |
-| Refers to | none |
-| Referred to by | none |
+| Refers to | [`.multi_split_zero_density()`](dot-multi_split_zero_density.md), [`.scalar_probability()`](dot-scalar_probability.md) |
+| Referred to by | [`.scalar_probability()`](dot-scalar_probability.md) |
 | Name also occurs in | `.scalar_probability()` |
 
 ## Model and estimand of a nested SD
@@ -36,7 +36,7 @@ f_X(x)=\int_l^1 f_U(l/v)\frac{2x}{M^2v} f_V(v)\,dv.
 `BayesTools::bt_cdf()` and `BayesTools::bt_log_density()` evaluate the
 secondary law directly. This fallback applies reversal only to the
 primary split, so the secondary law must already describe $`V`$.
-At zero use `.multi_split_zero_density()`.
+At zero use [`.multi_split_zero_density()`](dot-multi_split_zero_density.md).
 
 ## What must not change
 

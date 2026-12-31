@@ -1,14 +1,14 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Zero density for ordered effects sharing an allocation
 
-`.ordinate_plan()` uses this integral when all contrasts vanish on a
+[`.ordinate_plan()`](dot-ordinate_plan.md) uses this integral when all contrasts vanish on a
 common group of increments.
 
 | | |
 | --- | --- |
 | Function | `.ordered_joint_wu_zero_eval()` in [R/density-joint-wu.R](../../R/density-joint-wu.R) |
-| Refers to | [`.ordered_prior_t_nodes()`](dot-ordered_prior_t_nodes.md), [`.row_pure_gaussian_info()`](dot-row_pure_gaussian_info.md) |
-| Referred to by | [`.coordinate_row_laws()`](dot-coordinate_row_laws.md) |
+| Refers to | [`.ordered_prior_t_nodes()`](dot-ordered_prior_t_nodes.md), [`.ordinate_plan()`](dot-ordinate_plan.md), [`.row_pure_gaussian_info()`](dot-row_pure_gaussian_info.md) |
+| Referred to by | [`.coordinate_row_laws()`](dot-coordinate_row_laws.md), [`.ordinate_plan()`](dot-ordinate_plan.md) |
 | Name also occurs in | `.ordinate_plan()` |
 
 ## Model and estimand of the shared zero density

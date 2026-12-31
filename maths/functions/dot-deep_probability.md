@@ -1,13 +1,13 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Region tests with general allocation fractions
 
-Integrates non-beta or truncated paths for `.scalar_probability()`.
+Integrates non-beta or truncated paths for [`.scalar_probability()`](dot-scalar_probability.md).
 
 | | |
 | --- | --- |
 | Function | `.deep_probability()` in [R/hypothesis-allocation.R](../../R/hypothesis-allocation.R) |
-| Refers to | [`.beta_product_probability()`](dot-beta_product_probability.md) |
-| Referred to by | none |
+| Refers to | [`.beta_product_probability()`](dot-beta_product_probability.md), [`.scalar_probability()`](dot-scalar_probability.md) |
+| Referred to by | [`.scalar_probability()`](dot-scalar_probability.md) |
 | Name also occurs in | `.scalar_probability()` |
 
 ## Model and estimand of a region under nested allocation

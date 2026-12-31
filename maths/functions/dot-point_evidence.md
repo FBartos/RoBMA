@@ -7,8 +7,8 @@ of the comparison.
 | | |
 | --- | --- |
 | Function | `.point_evidence()` in [R/hypothesis.R](../../R/hypothesis.R) |
-| Refers to | [`.project_target()`](dot-project_target.md) |
-| Referred to by | [`.hypothesis_source()`](dot-hypothesis_source.md), [`.robma_ordinate_plan()`](dot-robma_ordinate_plan.md), [`.scalar_prior_cases()`](dot-scalar_prior_cases.md), [`.several_values()`](dot-several_values.md) |
+| Refers to | [`.ordinate_result()`](dot-ordinate_result.md), [`.project_target()`](dot-project_target.md), [`.scalar_bounds()`](dot-scalar_bounds.md) |
+| Referred to by | [`.hypothesis_source()`](dot-hypothesis_source.md), [`.robma_ordinate_plan()`](dot-robma_ordinate_plan.md), [`.scalar_prior()`](dot-scalar_prior.md), [`.scalar_prior_cases()`](dot-scalar_prior_cases.md), [`.several_values()`](dot-several_values.md) |
 | Name also occurs in | `.hypothesis_source()` |
 
 ## Model and estimand of a point comparison
@@ -58,10 +58,10 @@ f_y(t)=P(A\mid E,y)\,f_{X\mid A,E,y}(x_*)/J.
 
 For KDE or a Normal approximation, `BayesTools::bt_draws_log_density()`
 takes the active sample `x`, raw threshold, method and bounds.
-KDE uses `.scalar_bounds()` or `BayesTools::bt_continuous_support()`.
+KDE uses [`.scalar_bounds()`](dot-scalar_bounds.md) or `BayesTools::bt_continuous_support()`.
 The Normal approximation uses unbounded support. Add `log(mean(active))`.
 
-**Step 4.** For qCMDE or IWMDE, `.ordinate_result()` passes the evaluation plan,
+**Step 4.** For qCMDE or IWMDE, [`.ordinate_result()`](dot-ordinate_result.md) passes the evaluation plan,
 point, active row IDs, chains and eligible population to
 `BayesTools::bt_ordinate()`. This height already includes the
 continuous fraction. Divide the resulting height by `jacobian`

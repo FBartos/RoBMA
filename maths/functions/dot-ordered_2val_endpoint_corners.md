@@ -1,13 +1,13 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Limiting density at a product extreme
 
-`.ordinate_plan()` and [`.ordered_special_point_groups()`](dot-ordered_special_point_groups.md) use the two-
+[`.ordinate_plan()`](dot-ordinate_plan.md) and [`.ordered_special_point_groups()`](dot-ordered_special_point_groups.md) use the two-
 and three-weight corners to identify nonzero limits for the joint plans.
 
 | | |
 | --- | --- |
 | Function | `.ordered_2val_endpoint_corners()` in [R/density-ordered-support.R](../../R/density-ordered-support.R) |
-| Refers to | [`.ordered_special_point_groups()`](dot-ordered_special_point_groups.md) |
+| Refers to | [`.ordered_special_point_groups()`](dot-ordered_special_point_groups.md), [`.ordinate_plan()`](dot-ordinate_plan.md) |
 | Referred to by | [`.ordered_joint_tu_plan()`](dot-ordered_joint_tu_plan.md) |
 | Name also occurs in | `.ordered_special_point_groups()`, `.ordinate_plan()` |
 

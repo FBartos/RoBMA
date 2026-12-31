@@ -1,14 +1,14 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Projection of ordered increments
 
-`.ordinate_plan()` and the joint density plans use these shares and
+[`.ordinate_plan()`](dot-ordinate_plan.md) and the joint density plans use these shares and
 contrast slopes to reconstruct the displayed draws.
 
 | | |
 | --- | --- |
 | Function | `.ordered_unit_proj()` in [R/density-ordered-support.R](../../R/density-ordered-support.R) |
-| Refers to | none |
-| Referred to by | none |
+| Refers to | [`.ordinate_plan()`](dot-ordinate_plan.md) |
+| Referred to by | [`.ordinate_plan()`](dot-ordinate_plan.md) |
 | Name also occurs in | `.ordered_joint_tu_plan()`, `.ordered_joint_uv_zero_plan()`, `.ordinate_plan()` |
 
 ## Model and estimand of an ordered projection

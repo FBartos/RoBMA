@@ -6,8 +6,8 @@ Builds the conditional coordinate for posterior density estimation and the margi
 | | |
 | --- | --- |
 | Function | `.cpc_target()` in [R/scalar-correlations.R](../../R/scalar-correlations.R) |
-| Refers to | none |
-| Referred to by | [`.block_correlation()`](dot-block_correlation.md), [`.random_prior()`](dot-random_prior.md) |
+| Refers to | [`.scalar_probability()`](dot-scalar_probability.md) |
+| Referred to by | [`.block_correlation()`](dot-block_correlation.md), [`.random_prior()`](dot-random_prior.md), [`.scalar_probability()`](dot-scalar_probability.md), [`.scalar_projection()`](dot-scalar_projection.md), [`.scalar_target()`](dot-scalar_target.md) |
 | Name also occurs in | `.block_correlation()`, `.scalar_target()` |
 
 ## Model and estimand of a pairwise correlation
@@ -34,7 +34,7 @@ with density factor $`1/(\mathrm{upper}-\mathrm{lower})`$.
 
 **Step 3.** LKJ is invariant to permutation. The marginal of any pair is that of
 $`2X_{21}-1`$, with density $`f_{21}((r+1)/2)/2`$.
-`.scalar_probability()` passes `marginal` (`cpc2x1`), the test point,
+[`.scalar_probability()`](dot-scalar_probability.md) passes `marginal` (`cpc2x1`), the test point,
 scale 2 and offset -1 to `BayesTools::bt_law_probability()`.
 
 ## What must not change

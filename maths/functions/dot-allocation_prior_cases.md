@@ -1,12 +1,12 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Displayed prior conditional on allocation events
 
-Converts the cases of `.scalar_target()` to prior components for a random selector.
+Converts the cases of [`.scalar_target()`](dot-scalar_target.md) to prior components for a random selector.
 
 | | |
 | --- | --- |
 | Function | `.allocation_prior_cases()` in [R/prior-allocation.R](../../R/prior-allocation.R) |
-| Refers to | [`.allocated_sd()`](dot-allocated_sd.md), [`.scalar_prior_cases()`](dot-scalar_prior_cases.md) |
+| Refers to | [`.allocated_sd()`](dot-allocated_sd.md), [`.scalar_prior_cases()`](dot-scalar_prior_cases.md), [`.scalar_target()`](dot-scalar_target.md) |
 | Referred to by | [`.allocated_sd()`](dot-allocated_sd.md), [`.prior_request()`](dot-prior_request.md), [`.random_prior()`](dot-random_prior.md), [`.scalar_prior_cases()`](dot-scalar_prior_cases.md) |
 | Name also occurs in | `.block_prior()`, `.prior_request()`, `.random_prior()` |
 

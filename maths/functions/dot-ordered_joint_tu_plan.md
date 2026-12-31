@@ -1,14 +1,14 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Ordered density integrated over total and share
 
-`.ordinate_plan()` uses this conditional density at an offset, a nonzero
+[`.ordinate_plan()`](dot-ordinate_plan.md) uses this conditional density at an offset, a nonzero
 residual or a bounded endpoint of an ordered effect.
 
 | | |
 | --- | --- |
 | Function | `.ordered_joint_tu_plan()` in [R/density-joint-tu.R](../../R/density-joint-tu.R) |
-| Refers to | [`.ordered_2val_endpoint_corners()`](dot-ordered_2val_endpoint_corners.md), [`.ordered_2val_target_t_nodes()`](dot-ordered_2val_target_t_nodes.md), [`.ordered_inv_t_nodes()`](dot-ordered_inv_t_nodes.md), [`.ordered_prior_t_nodes()`](dot-ordered_prior_t_nodes.md), [`.row_pure_gaussian_info()`](dot-row_pure_gaussian_info.md) |
-| Referred to by | [`.ordered_2val_target_t_nodes()`](dot-ordered_2val_target_t_nodes.md), [`.ordered_inv_t_nodes()`](dot-ordered_inv_t_nodes.md) |
+| Refers to | [`.ordered_2val_endpoint_corners()`](dot-ordered_2val_endpoint_corners.md), [`.ordered_2val_target_t_nodes()`](dot-ordered_2val_target_t_nodes.md), [`.ordered_inv_t_nodes()`](dot-ordered_inv_t_nodes.md), [`.ordered_prior_t_nodes()`](dot-ordered_prior_t_nodes.md), [`.ordinate_plan()`](dot-ordinate_plan.md), [`.ordinate_result()`](dot-ordinate_result.md), [`.row_pure_gaussian_info()`](dot-row_pure_gaussian_info.md) |
+| Referred to by | [`.ordered_2val_target_t_nodes()`](dot-ordered_2val_target_t_nodes.md), [`.ordered_inv_t_nodes()`](dot-ordered_inv_t_nodes.md), [`.ordinate_plan()`](dot-ordinate_plan.md) |
 | Name also occurs in | `.ordinate_plan()` |
 
 ## Model and estimand of the total and share integral
@@ -59,7 +59,7 @@ N(y)=\int_{0<u_y<1} f_T(t)b_{A,B}(u_y)L(t,u_y)\frac{dt}{|th|}.
 
 **Step 4.** At a mixed-sign zero use `u_eval` inside the interval. At a one-sign
 boundary $`A=1`$, so $`b_{1,B}(0)=B`$. Keep only totals whose
-$`th`$ points to the requested side. With two sides, `.ordinate_result()`
+$`th`$ points to the requested side. With two sides, [`.ordinate_result()`](dot-ordinate_result.md)
 reports their mean only if the limits are compatible. [`.ordered_inv_t_nodes()`](dot-ordered_inv_t_nodes.md)
 integrates $`f_T(t)/|t|`$ on each selected side. At a nonzero extreme
 sum $`\exp(\mathrm{log\_f\_end})L(t_e,u_e)`$ over matching corners

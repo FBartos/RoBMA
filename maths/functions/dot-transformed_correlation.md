@@ -6,7 +6,7 @@ Checks whether a fitted correlation represents the requested axes.
 | | |
 | --- | --- |
 | Function | `.transformed_correlation()` in [R/marginal.R](../../R/marginal.R) |
-| Refers to | none |
+| Refers to | [`.scalar_target()`](dot-scalar_target.md) |
 | Referred to by | none |
 | Name also occurs in | `.target()`, `hypothesis_quantities.brma()` |
 
@@ -37,7 +37,7 @@ fraction of a positive total.
 ## What must not change
 
 Use declared zero branches. A correlation outside its domain has no
-value. Nonlinear tests in original units go through `.scalar_target()`.
+value. Nonlinear tests in original units go through [`.scalar_target()`](dot-scalar_target.md).
 
 ## Decisions
 
