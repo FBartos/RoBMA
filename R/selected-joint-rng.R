@@ -830,7 +830,11 @@
 #'    Singular blocks can instead use the anchor proposal.
 #'
 #' @section What must not change:
-#' Use the original SE for selection. Preserve joint dependence and the fresh event. Exhausting the rejection budget is a failure.
+#' Use the original SE for selection. Preserve joint dependence and the
+#' fresh event. The stated block budget is `max_points_per_scramble` times
+#' `scrambles`. The native product sampler caps attempts at ten million,
+#' but unhandled draws can restart in R with the full budget even after
+#' native exhaustion. Exhausting the R loop raises `RoBMA_publication_rng_error`.
 #'
 #' @section Decisions:
 #' None recorded

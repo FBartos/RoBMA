@@ -67,16 +67,18 @@
 #'    `ratio` \eqn{r=I_{\cdot i}/I_{ii}}, the numerator uses `candidate`
 #'    \eqn{c+r(y-c_i)} and `conditional` \eqn{I-rr^\top I_{ii}}.
 #'    When \eqn{I_{ii}=0}, the context already fixes that coordinate and
-#'    \eqn{r=0}. Set the fixed coordinate to a representative of its bin
-#'    after updating the others at the actual query.
+#'    \eqn{r=0}. At a cut, the code substitutes a bin representative only
+#'    for the displayed coordinate, so a deterministic sibling tied at a
+#'    cut can take its endpoint weight instead of the one-sided limit.
 #' 4. Subtract the two `.selection_native()` log masses and exponentiate
 #'    before averaging. A constant positive tilt leaves `base` unchanged.
 #'    `.project_part()` tries `Projection::run()` via `rm_projection()` first and sums these row
 #'    densities if the factor calculation is unavailable.
 #'
 #' @section What must not change:
-#' Use the requested one-sided limit at a cut. Keep selection on correlated
-#' siblings when the query is exempt. A zero-weight query can still be
+#' Follow the conditional support to the requested side of a cut for all
+#' tied coordinates. Keep selection on correlated siblings when the
+#' query is exempt. A zero-weight query can still be
 #' reported under best selection if a sibling wins.
 #'
 #' @section Decisions:
@@ -247,14 +249,17 @@
 #'    integrated effect covariance. For unit powers \eqn{N=V}. For an
 #'    independently powered row the fitted Gaussian kernel gives
 #'    \eqn{N_{ii}=V_{ii}/w_i} by multiplying its quadratic by \eqn{w_i}.
-#'    The code uses `V_blk` in the gain and `H_post`. For replication take
-#'    \eqn{H=H_*} and \eqn{I=V}. With retained sampling the truth is
+#'    Replication uses \eqn{H=H_*} and \eqn{I=V}. With retained sampling the truth is
 #'    \eqn{y-e}. A fresh retained error then fixes the candidate, so the
 #'    positive tilt cancels and each z density has unit SD.
 #' 4. At cluster depth use the fitted retained cluster shift, or apply step 2
 #'    with `C_blk` the integrated cluster covariance and `N_blk` the remaining
-#'    integrated variation. Add fresh within variance `W_blk` and sampling
-#'    covariance to `H_cl` or `I_blk` according to each source's role.
+#'    integrated variation (integrated within variance plus the sampling
+#'    variance from step 3 if sampling is integrated). Both fitted
+#'    updates use the original \eqn{V_{ii}} in place of \eqn{V_{ii}/w_i},
+#'    ignoring nonunit powers in the gain and conditional covariance.
+#'    Add fresh within and sampling variances to \eqn{H} or \eqn{I}
+#'    according to each source's role.
 #' 5. For product weights split by connected components of `I` because
 #'    other factors cancel at each context. For best selection keep whole
 #'    publications. Sum the projected rows across blocks and divide by
