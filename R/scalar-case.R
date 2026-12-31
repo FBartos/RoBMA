@@ -89,7 +89,8 @@
 }
 
 # The prior of a share of tau if the moderators divide the total with tau
-.divided_part <- function(s) {
+.divided_part <- function(s, a = NULL) {
+  if (!is.null(a) && inherits(s$law, "budget_law") && identical(s$law$id, a$budget$id)) return(.divided_unit_part(s, a))
   if (!inherits(s$law, "budget_law") || is.null(s$split)) return(s)
   splits <- Filter(Negate(is.null), c(list(s$split, s$secondary), s$additional))
   s$law <- BayesTools::bt_total_budget_fraction(s$law, lapply(splits, function(part) if (isTRUE(part$reverse)) .complement_fraction(part$law) else part$law))
@@ -97,8 +98,33 @@
   s
 }
 
+# The same if the unit variance depends on other parameters, by their prior draws
+.divided_unit_part <- function(s, a, n = 40000L) {
+  ids <- a$budget$unit_variance$ids
+  splits <- Filter(Negate(is.null), c(list(s$split, s$secondary), s$additional))
+  if (any(setdiff(ids, names(s$scale_shift$weights)) %in% intersect(names(a$nulls), "rho"))) {
+    .density_stop("The prior of a part of the total has no closed form if the allocation has a null.", kind = "method")
+  }
+  parameters <- unique(c(ids, unlist(lapply(splits, function(split) split$id)), names(s$scale_shift$weights)))
+  factor <- BayesTools::bt_with_seed(1L, {
+    draws <- BayesTools::bt_prior_draws(a$model, n, parameters)$values
+    share <- rep(1, n)
+    for (split in splits) {
+      value <- BayesTools::bt_quantile(if (isTRUE(split$reverse)) .complement_fraction(split$law) else split$law, stats::runif(n))
+      draws <- .replace_share(draws, seq_len(n), split, value)
+      share <- share * value
+    }
+    weights <- s$scale_shift$weights
+    if (length(weights)) share <- share * exp(2 * drop(draws[, names(weights), drop = FALSE] %*% weights))
+    share / a$budget$unit_variance$value(draws)
+  })
+  s$law <- BayesTools::bt_total_budget_fraction(a$budget$priors[[a$budget$id]], list(factor))
+  s$split <- s$secondary <- s$additional <- s$scale_shift <- NULL
+  s
+}
+
 .scalar_prior_cases <- function(target, conditional, expand_scale_shift = FALSE) {
-  branches <- lapply(.scalar_case_set(target, conditional), .divided_part)
+  branches <- lapply(.scalar_case_set(target, conditional), .divided_part, target$divided)
   expand_one <- function(s) {
     if (expand_scale_shift && !is.null(s$scale_shift)) {
       mix <- s$scale_shift$prior

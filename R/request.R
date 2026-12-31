@@ -180,7 +180,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   # An R-squared prior of the moderators divides the total heterogeneity.
   division <- if (inherits(moderator, "bt_r2")) moderator
   if (!is.null(division)) {
-    .check_division(names(args), length(variables) > 0L, scale_formula)
+    .check_division(names(args), length(variables) > 0L)
     moderator <- NULL
   }
   if (!length(variables) && !is.null(moderator) && !"intercept" %in% names(moderator)) {
@@ -418,20 +418,10 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   if (!is.null(random$shared_sd) && !is.null(nulls[[random$shared_sd]])) {
     .unsupported("An inclusion probability of a moderator that supplies the SD of the random effects")
   }
-  budget <- NULL
-  if (!is.null(division)) {
-    if (separate || isTRUE(random$complete) || !is.null(random$shared_sd) || (averaged && isTRUE(random$independent)) || (mv && !length(random$blocks)) ||
-        length(random$component_plan$gates)) {
-      .unsupported("prior_R2() for moderators without one common heterogeneity of the random effects")
-    }
-    if (!.unit_loadings(random)) {
-      .unsupported("prior_R2() for moderators with random effects whose variance is not 'tau'^2 in every study (random slopes, separate SDs of levels, unscaled 'R', scale = \"mean_variance\")")
-    }
-    budget <- .total_division(design, division, priors$tau, nulls$tau, averaged)
-    priors[budget$ids] <- budget$priors[budget$ids]
-    nulls[budget$ids] <- NULL
-    nulls <- c(nulls, budget$nulls)[intersect(ids, c(names(nulls), names(budget$nulls)))]
+  if (!is.null(division) && (separate || isTRUE(random$complete) || !is.null(random$shared_sd) || (mv && !length(random$blocks)))) {
+    .unsupported("prior_R2() for moderators without one common heterogeneity of the random effects")
   }
+  model_averaged <- averaged
   component_scale <- NULL
   if (separate) {
     base <- if (!is.null(unit) || !is.null(field) || !is.null(random$root)) choose("tau")
@@ -483,6 +473,13 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     plan <- .component_switches(random, variance)
     random <- plan$mv
     variance <- plan$variance
+  }
+  budget <- NULL
+  if (!is.null(division)) {
+    budget <- .total_division(design, division, variance$priors$tau, variance$nulls$tau, model_averaged, .unit_variance(random, scale$design, length(y)))
+    variance$priors[budget$ids] <- budget$priors[budget$ids]
+    nulls <- c(variance$nulls[setdiff(names(variance$nulls), budget$ids)], budget$nulls)
+    variance$nulls <- nulls[intersect(names(variance$priors), names(nulls))]
   }
   if (kind %in% c("bPET","bPEESE","bselmodel") && is.null(get_arg("prior_bias"))) args$prior_bias <- NULL
   if (kind == "RoBMA") .check_bias_type(get_arg("model_type","PSMA"))
@@ -747,10 +744,9 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 
 # With a prior_R2() for the moderators, the heterogeneity prior is that of the
 # total heterogeneity, which the moderators and the random effects divide.
-.check_division <- function(args, moderators, scale) {
+.check_division <- function(args, moderators) {
   if (!moderators) .invalid("prior_R2() in 'prior_mods' needs moderators.")
   if ("prior_mods_null" %in% args) .invalid("State the inclusion of the moderators by 'inclusion' of prior_R2(), not by 'prior_mods_null'.")
-  if (!is.null(scale)) .unsupported("prior_R2() for moderators with a scale regression")
 }
 
 # Is the variance of the random effects tau^2 for every study?
@@ -763,7 +759,42 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   all(vapply(plans, function(plan) (ncol(plan$Z) == 1L || plan$type %in% one_sd) && all(abs(rowSums(plan$Z^2) - 1) < 1e-8), NA))
 }
 
-.total_division <- function(design, division, total, null, averaged) {
+# The mean marginal variance of the random effects over the estimates if tau is
+# one. The variance of an estimate is that of its random effects, all included,
+# times the square of its relative SD. NULL if it is one in every model.
+.unit_variance <- function(random, scale, n) {
+  slopes <- scale$ids[scale$terms != "intercept"]
+  constant <- .unit_loadings(random)
+  if (constant && !length(slopes)) return(NULL)
+  code <- if (constant) "1" else random$expr
+  for (gate in unique(c(names(random$component_plan$gates), unname(random$switches)))) {
+    code <- gsub(paste0("\\b", gate, "\\b"), "1", code)
+  }
+  diagonal <- if (constant) matrix(1, n, 1L) else vapply(random$kernel, diag, numeric(n))
+  X <- if (length(slopes)) scale$matrix[, slopes, drop = FALSE]
+  terms <- if (is.null(X)) sprintf("(%s) * %.17g", code, colMeans(diagonal)) else {
+    sprintf("(%s) * inprod(relativeVariance[], unitDiagonal[,%d])", code, seq_along(code))
+  }
+  ids <- unique(c(all.vars(str2expression(code)), slopes))
+  list(ids = ids, node = "unitVariance",
+       code = c(if (!is.null(X)) sprintf("for(i in 1:%d){ relativeVariance[i] <- pow(relative[i], 2) }", n),
+                paste("unitVariance <-", paste(terms, collapse = " + "))),
+       data = if (!is.null(X)) list(unitDiagonal = unname(diagonal) / n),
+       value = .unit_variance_value(str2expression(code), diagonal, X))
+}
+
+.unit_variance_value <- function(shares, diagonal, X) {
+  force(shares)
+  function(draws) {
+    scope <- as.list(as.data.frame(draws[, intersect(all.vars(shares), colnames(draws)), drop = FALSE], optional = TRUE))
+    shares <- vapply(shares, function(share) rep_len(as.numeric(eval(share, scope, baseenv())), nrow(draws)), numeric(nrow(draws)))
+    shares <- matrix(shares, nrow(draws))
+    if (is.null(X)) return(drop(shares %*% colMeans(diagonal)))
+    rowMeans(exp(2 * draws[, colnames(X), drop = FALSE] %*% t(X)) * tcrossprod(shares, diagonal))
+  }
+}
+
+.total_division <- function(design, division, total, null, averaged, unit = NULL) {
   if (.improper_law(total)) .improper_prior("prior_R2() in 'prior_mods' divides the total heterogeneity, which needs a proper prior.")
   if (total$distribution == "point") .invalid("prior_R2() in 'prior_mods' divides the total heterogeneity, which needs a continuous 'prior_heterogeneity'.")
   if (!is.null(null) && !(null$distribution == "point" && null$lower == 0)) {
@@ -776,7 +807,12 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     stop(errorCondition(paste("prior_R2() in 'prior_mods':", conditionMessage(e)), class = c("RoBMA_unavailable", "RoBMA_error"), call = NULL))
   }
   tryCatch(
-    BayesTools::bt_total_budget(design, division, total, if (averaged) .5 else 1, if (is.null(null)) 1 else weight / (weight + null$weight)),
+    {
+      budget <- BayesTools::bt_total_budget(design, division, total, if (averaged) .5 else 1, if (is.null(null)) 1 else weight / (weight + null$weight),
+                                            unit_variance = unit[c("ids", "node", "value")])
+      budget$likelihood <- unit[c("code", "data")]
+      budget
+    },
     BayesTools_total_budget_unavailable = unavailable, BayesTools_gate_prior_unavailable = unavailable,
     BayesTools_total_budget_error = invalid, BayesTools_gate_prior_error = invalid, BayesTools_r2_error = invalid
   )

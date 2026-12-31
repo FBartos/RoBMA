@@ -234,24 +234,94 @@ test_that("all parts of the total heterogeneity have tests and plots of their pr
 test_that("a division that is not defined is refused", {
   try_fit <- function(...) fitted_model(brma, ..., sample = 100L)
   expect_error(try_fit(prior_mods = prior_R2()), class = "RoBMA_input_error")
-  expect_error(try_fit(mods = ~ lat, prior_mods = prior_R2(), scale = ~ year), class = "RoBMA_unavailable")
   expect_error(try_fit(mods = ~ lat, prior_mods = prior_R2(inclusion = list(size = .5))), "size", class = "RoBMA_input_error")
   expect_error(fitted_model(BMA, mods = ~ lat, prior_mods = prior_R2(), prior_mods_null = prior("point", list(0))), class = "RoBMA_input_error")
   expect_error(try_fit(mods = ~ lat, prior_mods = prior_R2(prior("point", list(.5)))), class = "RoBMA_unavailable")
   expect_error(brma(y, v, mods = ~ lat, prior_mods = prior_R2(), prior_heterogeneity = prior_jeffreys("scale"), data = bcg, measure = "RR"),
                class = "RoBMA_improper_prior")
-  for (random in c(~ 1 + lat | lab, ~ hcs(kind | lab))) {
-    expect_error(fitted_model(brma.mv, mods = ~ lat, prior_mods = prior_R2(), random = random), "random slopes", class = "RoBMA_unavailable")
-  }
-  known <- diag(1:length(unique(bcg$lab)))
-  dimnames(known) <- rep(list(as.character(sort(unique(bcg$lab)))), 2L)
-  expect_error(fitted_model(brma.mv, mods = ~ lat, prior_mods = prior_R2(), random = ~ 1 | lab, R = known, Rscale = "none"), class = "RoBMA_unavailable")
+  own <- prior_random(kind = random_block(sd = total))
+  expect_error(brma.mv(y, v, mods = ~ lat, prior_mods = prior_R2(), random = ~ 1 | kind, prior_heterogeneity = own, data = bcg, measure = "RR"),
+               class = "RoBMA_unavailable")
   same <- fitted_model(brma.mv, mods = ~ lat, prior_mods = prior_R2(), random = ~ cs(kind | lab), sample = 200L)
   expect_true("R2" %in% as.data.frame(summary_R2(same))$parameter)
+})
+
+# Posterior means and the marginal likelihood by weighted draws of the prior.
+# 'shape' returns the covariance of the random effects of a draw if tau is one.
+weighted_prior <- function(fit, shape, mean_variance = function(k) mean(diag(k)), n = 20000L) {
+  a <- fit$analysis
+  others <- setdiff(names(a$priors), c(a$budget$ids, a$design$ids))
+  set.seed(1)
+  values <- if (length(others)) BayesTools::bt_prior_draws(a$model, n, others)$values else matrix(0, n, 0L)
+  whole <- .5 * abs(stats::rnorm(n))
+  share <- stats::runif(n)
+  beta <- sample(c(-1, 1), n, TRUE) * whole * sqrt(share / mean(x_both[, "lat"]^2))
+  loglik <- tau <- numeric(n)
+  for (i in seq_len(n)) {
+    k <- shape(values[i, ])
+    tau[i] <- whole[i] * sqrt((1 - share[i]) / mean_variance(k))
+    root <- chol(k * tau[i]^2 + diag(bcg$v) + 1)
+    loglik[i] <- -sum(log(diag(root))) - .5 * sum(backsolve(root, bcg$y - beta[i] * x_both[, "lat"], transpose = TRUE)^2) - 6.5 * log(2 * pi)
+  }
+  list(draws = cbind(lat = beta, tau = tau, total = whole, R2 = share, values), weight = exp(loglik), prior_tau = tau)
+}
+same_group <- function(g) outer(g, g, "==") * 1
+
+test_that("the mean variance of unequal random effects divides the total", {
+  known <- diag(1:5)
+  dimnames(known) <- rep(list(as.character(1:5)), 2L)
   blocks <- c("kind", "lab_kind")
   gated <- prior_random(random_variance_allocation("split", terms = blocks, sd = total, inclusion = stats::setNames(list(.5, .5), blocks)))
-  expect_error(brma.mv(y, v, mods = ~ lat, prior_mods = prior_R2(), random = ~ 1 | kind / lab, prior_heterogeneity = gated, data = bcg, measure = "RR"),
-               class = "RoBMA_unavailable")
+  level <- as.integer(factor(bcg$kind))
+  z <- x_both[, "year"]
+  cases <- list(
+    scale = list(brma, list(scale = ~ year), function(p) diag(exp(2 * p[["log_tau_year"]] * z))),
+    slope = list(brma.mv, list(random = ~ 1 + year | lab), function(p) {
+      sd <- sqrt(2 * c(p[["share1"]], 1 - p[["share1"]]))
+      Z <- cbind(sd[1L], sd[2L] * z)
+      (Z %*% matrix(c(1, p[["correlation"]], p[["correlation"]], 1), 2L) %*% t(Z)) * same_group(bcg$lab)
+    }),
+    hcs = list(brma.mv, list(random = ~ hcs(kind | lab)), function(p) {
+      share <- c(p[["share1"]], (1 - p[["share1"]]) * c(p[["share2"]], 1 - p[["share2"]]))
+      sd <- sqrt(3 * share)[level]
+      tcrossprod(sd) * same_group(bcg$lab) * ifelse(same_group(level) == 1, 1, p[["correlation"]])
+    }),
+    known = list(brma.mv, list(random = ~ 1 | lab, R = list(lab = known), Rscale = "none"), function(p) same_group(bcg$lab) * bcg$lab),
+    gated = list(brma.mv, list(random = ~ 1 | kind / lab, prior_heterogeneity = gated), function(p) {
+      p[["allocationGate1"]] * p[["allocation1share1"]] * same_group(bcg$kind) +
+        p[["allocationGate2"]] * (1 - p[["allocation1share1"]]) * same_group(paste(bcg$kind, bcg$lab))
+    })
+  )
+  for (name in names(cases)) {
+    case <- cases[[name]]
+    settings <- list(mods = ~ lat, prior_mods = prior_R2(), prior_heterogeneity = total, prior_effect = effect, data = bcg, measure = "RR",
+                     sample = 5000L, burnin = 500L, adapt = 500L, chains = 2L, seed = 1L, silent = TRUE, convergence_checks = NULL)
+    settings[names(case[[2L]])] <- case[[2L]]
+    fit <- do.call(case[[1L]], c(list(quote(y), quote(v)), settings))
+    a <- fit$analysis
+    exact <- weighted_prior(fit, case[[3L]], if (name == "gated") function(k) 1 else function(k) mean(diag(k)))
+    own <- BayesTools::bt_total_budget_draws(a$budget, a$draws)
+    sampled <- cbind(lat = a$draws[, setdiff(a$budget$ids, "tau")], tau = a$draws[, "tau"], total = own$total, R2 = own$R2)
+    reference <- colSums(exact$draws[, colnames(sampled)] * exact$weight) / sum(exact$weight)
+    expect_lt(max(abs(colMeans(sampled) - reference) / apply(sampled, 2L, stats::sd)), .1, label = name)
+    expect_lt(abs(logml(add_marglik(fit)) - log(mean(exact$weight))), .08, label = name)
+    p <- c(.1, .5, .9)
+    expect_lt(max(abs(BayesTools::bt_cdf(a$priors$tau, stats::quantile(exact$prior_tau, p)) - p)), .015, label = name)
+    summary <- as.data.frame(summary_R2(fit))
+    label <- if (name == "gated") "total (prior)" else "total"
+    expect_equal(summary$Mean[summary$parameter == label], mean(own$total), info = name)
+    # Every part of tau has the same test by its conditional density and by the kernel density.
+    parts <- switch(name, slope = c("tau", "tau(intercept)", "tau(year)"), hcs = c("tau", "tau(kind[b])", "correlation"), scale = c("tau", "(log_tau) year"),
+                    gated = c("tau_total", "tau(kind)"), "tau")
+    for (part in c(parts, "total_heterogeneity")) {
+      bf <- vapply(c("qCMDE", "KDE"), function(method) {
+        table <- suppressWarnings(hypothesis(fit, paste(part, "= .3"), density_method = method, standardized_coefficients = TRUE, conditional = name == "gated"))
+        as.data.frame(table)$BF10
+      }, 0)
+      expect_lt(abs(log(bf[[1L]] / bf[[2L]])), .25, label = paste(name, part))
+    }
+    expect_output(print_prior(fit), "tau")
+  }
 })
 
 test_that("a moderator that cannot be near zero has displays and tests", {

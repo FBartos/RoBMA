@@ -36,10 +36,12 @@ summary_R2.brma <- function(object, probs = c(.025, .5, .975), conditional = FAL
   measures <- list(total = sqrt(total), moderators = sqrt(parts$moderators), random = sqrt(random), R2 = share(parts$moderators, total))
   notes <- "The variances of 'moderators' and 'random' add up to that of 'total'. 'R2' is the share of the moderators."
   if (!is.null(a$budget)) {
-    prior <- share(rowSums(parts$terms), rowSums(parts$terms) + random)
-    if (any(abs(prior - measures$R2) > 1e-8, na.rm = TRUE)) {
-      measures[["R2 (prior)"]] <- prior
-      notes <- c(notes, "'R2 (prior)' is the share that prior_R2() describes. It adds the variances of the moderators without their correlations.")
+    prior <- BayesTools::bt_total_budget_draws(a$budget, a$draws)
+    if (any(abs(prior$total - measures$total) > 1e-8 * prior$total)) {
+      measures[["total (prior)"]] <- prior$total
+      measures[["R2 (prior)"]] <- ifelse(prior$total > 0, prior$R2, NA_real_)
+      notes <- c(notes, paste0("'total (prior)' and 'R2 (prior)' are the quantities of the prior. They add the variances of the moderators without their correlations",
+                               if (length(a$mv$switches)) " and include the random effects that the model excludes", "."))
     }
   }
   tables <- list(total = .heterogeneity_table(measures, probs, "total", notes, "Division of the Heterogeneity"))

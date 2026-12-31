@@ -156,8 +156,8 @@
 # Convert the same branch declarations as hypothesis() and the posterior
 # density. The probability of a state and its conditional fraction laws
 # must use the same named gates, including the always-active children.
-.allocation_prior_cases <- function(a, label, conditional, standardized = FALSE) {
-  target <- .scalar_target(a, label, standardized, "random")
+.allocation_prior_cases <- function(a, label, conditional, standardized = FALSE, component = "random") {
+  target <- .scalar_target(a, label, standardized, component)
   if (is.null(target)) .unsupported(paste("A marginal prior for", label))
   cases <- .scalar_prior_cases(target, conditional)
   denominator <- sum(vapply(cases, function(s) s$probability, 0))
@@ -457,6 +457,9 @@
     share <- BayesTools::bt_total_budget_share(a$budget)
     p <- if (conditional) 1 else share$weight
     return(c(if (p < 1) list(.prior_component(prior("point", list(0)), 1 - p)), list(.prior_component(share, p))))
+  }
+  if (!is.null(a$budget$unit_variance) && label != "tau" && grepl("^tau2?($|\\(|_total$|_common$)", label)) {
+    return(.allocation_prior_cases(a, label, conditional, standardized))
   }
   plan <- a$mv$structure
   keys <- names(a$mv$blocks)

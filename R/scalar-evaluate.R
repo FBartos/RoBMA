@@ -137,6 +137,12 @@
        cases = c(list(case), if (p < 1) list(.scalar_case(label, zero, absent, 1 - p, FALSE))), condition_text = if (p < 1) text)
 }
 
+# The prior of tau and the moderators depends on other parameters if these change
+# the mean variance of the random effects.
+.moves_unit <- function(a, ids) any(ids %in% a$budget$unit_variance$ids)
+
+.division_density <- function(a, rows, draws) BayesTools::bt_total_budget_density(a$budget, draws, .division_states(a, rows))
+
 # Which moderators and whether the heterogeneity are part of the model of a draw
 .division_states <- function(a, rows = TRUE) {
   states <- a$fit$events[rows, c(names(a$budget$terms), a$budget$id), drop = FALSE]
@@ -144,6 +150,12 @@
 }
 
 .scalar_target <- function(a, label, standardized, component = "auto") {
+  target <- .scalar_quantity(a, label, standardized, component)
+  if (!is.null(target) && !is.null(a$budget$unit_variance)) target$divided <- list(budget = a$budget, model = a$model, nulls = a$nulls)
+  target
+}
+
+.scalar_quantity <- function(a, label, standardized, component) {
   if (!is.null(a$budget) && label %in% c("total_heterogeneity", "R2")) {
     if (!component %in% c("auto", "random", "scale")) .invalid("The named quantity belongs to another component.")
     return(.division_target(a, label))
@@ -162,7 +174,7 @@
                               plain %in% c("tau_total", "tau2_total") && !length(a$mv$switches) && .total_is_root(a))) {
       return(.scale_total_target(a, plain, standardized, component))
     }
-    if (key %in% names(tree$selectors) && !(plain == "tau" && !(is.null(a$scale) && is.null(a$budget)))) {
+    if (key %in% names(tree$selectors) && !(plain == "tau" && !(is.null(a$scale) && (is.null(a$budget) || length(a$mv$switches))))) {
       if (!component %in% c("auto", "random", if (plain %in% c("tau", "tau2")) "scale")) {
         .invalid("Use the random component for a variance allocation.")
       }

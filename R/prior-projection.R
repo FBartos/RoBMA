@@ -890,9 +890,11 @@
   d <- if (is.null(root)) a$scale else root$design
   if (logged && is.null(d)) .invalid("A log-scale intercept needs a scale regression.")
   id <- if (is.null(root)) "tau" else root$id
-  terms <- .coordinate_prior(a, id, conditional)
   slopes <- data.frame(probability = 1, mean = 0, sd = 0)
-  if (!standardized && !is.null(d) && length(d$ids) > 1L) {
+  # The slopes and tau are not independent if they share the total heterogeneity.
+  unit <- is.null(root) && !is.null(a$budget$unit_variance) && .scale_shifted(a, standardized)
+  terms <- if (unit) .allocation_prior_cases(a, "tau", conditional, standardized, "auto") else .coordinate_prior(a, id, conditional)
+  if (!unit && !standardized && !is.null(d) && length(d$ids) > 1L) {
     weights <- .contrast_row(.scale_origin(d), 1L)
     if (any(weights != 0)) slopes <- BayesTools::bt_linear_law(a$model, weights, conditional = FALSE)
   }

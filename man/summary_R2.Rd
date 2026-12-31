@@ -41,8 +41,11 @@ moderators. With several random effects, a third table divides the variance of t
 random effects.
 
 \code{\link[=brma]{prior_mods = prior_R2()}} adds the variances of the moderators in
-this way. With correlated moderators, the share under its prior therefore differs
-from \code{R2} and has the row \code{R2 (prior)}.
+this way, and all random effects of the model, included or not. With correlated
+moderators or inclusion probabilities of random effects, the quantities of its prior therefore
+differ from \code{total} and \code{R2} and have the rows \code{total (prior)} and
+\code{R2 (prior)}. These are the \code{total_heterogeneity} and \code{R2} of
+\code{\link{hypothesis}()}.
 }
 \value{A set of tables with an \code{as.data.frame()} method, as
 \code{\link{summary_heterogeneity}()}.}

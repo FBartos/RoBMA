@@ -1127,6 +1127,11 @@
       }
       .shared_sd_likelihood(a, proposed, shared, chart$ordered)
     }
+    if (!length(divided) && .moves_unit(a, ids)) {
+      moved <- a$draws[rows[i], , drop = FALSE]
+      moved[, ids] <- if (length(ids) == 1L && is.null(W_row)) candidate / weights[1L] else z[i, , drop = FALSE] + delta * direction[i, , drop = FALSE]
+      value <- value + .division_density(a, rows[i], moved)
+    }
     for (component in laws) {
       use <- component$use[i]
       if (!any(use) || inherits(component$law, "budget_law")) next

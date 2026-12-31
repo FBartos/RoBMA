@@ -249,7 +249,9 @@
     if (any(moving %in% unlist(Filter(is.character, a$model$modifiers), use.names = FALSE))) {
       eta <- BayesTools::bt_contributions(a$model, sel) %*% t(a$design$matrix)
     }
-    .conditional_loglik(a, rows[row_idx], eta, .study_scales(a, sel), draws = sel)
+    value <- .conditional_loglik(a, rows[row_idx], eta, .study_scales(a, sel), draws = sel)
+    if (!"tau" %in% moving && .moves_unit(a, moving)) value <- value + .division_density(a, rows[row_idx], sel)
+    value
   }
   kernel <- function(i, candidate) {
     selected <- draws[i, , drop = FALSE]

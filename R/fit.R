@@ -5,8 +5,8 @@
   bias <- spec$bias_graph
   latent <- spec$latent
   jeffreys <- .jeffreys_code(spec)
-  code <- c(bias$code, jeffreys$code)
-  data <- c(bias$data, jeffreys$data)
+  code <- c(bias$code, jeffreys$code, spec$budget$likelihood$code)
+  data <- c(bias$data, jeffreys$data, spec$budget$likelihood$data)
   improper <- if (!is.null(jeffreys)) c(tau = jeffreys$prior)
   for (key in names(latent$indices)) {
     ids <- latent$indices[[key]]
@@ -844,6 +844,8 @@
   graph <- .compile(spec)
   spec$.cached_random_graph <- NULL
   spec$model <- graph$model
+  # The model averages the prior of tau over the parameters of its unit variance.
+  if (!is.null(spec$budget$unit_variance)) spec$priors$tau <- spec$model$priors$tau
   if (length(spec$bias_graph$odds)) {
     spec$bias$odds <- spec$bias_graph$odds
     spec$bias$odds_by_branch <- spec$bias_graph$odds_by_branch
