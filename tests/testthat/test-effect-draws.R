@@ -175,7 +175,8 @@ test_that("random slopes do not depend on the units of the predictor", {
   }
   days <- c(0, 30, 180, 365, 730)
   designs <- list(centred = cbind(1, -2:2), two = cbind(1, c(-1, 1)), arm = cbind(1, c(0, 0, 1, 1)), years = cbind(1, 2001:2006),
-                  days = cbind(1, days, days^2), interval = cbind(1, c(1, 2, 7, 30)))
+                  days = cbind(1, days, days^2), interval = cbind(1, c(1, 2, 7, 30)), nearly = cbind(1, c(-365, 0, 365) - .06),
+                  scaled = cbind(1, (c(-365, 0, 365) - .06) / 307))
   for (Z in designs) {
     size <- ncol(Z)
     unit <- .2 / apply(abs(Z), 2L, max)
@@ -186,7 +187,30 @@ test_that("random slopes do not depend on the units of the predictor", {
       covariance <- Z %*% C %*% t(Z)
       expect_lt(max(abs(factor_of(kernels(Z), C[pairs]) - covariance)), 1e-9)
     }
+    # Independent coefficients have no kernels of cross products.
+    for (sd in list(unit, replace(unit, 1L, 0))) {
+      kernel <- lapply(seq_len(size), function(j) tcrossprod(Z[, j]))
+      expect_lt(max(abs(factor_of(kernel, sd^2) - Z %*% diag(sd^2) %*% t(Z))), 1e-9)
+    }
   }
+})
+
+test_that("the draws of a batch keep their weights", {
+  weights <- cbind(rep(1:0, each = 3000L), rep(0:1, each = 3000L))
+  set.seed(1)
+  x <- .weighted_rows(list(diag(60), 4 * diag(60)), weights)
+  expect_lt(abs(mean(x[weights[, 1L] == 1, ]^2) - 1), .02)
+  expect_lt(abs(mean(x[weights[, 2L] == 1, ]^2) - 4), .08)
+})
+
+test_that("the parts of nearly dependent effects do not depend on other studies", {
+  size <- c(1, .9999, 1.4, 9)
+  study <- c(1, 1, 2, 2)
+  same <- .0225 * outer(study, study, "==")
+  level <- c(.1, .3)[study]
+  slope <- c(-.2, .05)[study] * size
+  solution <- .support_solve(same * (1 + tcrossprod(size)), level + slope, list(1:2, 3:4))
+  expect_lt(max(abs(same %*% solution - level)), 1e-6)
 })
 
 test_that("random effects without estimate-level variance are drawn given the sampling errors", {

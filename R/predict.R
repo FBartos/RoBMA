@@ -645,32 +645,31 @@
 }
 
 # One Gaussian row per draw with covariance sum_j weights[draw, j] * kernels[[j]].
-# Runs the Cholesky factorization for all draws at once. A coordinate without
-# variance beyond the earlier ones adds nothing.
+# Runs the Cholesky factorization for all draws at once. Each draw starts with the coordinate
+# that has the largest remaining variance, which keeps singular covariances accurate.
 # Model and estimand in `.prediction_random()`.
 .weighted_rows <- function(kernels, weights) {
   size <- ncol(kernels[[1L]])
-  # Bound the memory of the factors.
+  n <- nrow(weights)
+  # Bound the memory of the covariances.
   batch <- max(1, floor(2e7 / size^2))
-  if (nrow(weights) > batch) {
-    sets <- split(seq_len(nrow(weights)), ceiling(seq_len(nrow(weights)) / batch))
+  if (n > batch) {
+    sets <- split(seq_len(n), ceiling(seq_len(n) / batch))
     return(do.call(rbind, lapply(sets, function(i) .weighted_rows(kernels, weights[i, , drop = FALSE]))))
   }
   # Rounding error of the entries of the sum
   limit <- 1e-12 * drop(abs(weights) %*% vapply(kernels, function(K) max(abs(K)), numeric(1L)))
-  entry <- function(i, j) drop(weights %*% vapply(kernels, function(K) K[i, j], numeric(1L)))
-  root <- array(0, c(nrow(weights), size, size))
-  result <- matrix(0, nrow(weights), size)
-  for (j in seq_len(size)) {
-    before <- seq_len(j - 1L)
-    pivot <- entry(j, j) - rowSums(root[, j, before, drop = FALSE]^2)
-    if (any(pivot < -100 * limit)) .invalid("Prediction covariance must be positive semidefinite.")
-    scale <- ifelse(pivot > limit, 1 / sqrt(abs(pivot)), 0)
-    noise <- stats::rnorm(nrow(weights))
-    for (i in j:size) {
-      root[, i, j] <- scale * (entry(i, j) - rowSums(root[, i, before, drop = FALSE] * root[, j, before, drop = FALSE]))
-      result[, i] <- result[, i] + root[, i, j] * noise
-    }
+  rest <- array(tcrossprod(weights, matrix(unlist(kernels), size^2)), c(n, size, size))
+  result <- matrix(0, n, size)
+  for (step in seq_len(size)) {
+    variance <- matrix(vapply(seq_len(size), function(j) rest[, j, j], numeric(n)), n)
+    if (any(variance < -100 * limit)) .invalid("Prediction covariance must be positive semidefinite.")
+    pivot <- max.col(variance, ties.method = "first")
+    largest <- variance[cbind(seq_len(n), pivot)]
+    column <- matrix(rest[cbind(rep(seq_len(n), size), rep(seq_len(size), each = n), rep(pivot, size))], n)
+    column <- column * ifelse(largest > limit, 1 / sqrt(abs(largest)), 0)
+    result <- result + column * stats::rnorm(n)
+    for (j in seq_len(size)) rest[, , j] <- rest[, , j] - column * column[, j]
   }
   result
 }
