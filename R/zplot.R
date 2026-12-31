@@ -367,8 +367,8 @@ zplot <- function(object, ...) UseMethod("zplot")
 #'    of one plus within variance divided by sampling variance.
 #' 2. At cluster depth keep the fitted cluster draw. Normalize the fresh
 #'    within-cluster observation via `.chart_selection()`. At estimate
-#'    depth set \eqn{k=h/(h+d)} for within variance \eqn{h} and powered sampling
-#'    variance \eqn{d}. For fitted center \eqn{b}, use
+#'    depth set \eqn{k=h/(h+d)} for within variance \eqn{h} and original
+#'    sampling variance \eqn{d}. For fitted center \eqn{b}, use
 #'    \deqn{m=[b+k(y-b)]/\mathrm{SE},\quad c=\sqrt{k d}/\mathrm{SE},\quad s=1.}
 #' 3. `C_rm_z_cluster` integrates over the outer normal. For a threshold
 #'    it integrates \eqn{1/A(H)} and the two-sided normal tail divided by

@@ -912,9 +912,10 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
 #' \eqn{s_i^2}. The target adds the conditional mean of the requested random
 #' terms to `base`, the fixed location with or without the bias shift.
 #' A weight \eqn{w_i} counts repetitions of the estimate. Each has its own
-#' \eqn{u_i} and sampling error, and all share \eqn{\gamma_g}. The fitted
-#' posterior precision of \eqn{\gamma_g} is therefore
-#' \eqn{1+\sum_{i\in g}w_i b_i^2/(h_i+s_i^2)}, and \eqn{u_i} belongs to one
+#' \eqn{u_i} and sampling error, and all share \eqn{\gamma_g}. Without selection
+#' the fitted posterior precision of \eqn{\gamma_g} is therefore
+#' \eqn{1+\sum_{i\in g}w_i b_i^2/(h_i+s_i^2)}. With selection the sampled
+#' \eqn{\gamma_g} is used instead. \eqn{u_i} belongs to one
 #' repetition with sampling variance \eqn{s_i^2}.
 #'
 #' @section Derivation:

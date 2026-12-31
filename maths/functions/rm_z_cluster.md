@@ -25,7 +25,7 @@ or of extrapolated mass and two-sided tail mass.
    the SE $`e`$ to get $`c,s`$. With within-cluster variance $`h`$,
    $`\sigma=\sqrt{1+h/e^2}`$. Extrapolation removes the regression bias shift.
 2. At estimate depth, condition on the fitted cluster center $`b`$
-   and observation $`y`$. For case power $`p`$, put $`d=e^2/p`$ and
+   and observation $`y`$. Put $`d=e^2`$ for every case power and
    $`k=h/(h+d)`$. Gaussian updating gives $`c=[b+k(y-b)]/e`$,
    $`s=\sqrt{kd}/e`$. Fresh sampling error has $`\sigma=1`$.
 3. Conditional selection normalizes each row before averaging. Given

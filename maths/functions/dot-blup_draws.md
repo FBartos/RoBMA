@@ -18,9 +18,10 @@ $`h_i=(1-\rho)\tau_i^2`$, $`b_i=\sqrt{\rho}\tau_i`$ and sampling variance
 $`s_i^2`$. The target adds the conditional mean of the requested random
 terms to `base`, the fixed location with or without the bias shift.
 A weight $`w_i`$ counts repetitions of the estimate. Each has its own
-$`u_i`$ and sampling error, and all share $`\gamma_g`$. The fitted
-posterior precision of $`\gamma_g`$ is therefore
-$`1+\sum_{i\in g}w_i b_i^2/(h_i+s_i^2)`$, and $`u_i`$ belongs to one
+$`u_i`$ and sampling error, and all share $`\gamma_g`$. Without selection
+the fitted posterior precision of $`\gamma_g`$ is therefore
+$`1+\sum_{i\in g}w_i b_i^2/(h_i+s_i^2)`$. With selection the sampled
+$`\gamma_g`$ is used instead. $`u_i`$ belongs to one
 repetition with sampling variance $`s_i^2`$.
 
 ## Derivation

@@ -250,14 +250,16 @@ For correlated sampling errors without scale regression, whitened applies an ort
 \item{weights}{Positive likelihood weights per estimate. A weight of 3 counts an estimate as three estimates
 with the same value and standard error in the same cluster. In normal models, each repetition has its own
 estimate-level random effect and its own sampling error, and all repetitions share the cluster effect. The weight
-therefore multiplies the log-likelihood of the estimate with its estimate-level effect integrated out, and any
-positive number is allowed. Random effects, residuals, predictions and plots show the estimate once, with its original
-standard error, and the weight enters them through the fitted parameters and the cluster effects. In binomial and
+therefore multiplies the log-likelihood of the estimate with its estimate-level effect integrated out, and does not
+need to be an integer. Random effects, residuals, predictions and plots show the estimate once, with its original
+standard error, and the weight enters them through the fitted parameters and the cluster effects. Internally
+standardized residuals also use the weights in the projection on the fitted model. In binomial and
 Poisson models, and in weight functions with \code{estimate_random_effects = "condition"}, all repetitions
-share one estimate-level effect. With a weight function, the weights need estimates
+share one estimate-level effect. With a weight function, weights other than one need estimates
 that are selected independently given the random effects conditioned on, so they are unavailable with
-\code{known_sampling_variance = "condition"}, \code{weight_rule = "best"} and integrated random effects
-or sampling covariances shared by several estimates.}
+\code{known_sampling_variance = "condition"}, \code{weight_rule = "best"}, integrated random effects
+other than the estimate-level effects, and sampling covariances shared by several estimates. They are also
+unavailable with a Jeffreys prior for the heterogeneity.}
 \item{scale, prior_scale, prior_scale_null}{One-sided log-SD formula or
 additive predictor table as for \code{mods},
 slope laws and optional null laws. The intercept uses the heterogeneity

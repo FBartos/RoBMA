@@ -36,8 +36,9 @@ match.
 An integer likelihood weight `w` repeats the estimate `w` times. In normal models
 each repetition has its own estimate-level effect and sampling error, and all
 repetitions share the cluster effect: the power applies to the density with the
-estimate-level effect integrated out. Cluster effects therefore use the
-precision `1 + sum(w b^2 / (h + s^2))`, and the estimate-level effect of the row
+estimate-level effect integrated out. Without selection, cluster effects therefore
+use the precision `1 + sum(w b^2 / (h + s^2))`. Selection models keep the sampled
+cluster effects. The estimate-level effect of the row
 uses `s^2`, never `s^2/w`. Effects that the fit samples per row (count models,
 selection with a conditioned estimate-level effect) are shared by the repetitions.
 Decision: 2026-12-31-weights-repeat-estimate-effects. Positive fractional likelihood powers remain supported. Each original retained

@@ -193,3 +193,49 @@ test_that("sampling-conditioned selection integrates the retained error in delet
     expect_lt(max(abs(result$se^2 - reference[,2L])), 1e-5)
   }
 })
+
+test_that("a likelihood weight leaves the effects of one repetition unchanged", {
+  # Point priors leave only the cluster effects to sample. Given these, one
+  # repetition is regressed on its estimate with the original sampling variance.
+  d <- data.frame(y = c(.31,-.27,.10,.42), se = c(.17,.18,.21,.15), g = c(1,1,2,2), w = c(3,.5,1,2))
+  point <- function(x) prior("point", list(x))
+  fit <- function(cluster, plan = selection_model(), labels = d$g) do.call(bselmodel, c(list(yi = d$y, sei = d$se, weights = d$w, measure = "SMD",
+    prior_effect = point(.2), prior_heterogeneity = point(.3), effect_direction = "positive",
+    prior_bias = prior_weightfunction("one-sided", .05, wf_fixed(c(1,.6)), model = plan),
+    chains = 1L, sample = 10L, adapt = 500L, burnin = 50L, seed = 1L, silent = TRUE, convergence_checks = NULL),
+    if (cluster) list(cluster = labels, prior_heterogeneity_allocation = point(.6))))
+  joint <- selection_model(other_random_effects = "integrate")
+  fits <- list(simple = fit(FALSE), cluster = fit(TRUE), joint = fit(FALSE, joint))
+  expect_null(.analysis(fits$cluster)$selection)
+  expect_false(is.null(.analysis(fits$joint)$selection))
+  for (name in names(fits)) {
+    a <- .analysis(fits[[name]])
+    within <- if (name == "cluster") .4 * .3^2 else .3^2
+    center <- matrix(.2, 10L, 4L)
+    if (name == "cluster") center <- center + .3 * sqrt(.6) * a$draws[, .auxiliary_names(a, "gamma")[a$cluster], drop = FALSE]
+    gain <- within / (within + d$se^2)
+    mean <- center + sweep(sweep(-center, 2L, d$y, "+"), 2L, gain, "*")
+    moments <- .conditional_effect_moments(a)
+    expect_lt(max(abs(as.matrix(blup(fits[[name]])) - mean)), 1e-10)
+    expect_lt(max(abs(moments$mean - mean)), 1e-10)
+    expect_lt(max(abs(sweep(as.matrix(moments$variance), 2L, gain * d$se^2, "-"))), 1e-10)
+    for (type in c("true", "response")) {
+      target <- attr(predict(fits[[name]], type = type, conditioning_depth = "estimate"), "RoBMA_target")
+      expect_null(target$latent_augmentation)
+    }
+    # The fitted z density averages the selected density of a new report
+    # over the conditional law of each effect.
+    z <- c(-1, 0, 2)
+    curve <- .z_slices(1:2, a, z, rep(0L, 3L), set_selection_likelihood_control(), "estimate", FALSE, !is.null(a$selection))
+    density <- function(z, m, s, se) stats::integrate(function(t) {
+      phi <- (m + s * t) / se
+      stats::dnorm(t) * stats::dnorm(z, phi) * (if (z > stats::qnorm(.95)) 1 else .6) / (.6 + .4 * stats::pnorm(phi - stats::qnorm(.95)))
+    }, -12, 12, rel.tol = 1e-10)$value
+    expected <- vapply(z, function(z) vapply(1:2, function(i) {
+      mean(mapply(density, z, mean[i, ], sqrt(gain) * d$se, d$se))
+    }, 0), numeric(2L))
+    expect_lt(max(abs(as.matrix(curve) - expected)), 1e-6)
+  }
+  # Repetitions share a cluster effect even if the cluster has one estimate.
+  expect_error(fit(TRUE, joint, 1:4), "Repetitions of a weighted estimate share", class = "error")
+})

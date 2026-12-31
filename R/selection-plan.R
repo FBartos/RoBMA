@@ -153,6 +153,10 @@
                    if (sampling) "Set known_sampling_variance = 'integrate' in selection_model(), or omit 'weights'."
                    else "Omit 'weights'."))
   }
+  # Repetitions share these effects, also if a group has a single estimate.
+  if (any(weights != 1) && "other" %in% levels[source_roles == "integrate"]) {
+    .invalid("Repetitions of a weighted estimate share the integrated random effects. Set other_random_effects = 'condition' in selection_model(), or omit 'weights'.")
+  }
   if (isTRUE(mv$singular)) {
     if (!length(integrated)) {
       .invalid("Selection with singular sampling covariance requires an integrated variance component restoring full support.")

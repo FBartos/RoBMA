@@ -1065,9 +1065,8 @@ extern "C" SEXP rm_mv_gls_geometry(SEXP y_s, SEXP V_s, SEXP kernels_s, SEXP weig
 //' independent \eqn{u\sim N(0,G)} and \eqn{e\sim N(0,V)}. Return row means
 //' and variances of \eqn{\mathrm{base}+u\mid d} for fitted effects.
 //' In selection reconstruction, conditioning on the response and retained
-//' sources cancels the publication factors. For fitted powered rows divide
-//' only \eqn{V_{ii}} by the case power, keeping \eqn{G} fixed. Fresh responses
-//' use the original sampling variance.
+//' sources cancels the publication factors. A case power counts repetitions
+//' with their own effects, so \eqn{V} is the original sampling covariance.
 //'
 //' @section Derivation:
 //' 1. Since \eqn{\operatorname{Cov}(u,d)=G}, the regression coefficient
@@ -1976,8 +1975,8 @@ extern "C" SEXP rm_normal_selection_cond_loglik(
 //' the score \eqn{\nabla_m\log N(y;m,M)=M^{-1}r} or the same linear map
 //' on the supplied right side for conditional prediction. For fitted
 //' selection components `.reconstruct_selection()` multiplies this result by
-//' each component covariance, using the same powered sampling variance
-//' as `rm_mv_cond_moments()`.
+//' each component covariance, using the same original sampling
+//' covariance as `rm_mv_cond_moments()`.
 //'
 //' @section Derivation:
 //' 1. Differentiating \eqn{-r^\top M^{-1}r/2} gives the positive sign.
@@ -5276,7 +5275,7 @@ int zcl_integrate_density(double c, double s, double sigma, const double* cuts, 
 //'    the SE \eqn{e} to get \eqn{c,s}. With within-cluster variance \eqn{h},
 //'    \eqn{\sigma=\sqrt{1+h/e^2}}. Extrapolation removes the regression bias shift.
 //' 2. At estimate depth, condition on the fitted cluster center \eqn{b}
-//'    and observation \eqn{y}. For case power \eqn{p}, put \eqn{d=e^2/p} and
+//'    and observation \eqn{y}. Put \eqn{d=e^2} for every case power and
 //'    \eqn{k=h/(h+d)}. Gaussian updating gives \eqn{c=[b+k(y-b)]/e},
 //'    \eqn{s=\sqrt{kd}/e}. Fresh sampling error has \eqn{\sigma=1}.
 //' 3. Conditional selection normalizes each row before averaging. Given
