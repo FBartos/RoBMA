@@ -25,11 +25,13 @@
   NULL
 }
 
+.stop_divided_part <- function() .unsupported("The prior of a part of 'tau' in a model that divides the total heterogeneity")
+
 .allocated_sd <- function(parts, share, multiplier = 1) {
   lapply(parts, function(part) {
     multiplier <- multiplier * part$multiplier
     total <- part$law
-    if (total$distribution == "bt_linear") .unsupported("The prior of a part of 'tau' in a model that divides the total heterogeneity")
+    if (total$distribution == "bt_linear") .stop_divided_part()
     if (share$distribution == "point") {
       if (share$lower == 0) return(.prior_component(prior("point", list(0)), part$mass))
       return(.prior_component(total, part$mass, multiplier * sqrt(share$lower)))
@@ -301,6 +303,7 @@
   q <- .direction_nodes(direction, if (fraction$distribution == "point") 72L else 24L)
   lapply(total, function(part) {
     base <- part$law
+    if (base$distribution == "bt_linear") .stop_divided_part()
     weight <- part$multiplier * factor
     if (base$distribution == "point") {
       if (base$lower == 0) return(part)
@@ -384,6 +387,7 @@
 .square_sd <- function(parts) {
   lapply(parts, function(part) {
     source <- part$law
+    if (source$distribution == "bt_linear") .stop_divided_part()
     if (source$distribution == "mapped" && source$type == "sqrt" && source$offset == 0) {
       return(.prior_component(source$law, part$mass, (part$multiplier * source$multiplier)^2))
     }
@@ -442,6 +446,7 @@
 }
 
 .random_prior <- function(a, label, standardized, conditional) {
+  if (!is.null(a$budget) && label == "tau_total") .stop_divided_part()
   plan <- a$mv$structure
   keys <- names(a$mv$blocks)
   if (!is.null(a$component_scale)) {

@@ -424,6 +424,9 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
         length(random$component_plan$gates)) {
       .unsupported("prior_R2() for moderators without one common heterogeneity of the random effects")
     }
+    if (!.unit_loadings(random)) {
+      .unsupported("prior_R2() for moderators with random slopes, whose heterogeneity differs between the studies,")
+    }
     budget <- .total_division(design, division, priors$tau, nulls$tau, averaged)
     priors[budget$ids] <- budget$priors[budget$ids]
     nulls[budget$ids] <- NULL
@@ -758,6 +761,12 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   if ("prior_mods_null" %in% args) .invalid("State the inclusion of the moderators by 'inclusion' of prior_R2(), not by 'prior_mods_null'.")
   if (!is.null(weights)) .unsupported("prior_R2() for moderators with weights")
   if (!is.null(scale)) .unsupported("prior_R2() for moderators with a scale regression")
+}
+
+# Is the variance of the random effects the same multiple of tau^2 for every study?
+.unit_loadings <- function(random) {
+  plans <- Filter(Negate(is.null), c(list(random$structure), random$components))
+  all(vapply(plans, function(plan) is.null(plan$Z) || all(abs(rowSums(plan$Z^2) - 1) < 1e-8), NA))
 }
 
 .total_division <- function(design, division, total, null, averaged) {

@@ -641,6 +641,7 @@
   }
   if (!is.null(a$component_scale)) return(.component_display(a, parameter, standardized))
   coordinates <- .cluster_variances(a, .random_quantities(a, standardized))
+  if (parameter == "tau2" && !parameter %in% colnames(coordinates)) parameter <- "tau2_total"
   parameter <- .random_column(a, parameter, colnames(coordinates))
   selector <- .allocation_axis(a)$selectors[[parameter]]
   if (!is.null(selector) && !parameter %in% colnames(coordinates)) return(.selector_display(a, parameter, selector, standardized))

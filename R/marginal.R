@@ -12,7 +12,7 @@
 # Constant factors can be folded into the projection once. A stochastic
 # factor must remain paired with its own posterior row.
 .map_contributions <- function(a, weights, term = NULL) {
-  weights[] <- t(apply(weights, 1L, .clean_weights))
+  if (is.null(term) || term == "intercept") weights <- .clean_weights(a, weights)
   modifiers <- a$model$modifiers
   if (!length(modifiers)) return(list(weights = weights))
   dynamic <- character()
@@ -1006,7 +1006,12 @@ print.marginal_means.brma <- function(x, ..., digits = NULL, scientific = TRUE) 
   invisible(x)
 }
 
-# A centered predictor leaves a weight of rounding size, which is zero.
-.clean_weights <- function(row) replace(row, abs(row) < 1e-12 * max(abs(row)), 0)
+# The mean of a centered predictor is zero apart from rounding, which is small
+# in comparison with the predictor.
+.clean_weights <- function(a, rows) {
+  size <- apply(abs(a$design$matrix), 2L, max)[colnames(rows)]
+  size[is.na(size)] <- 0
+  replace(rows, abs(rows) < rep(1e-12 * size, each = nrow(rows)), 0)
+}
 
-.contrast_row <- function(map, i) setNames(.clean_weights(as.numeric(map[i, , drop = FALSE])), colnames(map))
+.contrast_row <- function(map, i) setNames(as.numeric(map[i, , drop = FALSE]), colnames(map))

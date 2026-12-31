@@ -724,6 +724,8 @@
       use <- active[, j] == state
       if (!any(use)) next
       law <- if (state) chart$priors[[ids[j]]] else chart$nulls[[ids[j]]]
+      # A moderator without a gate is zero when the total heterogeneity is.
+      if (is.null(law) && ids[j] %in% a$budget$ids) next
       indicator <- a$fit$choices[[ids[j]]][[if (state) "on" else "off"]]
       components <- if (inherits(law,"bt_mixture")) law$laws else list(law)
       selected <- use
@@ -1211,22 +1213,25 @@
     z <- (value - center[i]) / scale[i]
     ifelse(smooth[i], asinh(z), z)
   }
-  log_slope <- function(i, value) ifelse(smooth[i], log(scale[i]) + .5 * log1p(((value - center[i]) / scale[i])^2), 0)
+  log_slope <- function(i, u) ifelse(smooth[i], log(scale[i]) + abs(u) + log1p(exp(-2 * abs(u))) - log(2), 0)
   from <- function(i, u) ifelse(smooth[i], center[i] + scale[i] * sinh(u), u)
   all <- seq_along(x)
   .robma_ordinate_plan(
     x = to(all, x), gaussian = gaussian, nuisance = nuisance, lower = to(all, lower), upper = to(all, upper),
+    # IWMDE needs a proposal of its own for each of the two coordinates.
+    stratum = if (length(unique(smooth)) == 2L) as.integer(smooth),
     log_kernel = function(i, u) {
       value <- pmin(pmax(from(i, u), lower[i]), upper[i])
       out <- rep(-Inf, length(i))
       # steps so large that their squares are not finite have no density
       use <- !smooth[i] | abs(value) < 1e100
-      if (any(use)) out[use] <- log_kernel(i[use], value[use]) + log_slope(i[use], value[use])
+      if (any(use)) out[use] <- log_kernel(i[use], value[use]) + log_slope(i[use], u[use])
       out
     },
     inverse = function(i, at) {
       inside <- at >= lower[i] & at <= upper[i]
-      list(value = to(i, pmin(pmax(at, lower[i]), upper[i])), log_jacobian = ifelse(inside, -log_slope(i, at), -Inf))
+      u <- to(i, pmin(pmax(at, lower[i]), upper[i]))
+      list(value = u, log_jacobian = ifelse(inside, -log_slope(i, u), -Inf))
     },
     display = x
   )

@@ -27,6 +27,11 @@
     lapply(BayesTools::bt_components(list(law)),function(part)
       .prior_component(part$laws[[1L]], mass * part$probability, multiplier))
   }
+  if (is.null(null) && inherits(alt, "budget_law") && a$budget$total_inclusion < 1 && !conditional) {
+    # A moderator without a gate is excluded with the total heterogeneity.
+    p <- a$budget$total_inclusion
+    return(c(list(.prior_component(prior("point", list(0)), 1 - p)), expand(alt, p)))
+  }
   if (is.null(null) || conditional) return(expand(alt,1))
   probability <- .prior_inclusion(a$model)[[a$model$groups[[key]]]]
   c(expand(null,1-probability), expand(alt,probability))
