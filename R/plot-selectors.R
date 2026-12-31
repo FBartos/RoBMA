@@ -298,6 +298,7 @@
   key
 }
 
+# Model and estimand in `.plot_values()`.
 .random_gate <- function(a, quantity) {
   loc <- .component_scale_local_map(a)
   if (quantity %in% names(loc)) return(loc[[quantity]]$root$id)
@@ -475,9 +476,11 @@
 #'    missing when `total` is zero.
 #' 2. Use the unconditional and conditional scalar projections for
 #'    definition, atoms and inclusion. The fallback uses `.block_active()`
-#'    for SDs and `.share_active()` for splits. A closed path contributes
-#'    zero. A complete split with equal path multipliers \eqn{m} has fixed
-#'    variance \eqn{mt^2} at fixed root \eqn{t} since all fractions sum to one.
+#'    for SDs and `.share_active()` for splits. A gated share requires
+#'    an active target and at least one active competitor in its split.
+#'    A closed path contributes zero. A complete split with equal path
+#'    multipliers \eqn{m} has fixed variance \eqn{mt^2} at fixed root
+#'    \eqn{t} since all fractions sum to one.
 #' 3. Fractions lie in \eqn{[0,1]}. Bound a whole SD using the lower and upper
 #'    root limits times the corresponding extremes of \eqn{\sqrt m}.
 #'    Partial sums may approach zero. Square the limits for variances.
@@ -492,7 +495,7 @@
 #'
 #' @section Checks:
 #' * `tests/testthat/test-round2-architecture.R`
-#' * `tests/testthat/test-plots.R`
+#' * `tests/testthat/test-graphics.R`
 #'
 #' @param a Prepared analysis.
 #' @param parameter Requested coordinate.
@@ -864,7 +867,9 @@
 #' 2. For scale roots replace linear values by the reported SD from
 #'    `.scale_display()` or the component display. Square it for variance.
 #'    For a log intercept use \eqn{\log t_d+c_d} only on positive rows.
-#'    A continuous shift changes the atom status of a positive fixed root.
+#'    A continuous shift spreads a positive fixed root over a continuum.
+#'    A fixed zero stays zero, but the shared-root linear projection can
+#'    lose its atom flag when the shift is continuous.
 #' 3. For bias coordinates take `.bias_blocks()` and the branch support
 #'    from `.bias_support()`. Point branches contribute atoms. The bounds
 #'    of the continuous part span its connected intervals. Conditional
