@@ -37,4 +37,6 @@ None recorded
 
 ## Checks
 
-* `tests/testthat/test-estimates.R`
+* `tests/testthat/test-influence.R`
+* `tests/testthat/test-target-kernels.R`
+* `maths/checks/m4.wl`

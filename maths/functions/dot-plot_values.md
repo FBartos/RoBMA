@@ -25,7 +25,9 @@ basis the intercept SD is $`t_d\exp(c_d)`$ for induced shift $`c_d`$.
 2. For scale roots replace linear values by the reported SD from
    `.scale_display()` or the component display. Square it for variance.
    For a log intercept use $`\log t_d+c_d`$ only on positive rows.
-   A continuous shift changes the atom status of a positive fixed root.
+   A continuous shift spreads a positive fixed root over a continuum.
+   A fixed zero stays zero, but the shared-root linear projection can
+   lose its atom flag when the shift is continuous.
 3. For bias coordinates take `.bias_blocks()` and the branch support
    from `.bias_support()`. Point branches contribute atoms. The bounds
    of the continuous part span its connected intervals. Conditional

@@ -6,7 +6,7 @@ Supplies the study and summary rows for both forest backends.
 | | |
 | --- | --- |
 | Function | `.chart_forest()` in [R/plots-forest.R](../../R/plots-forest.R) |
-| Refers to | [`.chart_quantile()`](dot-chart_quantile.md), [`.forest_mixture()`](dot-forest_mixture.md), [`pooled_effect.brma()`](pooled_effect.brma.md) |
+| Refers to | [`.chart_probs()`](dot-chart_probs.md), [`.chart_quantile()`](dot-chart_quantile.md), [`.forest_mixture()`](dot-forest_mixture.md), [`pooled_effect.brma()`](pooled_effect.brma.md) |
 | Referred to by | [`.forest_mixture()`](dot-forest_mixture.md) |
 | Name also occurs in | `.chart_prepare()`, `as_metafor_forest.brma()` |
 
@@ -19,7 +19,7 @@ true effect $`T_d\sim N(m_d,t_d^2)`$.
 
 ## Derivation
 
-1. With tail probability $`p=(1-\mathrm{level}/100)/2`$ the pivot
+1. For lower probability $`p`$ from [`.chart_probs()`](dot-chart_probs.md), the pivot
    $`(Y_i-\theta_i)/s_i`$ gives `studies` limits $`y_i\pm\Phi^{-1}(1-p)s_i`$.
 2. Use [`pooled_effect.brma()`](pooled_effect.brma.md) or terms at `newdata`. Compute the mean
    and empirical quantiles of `mu`. Pair it with `tau` from the pooled

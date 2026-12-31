@@ -17,7 +17,10 @@ with independent $`\gamma_g\sim N(0,1)`$, $`u_i\sim N(0,h_i)`$,
 $`h_i=(1-\rho)\tau_i^2`$, $`b_i=\sqrt{\rho}\tau_i`$ and sampling variance
 $`s_i^2`$. The target adds the conditional mean of the requested random
 terms to `base`, the fixed location with or without the bias shift.
-Use the normalized Gaussian update with effective error variance $`s_i^2/w_i`$.
+The unselected cluster BLUP uses working error variance $`s_i^2/w_i`$.
+Its cluster precision can differ from the fitted posterior precision
+$`1+\sum_{i\in g}w_i b_i^2/(h_i+s_i^2)`$, which powers each row
+after integrating its within-cluster deviation.
 
 ## Derivation
 
@@ -51,4 +54,5 @@ None recorded
 ## Checks
 
 * `tests/testthat/test-estimates.R`
+* `tests/testthat/test-zplot-conditioning.R`
 * `tests/testthat/test-selection-predictions.R`

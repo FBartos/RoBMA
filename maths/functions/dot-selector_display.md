@@ -24,9 +24,11 @@ $`V_B/V_S`$ on $`V_S>0`$. Inclusion and definition are separate.
    missing when `total` is zero.
 2. Use the unconditional and conditional scalar projections for
    definition, atoms and inclusion. The fallback uses [`.block_active()`](dot-block_active.md)
-   for SDs and `.share_active()` for splits. A closed path contributes
-   zero. A complete split with equal path multipliers $`m`$ has fixed
-   variance $`mt^2`$ at fixed root $`t`$ since all fractions sum to one.
+   for SDs and `.share_active()` for splits. A gated share requires
+   an active target and at least one active competitor in its split.
+   A closed path contributes zero. A complete split with equal path
+   multipliers $`m`$ has fixed variance $`mt^2`$ at fixed root
+   $`t`$ since all fractions sum to one.
 3. Fractions lie in $`[0,1]`$. Bound a whole SD using the lower and upper
    root limits times the corresponding extremes of $`\sqrt m`$.
    Partial sums may approach zero. Square the limits for variances.
@@ -44,4 +46,4 @@ None recorded
 ## Checks
 
 * `tests/testthat/test-round2-architecture.R`
-* `tests/testthat/test-plots.R`
+* `tests/testthat/test-graphics.R`

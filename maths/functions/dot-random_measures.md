@@ -58,4 +58,4 @@ None recorded
 ## Checks
 
 * `tests/testthat/test-estimates.R`
-* `tests/testthat/test-maths-m4.R`
+* `tests/testthat/test-round2-architecture.R`

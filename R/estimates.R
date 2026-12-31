@@ -484,6 +484,7 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
 #' @param conditional Restrict to location inclusion.
 #' @param ... Method options.
 #' @return Posterior draws with a predictive mixture.
+#' @name pooled_effect.brma
 #' @noRd
 NULL
 
@@ -605,6 +606,7 @@ pooled_effect.brma <- function(object, bias_adjusted = TRUE, output_measure = NU
 #' @param component Group, all groups or total.
 #' @param ... Method options.
 #' @return A posterior sample matrix or a list of matrices.
+#' @name pooled_heterogeneity.brma
 #' @noRd
 NULL
 
@@ -1018,6 +1020,7 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
 #' @param conditional Condition on inclusion.
 #' @param ... Method options.
 #' @return Named means by row or component.
+#' @name fitted.brma
 #' @noRd
 NULL
 
@@ -1361,6 +1364,7 @@ true_effects.brma <- function(object, bias_adjusted = FALSE, output_measure = NU
 #' @param expand Return every observation.
 #' @param ... Conditional options.
 #' @return One sample matrix or a list of matrices.
+#' @name ranef.brma
 #' @noRd
 NULL
 
@@ -1987,6 +1991,7 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
 #' @param component Requested block or total.
 #' @param ... Method options.
 #' @return One summary table or a set of tables.
+#' @name summary_heterogeneity.brma
 #' @noRd
 NULL
 

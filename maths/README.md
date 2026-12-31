@@ -207,6 +207,7 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 
 | Name | Computes |
 | --- | --- |
+| [`.chart_probs()`](functions/dot-chart_probs.md) | Equal-tail interval probabilities |
 | [`.chart_hd()`](functions/dot-chart_hd.md) | Pointwise posterior bands |
 
 ## R/plots-forest.R

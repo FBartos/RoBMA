@@ -17,8 +17,10 @@ A bar represents its interval's share of all observations.
 
 ## Derivation
 
-1. Insert signed reporting cutoffs into `grid`. Count displayed
-   values in right-closed bins, including the lowest endpoint.
+1. For each interior signed cutoff replace the nearest grid value,
+   appending the cutoff instead if the index is first, last or already
+   used. Sort the unique breaks and count displayed observations in
+   right-closed bins, including the lowest endpoint.
 2. Divide `counts` by $`N`$ and the actual bin widths. The sum of
    areas is $`1-N_{\rm outside}/N`$.
 

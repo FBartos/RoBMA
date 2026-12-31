@@ -23,9 +23,11 @@ clusters use [`.blup_draws()`](dot-blup_draws.md) and the following variance cal
 Other fitted cases use [`.conditional_effect_moments()`](dot-conditional_effect_moments.md).
 
 **Step 2.** Let $`h_i`$ and $`b_i^2`$ be within and between variances and
-$`d_i=s_i^2/w_i`$. At cluster depth use the fitted cluster mean and
-$`v_i=h_i`$. At estimate depth the standardized cluster posterior
-has precision $`q=1+\sum_{j\in g}b_j^2/(h_j+d_j)`$.
+$`d_i=s_i^2/w_i`$. At cluster depth fix the cluster BLUP and use
+$`v_i=h_i`$. At estimate depth the working projection uses precision
+$`q=1+\sum_{j\in g}b_j^2/(h_j+d_j)`$ for the shared standard normal.
+With nonunit powers and within-cluster variation this can differ from
+the fitted precision $`1+\sum_{j\in g}w_j b_j^2/(h_j+s_j^2)`$.
 At fixed cluster effect the conditional variance is $`h_i f_i`$
 with `fraction` $`f_i=d_i/(h_i+d_i)`$. The conditional mean has
 cluster loading $`b_i f_i`$ after shrinkage. Total variance gives

@@ -532,6 +532,7 @@ zplot <- function(object, ...) UseMethod("zplot")
 #' @param integration_control Numerical controls.
 #' @param ... Method options.
 #' @return Z plot record with per-draw reference summaries.
+#' @name as_zplot.brma
 #' @noRd
 NULL
 
@@ -637,6 +638,7 @@ as_zplot.brma <- function(object, significance_level = stats::qnorm(.975), max_s
 #' @param probs Summary probabilities.
 #' @param ... Method options.
 #' @return Summary and reference metadata.
+#' @name summary.zplot_brma
 #' @noRd
 NULL
 

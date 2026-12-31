@@ -12,10 +12,11 @@ Defines populations for conditional scales, allocations, plots and posterior dra
 
 ## Model and estimand of active random sources
 
-Let $`A_j`$ be the inclusion event for block $`j`$. For group $`B`$ use
-$`\bigcup_{j\in B}A_j`$. A variance proportion compares target and
-competing blocks within the same denominator. Conditional allocation
-summaries require variation on both sides of that split.
+Let $`A_j`$ denote inclusion of block $`j`$ and
+$`A(B)=\bigcup_{j\in B}A_j`$. For a gated share of $`B`$ in split
+$`S`$, require $`A(B)\cap A(S\setminus B)`$ and any applicable
+positive-root condition. One active competitor suffices. Use the
+enclosing split for a nested share and omit undefined ratios.
 
 ## Derivation
 
@@ -26,9 +27,8 @@ summaries require variation on both sides of that split.
    components with upper bounds $`U_k`$. Read the selected prior or null
    branch and its component choices for the realized positive-root mask.
 3. Cluster allocation combines its inclusion with positive common SD.
-   `.share_active()` uses the positive common root and, for gated or
-   component models, both block unions. Competing gates outside the
-   common target path can further restrict that population.
+   `.share_active()` checks positive common SD where applicable and
+   intersects the two unions for gated or component scales.
 
 ## What must not change
 

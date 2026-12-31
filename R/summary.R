@@ -886,6 +886,7 @@
 #' @param object Fitted analysis.
 #' @param ... Method options.
 #' @return Named numeric vector.
+#' @name coef.brma
 #' @noRd
 NULL
 
@@ -1353,6 +1354,7 @@ coef.brma <- function(object, ...) {
 #' @param logBF,BF01 Evidence units and direction.
 #' @param ... Method options.
 #' @return A set of posterior and inclusion tables.
+#' @name summary.brma
 #' @noRd
 NULL
 
@@ -1810,6 +1812,7 @@ summary_models.default <- function(object, ...) {
 #' @param include_mcmc_diagnostics Include diagnostic error.
 #' @param ... Method options.
 #' @return Model tables.
+#' @name summary_models.RoBMA
 #' @noRd
 NULL
 

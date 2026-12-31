@@ -40,4 +40,5 @@ None recorded
 
 ## Checks
 
-* `tests/testthat/test-estimates.R`
+* `tests/testthat/test-prediction-parity.R`
+* `tests/testthat/test-draws.R`

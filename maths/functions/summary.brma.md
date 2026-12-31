@@ -20,7 +20,9 @@ declared alternative. Parameter summaries use their own inclusion events.
 
 1. Take gate masses from the fitted model and sum `prior` over
    mutually exclusive alternative bias branches. Pair each mass with
-   the corresponding `events` column for [`.inclusion_row()`](dot-inclusion_row.md).
+   the corresponding `events` column for [`.inclusion_row()`](dot-inclusion_row.md). Omit
+   model-averaged intercept or heterogeneity rows fixed at zero
+   across their declared branches.
 2. Pass [`.summary_blocks()`](dot-summary_blocks.md) to [`.estimate_bt_table()`](dot-estimate_bt_table.md) for unconditional
    and requested conditional summaries. Use `.inclusion_bt_table()`
    to display evidence in the requested direction and units.
