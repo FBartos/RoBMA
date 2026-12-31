@@ -137,6 +137,7 @@
 
 # The precision of the priors of the coefficients 'j' in a draw, at least the one
 # of a uniform distribution over the 'width' between their limits
+# Model and estimand in .posterior_direction().
 .law_precision <- function(laws, row, j, width) {
   precision <- vapply(j, function(column) {
     law <- Filter(function(component) component$column == column && component$use[row], laws)[[1L]]
@@ -150,6 +151,7 @@
 # The covariance of the coefficients of a normal model times 'weights', given the
 # variances and the other coefficients of a draw. The slopes of the scale use the
 # expected information of independent estimates.
+# Model and estimand in .posterior_direction().
 .normal_change <- function(a, row, ids, weights, scale, prior) {
   if (!identical(a$family, "normal") || !is.null(a$component_scale) || any(ids %in% unlist(c(names(a$model$modifiers), Filter(is.character, a$model$modifiers))))) return(NULL)
   one <- if (is.environment(a)) as.list.environment(a, all.names = TRUE) else a
@@ -268,12 +270,12 @@
 #'    and unused columns respectively. For \eqn{A>1}, \eqn{E[1/U]} exists.
 #'    `.ordered_joint_wu_zero_eval()` integrates \eqn{U} and the total
 #'    weighted by the relative shares of used columns. For several units
-#'    sharing a simplex with moving totals this requires \eqn{A>1}. Otherwise
-#'    the proportional fallback refuses a share contrast that can reach zero.
+#'    sharing a simplex with moving totals, the proportional fallback
+#'    refuses a share contrast reaching zero outside this regime.
 #' 9. For a single unit let \eqn{r} be the moving total's order from
 #'    `.ordered_law_zero_order()`. When \eqn{r>1}, the inverse absolute
-#'    moment exists. For one-signed weights
-#'    touching zero with \eqn{A=1}, evaluate at \eqn{U=0}. For two distinct
+#'    moment exists. For one-signed weights touching zero with \eqn{A=1},
+#'    evaluate at \eqn{U=0}. For two distinct
 #'    weights \eqn{l<0<h}, the share on \eqn{h} must equal \eqn{-l/(h-l)}.
 #'    In both cases with \eqn{1<r\le 2.5}, `.ordered_joint_tu_plan()`
 #'    integrates the total and share jointly. For \eqn{r>2.5} vary the
@@ -1366,6 +1368,7 @@
   plan
 }
 
+# Model and estimand in .ordinate_plan().
 .iwmde_bias_nuisance <- function(a, rows, exclude = character()) {
   if (is.null(a$bias)) return(matrix(numeric(), nrow = length(rows), ncol = 0L))
   cn <- colnames(a$draws)
