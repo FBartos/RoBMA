@@ -775,8 +775,9 @@
 #'    \deqn{-\frac{h_i+s_i^2}{2h_i s_i^2}\left[u_i-\frac{h_i(y_i-c_i)}{h_i+s_i^2}\right]^2.}
 #'    Thus `gain` is \eqn{h_i/(h_i+s_i^2)} and remaining variance is
 #'    `gain` times \eqn{s_i^2}, also valid at \eqn{h_i=0} by continuity.
-#' 3. For known covariance use `.gaussian_update()` blockwise, its
-#'    scalar or shared-error form, or `C_rm_mv_cond_moments` for moments.
+#' 3. For known covariance use the innovation of `.gaussian_update()` for all
+#'    draws at once through `.covariance_shift()`, its scalar or
+#'    shared-error form, or `C_rm_mv_cond_moments` for moments.
 #'    Selection uses `.reconstruct_selection()` or `.selection_cluster()`.
 #'    `.true_draws()` adds independent noise only for remaining variances.
 #'
@@ -851,15 +852,24 @@
       variance[, multi_rows] <- res_cpp$variance[, multi_rows, drop = FALSE]
       return(list(mean = result, variance = variance))
     }
-    for (rows in a$mv$partition[!singleton]) {
+    if (any(!singleton)) {
+      parts <- a$mv$partition[!singleton]
+      rows <- unlist(parts, use.names = FALSE)
+      geometry <- .prediction_geometry(a, NULL)
+      geometry$kernel <- lapply(geometry$kernel, function(K) K[rows, rows, drop = FALSE])
+      scales <- if (is.list(tau)) lapply(tau, function(sd) sd[, rows, drop = FALSE]) else tau[, rows, drop = FALSE]
+      sds <- lapply(seq_along(geometry$groups), function(j) .block_sd(scales, j))
       V <- a$V[rows, rows, drop = FALSE]
-      error <- if (simulate) .gaussian_rows(nrow(base), V)
-      for (i in seq_len(nrow(base))) {
-        G <- .mv_covariance(a, .mv_row_scales(tau, i), weights[i, ], rows, sampling = FALSE)
-        update <- .gaussian_update(G, V, delta[i, rows], i, simulate, if (simulate) error[i, ])
-        result[i, rows] <- base[i, rows] + update$shift
-        variance[i, rows] <- update$variance
+      effect <- .prediction_random(a, geometry, scales)
+      residual <- delta[, rows, drop = FALSE] - effect - .gaussian_rows(nrow(base), V)
+      active <- which(Reduce("|", lapply(seq_along(geometry$owner), function(l) weights[, l] != 0 & rowSums(sds[[geometry$owner[l]]]) > 0)))
+      if (length(active)) {
+        effect[active, ] <- effect[active, , drop = FALSE] + .covariance_shift(
+          residual[active, , drop = FALSE], V, geometry$kernel, weights[active, , drop = FALSE],
+          lapply(sds, function(sd) sd[active, , drop = FALSE]), geometry$owner,
+          split(seq_along(rows), rep(seq_along(parts), lengths(parts))), active, seq_along(rows))
       }
+      result[, rows] <- base[, rows, drop = FALSE] + effect
     }
     return(list(mean = result, variance = variance))
   }
@@ -1493,6 +1503,7 @@
 .prediction_target <- function(a, context, type, depth, V_new) {
   has_blocks <- length(a$mv$blocks) > 0L
   list(type = type, conditioning_depth = depth, known_v = !is.null(a$V),
+       fitted_groups = !context$fresh && type %in% c("estimate", "response") && (has_blocks || a$multilevel),
        random_formula = has_blocks, v_new = !is.null(V_new),
        mean_target = switch(depth, marginal = "fixed_location", cluster = "cluster_location",
                             estimate = "fitted_latent_effect"),
@@ -1594,8 +1605,11 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
   conditioning_depth <- if (specified) {
     .postfit_choice(conditioning_depth, c("marginal", "cluster", "estimate"), "conditioning_depth")
   } else if (is.null(newdata) && type %in% c("estimate", "effect", "response", "outcome")) "estimate" else "marginal"
-  if (!is.null(new_groups) && (specified || !is.data.frame(newdata))) {
-    .invalid("'new_groups' needs a data frame 'newdata' and the default 'conditioning_depth'.")
+  if (!is.null(new_groups)) {
+    if (specified || !is.data.frame(newdata)) {
+      .invalid("'new_groups' needs a data frame 'newdata' and the default 'conditioning_depth'.")
+    }
+    if (!a$multilevel && !length(a$mv$blocks)) .invalid("The model has no grouping variable for 'new_groups'.")
   }
   components <- type == "terms.scale" && (length(a$mv$blocks) > 0L || (isTRUE(newdata) && !is.null(a$V)))
   pooled_cluster <- type == "cluster" && isTRUE(newdata)

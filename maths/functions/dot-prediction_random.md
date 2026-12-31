@@ -8,7 +8,7 @@ Samples new random contributions and supplies Gaussian noise to prediction.
 | Function | `.prediction_random()` in [R/predict.R](../../R/predict.R) |
 | Refers to | [`.linked_effects()`](dot-linked_effects.md), [`.prediction_geometry()`](dot-prediction_geometry.md) |
 | Referred to by | [`.linked_effects()`](dot-linked_effects.md), [`.prediction_geometry()`](dot-prediction_geometry.md), [`predict.brma()`](predict.brma.md) |
-| Name also occurs in | `.known_block_effects()`, `.linked_effects()`, `.prediction_draws()` |
+| Name also occurs in | `.conditional_effect_moments()`, `.known_block_effects()`, `.linked_effects()`, `.prediction_draws()` |
 
 ## Model and estimand of fresh Gaussian rows
 

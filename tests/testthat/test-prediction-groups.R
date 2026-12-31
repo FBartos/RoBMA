@@ -138,6 +138,12 @@ test_that("predictions of the fitted data use the fitted effects by default", {
     expect_identical(default, predict(fit, type = type, conditioning_depth = "estimate"))
   }
   expect_identical(attr(predict(fit), "RoBMA_target")$conditioning_depth, "marginal")
+  uses_fitted <- function(...) attr(predict(fit, groups_data[1:2, ], type = "estimate", ...), "RoBMA_target")$fitted_groups
+  expect_true(uses_fitted())
+  expect_false(uses_fitted(conditioning_depth = "marginal"))
+  simple <- suppressWarnings(brma(yi = y, vi = v, data = groups_data, measure = "SMD", sample = 50L, chains = 1L, adapt = 50L, burnin = 50L,
+                                  seed = 1L, silent = TRUE, convergence_checks = NULL))
+  expect_error(predict(simple, groups_data, type = "estimate", new_groups = "Z"), "no grouping variable", class = "RoBMA_input_error")
 })
 
 test_that("the fitted rows as new data reproduce the fitted effects in selection models", {

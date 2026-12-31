@@ -8,7 +8,7 @@ Updates integrated effects for prediction and selection reconstruction.
 | Function | `.gaussian_update()` in [R/predict.R](../../R/predict.R) |
 | Refers to | [`.mv_random_shifts()`](dot-mv_random_shifts.md) |
 | Referred to by | [`.conditional_effect_moments()`](dot-conditional_effect_moments.md), [`.reconstruct_selection()`](dot-reconstruct_selection.md) |
-| Name also occurs in | `.conditional_effect_moments()`, `.reconstruct_selection()`, `.selection_cluster()` |
+| Name also occurs in | `.reconstruct_selection()`, `.selection_cluster()` |
 
 ## Model and estimand of conditional Gaussian effects
 

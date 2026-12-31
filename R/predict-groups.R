@@ -160,28 +160,39 @@
   result <- result + prior[, -at, drop = FALSE]
   active <- which(Reduce("|", lapply(columns, function(l) weights[, l] != 0 & rowSums(sds[[joint$owner[l]]]) > 0)))
   if (!length(active)) return(result)
+  sds <- lapply(sds, function(sd) sd[active, , drop = FALSE])
+  shift <- .covariance_shift(residual[active, , drop = FALSE], V, joint$kernel[columns], weights[active, columns, drop = FALSE],
+                             sds, joint$owner[columns], lapply(parts, match, fitted), active, -at)
+  result[active, ] <- result[active, , drop = FALSE] + shift
+  result
+}
+
+# C(G + V)^{-1} times the residuals at the first rows of the kernels. `target`
+# selects the columns of C, and `parts` are the independent sets of rows.
+# Model and estimand in `.linked_effects()`.
+.covariance_shift <- function(residual, V, kernels, weights, sds, owner, parts, draws, target) {
   double <- function(x) {
     storage.mode(x) <- "double"
     x
   }
-  roots <- lapply(sds, function(sd) double(sd[active, at, drop = FALSE]))
-  kernels <- lapply(joint$kernel[columns], function(K) double(K[at, at, drop = FALSE]))
-  score <- matrix(0, length(active), length(at))
-  for (part in parts) {
-    rows <- match(part, fitted)
-    value <- .Call(C_rm_mv_block_score, double(residual[active, rows, drop = FALSE]), double(V), kernels,
-                   double(weights[active, columns, drop = FALSE]), roots, as.integer(joint$owner[columns]), as.integer(rows))
+  at <- seq_len(ncol(residual))
+  roots <- lapply(sds, function(sd) double(sd[, at, drop = FALSE]))
+  square <- lapply(kernels, function(K) double(K[at, at, drop = FALSE]))
+  score <- 0 * residual
+  for (rows in parts) {
+    value <- .Call(C_rm_mv_block_score, double(residual[, rows, drop = FALSE]), double(V), square,
+                   double(weights), roots, as.integer(owner), as.integer(rows))
     if (is.list(value)) {
-      if (identical(value$error, "precision")) .precision_unavailable(active[value$draw], value$value)
+      if (identical(value$error, "precision")) .precision_unavailable(draws[value$draw], value$value)
       .unsupported("Unresolved conditional variance")
     }
     score[, rows] <- value
   }
-  for (l in columns) {
-    sd <- sds[[joint$owner[l]]][active, , drop = FALSE]
-    shape <- joint$kernel[[l]][at, -at, drop = FALSE]
-    result[active, ] <- result[active, , drop = FALSE] +
-      sd[, -at, drop = FALSE] * weights[active, l] * ((sd[, at, drop = FALSE] * score) %*% shape)
+  result <- 0
+  for (l in seq_along(kernels)) {
+    sd <- sds[[owner[l]]]
+    result <- result + sd[, target, drop = FALSE] * weights[, l] *
+      ((sd[, at, drop = FALSE] * score) %*% kernels[[l]][at, target, drop = FALSE])
   }
   result
 }
