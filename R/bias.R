@@ -1,5 +1,5 @@
-# Bias mechanisms are mutually exclusive. Branch weights are prior model
-# masses. Selection weights are conditional publication probabilities.
+# Bias mechanisms are mutually exclusive. Branch weights are relative prior
+# model masses. Selection weights are relative publication weights.
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' No publication bias
@@ -8,9 +8,11 @@
 #'
 #' @section Model and estimand of the no-bias branch:
 #' For Gaussian observations with baseline means \eqn{\mu_i}, set both
-#' bias slopes to zero and the publication weight to one. Thus
-#' \eqn{m_i=\mu_i} and \eqn{H(y)/E[H(Y)]=1} for every outcome.
-#' `.mechanism()` stores this choice as `none` with its relative mass.
+#' bias slopes to zero and the publication weight to one.
+#'
+#' @section Derivation:
+#' The location stays \eqn{m_i=\mu_i} and the constant weight cancels
+#' in \eqn{H(y)/E[H(Y)]=1}. `.mechanism()` stores this branch as `none`.
 #'
 #' @section Decisions:
 #' None recorded
@@ -142,6 +144,7 @@ prior_PEESE <- function(distribution, parameters, truncation = list(lower = 0, u
 #' @return A cumulative weight declaration.
 #' @noRd
 wf_cumulative <- function(alpha = NULL) list(type = "cumulative", alpha = alpha)
+
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Fixed relative publication weights
@@ -151,7 +154,10 @@ wf_cumulative <- function(alpha = NULL) list(type = "cumulative", alpha = alpha)
 #' @section Model and estimand of fixed weights:
 #' The prior on the local weight vector is the point mass
 #' \eqn{\delta_{\omega}}, with \eqn{\omega_1=1} and \eqn{\omega_j\ge0}.
-#' Store `omega` for direct lookup by `.bias_code()`.
+#'
+#' @section Derivation:
+#' Each bin has a single possible weight, so `.bias_code()` reads it
+#' directly from `omega`.
 #'
 #' @section Decisions:
 #' None recorded
@@ -164,6 +170,7 @@ wf_cumulative <- function(alpha = NULL) list(type = "cumulative", alpha = alpha)
 #' @return A fixed weight declaration.
 #' @noRd
 wf_fixed <- function(omega) list(type = "fixed", omega = omega)
+
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Independent relative publication weights
@@ -194,10 +201,7 @@ wf_fixed <- function(omega) list(type = "fixed", omega = omega)
 #' @param prior Scalar BayesTools law.
 #' @param scale Weight or log-weight scale.
 #' @return An independent weight declaration.
-#' @name wf_independent
 #' @noRd
-NULL
-
 
 #' @title Independent selection weights
 #'
@@ -240,6 +244,9 @@ wf_independent <- function(prior, scale = "omega") {
 #' `steps` divides these p-values into intervals in increasing order with
 #' relative weights \eqn{\omega_j}. Publication reweights the candidate law
 #' \deqn{dP_{\rm pub}(y)=H(y)\,dP(y)/E_P[H(Y)].}
+#' The denominator must be positive for almost every retained context.
+#' `.selection_plan()` does not enforce this for independent point
+#' priors at zero when sampling error is retained.
 #'
 #' @section Derivation:
 #' 1. With `size` equal to the number of cuts plus one, anchor the
@@ -250,7 +257,7 @@ wf_independent <- function(prior, scale = "omega") {
 #'    eligible p-value. Integrating the numerator gives the denominator.
 #'
 #' @section What must not change:
-#' Weights are relative. They need not be probabilities. Keep the prior mass of the mechanism separate.
+#' Keep relative publication weights separate from prior model mass.
 #'
 #' @section Decisions:
 #' None recorded
@@ -478,11 +485,12 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
 #' 3. For each interior cut \eqn{c} use `z` \eqn{=\Phi^{-1}(1-c)=-\Phi^{-1}(c)}.
 #'    `.selection_regions()` starts in bin one and increments for
 #'    \eqn{d y<s z}, also for equality at a reflected cut. Conflicting
-#'    inclusions at an observed eligible tie are refused. Keep both union
-#'    and branch-specific reflection flags.
+#'    inclusions at an observed eligible tie are refused. For product
+#'    weights this outcome-scale comparison can differ by rounding from
+#'    the specified comparison of \eqn{d y/s} with \eqn{z}.
 #'
 #' @section What must not change:
-#' Keep the fitted outcome scale. Assign ties directly without recomputing p-values. Preserve physical bins for exempt rows.
+#' Assign ties in outcome units. Keep shared and branch-specific reflection flags and physical bins for exempt rows.
 #'
 #' @section Decisions:
 #' None recorded
@@ -748,8 +756,9 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
 #'    `prec` is \eqn{1/v_i}. With no active partition the unpowered
 #'    density uses `dnorm`.
 #' 2. Orient both data and mean by \eqn{d} (absolute Jacobian one).
-#'    For descending `cutoff` values with infinite endpoints, `drmunisel`
-#'    uses `region` for the numerator and normal interval masses for
+#'    For exempt rows \eqn{h_i(y)=E[h_i(Y_i)]=1}. For eligible rows
+#'    `drmunisel` uses `region` for the numerator and descending cuts
+#'    \eqn{c_j} with infinite outer endpoints for the denominator
 #'    \deqn{E[h_i(Y_i)]=\sum_j w_j\left[\Phi((s_i c_{j-1}-d m_i)/\sqrt{v_i})-\Phi((s_i c_j-d m_i)/\sqrt{v_i})\right].}
 #' 3. `selPower` multiplies the entire normalized log density.
 #'    Grouping nodes by cluster changes only indexing. For scattered
@@ -764,6 +773,7 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
 #' @section Checks:
 #' * `tests/testthat/test-selection-target.R`
 #' * `tests/testthat/test-maths-m2.R`
+#' * `tests/testthat/test-maths-m2-graph.R`
 #'
 #' @param plan Bias plan or NULL.
 #' @param y Outcomes.

@@ -134,8 +134,6 @@ struct Workspace {
   std::vector<Pair> linear, product;
 };
 
-// Mean weight of the paths of the uniforms 'u' (paths by row), or a negative
-// value if a path needs the general code.
 // MODEL AND ESTIMAND: ask the maintainer before changing them.
 // Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Batched Gaussian importance contributions

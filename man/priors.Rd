@@ -40,7 +40,9 @@ wf_cumulative(alpha = NULL)
 \item{contrast}{Coding for a factor term.}
 \item{side}{One-sided or two-sided selection.}
 \item{steps}{Increasing p-value cuts inside (0, 1).}
-\item{weights}{A weight specification of \code{wf_cumulative()}, \code{wf_fixed()} or \code{wf_independent()}.}
+\item{weights}{A fixed, cumulative or independent specification of relative
+publication weights. Use \code{\link{wf_independent}()} for independent
+priors on the weight or log-weight scale.}
 \item{reference}{The most significant interval has weight one.}
 \item{type}{\code{"location"} for the effect and the moderators and \code{"scale"} for the heterogeneity.}
 \item{omega}{Nonnegative publication weights.}

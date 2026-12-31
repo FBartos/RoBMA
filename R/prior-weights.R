@@ -93,7 +93,9 @@
 #'    \eqn{dw=e^x dx} because \eqn{w=e^x}.
 #'
 #' @section What must not change:
-#' A finite mean is required. Preserve truncation and the scale of integration.
+#' Preserve truncation and the scale of integration. A single integral
+#' over the full support can miss a narrow peak and return a finite
+#' value near zero even when the mean is appreciable.
 #'
 #' @section Decisions:
 #' None recorded
@@ -132,7 +134,7 @@
 #' @section Model and estimand of pointwise weight summaries:
 #' For each interval let \eqn{F=\sum_j a_j F_j} be the marginal prior
 #' CDF after any branch conditioning. Return its mean and central
-#' 95\% interval with endpoints \eqn{Q(.025),Q(.975)}, where
+#' 95% interval with endpoints \eqn{Q(.025),Q(.975)}, where
 #' \eqn{Q(p)=\inf\{w\ge0:F(w)\ge p\}}.
 #'
 #' @section Derivation:

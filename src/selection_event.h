@@ -394,12 +394,14 @@ struct Event {
   //'    The resulting factor on the log scale is
   //'    \deqn{\log\varphi_S(y-m)+\log H(y)-\log Z(m+e,K).}
   //' 3. If \eqn{K_{ii}=0}, the candidate equals the observed value, so reuse its
-  //'    exact `forced_bin`. When all rows are fixed, positive weights cancel.
-  //'    Otherwise `normalize` integrates only `a.inner_cov`. With sampling
-  //'    integrated it uses `a.cov` and `a.mean` directly.
+  //'    exact `forced_bin`. If any row varies, `normalize` uses `a.inner_cov`.
+  //'    Otherwise \eqn{Z=H(y)} cancels only for \eqn{H(y)>0}, but the code
+  //'    returns the Gaussian log density even when both weights vanish.
   //'
   //' @section What must not change:
-  //' The Gaussian density always uses the total covariance. Keep the denominator inside the expectation over retained errors. Zero acceptance on a set of positive probability is invalid.
+  //' Use total covariance for the Gaussian density. Keep the denominator
+  //' inside the expectation over retained errors. It must be positive
+  //' almost surely.
   //'
   //' @section Decisions:
   //' None recorded

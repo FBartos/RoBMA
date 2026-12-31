@@ -823,7 +823,10 @@ static double fold(double t) {
 //'    Without one, acceptance requires the final budget. Otherwise fail.
 //'
 //' @section What must not change:
-//' The spread of shifted estimates is a diagnostic. Preserve the deterministic design and normalize by both counts.
+//' Preserve the deterministic design and average over points and replicates.
+//' Both diagnostics can pass while missing a rare winner, even giving a
+//' best-rule probability below the largest marginal probability of rank
+//' one when the two weights are \eqn{(1,0)}.
 //'
 //' @section Decisions:
 //' None recorded
