@@ -63,7 +63,9 @@ Variance shares and multipliers are also available without a declared
 allocation for these axes and for fixed SDs with a positive sum of squares.
 For independently switched random intercepts, \code{tau} and \code{tau2} are the SD and
 variance of the total over the included components, as are \code{tau_total} and
-\code{tau2_total}. Use \code{tau_slab} for the SD before switching. For
+\code{tau2_total}. With a scale regression
+\code{tau} and \code{tau2} are instead the SD and variance at the scale intercept, before
+switching. Use \code{tau_slab} for the SD before switching. For
 component-specific scale models, select the scale by its fitted name. An
 unqualified \code{tau} does not identify a component.
 

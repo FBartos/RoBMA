@@ -1413,7 +1413,9 @@
 #' allocation for these axes and for fixed SDs with a positive sum of squares.
 #' For independently switched random intercepts, `tau` and `tau2` are the SD and
 #' variance of the total over the included components, as are `tau_total` and
-#' `tau2_total`. Use `tau_slab` for the SD before switching. For
+#' `tau2_total`. With a scale regression
+#' `tau` and `tau2` are instead the SD and variance at the scale intercept, before
+#' switching. Use `tau_slab` for the SD before switching. For
 #' component-specific scale models, select the scale by its fitted name. An
 #' unqualified `tau` does not identify a component.
 #'
@@ -1514,7 +1516,9 @@ print_prior <- function(x, ...) UseMethod("print_prior")
 #' allocation for these axes and for fixed SDs with a positive sum of squares.
 #' For independently switched random intercepts, `tau` and `tau2` are the SD and
 #' variance of the total over the included components, as are `tau_total` and
-#' `tau2_total`. Use `tau_slab` for the SD before switching. For
+#' `tau2_total`. With a scale regression
+#' `tau` and `tau2` are instead the SD and variance at the scale intercept, before
+#' switching. Use `tau_slab` for the SD before switching. For
 #' component-specific scale models, select the scale by its fitted name. An
 #' unqualified `tau` does not identify a component. Prepare an independent plot
 #' record with \code{prepare_plot(x, "prior", parameter)}. The continuous curve

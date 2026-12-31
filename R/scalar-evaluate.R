@@ -660,7 +660,9 @@
 #' `BayesTools::bt_zero_order()` below two gives infinity and above two gives
 #' zero. At two, `slope` approximates \eqn{C} by
 #' \eqn{f(\epsilon)/\epsilon} with \eqn{\epsilon=\min(10^{-8},10^{-4}h)}
-#' for upper bound \eqn{h}, using `BayesTools::bt_log_density()`.
+#' for upper bound \eqn{h}, using `BayesTools::bt_log_density()`. For a coordinate
+#' of a divided total it is missing, because this density averages over simulated
+#' multiples, which do not resolve \eqn{\epsilon}.
 #'
 #' @section What must not change:
 #' Use the one-sided limit before evaluating the singular derivative.
@@ -676,6 +678,7 @@
   order <- BayesTools::bt_zero_order(law)
   if (order < 2) return(Inf)
   if (order > 2) return(0)
+  if (inherits(law, "budget_law")) return(NA_real_)
   eps <- 1e-8
   if (is.finite(law$upper)) eps <- min(eps, 1e-4 * law$upper)
   slope <- exp(BayesTools::bt_log_density(law, eps) - log(eps))

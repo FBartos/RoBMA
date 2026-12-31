@@ -25,7 +25,9 @@ f_V(v)=\frac{f(\sqrt v/s)}{2s\sqrt v}\sim\frac{C}{2s^a}v^{a/2-1}.
 `BayesTools::bt_zero_order()` below two gives infinity and above two gives
 zero. At two, `slope` approximates $`C`$ by
 $`f(\epsilon)/\epsilon`$ with $`\epsilon=\min(10^{-8},10^{-4}h)`$
-for upper bound $`h`$, using `BayesTools::bt_log_density()`.
+for upper bound $`h`$, using `BayesTools::bt_log_density()`. For a coordinate
+of a divided total it is missing, because this density averages over simulated
+multiples, which do not resolve $`\epsilon`$.
 
 ## What must not change
 

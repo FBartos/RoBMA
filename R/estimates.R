@@ -2144,7 +2144,7 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), compon
         base_sc$values * sqrt(shares[, j])
       }), block_keys)
       scales <- if (identical(component, "total")) {
-        list(total = base_sc$values)
+        list(total = sqrt(Reduce("+", lapply(base_blocks, function(x) x^2))))
       } else {
         grp <- .scale_groups(a)
         sel_names <- .resolve_het_group(a, component, grp)

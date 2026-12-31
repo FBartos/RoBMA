@@ -60,7 +60,7 @@ likelihood with fixed nuisance draws. IWMDE uses a normalized proposal
 times the ratio of the candidate and sampled conditional kernels.
 If \code{prior_R2()} divides the total heterogeneity between the moderators and the random effects,
 IWMDE averages the normalized conditionals of these parts, as qCMDE does.
-It also does so for an SD in original units if the models differ in their scale moderators.
+It also does so for an SD in original units if the models differ in scale moderators that move its value.
 Then both methods use draws of every such model, which can be more than the row budget.
 IWMDE is unavailable for GLMMs. Use qCMDE for their likelihood-aware ordinates.
 

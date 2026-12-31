@@ -639,6 +639,11 @@ test_that("tau and tau2 of gated random effects have one meaning in tests and di
     shown <- function(name) sum(.density_values(fit, .analysis(fit), .plot_selector(.analysis(fit), name), FALSE, TRUE)$atom)
     expect_equal(c(shown("tau"), shown("tau2"), shown("exp(intercept)")), c(0, 0, 0))
     expect_gt(shown("tau_total"), 0)
+    # The total in the summary includes the gates.
+    spread <- function(...) as.data.frame(summary_heterogeneity(fit, ...))
+    parts <- spread()
+    total_only <- spread(component = "total")
+    expect_equal(total_only$Mean[1:2], parts$Mean[match(c("tau_total", "tau2_total"), parts$parameter)])
     trace <- function(name) .diagnostic_values(fit, .analysis(fit), name)$values
     expect_equal(trace("tau2"), trace("tau")^2)
     expect_gt(min(trace("tau2")), 0)
@@ -668,4 +673,12 @@ test_that("IWMDE of tau in original units does not fit a proposal in each model 
                               sample = 1500L, seed = 12L, chains = 2L, adapt = 500L, burnin = 500L, silent = TRUE, convergence_checks = NULL))
   test <- function(method) suppressWarnings(as.data.frame(hypothesis(fit, "tau = .15", density_method = method, density_control = list(samples = Inf))))$BF10
   expect_equal(test("IWMDE"), test("qCMDE"), tolerance = 1e-3)
+})
+
+test_that("the prior of the remaining variance does not start at a false zero", {
+  fit <- brma(y, v, mods = ~ lat, data = bcg, measure = "RR", prior_effect = effect, prior_mods = prior_R2(), prior_heterogeneity = prior("uniform", list(.1, .6)),
+              sample = 200L, seed = 1L, silent = TRUE, convergence_checks = NULL)
+  curve <- plot_prior(fit, "tau2", prior_range = c(0, .25), n_points = 51L, as_data = TRUE)$curves
+  # V = T^2 (1 - R) has the density E[1 / T^2] below .1^2.
+  expect_equal(curve$y[curve$x < .01], rep(1 / (.1 * .6), sum(curve$x < .01)), tolerance = .02)
 })
