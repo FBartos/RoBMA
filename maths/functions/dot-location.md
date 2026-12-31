@@ -8,7 +8,7 @@ Compute the fixed part before any publication or cluster effect.
 | Function | `.location()` in [R/evaluate.R](../../R/evaluate.R) |
 | Refers to | none |
 | Referred to by | none |
-| Name also occurs in | `.blup_draws()`, `.chart_funnel_bands()`, `.chart_radial()`, `.conditional_effect_moments()`, `.count_scores()`, `.fitted_cluster_effects()`, `.fitted_selection()`, `.fitted_sources()`, `.location_moments()`, `.loo_predictive_normal()`, `.new_cluster_scores()`, `.ordered_joint_tu_plan()`, `.ordered_joint_uv_zero_plan()`, `.ordered_joint_wu_zero_eval()`, `.ordered_share_chart_plan()`, `.ordered_shared_zero_log_ratio()`, `.ordinate_plan()`, `.scalar_plan()`, `.selection_cluster()`, `.selection_cluster_score()`, `.selection_deletion()`, `.studentized()`, `.z_population()`, `log_lik.brma()`, `pooled_effect.brma()`, `predict.brma()`, `ranef.brma()` |
+| Name also occurs in | `.blup_draws()`, `.chart_funnel_bands()`, `.chart_radial()`, `.conditional_effect_moments()`, `.count_scores()`, `.effect_draws()`, `.fitted_cluster_effects()`, `.fitted_selection()`, `.fitted_sources()`, `.location_moments()`, `.loo_predictive_normal()`, `.new_cluster_scores()`, `.ordered_joint_tu_plan()`, `.ordered_joint_uv_zero_plan()`, `.ordered_joint_wu_zero_eval()`, `.ordered_share_chart_plan()`, `.ordered_shared_zero_log_ratio()`, `.ordinate_plan()`, `.scalar_plan()`, `.selection_cluster()`, `.selection_cluster_score()`, `.selection_deletion()`, `.studentized()`, `.z_population()`, `log_lik.brma()`, `pooled_effect.brma()`, `predict.brma()` |
 
 ## Model and estimand of the fixed location
 

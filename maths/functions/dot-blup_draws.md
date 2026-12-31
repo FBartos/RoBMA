@@ -1,14 +1,14 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Fitted conditional means
 
-Computes fixed, cluster or estimate means for fitted values, BLUPs and true effects.
+Computes fixed, cluster or estimate means for fitted values, residuals and z-plots.
 
 | | |
 | --- | --- |
 | Function | `.blup_draws()` in [R/estimates.R](../../R/estimates.R) |
-| Refers to | [`.mv_random_shifts()`](dot-mv_random_shifts.md), [`.reconstruct_selection()`](dot-reconstruct_selection.md) |
-| Referred to by | [`.mv_random_shifts()`](dot-mv_random_shifts.md), [`.z_population()`](dot-z_population.md), [`fitted.brma()`](fitted.brma.md), [`ranef.brma()`](ranef.brma.md), [`residuals.brma()`](residuals.brma.md) |
-| Name also occurs in | `.z_population()`, `blup.brma()`, `fitted.brma()`, `predict.brma()`, `ranef.brma()`, `residuals.brma()` |
+| Refers to | [`.effect_draws()`](dot-effect_draws.md), [`.mv_random_shifts()`](dot-mv_random_shifts.md), [`.reconstruct_selection()`](dot-reconstruct_selection.md) |
+| Referred to by | [`.effect_draws()`](dot-effect_draws.md), [`.mv_random_shifts()`](dot-mv_random_shifts.md), [`.z_population()`](dot-z_population.md), [`fitted.brma()`](fitted.brma.md), [`residuals.brma()`](residuals.brma.md) |
+| Name also occurs in | `.effect_draws()`, `.z_population()`, `fitted.brma()`, `residuals.brma()` |
 
 ## Model and estimand of Gaussian shrinkage
 
@@ -47,7 +47,7 @@ their sampled latent effects.
 ## What must not change
 
 Keep residuals on the observed scale even when removing bias from the
-output. Gaussian BLUPs omit conditional simulation noise. The weights enter
+output. These means omit the conditional variance, which [`.effect_draws()`](dot-effect_draws.md) adds. The weights enter
 the cluster effect only, after adding the within-cluster variance.
 
 ## Decisions

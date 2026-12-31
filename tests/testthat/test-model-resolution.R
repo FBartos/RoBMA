@@ -161,7 +161,7 @@ test_that("conditional selection separates retained and integrated random source
     norm <- .3 + .7 * pnorm(mean - qnorm(.95) * .2, sd = sd)
     expected <- dnorm(d$y[1], mean, sd, log = TRUE) + log(.3 / norm)
     expect_equal(as.numeric(log_lik(f)[,1]), expected, tolerance = 1e-5)
-    expect_equal(as.numeric(blup(f)[,1]), mean + (d$y[1] - mean) * (1 - .04 / sd^2), tolerance = 1e-5)
+    expect_equal(as.numeric(conditional_blup(f)[,1]), mean + (d$y[1] - mean) * (1 - .04 / sd^2), tolerance = 1e-5)
     expect_equal(diag(.latent_cov(a, 1L)), rep(.2^2, 6L))
   }
 })
@@ -393,5 +393,12 @@ test_that("standardized group effects follow their conditional distribution with
     expect_identical(ncol(x), 2L)
     expect_lt(max(abs(colMeans(x) - exact)), .05)
     expect_lt(max(abs(apply(x, 2, stats::var) - 1 / 3)), .04)
+  }
+})
+
+test_that("psychology priors are not subfields of medicine", {
+  for (subfield in c("van Erp", "Oosterwijk")) {
+    expect_error(brma(yi = c(.1, .2, .3), sei = c(.1, .1, .1), measure = "SMD", prior_informed_field = "medicine",
+                      prior_informed_subfield = subfield, only_priors = TRUE), "subfield of medicine", class = "RoBMA_input_error")
   }
 })

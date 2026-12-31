@@ -20,7 +20,10 @@ The marginal contribution is their joint rowwise sum.
 ## Derivation
 
 1. For a single kernel take $`\sqrt h`$ outside the draw. Otherwise
-   assemble `M` for each draw in each independent set of rows.
+   take an orthonormal basis $`Q`$ of the column space of all rescaled
+   $`K_{jl}`$ in each independent set of rows. Then
+   $`M_j=Q(\sum_l h_{jl}Q^TK_{jl}Q)Q^T`$, and `.weighted_rows()` factors the
+   inner matrix for all draws.
 2. For `root` $`L`$ with $`L^TL=M`$, a row $`z`$ of independent standard
    normals gives $`\mathrm{Cov}((zL)^T)=L^TL`$. Use diagonal SDs,
    Cholesky or $`L=\Lambda_+^{1/2}Q_+^T`$ on the positive eigenspace.

@@ -52,7 +52,7 @@ hypothesis(object, ...)
 \item{object}{Current fitted analysis or marginal result.}
 \item{unit}{Estimate-level scores or, with the cluster argument, joint scores for deleting a whole cluster. Gaussian cluster scores use analytic integration. For counts the cluster score integrates a fresh common deviation over the product of conditional likelihoods. Selection scores retain sources declared conditional and integrate the declared population sources. Deleting a sampling-conditioned observation also removes its realized error. Refined count quadrature must agree within 1e-5 log units. An unresolved score raises an integration error.}
 \item{newdata}{A new data frame or TRUE to average the design rows.}
-\item{type}{Choose terms, terms.scale, scale, location, cluster, estimate or response for prediction. For marginal results select averaged or conditional. For a single model with a spike-and-slab prior both average over the spike.}
+\item{type}{Choose terms, terms.scale, scale, location, blup, cluster, estimate or response for prediction. For marginal results select averaged or conditional. For a single model with a spike-and-slab prior both average over the spike.}
 \item{as_measure, output_measure, transform}{For count responses, use as_measure = FALSE for raw counts. Where applicable change between SMD, OR (log odds), COR and ZCOR, and use EXP for log-ratio measures. Marginal summaries convert each draw and plot densities include the Jacobian. Marginal hypotheses and null values use fitted units.}
 \item{probs}{Requested quantile probabilities.}
 \item{bias_adjusted}{Remove the regression bias adjustment from the predictor.}
@@ -147,7 +147,12 @@ fitted grouping column is missing. Use fitted levels of an indexed covariance.
 
 \code{type = "cluster"} returns posterior draws of the location of each fitted
 cluster and, like \code{type = "blup"}, requires fitted rows. With \code{newdata = TRUE}
-it is the location of a new cluster. Use \code{blup()} for conditional means. Conditional inclusion filters posterior draws and
+it is the location of a new cluster. Use \code{blup()} for conditional means.
+\code{type = "blup"} returns
+the draws of the true effects from \code{blup()} with the same
+\code{bias_adjusted}. Without a transformation, \code{fitted()} with
+\code{conditioning_depth = "estimate"} and the same \code{bias_adjusted}
+returns their posterior means. Conditional inclusion filters posterior draws and
 flattens the retained draws to one chain.
 
 For explicit Gaussian response rows supply \code{sei} or \code{vi}.

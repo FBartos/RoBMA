@@ -177,7 +177,9 @@ its effect, `NA` or a missing column is a new group, rows with a label from
 effects have no labels, such as estimate depth in models without a random formula.
 Decisions: 2026-12-31-conditioning-depth-before-labels, 2026-12-31-groups-in-new-data.
 Response prediction preserves full `V`/`V_new` and joint `ZGZ'` dependence.
-Conditional means remain available through `blup()` and
+`blup()` and `ranef()` return joint draws of the fitted effects from
+`.effect_draws()`, including their conditional uncertainty. Posterior means of
+the conditional means remain available through
 `fitted(..., conditioning_depth = "estimate")`.
 
 For admitted Gaussian selection models, fitted integrated truth is reconstructed

@@ -21,9 +21,9 @@ test_that("Gaussian BLUP, fitted and pooled views use the same draws", {
   expect_equal(names(stats::fitted(fit)), d$study)
   expect_lt(max(abs(stats::fitted(fit) - colMeans(mu))), 1e-5)
   expect_lt(max(abs(stats::fitted(fit, component = "scale") - .2)), 1e-5)
-  expect_lt(max(abs(as.matrix(blup(fit)) - (mu + deviation))), 1e-5)
+  expect_lt(max(abs(conditional_blup(fit) - (mu + deviation))), 1e-5)
   expect_equal(as.matrix(blup(fit)), as.matrix(true_effects(fit)))
-  expect_lt(max(abs(as.matrix(ranef(fit)) - deviation)), 1e-5)
+  expect_lt(max(abs(conditional_ranef(fit)$estimate - deviation)), 1e-5)
   expect_lt(max(abs(stats::fitted(fit, conditioning_depth = "estimate") - colMeans(mu + deviation))), 1e-5)
   pooled <- pooled_effect(fit)
   expect_lt(max(abs(as.numeric(pooled) - rowMeans(mu))), 1e-5)
@@ -63,8 +63,8 @@ test_that("a known covariance random intercept is projected jointly", {
                  burnin = 100L, seed = 15L, convergence_checks = NULL, silent = TRUE)
   fixed <- as.matrix(predict(fit))
   deviation <- t(G %*% solve(G + V, t(sweep(-fixed, 2L, d$y, "+"))))
-  expect_lt(max(abs(as.matrix(ranef(fit, expand = TRUE)) - deviation)), 1e-5)
-  expect_lt(max(abs(as.matrix(blup(fit)) - (fixed + deviation))), 1e-5)
+  expect_lt(max(abs(conditional_ranef(fit)[[1L]] - deviation)), 1e-5)
+  expect_lt(max(abs(conditional_blup(fit) - (fixed + deviation))), 1e-5)
   expect_equal(ncol(ranef(fit)), 3L)
   expect_equal(ncol(ranef(fit, expand = FALSE)), 3L)
   expect_equal(summary_heterogeneity(fit)$component, "g")
@@ -84,11 +84,12 @@ test_that("a cluster uses its conditional mean before within-cluster shrinkage",
   expected <- t(B %*% solve(V, residual))
   deviations <- ranef(f)
   expect_s3_class(deviations, "brma_samples_list")
-  expect_lt(max(abs(as.matrix(deviations$cluster) - expected)), 1e-5)
+  deviations <- conditional_ranef(f)
+  expect_lt(max(abs(deviations$cluster - expected)), 1e-5)
   gain <- .3^2 * .6 / (.3^2 * .6 + d$se^2)
   within <- t(gain * (residual - t(expected)))
-  expect_lt(max(abs(as.matrix(deviations$estimate) - within)), 1e-5)
-  expect_lt(max(abs(as.matrix(blup(f)) - (fixed + expected + within))), 1e-5)
+  expect_lt(max(abs(deviations$estimate - within)), 1e-5)
+  expect_lt(max(abs(conditional_blup(f) - (fixed + expected + within))), 1e-5)
   expect_lt(max(abs(stats::fitted(f, conditioning_depth = "cluster") - colMeans(fixed + expected))), 1e-5)
 })
 
@@ -122,6 +123,7 @@ test_that("a paired structure uses its coefficient covariance in BLUPs and predi
   expect_equal(unname(scales), rep(c(mean(sd_a), mean(sd_b)), 3L), tolerance = 1e-5)
   deviation <- as.matrix(ranef(f, expand = TRUE))
   expect_lt(max(abs(as.matrix(blup(f)) - deviation - fixed)), 1e-5)
+  deviation <- conditional_ranef(f)[[1L]]
   for (i in c(1L, 83L, 150L)) {
     block <- matrix(c(sd_a[i]^2, cov_ab[i], cov_ab[i], sd_b[i]^2), nrow = 2L)
     G <- kronecker(diag(3L), block)
@@ -154,8 +156,8 @@ test_that("a centered random slope has zero pooled variance and nonzero row unce
   z <- as.numeric(scale(d$x))
   G <- .3^2 * tcrossprod(z) * outer(d$g, d$g, "==")
   expected <- drop(G %*% solve(G + diag(.25^2, 9L), d$y - .1))
-  expect_lt(max(abs(as.matrix(ranef(fit, expand = TRUE))[1L, ] - expected)), 1e-5)
-  expect_lt(max(abs(as.matrix(blup(fit))[1L, ] - .1 - expected)), 1e-5)
+  expect_lt(max(abs(conditional_ranef(fit)[[1L]][1L, ] - expected)), 1e-5)
+  expect_lt(max(abs(conditional_blup(fit)[1L, ] - .1 - expected)), 1e-5)
   expect_lt(max(abs(as.numeric(pooled_heterogeneity(fit, component = "total")))), 1e-5)
   expect_lt(max(abs(attr(pooled_effect(fit), "prediction_mixture")$scale)), 1e-5)
   expect_lt(max(abs(stats::fitted(fit, component = "scale")$g - sqrt(diag(G)))), 1e-5)
@@ -365,8 +367,8 @@ test_that("a likelihood weight repeats an estimate with its own estimate-level e
   copies <- rep(1:5, d$w)
   weighted <- fit(d, weights = d$w)
   repeated <- fit(d[copies, ])
-  expect_equal(unname(as.matrix(blup(weighted))[1L, copies]), unname(as.matrix(blup(repeated))[1L, ]), tolerance = 1e-6)
-  cluster <- function(x) unname(as.matrix(ranef(x, expand = TRUE)$cluster)[1L, ])
+  expect_equal(unname(conditional_blup(weighted)[1L, copies]), unname(conditional_blup(repeated)[1L, ]), tolerance = 1e-6)
+  cluster <- function(x) unname(conditional_ranef(x)$cluster[1L, ])
   expect_equal(cluster(weighted)[copies], cluster(repeated), tolerance = 1e-6)
   expect_equal(unname(residuals(weighted, conditioning_depth = "cluster"))[copies],
                unname(residuals(repeated, conditioning_depth = "cluster")), tolerance = 1e-6)
@@ -382,5 +384,49 @@ test_that("weighted selection fits shrink an estimate with its original sampling
   cluster <- .blup_draws(.analysis(fit), component = "cluster")
   within <- .4 * .3^2
   expected <- sweep(sweep(-cluster, 2L, d$y, "+"), 2L, within / (within + d$se^2), "*")
-  expect_lt(max(abs(as.matrix(blup(fit)) - cluster - expected)), 1e-6)
+  expect_lt(max(abs(conditional_blup(fit) - cluster - expected)), 1e-6)
+})
+
+test_that("a saturated model leaves I2 to the other models", {
+  d <- data.frame(y = c(-.1, .4, .2, .3), se = c(.1, .15, .2, .12), a = c(0, 1, 0, 1), b = c(.3, -1, .8, .1))
+  # PET and PEESE add a fourth coefficient
+  f <- suppressWarnings(RoBMA(yi = y, sei = se, mods = ~ a + b, data = d, measure = "SMD", sample = 1000L, burnin = 50L,
+                            adapt = 100L, chains = 1L, seed = 3L, convergence_checks = NULL, silent = TRUE))
+  a <- .analysis(f)
+  reference <- .reference_variance(a, seq_len(nrow(a$draws)))
+  table <- summary_heterogeneity(f)
+  expect_true(anyNA(reference) && !all(is.na(reference)))
+  tau2 <- as.numeric(a$draws[, "tau"])^2
+  expect_equal(table$estimates["I2", "Mean"], mean(100 * tau2 / (tau2 + reference), na.rm = TRUE), tolerance = 1e-6)
+  expect_match(capture.output(print(table)), "of models with as many coefficients as estimates", all = FALSE)
+})
+
+test_that("random effects are conditioned on the stated components", {
+  d <- data.frame(y = c(.1, .3, -.1, .2, .4, 0, .5, .2), v = .04, study = rep(1:4, 2), obs = 1:8)
+  f <- suppressWarnings(BMA.mv(yi = y, V = v, random = list(~ 1 | study, ~ 1 | obs), data = d, measure = "SMD", sample = 400L,
+                               burnin = 50L, adapt = 100L, chains = 1L, seed = 1L, convergence_checks = NULL, silent = TRUE))
+  a <- .analysis(f)
+  every <- ranef(f)
+  effect <- a$events[, "intercept"]
+  study <- .block_active(a, "study")
+  rows <- function(x) unclass(x)[, 1L]
+  expect_equal(rows(ranef(f, conditional = list(effect = TRUE))$study), rows(every$study)[effect], ignore_attr = TRUE)
+  expect_equal(rows(ranef(f, conditional = list(heterogeneity = TRUE))$study), rows(every$study)[study], ignore_attr = TRUE)
+  expect_equal(rows(ranef(f, conditional = list(effect = TRUE, heterogeneity = TRUE))$study), rows(every$study)[effect & study],
+               ignore_attr = TRUE)
+  expect_equal(rows(ranef(f, component = "total", expand = TRUE, conditional = list(heterogeneity = TRUE))),
+               rows(ranef(f, component = "total", expand = TRUE))[.heterogeneity_event(a)], ignore_attr = TRUE)
+  expect_equal(ranef(f, conditional = list(effect = FALSE)), every)
+  # Nested effects share an inclusion that differs from that of the other formula.
+  n <- suppressWarnings(BMA.mv(yi = y, V = v, random = list(~ 1 | study/lab, ~ 1 | obs), data = cbind(d, lab = rep(1:2, each = 4)),
+                               measure = "SMD", sample = 400L, burnin = 50L, adapt = 100L, chains = 1L, seed = 1L,
+                               convergence_checks = NULL, silent = TRUE))
+  b <- .analysis(n)
+  on <- .block_active(b, names(b$mv$blocks)[1L])
+  expect_false(all(on == .heterogeneity_event(b)))
+  parts <- ranef(n, conditional = list(heterogeneity = TRUE))
+  for (id in c("study:lab", "study")) expect_equal(rows(parts[[id]]), rows(ranef(n)[[id]])[on], ignore_attr = TRUE)
+  for (wrong in list(TRUE, FALSE, list(), list(TRUE), list(scale = TRUE), NA)) {
+    expect_error(ranef(f, conditional = wrong), "list(effect = TRUE, heterogeneity = TRUE)", fixed = TRUE, class = "RoBMA_input_error")
+  }
 })
