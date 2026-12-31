@@ -19,6 +19,8 @@
   }
 }
 
+.warn_marginal <- function(message) warning(warningCondition(message, class = "RoBMA_marginal_groups", call = NULL))
+
 # Does a label in the new rows name a fitted group?
 .names_fitted_groups <- function(a, data) {
   if (!length(a$mv$blocks)) {

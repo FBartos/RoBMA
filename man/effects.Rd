@@ -56,7 +56,7 @@ hypothesis(object, ...)
 \item{as_measure, output_measure, transform}{For count responses, use as_measure = FALSE for raw counts. Where applicable change between SMD, OR (log odds), COR and ZCOR, and use EXP for log-ratio measures. Marginal summaries convert each draw and plot densities include the Jacobian. Marginal hypotheses and null values use fitted units.}
 \item{probs}{Requested quantile probabilities.}
 \item{bias_adjusted}{Remove the regression bias adjustment from the predictor.}
-\item{quiet}{Suppress optional messages.}
+\item{quiet}{Suppress optional messages and the warnings about groups in \code{newdata}.}
 \item{conditional}{Condition on the effect for prediction or on the final contrast event for inference. For a single model with a spike-and-slab prior, inference averages over the spike with either setting, and conditional prediction is not available.}
 \item{V_new}{Sampling covariance for new Gaussian responses.}
 \item{new_groups}{Labels of new groups or clusters in \code{newdata} that several rows share, if \code{conditioning_depth} keeps fitted effects.}
@@ -111,7 +111,8 @@ With \code{type = "estimate"} and \code{type = "response"},
 \itemize{
 \item \code{"marginal"}, the default, predicts new studies. All effects are drawn
 anew, also if a label in \code{newdata} matches a fitted group. Rows with the
-same label share an effect. The prediction interval of
+same label share an effect. A warning says so if \code{newdata} names fitted groups or
+\code{new_groups} is given, unless \code{quiet = TRUE}. The prediction interval of
 \code{metafor::predict.rma()} is for a new study too.
 \item \code{"cluster"} keeps the effects of \code{cluster} and draws new estimates
 within the clusters.

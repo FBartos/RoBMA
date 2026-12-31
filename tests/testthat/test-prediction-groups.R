@@ -62,7 +62,7 @@ test_that("new rows keep the effects of fitted groups and draw those of new grou
   expect_lt(max(abs(stats::cov(fitted) - stats::cov(again))), .004)
   # marginal predictions ignore the fitted effects
   set.seed(3)
-  marginal <- as.matrix(predict(fit, new, type = "estimate", conditioning_depth = "marginal"))
+  marginal <- as.matrix(predict(fit, new, type = "estimate", conditioning_depth = "marginal", quiet = TRUE))
   expect_lt(max(abs(colMeans(marginal) - .2)), .04)
   # a response adds new sampling errors
   set.seed(4)
@@ -155,7 +155,7 @@ test_that("the depth decides before the labels of new rows", {
     prior_heterogeneity = prior("point", list(.5)), prior_heterogeneity_allocation = prior("point", list(.6)),
     sample = 4000L, chains = 1L, adapt = 200L, burnin = 200L, seed = 1L, silent = TRUE, convergence_checks = NULL)))
   for (depth in names(fits)) for (level in c("marginal", depth)) for (type in c("estimate", "response")) {
-    draw <- function(...) as.matrix(predict(fits[[depth]], ..., type = type, conditioning_depth = level))
+    draw <- function(...) as.matrix(predict(fits[[depth]], ..., type = type, conditioning_depth = level, quiet = TRUE))
     set.seed(1)
     fitted <- draw()
     explicit <- if (type == "response" && depth == "estimate") draw(rows, V_new = groups_data$v) else draw(rows)
@@ -164,9 +164,9 @@ test_that("the depth decides before the labels of new rows", {
   for (depth in names(fits)) {
     fit <- fits[[depth]]
     set.seed(1)
-    marginal <- predict(fit, rows, type = "estimate", conditioning_depth = "marginal")
+    expect_warning(marginal <- predict(fit, rows, type = "estimate", conditioning_depth = "marginal"), 'Use "declared"', class = "RoBMA_marginal_groups")
     set.seed(1)
-    expect_message(default <- predict(fit, rows, type = "estimate"), 'conditioning_depth = "declared"')
+    expect_warning(default <- predict(fit, rows, type = "estimate"), 'Use "declared"', class = "RoBMA_marginal_groups")
     expect_identical(default, marginal)
     # only the labels decide
     for (new in list(NULL, rows, data.frame(study = c("A", NA), est = NA))) {
@@ -183,14 +183,18 @@ test_that("the depth decides before the labels of new rows", {
     expect_error(predict(fit, conditioning_depth = "declared"), "marginal predictors", class = "RoBMA_input_error")
     expect_error(predict(fit, type = "blup", conditioning_depth = "declared"), "fixes conditioning_depth", class = "RoBMA_input_error")
     expect_silent(predict(fit, rows, type = "estimate", quiet = TRUE))
-    expect_silent(predict(fit, rows, type = "estimate", conditioning_depth = "marginal"))
+    expect_silent(predict(fit, rows))
     # an unknown label is a new group at marginal depth
-    expect_silent(predict(fit, data.frame(study = c("Z", "Z", NA), est = 1), type = "estimate"))
-    expect_error(predict(fit, rows, type = "estimate", new_groups = "Z"), "new_groups", class = "RoBMA_input_error")
+    new <- data.frame(study = c("Z", "Z", NA), est = 1)
+    set.seed(1)
+    expect_silent(plain <- predict(fit, new, type = "estimate"))
+    set.seed(1)
+    expect_warning(listed <- predict(fit, new, type = "estimate", new_groups = "Z"), "'new_groups' is not used", class = "RoBMA_marginal_groups")
+    expect_identical(listed, plain)
     expect_error(predict(fit, rows, type = "blup"), "fitted location", class = "RoBMA_unavailable")
     expect_error(predict(fit, TRUE, type = "estimate", conditioning_depth = depth), "newdata = TRUE", class = "RoBMA_input_error")
   }
-  expect_message(predict(fits$estimate, data.frame(study = "A", est = NA), type = "estimate"), "new effects")
+  expect_warning(predict(fits$estimate, data.frame(study = "A", est = NA), type = "estimate"), "new effects", class = "RoBMA_marginal_groups")
   expect_error(predict(fits$cluster, rows, type = "estimate", conditioning_depth = "estimate"), 'depth = "cluster"', class = "RoBMA_unavailable")
   expect_error(predict(fits$estimate, rows, type = "estimate", conditioning_depth = "cluster"), "fitted with cluster", class = "RoBMA_input_error")
   simple <- suppressWarnings(brma(yi = y, vi = v, data = groups_data, measure = "SMD", sample = 50L, chains = 1L, adapt = 50L, burnin = 50L,

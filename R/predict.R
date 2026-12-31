@@ -1636,7 +1636,7 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
   if (!is.null(new_groups)) {
     if (!is.data.frame(newdata)) .invalid("'new_groups' needs a data frame 'newdata'.")
     if (!a$multilevel && !length(a$mv$blocks)) .invalid("The model has no grouping variable for 'new_groups'.")
-    if (!linked) .invalid("'new_groups' needs conditioning_depth = \"declared\". By default all groups of 'newdata' are new.")
+    if (!linked && !quiet) .warn_marginal("'new_groups' is not used with conditioning_depth = \"marginal\", which draws new effects for all groups.")
   }
   context <- .prediction_context(a, newdata, type, bias_adjusted, V_new, new_groups, fresh = !linked, quiet = quiet)
   newdata <- context$data
@@ -1671,8 +1671,9 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
       # Only fitted rows have a depth here. New rows take their fitted effects from `context`.
       value <- .prediction_draws(a, context, mu, .prediction_scales(a, newdata), if (linked) "marginal" else conditioning_depth,
                                  type == "response", bias_adjusted, as_measure)
-      if (!quiet && !specified && is.data.frame(newdata) && .names_fitted_groups(a, newdata)) {
-        message("The groups in 'newdata' get new effects. Use conditioning_depth = \"declared\" to keep the effects of fitted groups.")
+      if (!quiet && !linked && is.data.frame(newdata) && .names_fitted_groups(a, newdata)) {
+        .warn_marginal(paste("Fitted groups in 'newdata' get new effects with conditioning_depth = \"marginal\".",
+                             "Use \"declared\" to keep their fitted effects."))
       }
     }
     if (as_measure) value <- .effect_transform(value, a$measure, output_measure, transform)
