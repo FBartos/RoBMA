@@ -65,9 +65,8 @@ struct Event {
     }
     return out;
   }
-  // MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-  // BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-  // same quantities.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
   //' Observed publication weight
   //'
   //' Supplies the numerator to `Event::evaluate()` and `Event::logpdf()`.
@@ -97,7 +96,6 @@ struct Event {
   //' * `tests/testthat/test-maths-m2.R`
   //'
   //' @return Log relative weight, possibly negative infinity.
-  //' @name Event::observed
   //' @noRd
   double observed() const {
     if(publication) return publications([](const Event& e){return e.observed();});
@@ -144,9 +142,8 @@ struct Event {
     return conditional_ac(mu, loading.data(), sd.data(), z, nullptr);
   }
   bool full_factor(const double *cov, double* load, double* sd) const;
-  // MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-  // BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-  // same quantities.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
   //' Gaussian density with one common factor
   //'
   //' Used by `Event::logpdf()` for a diagonal covariance plus one outer product.
@@ -181,7 +178,6 @@ struct Event {
   //' @param load Factor loadings.
   //' @param sd Residual standard deviations.
   //' @return Joint Gaussian log density.
-  //' @name Event::r1_logpdf
   //' @noRd
   double r1_logpdf(const double* y, const double* mu, const double* load, const double* sd) const {
     double logdet = 0.0, s_ll = 0.0, s_lr = 0.0;
@@ -207,9 +203,8 @@ struct Event {
   bool factor(const double *cov, Vec& load, Vec& sd) const;
   // Composite Gauss-Legendre on the real normal axis. Integrate in log
   // space, with explicit transition knots and a bound on omitted mass.
-  // MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-  // BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-  // same quantities.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
   //' Split integration over one standard normal
   //'
   //' Fallback for `Event::factor_integral_ptr()` and `Event::nested()`.
@@ -250,7 +245,6 @@ struct Event {
   //' @param low Log lower bound or negative infinity.
   //' @param absolute Log absolute threshold for negligible contributions.
   //' @return Log integral on the accepted rule.
-  //' @name Event::normal_integral
   //' @noRd
   template<class Function> double normal_integral(Function log_weight,Vec knots,
                                                    double log_bound, double low, double absolute=-infinity) const {
@@ -371,9 +365,8 @@ struct Event {
   // the other candidate sources. Draw from the joint Gaussian conditional
   // using independent prior innovations and a residual correction.
   Vec sampling_error(const double *y, const SelectionArgs& a, const Gaussian& total) const;
-  // MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-  // BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-  // same quantities.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
   //' Selected Gaussian likelihood with retained sampling errors
   //'
   //' Shared by `Event::logpdf()` and `Event::proposal_logpdf()` for the augmented observation node.
@@ -401,12 +394,14 @@ struct Event {
   //'    The resulting factor on the log scale is
   //'    \deqn{\log\varphi_S(y-m)+\log H(y)-\log Z(m+e,K).}
   //' 3. If \eqn{K_{ii}=0}, the candidate equals the observed value, so reuse its
-  //'    exact `forced_bin`. When all rows are fixed, positive weights cancel.
-  //'    Otherwise `normalize` integrates only `a.inner_cov`. With sampling
-  //'    integrated it uses `a.cov` and `a.mean` directly.
+  //'    exact `forced_bin`. If any row varies, `normalize` uses `a.inner_cov`.
+  //'    Otherwise \eqn{Z=H(y)} cancels only for \eqn{H(y)>0}, but the code
+  //'    returns the Gaussian log density even when both weights vanish.
   //'
   //' @section What must not change:
-  //' The Gaussian density always uses the total covariance. Keep the denominator inside the expectation over retained errors. Zero acceptance on a set of positive probability is invalid.
+  //' Use total covariance for the Gaussian density. Keep the denominator
+  //' inside the expectation over retained errors. It must be positive
+  //' almost surely.
   //'
   //' @section Decisions:
   //' None recorded
@@ -420,7 +415,6 @@ struct Event {
   //' @param a Gaussian parameters and optional auxiliary normals.
   //' @param normalize Full or proposal log normalizer.
   //' @return Log likelihood factor for the supplied graph coordinates.
-  //' @name Event::evaluate
   //' @noRd
   template<class Normalize>
   double evaluate(const double *y, const SelectionArgs& a, Normalize normalize) const {
