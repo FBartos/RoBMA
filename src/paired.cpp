@@ -5,6 +5,7 @@
 #include <Rinternals.h>
 #include <R_ext/Rdynload.h>
 #include <R_ext/Visibility.h>
+#include "pair_profile.h"
 #include <cmath>
 #include <algorithm>
 #include <limits>
@@ -29,7 +30,7 @@ struct RuleView {
 };
 struct Pair {
   bool binomial, fixed;
-  double y[2], n[2], log_n[2], weight, mean, scale, a, b, constant;
+  double y[2], n[2], log_n[2], mean, scale, a, b, constant;
   double inv_b2;
 
   // MODEL AND ESTIMAND: ask the maintainer before changing them.
@@ -43,8 +44,8 @@ struct Pair {
   //' \eqn{z\sim N(0,1)}. For a common midpoint \eqn{x} independent of \eqn{z},
   //' let \eqn{\eta_j=x+c_j d} with \eqn{c_1=1/2,c_2=-1/2}. Given these,
   //' the two arms have independent binomial or Poisson masses \eqn{f_j} as in
-  //' `.pair_log_rows()`. For case power \eqn{w}, evaluate
-  //' \deqn{H=\log p(x)+\log\varphi(z)+w\sum_j\log f_j,}
+  //' `.pair_log_rows()`. Evaluate
+  //' \deqn{H=\log p(x)+\log\varphi(z)+\sum_j\log f_j,}
   //' omitting prior terms for fixed dimensions.
   //'
   //' @section Derivation:
@@ -59,14 +60,14 @@ struct Pair {
   //' 2. `softplus` evaluates \eqn{S(t)=\log(1+e^t)} by factoring out
   //'    \eqn{\exp(\max(0,t))}. For binomial \eqn{p_j=\mathrm{logit}^{-1}(\eta_j)},
   //'    the variable log mass is \eqn{-y_j S(-\eta_j)-(n_j-y_j)S(\eta_j)}.
-  //'    Differentiate to obtain `g` \eqn{=w(y_j-n_j p_j)} and `h`
-  //'    \eqn{=w n_j p_j(1-p_j)}. For Poisson \eqn{t_j=\eta_j+\log n_j}
-  //'    the term \eqn{y_j t_j-e^{t_j}} gives \eqn{g=w(y_j-e^{t_j}), h=w e^{t_j}}.
+  //'    Differentiate to obtain `g` \eqn{=y_j-n_j p_j} and `h`
+  //'    \eqn{=n_j p_j(1-p_j)}. For Poisson \eqn{t_j=\eta_j+\log n_j}
+  //'    the term \eqn{y_j t_j-e^{t_j}} gives \eqn{g=y_j-e^{t_j}, h=e^{t_j}}.
   //' 3. With \eqn{v=(1,c_js)^\top}, the chain rule adds \eqn{gv} to
   //'    `gx,gz` and \eqn{hvv^\top} to `hxx,hxz,hzz` on free coordinates.
   //'
   //' @section What must not change:
-  //' `constant` already contains the prior normalizer and powered count
+  //' `constant` already contains the prior normalizer and the count
   //' constants. Unit curvature on a fixed axis merely pads the solve.
   //'
   //' @section Decisions:
@@ -106,15 +107,15 @@ struct Pair {
       if (binomial) {
         const double sp_neg = softplus(-eta), sp_pos = softplus(eta);
         const double p = std::exp(-sp_neg), q = std::exp(-sp_pos);
-        s.logp -= weight*(y[j]*sp_neg + (n[j]-y[j])*sp_pos);
-        g = weight*(y[j]*q - (n[j]-y[j])*p);
-        h = weight*n[j]*p*q;
+        s.logp -= y[j]*sp_neg + (n[j]-y[j])*sp_pos;
+        g = y[j]*q - (n[j]-y[j])*p;
+        h = n[j]*p*q;
       } else {
         eta += log_n[j];
         const double rate = std::exp(eta);
-        s.logp += weight*(y[j]*eta-rate);
-        g = weight*(y[j]-rate);
-        h = weight*rate;
+        s.logp += y[j]*eta-rate;
+        g = y[j]-rate;
+        h = rate;
       }
       if (!fixed) {
         s.gx += g;
@@ -129,7 +130,7 @@ struct Pair {
 
   // MODEL AND ESTIMAND: ask the maintainer before changing them.
   // Record the decision in BayesToolsVerse (.agents/decisions/).
-  //' Adaptive integration of the powered pair
+  //' Adaptive integration of the pair
   //'
   //' Average over the free coordinates in `Pair::evaluate()`.
   //'
@@ -152,7 +153,7 @@ struct Pair {
   //'    `logsum` accumulates by factoring out the larger exponential, giving
   //' \deqn{\log\sum_t\exp\left(H(c+R^{-1}t)+\sum_j\mathrm{offset}(t_j)\right)-\log|\det R|.}
   //' 4. In the Poisson sum factor \eqn{e^x} out of both rates, leaving
-  //'    `rate_coef` \eqn{=w\sum_j n_j e^{c_j d}} with arm signs \eqn{c_j=\pm1/2}.
+  //'    `rate_coef` \eqn{=\sum_j n_j e^{c_j d}} with arm signs \eqn{c_j=\pm1/2}.
   //'    Accept successive log results differing by less than \eqn{2\,10^{-6}},
   //'    or signal nonconvergence with a missing value.
   //'
@@ -168,7 +169,7 @@ struct Pair {
   //' @noRd
   double integrate(const RuleView* rules, int n_rules) const {
     double x = fixed ? a : binomial ?
-      std::log(a + weight*(y[0]+y[1])) - std::log(b+weight*(n[0]-y[0]+n[1]-y[1])) : a;
+      std::log(a + y[0]+y[1]) - std::log(b + n[0]-y[0]+n[1]-y[1]) : a;
     double z = 0;
     State s = evaluate(x,z);
     if (!std::isfinite(s.logp)) return NA_REAL;
@@ -204,9 +205,8 @@ struct Pair {
     const double inv_rx = 1.0 / rx;
     const double inv_rz = 1.0 / rz;
     const double log_scale_norm = std::log(rx) + std::log(rz);
-    const double y_sum = weight * (y[0] + y[1]);
-    const double wy0 = weight * y[0], wy1 = weight * y[1];
-    const double wnmy0 = weight * (n[0] - y[0]), wnmy1 = weight * (n[1] - y[1]);
+    const double y_sum = y[0] + y[1];
+    const double rest0 = n[0] - y[0], rest1 = n[1] - y[1];
     const double inv_b = (!fixed && !binomial) ? (1.0 / b) : 0.0;
     double prev = NA_REAL;
     for (int k=0; k<n_rules; ++k) {
@@ -225,8 +225,8 @@ struct Pair {
           // Poisson: factor exp(xi) out of both arms (only 1 exp per i!)
           const double e0 = log_n[0] + half_th;
           const double e1 = log_n[1] - half_th;
-          const double c_z = constant + w + wy0 * e0 + wy1 * e1;
-          const double rate_coef = weight * (std::exp(e0) + std::exp(e1));
+          const double c_z = constant + w + y[0] * e0 + y[1] * e1;
+          const double rate_coef = std::exp(e0) + std::exp(e1);
           for (int i=0; i<ni; ++i) {
             const double xi = fixed ? x : (x_shift + node[i] * inv_rx);
             double lp = c_z + y_sum * xi - rate_coef * std::exp(xi);
@@ -244,8 +244,8 @@ struct Pair {
             if (!fixed) lp += offset[i] - a * softplus(-xi) - b * softplus(xi);
             const double eta0 = xi + half_th;
             const double eta1 = xi - half_th;
-            lp -= wy0 * softplus(-eta0) + wnmy0 * softplus(eta0)
-                + wy1 * softplus(-eta1) + wnmy1 * softplus(eta1);
+            lp -= y[0] * softplus(-eta0) + rest0 * softplus(eta0)
+                + y[1] * softplus(-eta1) + rest1 * softplus(eta1);
             sum = logsum(sum, lp);
           }
         }
@@ -257,6 +257,20 @@ struct Pair {
     return NA_REAL;
   }
 };
+
+// Counts, totals or exposures, midpoint prior and its log normalizer.
+Pair make_pair(bool binomial, bool fixed, double y0, double y1, double n0, double n1,
+                      double a, double b, double constant) {
+  Pair model{binomial, fixed, {y0,y1}, {n0,n1},
+             {binomial ? 0. : std::log(n0), binomial ? 0. : std::log(n1)},
+             0.,0.,a,b,constant, !fixed && !binomial ? 1./(b*b) : 0.};
+  for (int k=0;k<2;++k) {
+    const double y=model.y[k], n=model.n[k];
+    model.constant -= std::lgamma(y+1.);
+    if (binomial) model.constant += std::lgamma(n+1.)-std::lgamma(n-y+1.);
+  }
+  return model;
+}
 }
 
 // Call boundary uses validated rectangular doubles. Refuse a misshapen
@@ -269,17 +283,18 @@ struct Pair {
 //'
 //' @section Model and estimand of the native paired score matrix:
 //' At each `mean` and `sd` return the log prior expectation of the product
-//' of both arm masses raised together to the power in `data` column five.
+//' of both arm masses for one entry of the pair.
 //'
 //' @section Derivation:
 //' 1. For two binomial arms the log count constant is
-//'    \eqn{w\sum_j\log{n_j\choose y_j}}. For two Poisson arms it is
-//'    \eqn{-w\sum_j\log(y_j!)}. Use \eqn{\log(k!)=\log\Gamma(k+1)}.
+//'    \eqn{\sum_j\log{n_j\choose y_j}}. For two Poisson arms it is
+//'    \eqn{-\sum_j\log(y_j!)}. Use \eqn{\log(k!)=\log\Gamma(k+1)}.
 //' 2. Add this once per pair to `prior`'s log normalizer. Pass each draw's
 //'    location and within SD to the same pair with the supplied `rules`.
 //'
 //' @section What must not change:
 //' Rows index draws, columns index pairs. No continuity correction enters.
+//' `.pair_marginal()` multiplies the score by the likelihood weight.
 //'
 //' @section Decisions:
 //' None recorded
@@ -290,7 +305,7 @@ struct Pair {
 extern "C" SEXP rm_pair_scores(SEXP mean, SEXP sd, SEXP data, SEXP prior, SEXP rules) {
   if (TYPEOF(mean)!=REALSXP || !Rf_isMatrix(mean) || TYPEOF(sd)!=REALSXP || !Rf_isMatrix(sd)
       || Rf_nrows(mean)!=Rf_nrows(sd) || Rf_ncols(mean)!=Rf_ncols(sd) ||
-      TYPEOF(data)!=REALSXP || !Rf_isMatrix(data) || Rf_ncols(data)!=5 ||
+      TYPEOF(data)!=REALSXP || !Rf_isMatrix(data) || Rf_ncols(data)!=4 ||
       Rf_nrows(data)!=Rf_ncols(mean) || TYPEOF(prior)!=REALSXP || XLENGTH(prior)!=5 ||
       TYPEOF(rules)!=VECSXP || Rf_length(rules)<2) Rf_error("Invalid count score inputs.");
   const int n_rules = Rf_length(rules);
@@ -309,17 +324,7 @@ extern "C" SEXP rm_pair_scores(SEXP mean, SEXP sd, SEXP data, SEXP prior, SEXP r
   const double *mean_p=REAL(mean), *sd_p=REAL(sd);
   double *ans_p=REAL(ans);
   for (int j=0;j<cols;++j) {
-    const double n0 = d[j+2*cols], n1 = d[j+3*cols];
-    Pair model{p[0]==1.,p[1]==1.,{d[j],d[j+cols]}, {n0,n1},
-               {p[0]==1. ? 0. : std::log(n0), p[0]==1. ? 0. : std::log(n1)},
-               d[j+4*cols], 0.,0.,p[2],p[3],p[4],
-               (! (p[1]==1.) && !(p[0]==1.)) ? 1./(p[3]*p[3]) : 0.};
-    for (int k=0;k<2;++k) {
-      double y=model.y[k], n=model.n[k];
-      double value = -std::lgamma(y+1.);
-      if (model.binomial) value += std::lgamma(n+1.)-std::lgamma(n-y+1.);
-      model.constant += model.weight*value;
-    }
+    Pair model = make_pair(p[0]==1., p[1]==1., d[j], d[j+cols], d[j+2*cols], d[j+3*cols], p[2], p[3], p[4]);
     for (int i=0;i<rows;++i) {
       if (i%256==0) R_CheckUserInterrupt();
       R_xlen_t t=static_cast<R_xlen_t>(rows)*j+i;
@@ -342,6 +347,7 @@ extern "C" SEXP rm_projection(SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP rm_projection_batch(SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP rm_project(SEXP, SEXP);
 extern "C" SEXP rm_selection(SEXP, SEXP, SEXP);
+extern "C" SEXP rm_selected_repetitions(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP rm_mv_terms(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP rm_tree_work(SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP rm_jeffreys(SEXP, SEXP, SEXP, SEXP);
@@ -360,6 +366,27 @@ extern "C" SEXP rm_z_slices(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP rm_z_cluster(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP rm_mv_gaussian_normal_eq(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP rm_selected_joint_rng_block(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+// Averages of `.pair_profile()` curves for a matrix of means and SDs.
+// See `pair_profile_integral()` for the model and derivation.
+extern "C" SEXP rm_pair_profile_scores(SEXP mean, SEXP sd, SEXP profiles) {
+  const int n = Rf_nrows(mean), k = Rf_ncols(mean);
+  if (!Rf_isReal(mean) || !Rf_isReal(sd) || Rf_nrows(sd) != n || Rf_ncols(sd) != k || !Rf_isNewList(profiles) || Rf_length(profiles) != k) {
+    Rf_error("Invalid pair profile input.");
+  }
+  SEXP out = PROTECT(Rf_allocMatrix(REALSXP, n, k));
+  for (int j = 0; j < k; ++j) {
+    SEXP values = VECTOR_ELT(profiles, j);
+    if (!Rf_isReal(values) || Rf_length(values) < 6 || Rf_length(values) % 3) Rf_error("Invalid pair profile.");
+    const rm::PairProfile profile{REAL(values), Rf_length(values) / 3};
+    for (int i = 0; i < n; ++i) {
+      const R_xlen_t at = i + static_cast<R_xlen_t>(n) * j;
+      REAL(out)[at] = rm::pair_profile_integral(profile, REAL(mean)[at], REAL(sd)[at]);
+    }
+  }
+  UNPROTECT(1);
+  return out;
+}
+
 static const R_CallMethodDef routines[] = {
   {"rm_selection_batch", reinterpret_cast<DL_FUNC>(&rm_selection_batch), 4},
   {"rm_selection_eval_block", reinterpret_cast<DL_FUNC>(&rm_selection_eval_block), 3},
@@ -372,6 +399,8 @@ static const R_CallMethodDef routines[] = {
   {"rm_project", reinterpret_cast<DL_FUNC>(&rm_project), 2},
   {"rm_selection", reinterpret_cast<DL_FUNC>(&rm_selection), 3},
   {"rm_pair_scores", reinterpret_cast<DL_FUNC>(&rm_pair_scores), 5},
+  {"rm_pair_profile_scores", reinterpret_cast<DL_FUNC>(&rm_pair_profile_scores), 3},
+  {"rm_selected_repetitions", reinterpret_cast<DL_FUNC>(&rm_selected_repetitions), 8},
   {"rm_mv_terms", reinterpret_cast<DL_FUNC>(&rm_mv_terms), 9},
   {"rm_tree_work", reinterpret_cast<DL_FUNC>(&rm_tree_work), 4},
   {"rm_jeffreys", reinterpret_cast<DL_FUNC>(&rm_jeffreys), 4},

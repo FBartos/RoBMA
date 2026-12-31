@@ -9,7 +9,7 @@ endpoint limits.
 | Function | `.split_log_density_combined()` in [R/density-scalar.R](../../R/density-scalar.R) |
 | Refers to | none |
 | Referred to by | [`.scalar_plan()`](dot-scalar_plan.md) |
-| Name also occurs in | `.scalar_plan()` |
+| Name also occurs in | `.allocated_density()`, `.scalar_plan()` |
 
 ## Model and estimand of the share Jacobian
 
@@ -46,9 +46,8 @@ J_{\rm SD}=(2C/B)r^{2a-1}h(r^2),\qquad J_{\rm var}=(C/B)r^{a-1}h(r).
 ```
 
 A zero exponent gives log factor zero even at the boundary.
-For a forward beta-prime share with $`a=1/2`$, the generic
-log formula adds opposite infinities at zero and returns `NaN`
-despite the finite SD limit $`2C/B`$.
+A forward beta-prime share of scale $`s`$ has
+$`h(u)=(1+u/s)^{-a-b}`$.
 
 ## What must not change
 

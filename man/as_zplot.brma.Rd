@@ -61,8 +61,8 @@ its marginal variance at the fitted design row. A Gaussian cluster model
 uses the fitted cluster mean and a new within-cluster deviation at cluster
 depth. At estimate depth it uses the conditional mean of each fitted latent
 effect and integrates uncertainty from both its cluster and estimate
-deviations. Likelihood weights enter these conditional updates. Replication
-adds the original sampling variance. Selection-adjusted predictions retain
+deviations. Likelihood weights enter only through the fitted parameters and cluster effects.
+Replication adds the original sampling variance. Selection-adjusted predictions retain
 the reporting event. For product weights, only outcomes connected by
 integrated covariance enter a given marginal normalizer. For best-result
 selection, all eligible siblings in the same publication compete to
@@ -80,9 +80,7 @@ marginal depth averages the normalized law over a fresh Gaussian context.
 For multivariate selection, grouped best-result selection, other vector
 events, and conditional (\code{"cluster"} or \code{"estimate"}) selection
 targets, the reference is the normalized pre-selection Gaussian predictive
-law at the requested depth, and no missing count is reported. This also
-holds for a univariate product model fitted with \code{other_random_effects =
-"integrate"}, even without other random effects. The element
+law at the requested depth, and no missing count is reported. The element
 \code{target$reference} of the summary names the reference used. The expected
 discovery rate normalizes this reference. The missing-count statistic
 depends on an assumed reference-bin reporting probability and does not

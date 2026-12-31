@@ -931,18 +931,20 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
 #' \eqn{h_i=(1-\rho)\tau_i^2}, \eqn{b_i=\sqrt{\rho}\tau_i} and sampling variance
 #' \eqn{s_i^2}. The target adds the conditional mean of the requested random
 #' terms to `base`, the fixed location with or without the bias shift.
-#' The unselected cluster BLUP uses working error variance \eqn{s_i^2/w_i}.
-#' Its cluster precision can differ from the fitted posterior precision
-#' \eqn{1+\sum_{i\in g}w_i b_i^2/(h_i+s_i^2)}, which powers each row
-#' after integrating its within-cluster deviation.
+#' A weight \eqn{w_i} counts repetitions of the estimate. Each has its own
+#' \eqn{u_i} and sampling error, and all share \eqn{\gamma_g}. Without selection
+#' the fitted posterior precision of \eqn{\gamma_g} is therefore
+#' \eqn{1+\sum_{i\in g}w_i b_i^2/(h_i+s_i^2)}. With selection the sampled
+#' \eqn{\gamma_g} is used instead. \eqn{u_i} belongs to one
+#' repetition with sampling variance \eqn{s_i^2}.
 #'
 #' @section Derivation:
 #' 1. Always form `delta` as \eqn{r_i=y_i-m_i} using `observed`.
-#'    Integrating \eqn{u_i} in the update gives `variance` \eqn{v_i=h_i+s_i^2/w_i}.
-#' 2. Expand \eqn{\gamma^2+\sum_{i\in g}(r_i-b_i\gamma)^2/v_i}.
-#'    Its quadratic coefficient is \eqn{1+\sum b_i^2/v_i} and its linear
-#'    coefficient is \eqn{-2\sum b_i r_i/v_i}. Hence `between` is
-#'    \deqn{B_i=b_i\frac{\sum_{j\in g} b_j r_j/v_j}{1+\sum_{j\in g} b_j^2/v_j}.}
+#'    Integrating \eqn{u_i} gives `variance` \eqn{v_i=h_i+s_i^2}.
+#' 2. Expand \eqn{\gamma^2+\sum_{i\in g}w_i(r_i-b_i\gamma)^2/v_i}.
+#'    Its quadratic coefficient is \eqn{1+\sum w_i b_i^2/v_i} and its linear
+#'    coefficient is \eqn{-2\sum w_i b_i r_i/v_i}. Hence `between` is
+#'    \deqn{B_i=b_i\frac{\sum_{j\in g} w_j b_j r_j/v_j}{1+\sum_{j\in g} w_j b_j^2/v_j}.}
 #' 3. Regress \eqn{u_i} on \eqn{r_i-b_i\gamma_g} at fixed \eqn{\gamma_g}, then average
 #'    over that effect. Add \eqn{h_i(r_i-B_i)/v_i} at estimate depth.
 #'    Without clustering take \eqn{b_i=0}. Known covariance uses
@@ -952,10 +954,11 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
 #'
 #' @section What must not change:
 #' Keep residuals on the observed scale even when removing bias from the
-#' output. Gaussian BLUPs omit conditional simulation noise.
+#' output. Gaussian BLUPs omit conditional simulation noise. The weights enter
+#' the cluster effect only, after adding the within-cluster variance.
 #'
 #' @section Decisions:
-#' None recorded
+#' 2026-12-31-weights-repeat-estimate-effects
 #'
 #' @section Checks:
 #' * `tests/testthat/test-estimates.R`
@@ -985,7 +988,7 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
   tau <- .prediction_scales(a)
   if (is.null(a$V) || .selected(a)) {
     within <- .within(a, a$draws, tau)^2
-    variance <- sweep(within, 2L, a$se^2 / .case_power(a), "+")
+    variance <- sweep(within, 2L, a$se^2, "+")
     between <- matrix(0, nrow(delta), ncol(delta))
     if (a$multilevel && .selected(a)) {
       between <- .cluster_location(a, a$draws, between, tau)
@@ -993,7 +996,7 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
       loading <- sqrt(a$draws[, "rho"]) * tau
       for (j in split(seq_along(a$y), a$cluster)) {
         load <- loading[, j, drop = FALSE]
-        cross <- load / variance[, j, drop = FALSE]
+        cross <- sweep(load / variance[, j, drop = FALSE], 2L, .case_power(a)[j], "*")
         score <- rowSums(cross * delta[, j, drop = FALSE])
         between[, j] <- load * (score / (1 + rowSums(cross * load)))
       }
@@ -1148,8 +1151,10 @@ fitted.brma <- function(object, unit = "estimate", conditioning_depth = "margina
 #'
 #' @details \code{true_effects()} delegates to \code{blup()}. Both keep the
 #' retained row order. For independent Gaussian estimates without a selection
-#' model, the shrinkage factor is \eqn{\tau^2/(\tau^2+s^2/w)}, with sampling SE
-#' \eqn{s} and likelihood weight \eqn{w}. A known sampling covariance requires
+#' model, the shrinkage factor is \eqn{\tau^2/(\tau^2+s^2)}, with sampling SE
+#' \eqn{s}. Likelihood weights do not change it, since each repetition of a
+#' weighted estimate has its own effect. They do change the cluster effects.
+#' A known sampling covariance requires
 #' joint conditioning. For count models the results use the sampled latent
 #' effects. For Gaussian fits the columns contain conditional means at each
 #' posterior draw, so intervals describe variation in those means. Bias
@@ -1223,8 +1228,10 @@ blup.brma <- function(object, bias_adjusted = FALSE, output_measure = NULL, tran
 #'
 #' @details \code{true_effects()} delegates to \code{blup()}. Both keep the
 #' retained row order. For independent Gaussian estimates without a selection
-#' model, the shrinkage factor is \eqn{\tau^2/(\tau^2+s^2/w)}, with sampling SE
-#' \eqn{s} and likelihood weight \eqn{w}. A known sampling covariance requires
+#' model, the shrinkage factor is \eqn{\tau^2/(\tau^2+s^2)}, with sampling SE
+#' \eqn{s}. Likelihood weights do not change it, since each repetition of a
+#' weighted estimate has its own effect. They do change the cluster effects.
+#' A known sampling covariance requires
 #' joint conditioning. For count models the results use the sampled latent
 #' effects. For Gaussian fits the columns contain conditional means at each
 #' posterior draw, so intervals describe variation in those means. Bias

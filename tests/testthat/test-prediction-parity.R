@@ -181,11 +181,6 @@ test_that("selection replicates honor new exemptions and the predictive event", 
   expect_lt(abs(mean(truth[,1]) - .2^2/sd * stats::dnorm(threshold/sd) * .8/mass), .015)
   expect_lt(abs(mean(truth[,2])), .015)
   expect_error(predict(m, newdata = x["sei"], type = "response", bias_adjusted = FALSE), "bias_exempt")
-  fitted <- predict(m, type = "true")
-  augmentation <- attr(fitted, "RoBMA_target")$latent_augmentation
-  expect_equal(augmentation$policy, "normalized_powered_gaussian")
-  expect_equal(augmentation$likelihood_weights, rep(1,4L))
-  expect_null(attr(truth, "RoBMA_target")$latent_augmentation)
 })
 
 test_that("PET offsets use the requested sampling errors and exemptions", {

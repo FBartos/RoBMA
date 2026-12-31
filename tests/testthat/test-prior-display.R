@@ -172,3 +172,16 @@ test_that("the prior of tau includes the inclusion of the random terms", {
   expect_equal(exclusion, .75)
   expect_equal(masses, rep(.25, 4))
 })
+
+test_that("the prior curve of tau2 starts at its finite density at zero", {
+  fit <- brma(yi = c(.1, .3, .2, .5), sei = rep(.2, 4), scale = ~ x, data = data.frame(x = 1:4), measure = "SMD",
+    prior_heterogeneity = prior("gamma", list(2, 6)), prior_scale = prior("normal", list(.1, .25)), only_priors = TRUE)
+  curve <- plot_prior(fit, "tau2", standardized_coefficients = FALSE, prior_range = c(0, .1), n_points = 3L, as_data = TRUE)$curves
+  expect_equal(curve$x, c(0, .05, .1))
+  # f(tau2 = 0) is 36 / 2 times the mean of exp(-2 S) for the shift S of log(tau) at x = 0
+  shift <- c(-1, 1) * mean(1:4) * c(.1, .25)
+  sd <- stats::sd(1:4)
+  expect_true(is.finite(curve$y[1L]) && curve$y[1L] > curve$y[2L])
+  expect_equal(curve$y[1L], 18 * exp(-2 * shift[1L] / sd + 2 * (shift[2L] / sd)^2), tolerance = 1e-5)
+  expect_identical(.square_zero_density(prior("gamma", list(3, 6))), 0)
+})

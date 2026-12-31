@@ -399,9 +399,12 @@
 # The sampled random effects of the graph. The variance of a block is its
 # position in the tree of shares. Cluster effects of independent estimates are
 # not among them: they already move the intercept and the scale jointly.
+# Neither is the estimate-level effect of weighted estimates. The likelihood of
+# their additional repetitions depends on the predictor without this effect.
 .sampled_effects <- function(spec, free) {
   s <- spec$selection
-  blocks <- lapply(s$retained, function(j) {
+  retained <- if (length(.selection_repeated(spec))) s$retained[s$keys[s$retained] != "estimate"] else s$retained
+  blocks <- lapply(retained, function(j) {
     member <- s$membership[[j]]
     local <- s$coef_factor[[j]]
     known <- s$group_factor[[j]]
@@ -441,7 +444,8 @@
   free <- function(id) !.jeffreys_tau(spec) && .free_parameter(model, id)
   blocks <- .sampled_effects(spec, free)
   if (!length(blocks)) return(NULL)
-  tree <- .variance_tree(spec, free)
+  # Additional repetitions depend on the variances, not only on the sampled effects.
+  tree <- if (!length(.selection_repeated(spec))) .variance_tree(spec, free)
   if (is.null(tree)) blocks <- lapply(blocks, function(block) block[names(block) != "leaf"])
   own_switches <- !is.null(tree) && all(tree$weights == 1) && !length(spec$mv$component_plan$gates)
   if (own_switches && length(spec$mv$switches)) tree$gates <- unname(spec$mv$switches)

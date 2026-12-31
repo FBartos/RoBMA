@@ -56,10 +56,6 @@ or component events for separate SDs.
 
 Design identity, conditioning depth and model inclusion are separate.
 Preserve full sampling dependence and original response variance.
-`latent_augmentation` denotes reconstruction of integrated truth at
-estimate depth for selected estimates or responses with integrated
-sampling error, but the simple path also marks known-V fits without
-random blocks.
 
 ## Decisions
 

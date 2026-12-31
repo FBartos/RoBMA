@@ -1,8 +1,8 @@
 # Resolve the public constructors to a common request. Only data arguments
 # are evaluated with columns visible. No caller environment is saved in a fit.
 .invalid <- function(message) stop(errorCondition(message, class = c("RoBMA_input_error", "RoBMA_error"), call = NULL))
-.unsupported <- function(operation) {
-  stop(errorCondition(paste0(operation, " is not supported."),
+.unsupported <- function(operation, remedy = NULL) {
+  stop(errorCondition(paste(c(paste0(operation, " is not supported."), remedy), collapse = " "),
                       class = c("RoBMA_unavailable", "RoBMA_error"), call = NULL))
 }
 .numeric_error <- function(message, class = "RoBMA_numeric_error") {
@@ -624,6 +624,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   .check_improper(spec)
   if (isTRUE(spec$mv$singular)) .check_redundant(spec)
   if (.jeffreys_tau(spec) && !is.null(spec$V)) spec$mv$jeffreys_rank <- .jeffreys_rank(spec)
+  if (spec$family != "normal" && any(weights != 1)) spec$profiles <- lapply(which(weights != 1), .pair_profile, a = spec)
   spec
 }
 

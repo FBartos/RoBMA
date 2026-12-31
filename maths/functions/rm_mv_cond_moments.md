@@ -16,9 +16,8 @@ At one draw the observed deviation `delta` is $`d=u+e`$, with
 independent $`u\sim N(0,G)`$ and $`e\sim N(0,V)`$. Return row means
 and variances of $`\mathrm{base}+u\mid d`$ for fitted effects.
 In selection reconstruction, conditioning on the response and retained
-sources cancels the publication factors. For fitted powered rows divide
-only $`V_{ii}`$ by the case power, keeping $`G`$ fixed. Fresh responses
-use the original sampling variance.
+sources cancels the publication factors. A case power counts repetitions
+with their own effects, so $`V`$ is the original sampling covariance.
 
 ## Derivation
 

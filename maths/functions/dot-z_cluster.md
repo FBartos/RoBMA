@@ -33,8 +33,8 @@ of one plus within variance divided by sampling variance.
 
 **Step 2.** At cluster depth keep the fitted cluster draw. Normalize the fresh
 within-cluster observation via `.chart_selection()`. At estimate
-depth set $`k=h/(h+d)`$ for within variance $`h`$ and powered sampling
-variance $`d`$. For fitted center $`b`$, use
+depth set $`k=h/(h+d)`$ for within variance $`h`$ and original
+sampling variance $`d`$. For fitted center $`b`$, use
 
 ```math
 m=[b+k(y-b)]/\mathrm{SE},\quad c=\sqrt{k d}/\mathrm{SE},\quad s=1.
