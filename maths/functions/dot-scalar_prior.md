@@ -39,9 +39,9 @@ limit from [`.law_variance_zero_density()`](dot-law_variance_zero_density.md), [
 or [`.multi_split_zero_density()`](dot-multi_split_zero_density.md) as applicable. For $`X=T e^S`$
 with independent $`S\sim N(\mu,\sigma^2)`$, conditioning on
 $`S`$ gives $`f_{X^2}(0+)=f_{T^2}(0+)e^{-2\mu+2\sigma^2}`$
-by averaging the inverse scale $`e^{-2S}`$.
-The scale-shift fallback uses the SD density alone, dropping
-the entire contribution of a randomly shifted order-two root.
+by averaging the inverse scale $`e^{-2S}`$. The SD density
+alone does not determine this limit, because it is zero for a
+root of order two, whose variance density is finite.
 Exchange strict tails for $`w<0`$.
 
 **Step 3.** For each output $`A`$, multiply the corresponding row of `values`

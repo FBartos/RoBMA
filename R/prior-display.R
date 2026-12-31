@@ -65,9 +65,8 @@
 #'    and supplies component laws and weights. For a model use the requested
 #'    inclusion event. A single model averaging its own spikes keeps both states.
 #' 2. With gated random totals, `tau_slab` precedes switching and `tau_total`
-#'    and `tau2_total` report retained SD and variance. Standalone prior
-#'    plots and printing currently use the slab for `tau` and `tau2` where
-#'    regional tests use the retained totals.
+#'    and `tau2_total` report retained SD and variance. `tau` and `tau2`
+#'    are the retained totals, as in tests and summaries.
 #'    A realized total or share uses `.allocation_prior_cases()`
 #'    or `.random_prior()`. Explicit axes use `.axis_prior()` and a scale
 #'    intercept uses `.scale_prior()`. A paired midpoint takes its declared law.
@@ -128,6 +127,13 @@
   if (is.null(parameter)) parameter <- if (component == "scale") "tau" else "mu"
   if (length(parameter) != 1L) .invalid("Select one prior for a single panel.")
   parameter <- .scale_name(a, parameter, component)
+  # The SD of random effects with separate gates is their total, as in summary() and hypothesis().
+  if (length(a$mv$switches) && parameter %in% c("tau", "heterogeneity", "tau2") &&
+      (component %in% c("scale", "random") || (component == "auto" && !parameter %in% a$design$terms))) {
+    total <- if (parameter == "tau2") "tau2_total" else "tau_total"
+    parts <- .prior_request(object, total, "random", standardized, conditional)
+    return(setNames(parts, if (parameter == "tau2") "tau2" else "tau"))
+  }
   if (startsWith(parameter, "omega[")) .invalid("Use parameter = 'omega' for the prior of the selection weights.")
   if (identical(parameter, "random") &&
       (component == "random" || (component == "auto" && !"random" %in% c(a$design$terms, a$scale$terms)))) {
@@ -1404,9 +1410,9 @@
 #' half-normal SD laws, the squared root-mean-square SD has a gamma law.
 #' Variance shares and multipliers are also available without a declared
 #' allocation for these axes and for fixed SDs with a positive sum of squares.
-#' For independently switched random intercepts use `tau_total` and
-#' `tau2_total` for the retained SD and variance. Standalone prior plots and
-#' printing currently show the laws before switching for `tau` and `tau2`. For
+#' For independently switched random intercepts, `tau` and `tau2` are the SD and
+#' variance of the total over the included components, as are `tau_total` and
+#' `tau2_total`. Use `tau_slab` for the SD before switching. For
 #' component-specific scale models, select the scale by its fitted name. An
 #' unqualified `tau` does not identify a component.
 #'
@@ -1505,9 +1511,9 @@ print_prior <- function(x, ...) UseMethod("print_prior")
 #' half-normal SD laws, the squared root-mean-square SD has a gamma law.
 #' Variance shares and multipliers are also available without a declared
 #' allocation for these axes and for fixed SDs with a positive sum of squares.
-#' For independently switched random intercepts use `tau_total` and
-#' `tau2_total` for the retained SD and variance. Standalone prior plots and
-#' printing currently show the laws before switching for `tau` and `tau2`. For
+#' For independently switched random intercepts, `tau` and `tau2` are the SD and
+#' variance of the total over the included components, as are `tau_total` and
+#' `tau2_total`. Use `tau_slab` for the SD before switching. For
 #' component-specific scale models, select the scale by its fitted name. An
 #' unqualified `tau` does not identify a component. Prepare an independent plot
 #' record with \code{prepare_plot(x, "prior", parameter)}. The continuous curve

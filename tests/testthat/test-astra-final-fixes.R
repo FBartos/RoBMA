@@ -1366,29 +1366,29 @@ test_that("R10 P1.1, P1.2, P2.1, P2.2, P2.4 & P3.1: offset ordinates, posterior-
   set.seed(941)
   x_round <- round(stats::rnorm(2000L, 0.12, 0.1), 2)
   expect_error(
-    hypothesis(x_round, "10*x <= 1 vs 0.3 < 3*x < 0.75 vs x >= 0.25", prior = law_n, parameter = "x"),
+    .scalar_hypothesis(x_round, "10*x <= 1 vs 0.3 < 3*x < 0.75 vs x >= 0.25", prior = law_n, parameter = "x"),
     class = "BayesTools_hypothesis_statement"
   )
   expect_error(
-    hypothesis(x_round, "10*x < 1 vs 0.3 <= 3*x < 0.75 vs x >= 0.25", prior = law_n, parameter = "x"),
+    .scalar_hypothesis(x_round, "10*x < 1 vs 0.3 <= 3*x < 0.75 vs x >= 0.25", prior = law_n, parameter = "x"),
     class = "BayesTools_hypothesis_statement"
   )
   expect_error(
-    hypothesis(x_round, "1e-200*x < 2e-201 vs 2e-201 < 2e-200*x < 5e-201 vs x >= 0.25", prior = law_n, parameter = "x"),
+    .scalar_hypothesis(x_round, "1e-200*x < 2e-201 vs 2e-201 < 2e-200*x < 5e-201 vs x >= 0.25", prior = law_n, parameter = "x"),
     class = "BayesTools_hypothesis_statement"
   )
-  h_ctrl <- hypothesis(x_round, "x < 0.01 vs 0.01 <= x < 0.25 vs x >= 0.25",
+  h_ctrl <- .scalar_hypothesis(x_round, "x < 0.01 vs 0.01 <= x < 0.25 vs x >= 0.25",
                        prior = law_n, parameter = "x", include_probabilities = TRUE)
-  h_scaled <- hypothesis(x_round, "5*x < 0.05 vs 0.03 <= 3*x < 0.75 vs x >= 0.25",
+  h_scaled <- .scalar_hypothesis(x_round, "5*x < 0.05 vs 0.03 <= 3*x < 0.75 vs x >= 0.25",
                          prior = law_n, parameter = "x", include_probabilities = TRUE)
   expect_equal(h_scaled$BF, h_ctrl$BF, tolerance = 1e-12)
-  h_gap <- hypothesis(x_round, "-2*x >= 0.2 vs -0.25 <= 5*x < 1.25 vs -4*x <= -1",
+  h_gap <- .scalar_hypothesis(x_round, "-2*x >= 0.2 vs -0.25 <= 5*x < 1.25 vs -4*x <= -1",
                       prior = law_n, parameter = "x", include_probabilities = TRUE)
   expect_lt(sum(h_gap$prior_prob_alt), 1)
   expect_lte(sum(h_gap$posterior_prob_alt), 1)
-  h_ctrl1 <- hypothesis(x_round, "x < 0.1 vs 0.1 <= x < 0.25 vs x >= 0.25",
+  h_ctrl1 <- .scalar_hypothesis(x_round, "x < 0.1 vs 0.1 <= x < 0.25 vs x >= 0.25",
                         prior = law_n, parameter = "x", include_probabilities = TRUE)
-  h_huge <- hypothesis(x_round, "1e200*x < 1e199 vs 2e199 <= 2e200*x < 5e199 vs x >= 0.25",
+  h_huge <- .scalar_hypothesis(x_round, "1e200*x < 1e199 vs 2e199 <= 2e200*x < 5e199 vs x >= 0.25",
                        prior = law_n, parameter = "x", include_probabilities = TRUE)
   expect_equal(h_huge$BF, h_ctrl1$BF, tolerance = 1e-12)
 
@@ -1530,11 +1530,11 @@ test_that("R11 P1.1, P1.2, P2.1, P2.2, P2.3 & P2.4: outer widths, single-law off
     "3*x = 0.21 vs 6*x >= 0.42 vs x < 0"
   )) {
     expect_error(
-      hypothesis(x_pts, dup_st, prior = law_n, parameter = "x"),
+      .scalar_hypothesis(x_pts, dup_st, prior = law_n, parameter = "x"),
       class = "BayesTools_hypothesis_statement"
     )
   }
-  h_ok_pts <- hypothesis(x_pts, "3*x = 0.21 vs 6*x = 0.44 vs x < 0", prior = law_n, parameter = "x")
+  h_ok_pts <- .scalar_hypothesis(x_pts, "3*x = 0.21 vs 6*x = 0.44 vs x < 0", prior = law_n, parameter = "x")
   expect_equal(nrow(h_ok_pts), 3L)
 
   # P2.3 & P2.4: pairwise, two-sided, and scaled decimal-weight contrasts on standardized predictors
@@ -1624,15 +1624,15 @@ test_that("Deterministic scale_shift expansion, rounded draws, and distributed d
   set.seed(112L)
   x_rnd <- round(stats::runif(10000L, 0, 0.2), 2)
   u02 <- prior("uniform", list(0, 0.2))
-  h_u_ref <- hypothesis(x_rnd, "x <= 0.1", parameter = "x", prior = u02, include_probabilities = TRUE)
+  h_u_ref <- .scalar_hypothesis(x_rnd, "x <= 0.1", parameter = "x", prior = u02, include_probabilities = TRUE)
   for (st in c("3*x + 0.1 <= 0.4", "3*x <= 0.4 - 0.1", "3*x <= 3*0.1", "-3*x - 0.1 >= -0.4")) {
-    hu <- hypothesis(x_rnd, st, parameter = "x", prior = u02, include_probabilities = TRUE)
+    hu <- .scalar_hypothesis(x_rnd, st, parameter = "x", prior = u02, include_probabilities = TRUE)
     expect_equal(hu$posterior_prob_alt, h_u_ref$posterior_prob_alt, tolerance = 1e-12)
     expect_equal(hu$BF, h_u_ref$BF, tolerance = 1e-12)
   }
-  h_mw_ref <- hypothesis(x_rnd, "x <= 0.1 vs 0.1 < x < 0.18 vs x >= 0.18",
+  h_mw_ref <- .scalar_hypothesis(x_rnd, "x <= 0.1 vs 0.1 < x < 0.18 vs x >= 0.18",
                          parameter = "x", prior = u02, include_probabilities = TRUE)
-  hmw <- hypothesis(x_rnd, "3*x <= 3*0.1 vs 3*0.1 < 3*x < 3*0.18 vs 3*x >= 3*0.18",
+  hmw <- .scalar_hypothesis(x_rnd, "3*x <= 3*0.1 vs 3*0.1 < 3*x < 3*0.18 vs 3*x >= 3*0.18",
                     parameter = "x", prior = u02, include_probabilities = TRUE)
   expect_equal(sum(hmw$posterior_prob_alt), 1, tolerance = 1e-12)
   expect_equal(hmw$posterior_prob_alt, h_mw_ref$posterior_prob_alt, tolerance = 1e-12)
@@ -1659,16 +1659,16 @@ test_that("Deterministic scale_shift expansion, rounded draws, and distributed d
   # Consistent double-precision compound identities & duplicate point rejection
   x_norm <- seq(-1.9, 1.9, length.out = 2001L)
   expect_error(
-    hypothesis(x_norm, "(1.2 - 0.2)*x = 1.2 - 0.2 vs x = 1 vs x < 0", parameter = "x", prior = prior("normal", list(0, 1))),
+    .scalar_hypothesis(x_norm, "(1.2 - 0.2)*x = 1.2 - 0.2 vs x = 1 vs x < 0", parameter = "x", prior = prior("normal", list(0, 1))),
     class = "BayesTools_hypothesis_statement"
   )
   x_b <- seq(0.001, 0.999, length.out = 999L)
-  h_b1 <- hypothesis(x_b, "0.8 < x < 1", parameter = "x", prior = be(1, 0.1), include_probabilities = TRUE)
-  h_b2 <- hypothesis(x_b, "0.8*(1.2 - 0.2) < (1.2 - 0.2)*x < 1.2 - 0.2", parameter = "x", prior = be(1, 0.1), include_probabilities = TRUE)
+  h_b1 <- .scalar_hypothesis(x_b, "0.8 < x < 1", parameter = "x", prior = be(1, 0.1), include_probabilities = TRUE)
+  h_b2 <- .scalar_hypothesis(x_b, "0.8*(1.2 - 0.2) < (1.2 - 0.2)*x < 1.2 - 0.2", parameter = "x", prior = be(1, 0.1), include_probabilities = TRUE)
   expect_equal(h_b2$prior_prob_alt, h_b1$prior_prob_alt, tolerance = 1e-12)
   expect_equal(h_b2$BF, h_b1$BF, tolerance = 1e-12)
   expect_error(
-    hypothesis(x_b, "(1.2 - 0.2)*x = 1.2 - 0.2", parameter = "x", prior = be(1, 0.1), density_method = "KDE"),
+    .scalar_hypothesis(x_b, "(1.2 - 0.2)*x = 1.2 - 0.2", parameter = "x", prior = be(1, 0.1), density_method = "KDE"),
     class = "BayesTools_infinite_ordinate"
   )
 })

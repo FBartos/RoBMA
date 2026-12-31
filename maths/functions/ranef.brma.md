@@ -15,9 +15,10 @@ Decomposes fitted shifts for `ranef()`.
 In $`y=m+\sum_j u_j+e`$ the target for block $`j`$ is its contribution
 on the observation scale, conditionally averaged for integrated Gaussian
 effects. The total is their sum.
-By default keep all draws. With `conditional = TRUE`, condition every
-contribution and the total on intercept inclusion, or the union of
-location terms if there is no intercept event.
+By default keep all draws. The list `conditional` conditions on `effect`,
+the intercept inclusion or the union of location terms if there is no
+intercept event, on `heterogeneity`, the inclusion of the reported random
+effect (any for the total), or on both.
 
 ## Derivation
 

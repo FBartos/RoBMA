@@ -1113,8 +1113,10 @@
 
 hypothesis <- function(object, ...) UseMethod("hypothesis")
 hypothesis.default <- function(object, hypothesis, ...) {
-  .scalar_hypothesis(object, hypothesis, ...)
+  .invalid("'hypothesis()' needs a fitted model or the result of 'marginal_means()'.")
 }
+
+# The test of one parameter from its draws and its declared prior
 
 .scalar_hypothesis <- function(object, hypothesis, prior = NULL, parameter = NULL,
                                logBF = FALSE, BF01 = FALSE, seed = NULL, density_method = "KDE",

@@ -1,8 +1,8 @@
 # Resolve the public constructors to a common request. Only data arguments
 # are evaluated with columns visible. No caller environment is saved in a fit.
 .invalid <- function(message) stop(errorCondition(message, class = c("RoBMA_input_error", "RoBMA_error"), call = NULL))
-.unsupported <- function(operation) {
-  stop(errorCondition(paste0(operation, " is not supported."),
+.unsupported <- function(operation, remedy = NULL) {
+  stop(errorCondition(paste(c(paste0(operation, " is not supported."), remedy), collapse = " "),
                       class = c("RoBMA_unavailable", "RoBMA_error"), call = NULL))
 }
 .numeric_error <- function(message, class = "RoBMA_numeric_error") {
@@ -93,9 +93,9 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 #' from `.scale_plan()` and \eqn{N^+} doubles the positive normal density.
 #' `default` reads the corresponding fractions from `RoBMA.get_option()`.
 #' 2. For medicine, pass the subfield (default Cochrane), parameter
-#'    and measure to `BayesTools::prior_informed()`. The lookup also accepts
-#'    van Erp and Oosterwijk, which substitute a psychology SMD law
-#'    for both requested parameters. Medical subgroups use the calibrated
+#'    and measure to `BayesTools::prior_informed()`. Refuse the psychology
+#'    priors of this lookup, van Erp and Oosterwijk, which have the same law
+#'    for both parameters. Medical subgroups use the calibrated
 #'    centered Student law for effects and inverse gamma for SDs
 #'    (half-normal for risk differences). Moderator scales use half
 #'    the effect scale by default. For several centered contrasts
@@ -407,6 +407,9 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
       type <- switch(measure,SMD="smd",OR="logor",RR="logrr",RD="rd",HR="loghr",.unsupported("Medical priors for this measure"))
       law <- prior_informed(get_arg("prior_informed_subfield","Cochrane"),
                             if (term=="tau") "heterogeneity" else "effect",type)
+      if (!identical(attr(law, "provenance")$field, "medicine")) {
+        .invalid("Use a subfield of medicine from 'BayesTools::prior_informed_medicine_names' in 'prior_informed_subfield'.")
+      }
       if (!term %in% c("tau", "intercept")) {
         law$parameters$scale <- law$parameters$scale * RoBMA.get_option("default_informed_priors.mods")
       }
@@ -621,6 +624,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   .check_improper(spec)
   if (isTRUE(spec$mv$singular)) .check_redundant(spec)
   if (.jeffreys_tau(spec) && !is.null(spec$V)) spec$mv$jeffreys_rank <- .jeffreys_rank(spec)
+  if (spec$family != "normal" && any(weights != 1)) spec$profiles <- lapply(which(weights != 1), .pair_profile, a = spec)
   spec
 }
 

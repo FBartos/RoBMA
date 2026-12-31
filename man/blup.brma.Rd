@@ -43,8 +43,10 @@ per estimate.
 \details{
 \code{true_effects()} delegates to \code{blup()}. Both keep the
 retained row order. For independent Gaussian estimates without a selection
-model, the shrinkage factor is \eqn{\tau^2/(\tau^2+s^2/w)}, with sampling SE
-\eqn{s} and likelihood weight \eqn{w}. A known sampling covariance requires
+model, the shrinkage factor is \eqn{\tau^2/(\tau^2+s^2)}, with sampling SE
+\eqn{s}. Likelihood weights do not change it, since each repetition of a
+weighted estimate has its own effect. They do change the cluster effects.
+A known sampling covariance requires
 joint conditioning. For count models the results use the sampled latent
 effects. For Gaussian fits the columns contain conditional means at each
 posterior draw, so intervals describe variation in those means. Bias

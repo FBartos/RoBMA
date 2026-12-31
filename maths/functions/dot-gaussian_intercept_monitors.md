@@ -29,9 +29,9 @@ q=1+\sum_{i\in g}\tau_i^2/s_i^2,\qquad h=\sum_{i\in g}\tau_i(y_i-m_i)/s_i^2.
 **Step 2.** Completing the square gives $`Z_g\mid y\sim N(h/q,1/q)`$.
 Map each requested label to the corresponding `conditionalZ` node.
 
-**Step 3.** In latent mode `randomScore` subtracts sampled noise along with $`m_i`$
-while retaining the full sampling variance, so the draws can differ
-from this conditional law.
+**Step 3.** The latent parameterization adds sampled errors to $`m_i`$. The
+monitor integrates over them, so `randomScore` uses the mean without
+these errors and the full sampling variance.
 
 ## What must not change
 

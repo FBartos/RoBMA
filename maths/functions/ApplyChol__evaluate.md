@@ -8,7 +8,7 @@ Applies a packed factor to one set of innovations in [`.selection_graph()`](dot-
 | Function | `ApplyChol::evaluate()` in [src/selection_jags.cpp](../../src/selection_jags.cpp) |
 | Refers to | [`.selection_graph()`](dot-selection_graph.md), [`BlockChol::evaluate()`](BlockChol__evaluate.md) |
 | Referred to by | [`BlockChol::evaluate()`](BlockChol__evaluate.md) |
-| Name also occurs in | `.cluster_log_average()`, `.selection_error_integral()`, `update.brma()`, `src/jeffreys.h`, `src/mv_postfit.cpp`, `src/paired.cpp`, `src/rm_selection_batch.h`, `src/selection_event.h`, `src/selection_integrals.cpp`, `src/selection_jags.cpp`, `src/selection_types.h` |
+| Name also occurs in | `.cluster_log_average()`, `.selection_error_integral()`, `update.brma()`, `src/jeffreys.h`, `src/mv_postfit.cpp`, `src/pair_profile.h`, `src/paired.cpp`, `src/rm_selection_batch.h`, `src/selection_event.h`, `src/selection_integrals.cpp`, `src/selection_jags.cpp`, `src/selection_types.h` |
 
 ## Model and estimand of the retained Gaussian innovation
 

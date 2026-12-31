@@ -326,7 +326,7 @@ test_that("the heterogeneity allocation accepts lists of priors", {
                class = "RoBMA_input_error")
 })
 
-test_that("weights are powers of conditionally independent selection likelihoods", {
+test_that("weights are powers of selection likelihoods without the estimate-level effects", {
   d <- study_data[1:12, ]
   d$w <- rep(1:2, 6)
   half <- prior("normal", list(0, .5), list(0, Inf))
@@ -340,9 +340,11 @@ test_that("weights are powers of conditionally independent selection likelihoods
   b <- as.list.environment(.analysis(plain), all.names = TRUE)
   b$draws <- a$draws
   score <- function(a) .joint_log_lik(a, a$draws)
-  rows <- lapply(1:12, function(i) .selection_joint(b, b$draws, .location(b), .tau_draws(b), blocks = i))
-  expect_equal(score(a), Reduce(`+`, Map(`*`, rows, d$w)))
-  expect_equal(as.numeric(log_lik(weighted)), as.numeric(vapply(1:12, function(i) d$w[i] * rows[[i]], numeric(nrow(a$draws)))))
+  rows <- vapply(1:12, function(i) .selection_joint(b, b$draws, .location(b), .tau_draws(b), blocks = i), numeric(nrow(a$draws)))
+  # Only one repetition has the sampled effect.
+  rows <- rows + .selection_repetitions(a, a$draws, .selection_frame(a, a$draws, .location(a), .tau_draws(a)), .tau_draws(a))
+  expect_equal(score(a), rowSums(rows))
+  expect_equal(as.numeric(log_lik(weighted)), as.numeric(rows))
 
   # Integrate the random effects on a grid and average over prior draws.
   set.seed(1)
@@ -358,8 +360,8 @@ test_that("weights are powers of conditionally independent selection likelihoods
     theta <- mu + outer(tau, z)
     published <- stats::pnorm(cutoff * d$se[i], theta, d$se[i], lower.tail = FALSE)
     log_weight <- if (d$y[i] / d$se[i] > cutoff) 0 else log(omega)
-    row <- d$w[i] * (stats::dnorm(d$y[i], theta, d$se[i], log = TRUE) + log_weight - log(published + (1 - published) * omega))
-    total <- total + log(rowSums(exp(sweep(row, 2L, log_grid, "+"))))
+    row <- stats::dnorm(d$y[i], theta, d$se[i], log = TRUE) + log_weight - log(published + (1 - published) * omega)
+    total <- total + d$w[i] * log(rowSums(exp(sweep(row, 2L, log_grid, "+"))))
   }
   expect_lt(abs(logml(add_marglik(weighted)) - log(mean(exp(total)))), .2)
 
@@ -367,7 +369,7 @@ test_that("weights are powers of conditionally independent selection likelihoods
     expect_error(select(weights = quote(w), selection = selection), "selected independently", class = "RoBMA_input_error")
   }
   expect_error(select(weights = quote(w), cluster = quote(study), selection = selection_model("integrate", "integrate")),
-               "selected independently", class = "RoBMA_input_error")
+               "other_random_effects = 'condition'", class = "RoBMA_input_error")
 })
 
 test_that("interactions of ordered factors have one total and shares of each factor", {
