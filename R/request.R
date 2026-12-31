@@ -180,7 +180,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   # An R-squared prior of the moderators divides the total heterogeneity.
   division <- if (inherits(moderator, "bt_r2")) moderator
   if (!is.null(division)) {
-    .check_division(names(args), length(variables) && attr(stats::terms(formula), "intercept"), weights, scale_formula)
+    .check_division(names(args), length(variables) > 0L, scale_formula)
     moderator <- NULL
   }
   if (!length(variables) && !is.null(moderator) && !"intercept" %in% names(moderator)) {
@@ -420,7 +420,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   }
   budget <- NULL
   if (!is.null(division)) {
-    if (separate || isTRUE(random$complete) || !is.null(random$shared_sd) || isTRUE(random$independent) || (mv && !length(random$blocks)) ||
+    if (separate || isTRUE(random$complete) || !is.null(random$shared_sd) || (averaged && isTRUE(random$independent)) || (mv && !length(random$blocks)) ||
         length(random$component_plan$gates)) {
       .unsupported("prior_R2() for moderators without one common heterogeneity of the random effects")
     }
@@ -743,23 +743,13 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 }
 
 # The order of the prior probability of an SD below a small value
-.zero_order <- function(law) {
-  if (inherits(law, "budget_law")) {
-    share <- law$budget$share
-    rest <- if (share$upper < 1) Inf else if (share$distribution == "beta") 2 * share$parameters$beta else 2
-    return(min(.law_zero_order(law$budget$total), rest))
-  }
-  if (inherits(law, "bt_mixture")) return(min(vapply(law$laws, .zero_order, 0)))
-  if (is.null(law) || inherits(law, "structured_law")) return(Inf)
-  if (.improper_law(law)) 0 else .law_zero_order(law)
-}
+.zero_order <- function(law) if (is.null(law)) Inf else BayesTools::bt_zero_order(law)
 
 # With a prior_R2() for the moderators, the heterogeneity prior is that of the
 # total heterogeneity, which the moderators and the random effects divide.
-.check_division <- function(args, moderators, weights, scale) {
-  if (!isTRUE(as.logical(moderators))) .invalid("prior_R2() in 'prior_mods' needs moderators and an intercept.")
+.check_division <- function(args, moderators, scale) {
+  if (!moderators) .invalid("prior_R2() in 'prior_mods' needs moderators.")
   if ("prior_mods_null" %in% args) .invalid("State the inclusion of the moderators by 'inclusion' of prior_R2(), not by 'prior_mods_null'.")
-  if (!is.null(weights)) .unsupported("prior_R2() for moderators with weights")
   if (!is.null(scale)) .unsupported("prior_R2() for moderators with a scale regression")
 }
 
@@ -775,28 +765,21 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 
 .total_division <- function(design, division, total, null, averaged) {
   if (.improper_law(total)) .improper_prior("prior_R2() in 'prior_mods' divides the total heterogeneity, which needs a proper prior.")
-  if (inherits(total, "bt_mixture") || total$distribution == "point") {
-    .invalid("prior_R2() in 'prior_mods' divides the total heterogeneity, which needs one continuous 'prior_heterogeneity'.")
-  }
+  if (total$distribution == "point") .invalid("prior_R2() in 'prior_mods' divides the total heterogeneity, which needs a continuous 'prior_heterogeneity'.")
   if (!is.null(null) && !(null$distribution == "point" && null$lower == 0)) {
     .invalid("prior_R2() in 'prior_mods' needs a null of zero total heterogeneity.")
   }
-  own <- setdiff(unique(design$terms), "intercept")
-  inclusion <- division$inclusion
-  probability <- function(x) {
-    if (is.numeric(x)) return(x)
-    .unsupported("A prior of the inclusion probability in prior_R2() for moderators")
-  }
-  if (is.list(inclusion) && !inherits(inclusion, "bt_law")) {
-    unknown <- setdiff(names(inclusion), own)
-    if (length(unknown)) .invalid(paste("prior_R2() names unknown moderators:", paste(unknown, collapse = ", ")))
-    terms <- stats::setNames(rep(if (averaged) .5 else 1, length(own)), own)
-    terms[names(inclusion)] <- vapply(inclusion, probability, 0)
-  } else terms <- stats::setNames(rep(if (is.null(inclusion)) if (averaged) .5 else 1 else probability(inclusion), length(own)), own)
-  if (any(terms == 0)) .invalid("Remove a moderator from the formula instead of an inclusion probability of zero.")
   weight <- total$weight
   total$weight <- 1
-  BayesTools::bt_total_budget(design, division, total, terms, if (is.null(null)) 1 else weight / (weight + null$weight))
+  invalid <- function(e) .invalid(paste("prior_R2() in 'prior_mods':", conditionMessage(e)))
+  unavailable <- function(e) {
+    stop(errorCondition(paste("prior_R2() in 'prior_mods':", conditionMessage(e)), class = c("RoBMA_unavailable", "RoBMA_error"), call = NULL))
+  }
+  tryCatch(
+    BayesTools::bt_total_budget(design, division, total, if (averaged) .5 else 1, if (is.null(null)) 1 else weight / (weight + null$weight)),
+    BayesTools_total_budget_unavailable = unavailable, BayesTools_gate_prior_unavailable = unavailable,
+    BayesTools_total_budget_error = invalid, BayesTools_gate_prior_error = invalid, BayesTools_r2_error = invalid
+  )
 }
 
 # Model-averaged analyses need separate null and alternative priors, which

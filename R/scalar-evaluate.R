@@ -381,19 +381,6 @@
   if (split$reverse) 1 - u else u
 }
 
-.law_zero_order <- function(law) {
-  if (law$lower > 0) return(Inf)
-  if (law$lower < 0) return(1)
-  switch(law$distribution,
-    gamma = law$parameters$shape,
-    beta = , betaprime = law$parameters$alpha,
-    exponential = , uniform = , normal = , t = , cauchy = 1,
-    lognormal = , invgamma = , invchi = , invmoment = Inf,
-    moment = if (law$parameters$location == 0) 2 * law$parameters$order + 1 else 1,
-    if (is.finite(BayesTools::bt_log_density(law, 0))) 1 else Inf
-  )
-}
-
 .law_inv_moment <- function(law, power, slope = 1, shift = 0) {
   # Evaluate E[(shift + slope * R)^(-power)] for a positive affine root.
   lo <- law$lower
@@ -418,7 +405,7 @@
 
 .law_variance_zero_density <- function(law, scale = 1) {
   # Density of V = (scale * T)^2 at v = 0+, i.e. lim_{x -> 0+} f_T(x / scale) / (2 * scale * x).
-  order <- .law_zero_order(law)
+  order <- BayesTools::bt_zero_order(law)
   if (order < 2) return(Inf)
   if (order > 2) return(0)
   eps <- 1e-8
@@ -446,7 +433,7 @@
       log_c <- BayesTools::bt_log_density(law, x0) - (a - 1) * log(x0) + r * x0
       return(list(order = a, coeff = exp(log_c)))
     }
-    ord <- .law_zero_order(law)
+    ord <- BayesTools::bt_zero_order(law)
     if (ord == 1) return(list(order = 1, coeff = exp(BayesTools::bt_log_density(law, 0))))
     return(list(order = ord, coeff = 0))
   }
@@ -498,7 +485,7 @@
     if (alpha > 0.5) return(0)
     return(2 * coeff / k)
   }
-  a_T <- .law_zero_order(law)
+  a_T <- BayesTools::bt_zero_order(law)
   if (power == 1L) {
     lead <- min(a_T, 2 * alpha)
     if (lead < 1) return(Inf)
@@ -548,7 +535,7 @@
   a_T <- if (state$slope == 0) {
     Inf
   } else if (state$shift == 0) {
-    .law_zero_order(state$law)
+    BayesTools::bt_zero_order(state$law)
   } else {
     r0 <- -state$shift / state$slope
     if (r0 < state$law$lower || r0 > state$law$upper) Inf

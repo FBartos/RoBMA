@@ -27,27 +27,10 @@
 }
 
 # The order below which the absolute moments of a law are finite, on one side
-.tail_index <- function(law, side = 0) {
-  if (is.null(law)) return(Inf)
-  if (inherits(law, "bt_mixture")) return(min(vapply(law$laws, .tail_index, 0, side = side)))
-  if (inherits(law, "budget_law")) law <- law$budget$total
-  if (inherits(law, "structured_law")) return(if (.light_tails(law)) Inf else 0)
-  if ((side < 0 && law$lower > -Inf) || (side > 0 && law$upper < Inf)) return(Inf)
-  BayesTools::bt_tail_index(law)
-}
+.tail_index <- function(law, side = 0) if (is.null(law)) Inf else BayesTools::bt_tail_index(law, side)
 
 # Is a prior normal or bounded, in all of its components?
-.light_tails <- function(law) {
-  if (is.null(law)) return(TRUE)
-  if (inherits(law, "bt_mixture")) return(all(vapply(law$laws, .light_tails, NA)))
-  if (inherits(law, "budget_law")) law <- law$budget$total
-  if (inherits(law, "structured_law")) {
-    if (identical(law$distribution, "regularized")) return(law$family == "ridge" && is.numeric(law$scale))
-    parts <- Filter(function(part) inherits(part, "bt_law"), unclass(law))
-    return(identical(law$distribution, "ordered") && all(vapply(parts, .light_tails, NA)))
-  }
-  law$distribution %in% c("point", "normal") || (is.finite(law$lower) && is.finite(law$upper))
-}
+.light_tails <- function(law) is.null(law) || BayesTools::bt_light_tails(law)
 
 # Refuse improper priors that are not the Jeffreys prior of the parameter in
 # this model or that certainly give an improper posterior. A warning reports

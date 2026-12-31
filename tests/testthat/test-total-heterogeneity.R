@@ -206,12 +206,10 @@ test_that("parts of the remaining heterogeneity have estimates and no prior", {
 test_that("a division that is not defined is refused", {
   try_fit <- function(...) fitted_model(brma, ..., sample = 100L)
   expect_error(try_fit(prior_mods = prior_R2()), class = "RoBMA_input_error")
-  expect_error(try_fit(mods = ~ 0 + lat, prior_mods = prior_R2()), class = "RoBMA_input_error")
   expect_error(try_fit(mods = ~ lat, prior_mods = prior_R2(), scale = ~ year), class = "RoBMA_unavailable")
   expect_error(try_fit(mods = ~ lat, prior_mods = prior_R2(inclusion = list(size = .5))), "size", class = "RoBMA_input_error")
   expect_error(fitted_model(BMA, mods = ~ lat, prior_mods = prior_R2(), prior_mods_null = prior("point", list(0))), class = "RoBMA_input_error")
-  expect_error(try_fit(mods = ~ lat, prior_mods = prior_R2(dilution = 1)), class = "BayesTools_total_budget_unavailable")
-  expect_error(try_fit(mods = ~ lat, prior_mods = prior_R2(prior("point", list(.5)))), class = "BayesTools_total_budget_unavailable")
+  expect_error(try_fit(mods = ~ lat, prior_mods = prior_R2(prior("point", list(.5)))), class = "RoBMA_unavailable")
   expect_error(brma(y, v, mods = ~ lat, prior_mods = prior_R2(), prior_heterogeneity = prior_jeffreys("scale"), data = bcg, measure = "RR"),
                class = "RoBMA_improper_prior")
   for (random in c(~ 1 + lat | lab, ~ hcs(kind | lab))) {
@@ -248,4 +246,49 @@ test_that("constants of a statement cancel", {
   }
   interval <- function(statement) as.data.frame(hypothesis(fit, statement, conditional = FALSE))$BF10
   expect_equal(interval(".3 < lat + .1 + .2 < .4"), interval("0 < lat < .1"))
+})
+
+test_that("weights, mixtures of the total and a shared inclusion rate have their definition", {
+  # Weights are powers of the likelihood. Shares of the variance have equal weights.
+  power <- rep(c(1, 2, .5), length.out = 13)
+  fit <- add_marglik(fitted_model(brma, mods = ~ lat, prior_mods = prior_R2(), weights = power))
+  weighted <- function(mean, tau) {
+    w <- 1 / outer(tau^2, bcg$v, "+")
+    r <- matrix(bcg$y, length(tau), nrow(bcg), byrow = TRUE) - mean
+    p <- rep(power, each = length(tau))
+    precision <- rowSums(p * w) + 1
+    .5 * rowSums(p * log(w / (2 * pi))) - .5 * rowSums(p * w * r^2) - .5 * log(precision) + .5 * rowSums(p * w * r)^2 / precision
+  }
+  grid <- grid_model(1, n = 300L)
+  loglik <- weighted(grid$slope %*% t(x_both), grid$tau)
+  expect_lt(abs(logml(fit) - max(loglik) - log(mean(exp(loglik - max(loglik))))), .03)
+  slope <- unclass(posterior::as_draws_matrix(fit, standardized_coefficients = TRUE))[, "mu_lat"]
+  expect_lt(abs(mean(slope) - sum(exp(loglik) * grid$slope[, 1L]) / sum(exp(loglik))), .015)
+
+  # A mixture has the average of the marginal likelihoods
+  narrow <- prior("normal", list(0, .1), list(0, Inf))
+  single <- function(law) {
+    logml(add_marglik(brma(y, v, mods = ~ lat, data = bcg, measure = "RR", prior_effect = effect, prior_mods = prior_R2(), prior_heterogeneity = law,
+                           sample = 4000L, burnin = 500L, adapt = 500L, chains = 2L, seed = 1L, silent = TRUE, convergence_checks = NULL)))
+  }
+  parts <- c(single(total), single(narrow))
+  expect_lt(abs(single(BayesTools::prior_mixture(list(total, narrow))) - log(mean(exp(parts)))), .04)
+
+  shared <- fitted_model(BMA, mods = ~ lat + year, prior_mods = prior_R2(inclusion = prior("beta", list(1, 1))), sample = 10000L)
+  states <- list(integer(), 1, 2, 1:2)
+  evidence <- vapply(c(TRUE, FALSE), function(effect) vapply(states, function(open) grid_model(open, 2L, effect, 40L)$evidence, 0), numeric(4))
+  weight <- rowSums(exp(evidence - max(evidence))) * c(2, 1, 1, 2)
+  table <- as.data.frame(summary(shared))
+  row <- table[table$parameter == "lat" & table$component == "inclusion location", ]
+  expect_equal(row$prior_prob, .5)
+  expect_lt(abs(row$post_prob - sum(weight[c(2, 4)]) / sum(weight)), .025)
+})
+
+test_that("a formula without an intercept and separate components divide the total", {
+  fit <- brma(y, v, mods = ~ 0 + lat, data = bcg, measure = "RR", prior_mods = prior_R2(), prior_heterogeneity = total, sample = 400L, seed = 1, silent = TRUE)
+  draws <- unclass(posterior::as_draws_matrix(fit, standardized_coefficients = TRUE))
+  division <- unclass(posterior::as_draws_matrix(fit))
+  expect_equal(unname(draws[, "mu_lat"]^2 * mean(x_both[, "lat"]^2) + draws[, "tau"]^2), unname(division[, "total_heterogeneity"]^2), tolerance = 1e-6)
+  listed <- fitted_model(brma.mv, mods = ~ lat, prior_mods = prior_R2(), random = list(~ 1 | lab, ~ 1 | kind), sample = 400L)
+  expect_true(all(c("lab", "kind", "R2") %in% as.data.frame(summary_R2(listed))$parameter))
 })

@@ -105,7 +105,7 @@
     return(1L)
   }
   if (at_zero && is.null(s$correlation) && is.null(s$scale_shift) && is.null(s$rotation)) {
-    a_T <- if (s$shift == 0) .law_zero_order(s$law) else {
+    a_T <- if (s$shift == 0) BayesTools::bt_zero_order(s$law) else {
       r0 <- -s$shift / s$slope
       if (r0 < s$law$lower || r0 > s$law$upper) Inf
       else if (is.finite(BayesTools::bt_log_density(s$law, r0))) 1 else Inf

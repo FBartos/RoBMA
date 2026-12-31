@@ -912,11 +912,12 @@ coef.brma <- function(object, ...) {
 # The draws in which a term can be included. Moderators that divide the total
 # heterogeneity are compared among the models with heterogeneity.
 .inclusion_scope <- function(a, term) {
-  if (term %in% a$budget$gate_prior$terms) a$events[, a$budget$id] else rep(TRUE, nrow(a$events))
+  joint <- a$budget$gate_prior
+  if (!is.null(joint$total) && term %in% joint$terms) a$events[, joint$total] else rep(TRUE, nrow(a$events))
 }
 
 .scope_note <- function(a) {
-  if (!is.null(a$budget$gate_prior)) "Moderators are compared among the models with heterogeneity, which they divide with the random effects."
+  if (!is.null(a$budget$gate_prior$total)) "Moderators are compared among the models with heterogeneity, which they divide with the random effects."
 }
 
 .inclusion_row <- function(event, prior, chain, diagnostics, bounded = FALSE, scope = rep(TRUE, length(event))) {
@@ -1088,7 +1089,7 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
        any(vapply(a$component_scale$roots, function(r) isTRUE(r$targeted) && length(r$ids) > 0L, logical(1L))))
 
   component_rows <- moderator_rows <- scale_rows <- list()
-  mass <- a$fit$model$inclusion
+  mass <- BayesTools::bt_model_inclusion(a$fit$model, given = TRUE)
   if (length(mass)) {
     if (!is.null(a$bias)) mass["bias"] <- sum(a$bias$prior[a$bias$alternative])
     has_random_gates <- length(a$mv$switches) > 0L || length(a$mv$gate_labels) > 0L
@@ -1306,10 +1307,11 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
 
 .model_axes <- function(a) {
   axes <- list()
-  for (term in names(a$fit$model$inclusion)) {
+  inclusion <- BayesTools::bt_model_inclusion(a$fit$model, given = TRUE)
+  for (term in names(inclusion)) {
     id <- names(a$priors)[match(term, a$group)]
     contrast <- if (term %in% names(a$design$contrast)) a$design$contrast[[term]]
-    p <- a$fit$model$inclusion[[term]]
+    p <- inclusion[[term]]
     if (term %in% .mixture_terms(a)) {
       components <- .coordinate_prior(a,id)
       labels <- vapply(components,function(z) .law_label(z$law,contrast),"")
@@ -1439,9 +1441,9 @@ summary_models.RoBMA <- function(object, type = "marginal", include_mcmc_diagnos
     if (!is.null(joint)) {
       open <- as.matrix(grid[match(joint$gates, names(axes))]) == 2
       colnames(open) <- joint$gates
-      possible <- open[, joint$total] | rowSums(open[, joint$terms, drop = FALSE]) == 0
-      grid <- grid[possible, , drop = FALSE]
-      mass <- BayesTools::bt_gate_probability(joint, open[possible, , drop = FALSE])
+      mass <- BayesTools::bt_gate_mass(a$model, open)
+      grid <- grid[mass > 0, , drop = FALSE]
+      mass <- mass[mass > 0]
     }
     for (j in seq_along(axes)) {
       axis <- axes[[j]]

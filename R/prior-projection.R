@@ -4,15 +4,6 @@
   list(law = law, mass = unname(mass), multiplier = unname(multiplier))
 }
 
-# The prior probability that a gate has an effect. A closed total heterogeneity
-# leaves no effect of the moderators that divide it.
-.prior_inclusion <- function(model) {
-  inclusion <- model$inclusion
-  joint <- model$structured$budget$gate_prior
-  if (!is.null(joint)) inclusion[joint$gates] <- BayesTools::bt_gate_inclusion(joint)[joint$gates]
-  inclusion
-}
-
 # The prior of the total heterogeneity that the moderators divide
 .total_prior <- function(a) {
   p <- a$budget$total_inclusion
@@ -33,7 +24,7 @@
     return(c(list(.prior_component(prior("point", list(0)), 1 - p)), expand(alt, p)))
   }
   if (is.null(null) || conditional) return(expand(alt,1))
-  probability <- .prior_inclusion(a$model)[[a$model$groups[[key]]]]
+  probability <- BayesTools::bt_model_inclusion(a$model)[[a$model$groups[[key]]]]
   c(expand(null,1-probability), expand(alt,probability))
 }
 
