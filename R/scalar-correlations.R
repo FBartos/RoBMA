@@ -230,6 +230,10 @@
 #'    \eqn{U} for `below`. For negative `c`, include all \eqn{r\le y} (`lo`)
 #'    and integrate the lower tail over \eqn{r>y}. For the density integrate
 #'    \eqn{f_U(u)|du/dy|} over the variable part alone.
+#'    At a point mass \eqn{r=y} the density needs a one-sided limit.
+#'    For positive `c` the inclusive CDF currently includes equality in
+#'    the integral, so a pole at \eqn{u=1} can give an unresolved product
+#'    of zero and infinity.
 #' 3. For \eqn{|c|<0.05} and a nonconstant correlation, fix \eqn{u} instead.
 #'    Squaring step 1 gives \eqn{r^2+2t(1-y^2)r+t^2(1-y^2)-y^2=0}.
 #'    With `discriminant` \eqn{D=1-t^2(1-y^2)}, the signed solutions and derivatives are
