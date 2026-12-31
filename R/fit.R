@@ -171,7 +171,9 @@
     data$monitorPrecision <- 1 / spec$se^2
     code <- c(code, "for(i in 1:N){",
       "  randomInfo[i] <- spread[i]^2 * monitorPrecision[i]",
-      "  randomScore[i] <- (monitorResidual[i]-meanY[i])*spread[i]*monitorPrecision[i]", "}")
+      # 'fixedY' is the mean without the shared errors of the latent parameterization.
+      sprintf("  randomScore[i] <- (monitorResidual[i]-%s[i])*spread[i]*monitorPrecision[i]",
+              if (identical(spec$mv$mode, "latent")) "fixedY" else "meanY"), "}")
     for (j in seq_along(spec$random_monitors)) {
       rows <- which(group == j)
       sum_rows <- function(x) paste0(x, "[", rows, "]", collapse = " + ")
@@ -1537,9 +1539,9 @@ print.RoBMA_data <- function(x, n = 6, ...) {
 #' \deqn{q=1+\sum_{i\in g}\tau_i^2/s_i^2,\qquad h=\sum_{i\in g}\tau_i(y_i-m_i)/s_i^2.}
 #' 2. Completing the square gives \eqn{Z_g\mid y\sim N(h/q,1/q)}.
 #'    Map each requested label to the corresponding `conditionalZ` node.
-#' 3. In latent mode `randomScore` subtracts sampled noise along with \eqn{m_i}
-#'    while retaining the full sampling variance, so the draws can differ
-#'    from this conditional law.
+#' 3. The latent parameterization adds sampled errors to \eqn{m_i}. The
+#'    monitor integrates over them, so `randomScore` uses the mean without
+#'    these errors and the full sampling variance.
 #'
 #' @section What must not change:
 #' These normalized children integrate to one. They do not add another

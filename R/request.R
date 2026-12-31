@@ -1,8 +1,8 @@
 # Resolve the public constructors to a common request. Only data arguments
 # are evaluated with columns visible. No caller environment is saved in a fit.
 .invalid <- function(message) stop(errorCondition(message, class = c("RoBMA_input_error", "RoBMA_error"), call = NULL))
-.unsupported <- function(operation) {
-  stop(errorCondition(paste0(operation, " is not supported."),
+.unsupported <- function(operation, remedy = NULL) {
+  stop(errorCondition(paste(c(paste0(operation, " is not supported."), remedy), collapse = " "),
                       class = c("RoBMA_unavailable", "RoBMA_error"), call = NULL))
 }
 .numeric_error <- function(message, class = "RoBMA_numeric_error") {
