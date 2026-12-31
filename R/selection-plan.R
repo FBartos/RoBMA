@@ -147,15 +147,15 @@
   links <- dependence + abs(known)
   if (any(best)) links <- links + outer(publication, publication, "==")
   partition <- .dependency_blocks(links)
+  # Repetitions share these effects, also if a group has a single estimate.
+  if (any(weights != 1) && "other" %in% levels[source_roles == "integrate"]) {
+    .invalid("Repetitions of a weighted estimate share the integrated random effects. Set other_random_effects = 'condition' in selection_model(), or omit 'weights'.")
+  }
   # A power of the likelihood is defined for each estimate only if they are selected independently.
   if (any(weights != 1) && (sampling || any(best) || any(lengths(partition) > 1L))) {
     .invalid(paste("Weights need estimates that are selected independently given the retained random effects.",
                    if (sampling) "Set known_sampling_variance = 'integrate' in selection_model(), or omit 'weights'."
                    else "Omit 'weights'."))
-  }
-  # Repetitions share these effects, also if a group has a single estimate.
-  if (any(weights != 1) && "other" %in% levels[source_roles == "integrate"]) {
-    .invalid("Repetitions of a weighted estimate share the integrated random effects. Set other_random_effects = 'condition' in selection_model(), or omit 'weights'.")
   }
   if (isTRUE(mv$singular)) {
     if (!length(integrated)) {

@@ -205,9 +205,8 @@ test_that("a likelihood weight leaves the effects of one repetition unchanged", 
     chains = 1L, sample = 10L, adapt = 500L, burnin = 50L, seed = 1L, silent = TRUE, convergence_checks = NULL),
     if (cluster) list(cluster = labels, prior_heterogeneity_allocation = point(.6))))
   joint <- selection_model(other_random_effects = "integrate")
-  fits <- list(simple = fit(FALSE), cluster = fit(TRUE), joint = fit(FALSE, joint))
+  fits <- list(simple = fit(FALSE), cluster = fit(TRUE))
   expect_null(.analysis(fits$cluster)$selection)
-  expect_false(is.null(.analysis(fits$joint)$selection))
   for (name in names(fits)) {
     a <- .analysis(fits[[name]])
     within <- if (name == "cluster") .4 * .3^2 else .3^2
