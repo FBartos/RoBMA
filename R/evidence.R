@@ -919,8 +919,8 @@ NULL
 #' integration. Use [add_marglik()] to store evidence for comparisons or request
 #' bridge sampling.
 #' With an improper prior the marginal likelihood is defined only up to a
-#' constant. Comparisons need the same improper priors on the same parameters,
-#' with moderators in the same units and coding.
+#' constant. Comparisons need the same improper priors on the same parameters.
+#' Moderators with flat priors need the same units and coding.
 #'
 #' For independent normal observations, deterministic quadrature supports
 #' independent untruncated Gaussian or constant location coefficients and a

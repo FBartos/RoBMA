@@ -31,8 +31,8 @@ likelihood powers and sampling covariance. Compare at least two models.
 Additional objects of other classes are ignored with a warning. Repeated
 estimates are compared within each repetition.
 With an improper prior the marginal likelihood is defined only up to a
-constant. Comparisons need the same improper priors on the same parameters,
-with moderators in the same units and coding.
+constant. Comparisons need the same improper priors on the same parameters.
+Moderators with flat priors need the same units and coding.
 }
 \examples{
 \dontrun{

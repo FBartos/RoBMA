@@ -2020,7 +2020,7 @@ NULL
 #' without the values of random slope predictors. With \code{component =
 #' "total"}, a structured model without scale predictors gives the mean row
 #' variance at the observed designs instead, and [pooled_heterogeneity()]
-#' uses the average design. With random slopes these totals differ. The summaries include all
+#' uses the average design. With random slopes these totals can differ. The summaries include all
 #' sampled models. Where a measure is undefined at zero variance, the table
 #' notes how many draws were omitted for that measure.
 #'

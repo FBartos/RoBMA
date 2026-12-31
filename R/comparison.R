@@ -966,8 +966,8 @@ NULL
 #' difference of the per-model medians, exponentiated unless `log = TRUE`. A
 #' shorter series is recycled with a warning.
 #' With an improper prior the marginal likelihood is defined only up to a
-#' constant. Comparisons need the same improper priors on the same parameters,
-#' with moderators in the same units and coding.
+#' constant. Comparisons need the same improper priors on the same parameters.
+#' Moderators with flat priors need the same units and coding.
 #'
 #' @param x1 Fitted numerator model.
 #'
@@ -1069,8 +1069,8 @@ as.data.frame.bf.brma <- function(x, row.names = NULL, optional = FALSE, ...) {
 #' Additional objects of other classes are ignored with a warning. Repeated
 #' estimates are compared within each repetition.
 #' With an improper prior the marginal likelihood is defined only up to a
-#' constant. Comparisons need the same improper priors on the same parameters,
-#' with moderators in the same units and coding.
+#' constant. Comparisons need the same improper priors on the same parameters.
+#' Moderators with flat priors need the same units and coding.
 #'
 #' @param x A fitted meta-analysis.
 #'

@@ -355,7 +355,7 @@ bfunnel <- function(x, ...) UseMethod("bfunnel")
 #' @param ... Named forest arguments include `rows`, `top`, `ilab`, `ilab.lab`,
 #' `ilab.xpos`, `ilab.pos`, `header`, `at`, `alim` and `cex`.
 #'
-#' @param level Interval level. Values below one are proportions, values from one
+#' @param level Interval level. Values between zero and one are proportions, values from one
 #' to below 100 are percentages, so `0.95` and `95` both give 95% intervals.
 #'
 #' @param addpred Include a prediction interval for a new true effect.

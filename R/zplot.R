@@ -43,7 +43,7 @@
 #' law at the requested depth, and no missing count is reported. This also
 #' holds for a univariate product model fitted with \code{other_random_effects =
 #' "integrate"}, even without other random effects. The element
-#' \code{target$reference} of the result names the reference used. The expected
+#' \code{target$reference} of the summary names the reference used. The expected
 #' discovery rate normalizes this reference. The missing-count statistic
 #' depends on an assumed reference-bin reporting probability and does not
 #' identify a literal number of missing studies. Plot limits do not truncate

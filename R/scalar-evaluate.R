@@ -486,7 +486,7 @@
 #'    every inverse-moment prior with lower bound zero infinite order,
 #'    which is right for location zero only. With another location the
 #'    density at zero is positive and the order is one, so the returned
-#'    ordinate of a split SD or a variance at zero is wrong.
+#'    ordinate of a split SD or a variance at zero can be wrong.
 #' 2. For reversed shares expand \eqn{f(1-u)} at zero, using the
 #'    second Beta shape or a moment zero at one. With original Beta
 #'    shapes \eqn{a,b}, or forward Gamma shape and rate \eqn{a,r},

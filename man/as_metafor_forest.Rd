@@ -23,7 +23,7 @@ as_metafor_forest(x, ...)
 \item{...}{Named forest arguments include \code{rows}, \code{top}, \code{ilab}, \code{ilab.lab},
 \code{ilab.xpos}, \code{ilab.pos}, \code{header}, \code{at}, \code{alim} and \code{cex}.}
 
-\item{level}{Interval level. Values below one are proportions, values from one
+\item{level}{Interval level. Values between zero and one are proportions, values from one
 to below 100 are percentages, so \code{0.95} and \code{95} both give 95\% intervals.}
 
 \item{addpred}{Include a prediction interval for a new true effect.}

@@ -252,8 +252,9 @@ Use \code{prior_lkj()} as the correlation prior for an unstructured coefficient
 block. For a scalar correlation, specify an ordinary prior in
 \code{random_covariance()} and state its scale. Use \code{random_monitor()} to request
 latent or realized effects. The policy of \code{random_new_levels()} is stored with
-the prior and does not change predictions of RoBMA: marginal predictions draw new
-random effects, and conditional predictions need the fitted rows.
+the prior and does not change predictions of RoBMA. Without conditioning,
+\code{predict(type = "terms")}, the default, gives the fixed location, and \code{type = "estimate"} draws new true effects with new random effects. Conditional
+predictions need the fitted rows.
 
 With total variance allocation, each active block receives its assigned
 fraction of the parent variance. Mean variance allocation across K SD
