@@ -8,7 +8,7 @@
 - Request standalone prior and overlay data with as_data = TRUE.
 - Inspect fitted JAGS sampler assignments, corrections and indicator probabilities with selection_sampler_info().
 - Estimate marginal likelihoods and compare models using BayesTools' built-in bridge methods, including product-space bridge sampling for gated and multi-branch models.
-- Use the fitted effects in `predict()` with `type = "estimate"` or `"response"`, for the fitted rows and for fitted groups in `newdata`. `NA` or a label in the new argument `new_groups` is a new group, and other labels are an error. Use `conditioning_depth = "marginal"` for new effects at the fitted rows.
+- Use the effects of fitted groups in `predict(newdata = )` with `type = "estimate"` or `"response"`. `NA` or a label in the new argument `new_groups` is a new group, and other labels are an error. Use `conditioning_depth = "marginal"` for new effects in all rows.
 - `random_new_levels()` and the argument `new_levels` of the random-effect priors are removed.
 - Include prediction intervals (`PI_*`) in `summary()` output for `marginal_means()` on fitted `brma` models.
 - Support point hypotheses and prior overlays for random-share ordered-level contrasts.

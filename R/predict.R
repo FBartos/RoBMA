@@ -1533,8 +1533,8 @@
 #'    Unadjusted prediction includes applicable offsets using the target SE.
 #'    `location` gives the fixed part, fitted cluster draws or fitted
 #'    effects (Gaussian BLUPs or sampled count-model effects) by depth.
-#' 2. Without `newdata`, `estimate` and `response` keep the fitted effects.
-#'    Explicit rows keep those of their fitted groups, drawn by
+#' 2. Without `newdata`, `estimate` and `response` draw new effects at the fitted
+#'    rows, as marginal depth does. Explicit rows keep the effects of their fitted groups, drawn by
 #'    `.linked_effects()` or from the fitted clusters. `NA` or a missing
 #'    grouping column gives an independent new group per row and a label in
 #'    `new_groups` one new group for its rows. Marginal depth draws fresh
@@ -1601,9 +1601,9 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
   if (is.na(type)) .invalid("Select a unique prediction type.")
   specified <- !is.null(conditioning_depth)
   newdata <- .prediction_data(newdata)
-  conditioning_depth <- if (specified) {
+  # Fitted rows predict new studies unless requested otherwise. The labels in `newdata` can name fitted groups.
+  conditioning_depth <- if (!specified) "marginal" else
     .postfit_choice(conditioning_depth, c("marginal", "cluster", "estimate"), "conditioning_depth")
-  } else if (is.null(newdata) && type %in% c("estimate", "effect", "response", "outcome")) "estimate" else "marginal"
   if (!is.null(new_groups)) {
     if (specified || !is.data.frame(newdata)) {
       .invalid("'new_groups' needs a data frame 'newdata' and the default 'conditioning_depth'.")

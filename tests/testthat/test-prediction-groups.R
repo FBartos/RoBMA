@@ -55,7 +55,7 @@ test_that("new rows keep the effects of fitted groups and draw those of new grou
   expect_error(predict(fit, new, type = "estimate"), "Use NA for a new group", class = "RoBMA_input_error")
   expect_error(predict(fit, new_groups = "Z", type = "estimate"), "newdata", class = "RoBMA_input_error")
   set.seed(1)
-  fitted <- as.matrix(predict(fit, type = "estimate"))
+  fitted <- as.matrix(predict(fit, type = "estimate", conditioning_depth = "estimate"))
   set.seed(2)
   again <- as.matrix(predict(fit, groups_data, type = "estimate"))
   expect_lt(max(abs(colMeans(fitted) - colMeans(again))), .02)
@@ -129,13 +129,13 @@ test_that("new estimates of fitted clusters use the sampled cluster effects", {
   }
 })
 
-test_that("predictions of the fitted data use the fitted effects by default", {
+test_that("predictions without new data are for new groups by default", {
   fit <- groups_fit(random = ~ 1 | study, samples = 500L)
   for (type in c("estimate", "response")) {
     set.seed(1)
     default <- predict(fit, type = type)
     set.seed(1)
-    expect_identical(default, predict(fit, type = type, conditioning_depth = "estimate"))
+    expect_identical(default, predict(fit, type = type, conditioning_depth = "marginal"))
   }
   expect_identical(attr(predict(fit), "RoBMA_target")$conditioning_depth, "marginal")
   uses_fitted <- function(...) attr(predict(fit, groups_data[1:2, ], type = "estimate", ...), "RoBMA_target")$fitted_groups
@@ -229,7 +229,7 @@ test_that("fitted effects are known when the sampling errors are", {
                                model = selection_model(other_random_effects = "integrate", known_sampling_variance = "condition"))
   fit <- groups_fit(random = ~ 1 | study, fun = bselmodel.mv, prior_bias = bias, effect_direction = "positive")
   set.seed(1)
-  fitted <- as.matrix(predict(fit, type = "estimate"))
+  fitted <- as.matrix(predict(fit, type = "estimate", conditioning_depth = "estimate"))
   set.seed(1)
   again <- as.matrix(predict(fit, groups_data["study"], type = "estimate"))
   expect_lt(max(abs(colMeans(fitted) - colMeans(again))), .05)

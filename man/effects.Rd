@@ -60,7 +60,7 @@ hypothesis(object, ...)
 \item{conditional}{Condition on the effect for prediction or on the final contrast event for inference. For a single model with a spike-and-slab prior, inference averages over the spike with either setting, and conditional prediction is not available.}
 \item{V_new}{Sampling covariance for new Gaussian responses.}
 \item{new_groups}{Labels of new groups or clusters in \code{newdata} that several rows share.}
-\item{conditioning_depth}{Fitted effects to keep in predictions of the fitted rows: \code{"estimate"}, \code{"cluster"} or \code{"marginal"} for none. By default, \code{"estimate"} for \code{type = "estimate"} and \code{type = "response"}. With \code{newdata}, \code{"marginal"} treats all groups as new.}
+\item{conditioning_depth}{Fitted effects to keep in predictions of the fitted rows: \code{"estimate"}, \code{"cluster"} or \code{"marginal"} for none. By default none. With \code{newdata}, the default keeps the effects of fitted groups and \code{"marginal"} treats all groups as new.}
 \item{parameter}{Term to evaluate or name of a standalone sample.}
 \item{hypothesis_control}{Options of the test in the summary of the marginal means, a list of any of
 \code{hypothesis}, a single hypothesis in which \code{.} is the marginal mean of the row (\code{". = 0"} by default),
@@ -109,8 +109,9 @@ and excludes responses. A pooled random-effect scale can contain several
 components. Explicit prediction data can be a data frame or a named list.
 
 Without \code{newdata}, \code{type = "estimate"} and \code{type = "response"}
-use the fitted effects of the estimates and clusters. With \code{newdata},
-the grouping columns decide:
+predict new studies with the moderators of the fitted rows. Use
+\code{conditioning_depth = "estimate"} for the fitted effects. Group labels are
+used only in \code{newdata}:
 \itemize{
 \item A group in the fitted data keeps its fitted effect. In nested groups,
 such as \code{~ 1 | study/estimate}, a fitted study with \code{NA} as the
@@ -128,8 +129,7 @@ labels for known \code{R}. A group of \code{R} without estimates is
 predicted from its relatives. Use fitted levels of an indexed covariance.
 
 \code{conditioning_depth = "marginal"} draws all effects anew. Rows with the same
-label then share an effect, also when the label matches a fitted group. Use it
-to predict new studies at the fitted rows. Cluster depth keeps the fitted cluster
+label then share an effect, also when the label matches a fitted group. Cluster depth keeps the fitted cluster
 effect and draws a new estimate within it. \code{type = "cluster"} returns
 posterior draws of the location of each fitted cluster.
 Cluster and estimate depth require fitted rows. Use \code{blup()} for

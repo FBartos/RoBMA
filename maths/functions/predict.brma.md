@@ -28,8 +28,8 @@ Unadjusted prediction includes applicable offsets using the target SE.
 `location` gives the fixed part, fitted cluster draws or fitted
 effects (Gaussian BLUPs or sampled count-model effects) by depth.
 
-**Step 2.** Without `newdata`, `estimate` and `response` keep the fitted effects.
-Explicit rows keep those of their fitted groups, drawn by
+**Step 2.** Without `newdata`, `estimate` and `response` draw new effects at the fitted
+rows, as marginal depth does. Explicit rows keep the effects of their fitted groups, drawn by
 [`.linked_effects()`](dot-linked_effects.md) or from the fitted clusters. `NA` or a missing
 grouping column gives an independent new group per row and a label in
 `new_groups` one new group for its rows. Marginal depth draws fresh
