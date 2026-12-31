@@ -166,7 +166,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-mv-fastpaths.R`
+#' `tests/testthat/test-model-resolution.R`
 #' @name known_v_factor
 #' @noRd
 NULL
@@ -260,7 +260,8 @@ NULL
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' One prior declaration per formula term
 #'
-#' Keep the coefficient basis chosen by `.resolve_contrasts()`.
+#' Use the fitted basis. `.fixed_design()` calls `.resolve_contrasts()` for
+#' declared parsing and resolves term coding separately for R parsing.
 #'
 #' @section Model and estimand of the grouped slope prior:
 #' For design columns \eqn{X_t} of term \eqn{t}, the fitted contribution
@@ -270,13 +271,15 @@ NULL
 #' @section Derivation:
 #' 1. Exclude the intercept. Reserve explicit omissions with zero points
 #'    before passing `design` and `declared` to `BayesTools::bt_expand_priors()`.
-#'    Collect by term and restore the omissions.
+#'    Expansion checks the basis before conversion. For example, a scalar
+#'    Student law fails for a three-level orthonormal factor. Collect the
+#'    accepted laws by term and restore the omissions.
 #' 2. On centered factor axes a joint spherical Student law has density
 #'    proportional to \eqn{(1+\|\beta_t\|^2/(\nu s^2))^{-(\nu+k)/2}}
 #'    for zero center, dimension \eqn{k}, scale \eqn{s} and degrees of freedom
-#'    \eqn{\nu}. The Cauchy case has \eqn{\nu=1}. Use `BayesTools::prior_factor()`
-#'    with the supplied parameters, bounds, weight and contrast. Preserve
-#'    multiplication and inclusion attributes.
+#'    \eqn{\nu}. `BayesTools::prior_factor()` with `"mt"` or `"mcauchy"`
+#'    (\eqn{\nu=1}) uses one shared inverse-chi scale and requires zero
+#'    location and no truncation. Preserve multipliers and inclusion weights.
 #' 3. For a numeric term recover the scalar law when a factor wrapper supplies it.
 #'
 #' @section What must not change:
@@ -286,7 +289,7 @@ NULL
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-joint-priors.R`
+#' `tests/testthat/test-joint-priors.R` and `tests/testthat/test-restored-behaviour.R`
 #' @noRd
 .group_priors <- function(design, input) {
   if (is.null(input)) return(NULL)
@@ -439,7 +442,8 @@ NULL
 #' @section Model and estimand of the row SD regression:
 #' For standardized or original design row \eqn{z_i} excluding the intercept,
 #' the heterogeneity SD is \eqn{\tau_i=\tau_0\exp(z_i^\top\alpha)}.
-#' The same model applies separately to a declared component scale.
+#' For a component this gives its root SD. `.component_scales()` multiplies
+#' it by the square root of the block's variance share.
 #'
 #' @section Derivation:
 #' 1. The log-SD intercept corresponds to a baseline SD \eqn{\tau_0}.
@@ -455,14 +459,16 @@ NULL
 #'    can leave one law alone. A single-model spike supplies its own null.
 #'
 #' @section What must not change:
-#' A zero baseline forces every row SD to zero even with nonzero slopes.
-#' A slope of zero instead gives a multiplier of one.
+#' A common scale needs an alternative with positive SD support. Outside
+#' multivariate models a point-zero SD null is rejected for a single model
+#' and removed with a warning under averaging. Where admitted, a zero
+#' baseline gives zero row SDs. A zero slope gives a multiplier of one.
 #'
 #' @section Decisions:
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-component-scale.R`
+#' `tests/testthat/test-component-scale.R` and `tests/testthat/test-restored-behaviour.R`
 #' @noRd
 .scale_plan <- function(formula, data, multiplier, get_arg, scale, coding, multiple, prefix = "log_tau") {
   if (is.null(formula)) return(NULL)
@@ -574,7 +580,31 @@ NULL
 #'   id = NULL,
 #'   prior_weights = 1
 #' )
+NULL
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Factor contrasts under declared formula parsing
+#'
+#' @section Model and estimand of the declared factor basis:
+#' The contrast matrix fixes the design columns \eqn{X_t} for term \eqn{t}.
+#' Its coefficient prior induces a law on the contribution \eqn{X_t\beta_t}.
+#' Alternative and null priors must use the same basis.
+#'
+#' @section Derivation:
+#' 1. Start with a common coding or one per factor. A prior on a term with
+#'    one factor sets that axis. Check both prior lists for conflicts.
+#'    A catch-all pool covers factors unnamed in its list.
+#' 2. Interactions with several factors inherit their axes. A declared
+#'    contrast must match at least one axis, and all axes for a regularized
+#'    pool without a factor law.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-joint-priors.R` and `tests/testthat/test-model-resolution.R`
+#' @noRd
 .resolve_contrasts <- function(formula, data, coding, alternative, null) {
   factors <- intersect(all.vars(formula), names(data)[vapply(data, .categorical, logical(1))])
   if (!length(factors)) return("treatment")
