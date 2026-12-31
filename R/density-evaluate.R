@@ -8,7 +8,7 @@
 #' Let \eqn{E} be the requested event, \eqn{C} the continuous branch,
 #' \eqn{M} the model and \eqn{H} its retained nuisance coordinates.
 #' For posterior draws given the data, the continuous part of the law
-#' of \eqn{Y} given \eqn{E} has density
+#' of \eqn{Y} given \eqn{E} has density almost everywhere
 #' \deqn{d(t)=\sum_m \Pr(M=m,C\mid E)\,\mathrm E[f_Y(t\mid H,m,C,E)\mid m,C,E].}
 #' Its integral is \eqn{\Pr(C\mid E)}. Structural atoms contribute only
 #' to the discrete part of the law.
@@ -27,6 +27,9 @@
 #'    \eqn{K_i/Z_i} cancels the denominator and integrates \eqn{q_i}
 #'    to one. Direct rows supply the normalized contribution for either
 #'    method. Outside conditional support the contribution is zero.
+#'    At a product endpoint the one-sided limit belongs to the marginal
+#'    density. Averaging at the endpoint with `.scalar_plan()` can miss a
+#'    finite contribution from two factors approaching their limits together.
 #' 3. `BayesTools::bt_ordinate()` receives the plan, `at`, source IDs,
 #'    chain labels, method, controls and full selected population with
 #'    its activity mask. Selection integration controls go to the
@@ -460,7 +463,11 @@ density_diagnostics.RoBMA_density_ordinate_error <- function(object, ...) {
 #' is the probability of structural value \eqn{a_j}.
 #'
 #' @section Derivation:
-#' 1. Project each contrast or scalar. `.point_masses()` counts atoms
+#' 1. Keep rows where the quantity is defined. Apply requested inclusion
+#'    to the final nonzero contrast unless `.averages_spikes()` applies.
+#'    A single model with spike-and-slab priors averages over the spike
+#'    under either setting. Any reduction in retained rows also sets the
+#'    curve's `conditional` flag. `.point_masses()` counts atoms
 #'    at each distinct value. Divide by the total retained count,
 #'    including continuous rows. A purely atomic law has no curve.
 #' 2. For continuous draws with median \eqn{m} and SD \eqn{s}, extend
