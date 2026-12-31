@@ -1091,6 +1091,10 @@
   if (identical(law$distribution, "beta_product_scale")) {
     return(isTRUE(is.infinite(law$zero_d2)))
   }
+  if (!is.null(law$split)) {
+    zero <- .allocated_zero_density(law, 2L)
+    if (!is.na(zero)) return(is.infinite(zero))
+  }
   if (isTRUE(law$singular)) return(TRUE)
   if (is.null(law$lower) || is.null(law$upper) || law$lower > 0 || law$upper <= 0) return(FALSE)
   if (inherits(law, "bt_law")) {
@@ -1201,6 +1205,10 @@
   if (inherits(law, "bt_law")) return(.law_variance_zero_density(law))
   switch(law$distribution,
          beta_product_scale = law$zero_d2,
+         integrated = if (!is.null(law$split)) {
+           zero <- .allocated_zero_density(law, 2L)
+           if (!is.na(zero)) zero
+         },
          scale_shift = .law_variance_zero_density(law$law) * exp(2 * (law$width^2 - law$center)))
 }
 
@@ -1210,7 +1218,7 @@
          bt_linear = BayesTools::bt_linear_density(law$model, law$weights, x,
                                                    conditional = law$conditional,
                                                    event = law$event)$density / law$cont_mass,
-         integrated = .integrated_values(law, x, TRUE),
+         integrated = if (is.null(law$split)) .integrated_values(law, x, TRUE) else .allocated_density(law, x),
          beta_product_scale = .beta_product_scale_density(law, x),
          scale_shift = vapply(x, function(at) {
            .scale_shift_law_prob(law$law, law$center, law$width, at, need = "density")[["density"]]

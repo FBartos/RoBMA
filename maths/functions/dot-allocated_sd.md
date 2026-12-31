@@ -6,7 +6,7 @@ Constructs continuous laws and atoms for [`.allocation_prior_cases()`](dot-alloc
 | | |
 | --- | --- |
 | Function | `.allocated_sd()` in [R/prior-allocation.R](../../R/prior-allocation.R) |
-| Refers to | [`.allocation_prior_cases()`](dot-allocation_prior_cases.md), [`.beta_product_probability()`](dot-beta_product_probability.md), [`.beta_product_scale_density()`](dot-beta_product_scale_density.md), [`.integrated_values()`](dot-integrated_values.md), [`.random_prior()`](dot-random_prior.md) |
+| Refers to | [`.allocation_prior_cases()`](dot-allocation_prior_cases.md), [`.beta_product_probability()`](dot-beta_product_probability.md), [`.beta_product_scale_density()`](dot-beta_product_scale_density.md), [`.integrated_values()`](dot-integrated_values.md), [`.random_prior()`](dot-random_prior.md), [`.split_zero_density()`](dot-split_zero_density.md) |
 | Referred to by | [`.allocation_prior_cases()`](dot-allocation_prior_cases.md), [`.beta_product_scale_upper_density()`](dot-beta_product_scale_upper_density.md), [`.random_prior()`](dot-random_prior.md) |
 | Name also occurs in | `.allocation_prior_cases()`, `.block_prior()`, `.prior_request()`, `.random_prior()`, `.shifted_axis()` |
 
@@ -42,8 +42,14 @@ density is positive or infinite.
 
 **Step 3.** For a continuous root and beta product retain the affine root parameters
 for [`.beta_product_scale_density()`](dot-beta_product_scale_density.md) and both SD and variance limits at
-zero. For other supported paths average over nodes of $`\sqrt U`$
-by [`.integrated_values()`](dot-integrated_values.md).
+zero. With one other fraction $`U`$ on $`[l,h]`$ integrate over the total in its quantiles,
+
+```math
+f_{kT\sqrt U}(y)=\int_{y/\sqrt h}^{y/\sqrt l}f_{\sqrt U}(y/t)\frac{dF_T(t)}{t}
+```
+
+at $`k=1`$, by `.allocated_density()`, with the limit at zero of [`.split_zero_density()`](dot-split_zero_density.md). For other
+supported paths, and for probabilities, average over nodes of $`\sqrt U`$ by [`.integrated_values()`](dot-integrated_values.md).
 
 **Step 4.** `.square_sd()` squares the external multiplier and the nonnegative
 coordinate, cancelling an inner unshifted square root when present.

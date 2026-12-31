@@ -485,7 +485,7 @@
 #'    An inverse-moment prior vanishes at its location. With another
 #'    location than zero its density at zero is positive and the order is one.
 #' 2. For reversed shares expand \eqn{f(1-u)} at zero, using the
-#'    second Beta shape or a moment zero at one. With original Beta
+#'    second Beta shape, a moment zero at one, or the faster decay of an inverse-moment prior located at one. With original Beta
 #'    shapes \eqn{a,b}, or forward Gamma shape and rate \eqn{a,r},
 #'    the respective leading constants recovered at interior `x0` are
 #'    \deqn{C_{\rm B}=\frac{f(x_0)}{x_0^{a-1}(1-x_0)^{b-1}},\qquad C_{\rm G}=\frac{f(x_0)e^{rx_0}}{x_0^{a-1}}.}
@@ -645,6 +645,7 @@
   if (law$distribution == "moment" && law$parameters$location == 1) {
     return(list(order = 2 * law$parameters$order + 1, coeff = 0))
   }
+  if (law$distribution == "invmoment" && law$parameters$location == 1) return(list(order = Inf, coeff = 0))
   list(order = 1, coeff = exp(BayesTools::bt_log_density(law, 1)))
 }
 

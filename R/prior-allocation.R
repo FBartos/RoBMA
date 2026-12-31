@@ -57,8 +57,10 @@
 #'    density is positive or infinite.
 #' 3. For a continuous root and beta product retain the affine root parameters
 #'    for `.beta_product_scale_density()` and both SD and variance limits at
-#'    zero. For other supported paths average over nodes of \eqn{\sqrt U}
-#'    by `.integrated_values()`.
+#'    zero. With one other fraction \eqn{U} on \eqn{[l,h]} integrate over the total in its quantiles,
+#'    \deqn{f_{kT\sqrt U}(y)=\int_{y/\sqrt h}^{y/\sqrt l}f_{\sqrt U}(y/t)\frac{dF_T(t)}{t}}
+#'    at \eqn{k=1}, by `.allocated_density()`, with the limit at zero of `.split_zero_density()`. For other
+#'    supported paths, and for probabilities, average over nodes of \eqn{\sqrt U} by `.integrated_values()`.
 #' 4. `.square_sd()` squares the external multiplier and the nonnegative
 #'    coordinate, cancelling an inner unshifted square root when present.
 #'    For \eqn{v>0}, \eqn{f_{Y^2}(v)=f_Y(\sqrt v)/(2\sqrt v)}.
@@ -90,15 +92,15 @@
       return(.prior_component(.mapped_prior(share, "sqrt", multiplier * total$lower), part$mass))
     }
     shapes <- .product_beta_shapes(share)
+    root_law <- total
+    root_slope <- 1
+    root_shift <- 0
+    if (identical(total$distribution, "mapped") && identical(total$type, "affine")) {
+      root_law <- total$law
+      root_slope <- total$multiplier
+      root_shift <- total$offset
+    }
     if (!is.null(shapes)) {
-      root_law <- total
-      root_slope <- 1
-      root_shift <- 0
-      if (identical(total$distribution, "mapped") && identical(total$type, "affine")) {
-        root_law <- total$law
-        root_slope <- total$multiplier
-        root_shift <- total$offset
-      }
       if (inherits(root_law, "bt_law") && !identical(root_law$distribution, "point")) {
         red <- .reduce_beta_shapes(shapes$alpha, shapes$beta)
         splits_0 <- Map(function(a, b) list(law = prior("beta", list(a, b)), reverse = FALSE), red$alpha, red$beta)
@@ -140,8 +142,46 @@
       .cross_nodes(.prior_nodes(share$left), .prior_nodes(share$right), "*")
     } else .prior_nodes(share, 128L)
     nodes$x <- sqrt(nodes$x)
-    .prior_component(.scale_curve(total, nodes, "allocated standard deviation"), part$mass, multiplier)
+    curve <- .scale_curve(total, nodes, "allocated standard deviation")
+    if (inherits(share, "bt_law") && inherits(root_law, "bt_law") && root_slope > 0) {
+      curve$split <- list(fixed = FALSE, law = root_law, slope = root_slope, shift = root_shift, split = list(law = share, reverse = FALSE))
+      curve$singular <- identical(.allocated_zero_density(curve), Inf)
+    }
+    .prior_component(curve, part$mass, multiplier)
   })
+}
+
+# Model and estimand in .allocated_sd().
+.allocated_zero_density <- function(curve, power = 1L) {
+  split <- curve$split
+  if (split$shift != 0) return(NA_real_)
+  tryCatch(.split_zero_density(split, power), error = function(e) NA_real_)
+}
+
+# Density of T * sqrt(U) for one share U without a closed form. Only the totals T that
+# can give x contribute, and short panels resolve both ends of their law.
+# Model and estimand in .allocated_sd().
+.allocated_density <- function(curve, x) {
+  split <- curve$split
+  root <- split$law
+  share <- split$split$law
+  rule <- .prior_nodes(prior("uniform", list(0, 1)), 16L)
+  edges <- c(0, 1e-6, 1e-4, .01, .1, .5, .9, .99, 1 - 1e-4, 1 - 1e-6, 1)
+  at <- as.numeric(outer(rule$x, diff(edges)) + rep(edges[-length(edges)], each = length(rule$x)))
+  mass <- as.numeric(outer(rule$mass, diff(edges)))
+  below <- function(total) BayesTools::bt_cdf(root, (total - split$shift) / split$slope)
+  vapply(x, function(x) {
+    if (x < 0) return(0)
+    if (x == 0) {
+      zero <- .allocated_zero_density(curve)
+      if (!is.na(zero)) return(zero)
+    }
+    from <- below(x / sqrt(share$upper))
+    to <- if (share$lower > 0) below(x / sqrt(share$lower)) else 1
+    if (from >= to) return(0)
+    total <- split$shift + split$slope * BayesTools::bt_quantile(root, from + (to - from) * at)
+    (to - from) * sum(mass * exp(.split_log_density_combined(split$split, rep(x, length(total)), total)))
+  }, 0)
 }
 
 # Distinct splits along an allocation path are independent. If the
@@ -383,27 +423,31 @@
     }
   }
   if (ncol(breaks)) {
-    breaks <- cbind(0, t(apply(breaks, 1L, sort)), 1)
+    breaks <- cbind(0, t(matrix(apply(breaks, 1L, sort), ncol(breaks))), 1)
     width <- breaks[, -1L, drop = FALSE] - breaks[, -ncol(breaks), drop = FALSE]
+    width[width < 1e-12] <- 0
     x <- do.call(cbind, lapply(seq_len(ncol(width)), function(i) breaks[, i] + outer(width[, i], nodes$x)))
     mass <- do.call(cbind, lapply(seq_len(ncol(width)), function(i) outer(width[, i], nodes$mass)))
   } else {
     x <- matrix(nodes$x, length(q), length(nodes$x), byrow = TRUE)
     mass <- matrix(nodes$mass, length(q), length(nodes$x), byrow = TRUE)
   }
-  u <- as.numeric(law$b^2 + delta*q + abs(cross)*h * (2*x-1))
+  # Panels between equal positions are empty.
+  use <- as.numeric(mass) > 0
+  u <- as.numeric(law$b^2 + delta*q + abs(cross)*h * (2*x-1))[use]
   v <- sqrt(u * (1-u))
   if (any(!is.finite(v) | v <= 0)) .unsupported("A numerically unresolved rotation of random axes")
   # Expanded numerator eliminates subtraction of nearly coincident slopes.
-  r <- as.numeric(cross*(q-.5) - sign(cross)*delta*h * (2*x-1)) / v
-  density <- .prior_pdf(share, u) * .prior_pdf(cor, r) * (2*h/v)
+  r <- as.numeric(cross*(q-.5) - sign(cross)*delta*h * (2*x-1))[use] / v
+  density <- matrix(0, nrow(mass), ncol(mass))
+  density[use] <- .prior_pdf(share, u) * .prior_pdf(cor, r) * (2*matrix(h, nrow(mass), ncol(mass))[use]/v)
   result[inside] <- rowSums(density * mass)
   result
 }
 
 # Model and estimand in .direction_density().
 .uniform_direction <- function(law) {
-  law$share$parameters$alpha == 1 && law$share$parameters$beta == 1 &&
+  law$share$parameters$alpha == 1 && law$share$parameters$beta == 1 && law$share$lower == 0 && law$share$upper == 1 &&
     law$correlation$distribution == "uniform" && law$correlation$lower == -1 && law$correlation$upper == 1
 }
 

@@ -146,15 +146,28 @@ test_that("beta-prime shares and shifted inverse-moment SDs keep their density a
   share <- prior("betaprime", list(1/2, 1, 1), list(0, 1))
   y <- c(0, .001, .1)
   exact <- sqrt(2) * .4^2 / (.4^2 + y^2)^1.5
-  expect_equal(exp(.split_log_density_combined(list(law = share), y, rep(.4, 3))), exact, tolerance = 1e-6)
-  zero <- .split_zero_asymptotic(list(law = share))
+  expect_equal(exp(.split_log_density_combined(list(law = share, reverse = FALSE), y, rep(.4, 3))), exact, tolerance = 1e-6)
+  zero <- .split_zero_asymptotic(list(law = share, reverse = FALSE))
   expect_equal(zero, list(order = 1/2, coeff = exact[1] * .4 / 2), tolerance = 1e-6)
   other <- prior("betaprime", list(1.5, 2, .3), list(0, 1))
-  expect_equal(.split_log_density_combined(list(law = other), .2, .5, TRUE), BayesTools::bt_log_density(other, .4) - log(.5))
+  expect_equal(.split_log_density_combined(list(law = other, reverse = FALSE), .2, .5, TRUE), BayesTools::bt_log_density(other, .4) - log(.5))
 
   # The density of T sqrt(U) at zero is twice the one of T for a uniform U.
   shifted <- prior("invmoment", list(location = .5, mode = .25, df = 3), list(0, Inf))
   expect_identical(.law_zero_order(shifted), 1)
   expect_identical(.law_zero_order(prior("invmoment", list(location = 0, mode = .25, df = 3), list(0, Inf))), Inf)
   expect_identical(.law_variance_zero_density(shifted), Inf)
+
+  # The variance T^2 (1 - U) of a prior of U that vanishes at one
+  one <- prior("invmoment", list(location = 1, mode = .25, df = 3), list(0, 1))
+  state <- list(fixed = FALSE, law = prior("gamma", list(2, 2)), slope = 1, shift = 0, split = list(law = one, reverse = TRUE))
+  inverse <- stats::integrate(function(u) exp(BayesTools::bt_log_density(one, u)) / (1 - u), 0, 1, rel.tol = 1e-9)$value
+  expect_equal(.split_zero_density(state, 2L), 2 * inverse, tolerance = 1e-5)
+})
+
+test_that("refusals name the operation and its remedy", {
+  refusal <- function(expr) tryCatch(expr, error = function(e) list(conditionMessage(e), class(e)[1:2]))
+  classes <- c("RoBMA_unavailable", "RoBMA_error")
+  expect_identical(refusal(.no_dots(one = 1, two = 2)), list("Additional arguments one, two is not supported.", classes))
+  expect_identical(refusal(.unsupported("A funnel", "Use sampling_bias = FALSE.")), list("A funnel is not supported. Use sampling_bias = FALSE.", classes))
 })

@@ -139,3 +139,36 @@ test_that("restricted shares and correlations keep the density of a projected va
     expect_lt(max(abs(.direction_density(law, q) - exact)), .003)
   }
 })
+
+test_that("a projected variance has a density where the bounds of the correlation give one position", {
+  # Direction and value at which both bounds are reached at a share of zero or one
+  law <- list(a = -.5 / sqrt(1.25), b = 1 / sqrt(1.25), share = prior("beta", list(1, 1)), correlation = prior("uniform", list(-.3, .4)))
+  q <- c(law$a^2, law$b^2)
+  near <- (.direction_density(law, q - 1e-7) + .direction_density(law, q + 1e-7)) / 2
+  expect_equal(expect_no_warning(.direction_density(law, q)), near, tolerance = 1e-3)
+  # One bound of the share
+  law <- list(a = .6, b = .8, share = prior("beta", list(2, 3), list(0, .7)), correlation = prior("uniform", list(-1, 1)))
+  q <- c(.21, .42, .76)
+  expect_equal(.direction_density(law, q), vapply(q, function(q) .direction_density(law, q), 0))
+})
+
+test_that("an allocated SD keeps its density near zero for other laws of the share", {
+  shares <- list(prior("betaprime", list(1/2, 1, 1), list(0, 1)), prior("gamma", list(2, 3), list(0, 1)), prior("beta", list(2, 3), list(.1, .7)),
+                 prior("normal", list(.5, .2), list(0, 1)))
+  totals <- list(prior("uniform", list(.2, .6)), prior("gamma", list(2, 2)), prior("normal", list(0, .5), list(0, Inf)), prior("lognormal", list(-1, .5)))
+  pdf <- function(law, x) exp(BayesTools::bt_log_density(law, x))
+  for (share in shares) for (total in totals) {
+    law <- .allocated_sd(list(.prior_component(total, 1)), share)[[1L]]$law
+    y <- c(.001, .02, .3, .55)
+    # Over the square root of the share
+    range <- sqrt(c(share$lower, share$upper))
+    exact <- vapply(y, function(y) {
+      breaks <- sort(unique(c(range, pmin(range[2L], pmax(range[1L], c(y / c(.6, .2), y * 4^(-3:6)))))))
+      sum(vapply(seq_along(breaks)[-1L], function(i) stats::integrate(function(s) pdf(total, y / s) * 2 * pdf(share, s^2), breaks[i - 1L], breaks[i],
+                                                                        rel.tol = 1e-9, subdivisions = 1000L)$value, 0))
+    }, 0)
+    expect_lt(max(abs(.prior_pdf(law, y) - exact) / pmax(1, exact)), 1e-4)
+  }
+  law <- .allocated_sd(list(.prior_component(totals[[1L]], 1)), shares[[1L]])[[1L]]$law
+  expect_equal(.prior_pdf(law, 0), sqrt(2) * log(3) / .4, tolerance = 1e-6)
+})

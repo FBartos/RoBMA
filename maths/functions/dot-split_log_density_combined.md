@@ -9,7 +9,7 @@ endpoint limits.
 | Function | `.split_log_density_combined()` in [R/density-scalar.R](../../R/density-scalar.R) |
 | Refers to | none |
 | Referred to by | [`.scalar_plan()`](dot-scalar_plan.md) |
-| Name also occurs in | `.scalar_plan()` |
+| Name also occurs in | `.allocated_density()`, `.scalar_plan()` |
 
 ## Model and estimand of the share Jacobian
 

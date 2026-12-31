@@ -29,7 +29,7 @@ An inverse-moment prior vanishes at its location. With another
 location than zero its density at zero is positive and the order is one.
 
 **Step 2.** For reversed shares expand $`f(1-u)`$ at zero, using the
-second Beta shape or a moment zero at one. With original Beta
+second Beta shape, a moment zero at one, or the faster decay of an inverse-moment prior located at one. With original Beta
 shapes $`a,b`$, or forward Gamma shape and rate $`a,r`$,
 the respective leading constants recovered at interior `x0` are
 
