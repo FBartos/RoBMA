@@ -116,8 +116,8 @@
 }
 
 # Multiplying independent variance shares leaves one SD coordinate for
-# replacement. All other shares retain their fitted values. The third
-# split and deeper support region tests without claiming a point density.
+# replacement. All other shares retain their fitted values. Beyond two
+# splits only full beta products (including unit uniforms) support point tests.
 # Model and estimand in .allocation_cases().
 .append_share <- function(state, share) {
   if (is.null(share) || state$fixed && state$shift == 0) return(state)
@@ -146,6 +146,7 @@
 
 # Format the exact conditional inclusion event from the Boolean truth table of
 # retained (include == TRUE) gate combinations over `gates`.
+# Model and estimand in .allocation_cases().
 .gate_condition_text <- function(a, gates, on_mat, tau_restricted = FALSE) {
   if (!length(gates) || !is.matrix(on_mat) || !nrow(on_mat)) {
     return(if (isTRUE(tau_restricted)) "positive tau" else NULL)
@@ -387,8 +388,8 @@
 #' Let \eqn{T} be the SD of the selected root. At each split \eqn{s},
 #' draw independent Dirichlet proportions \eqn{W_s}, with declared variance
 #' factor \eqn{m_s} and active children \eqn{A_s} determined by the gates.
-#' A child gets \eqn{Q_{sj}=W_{sj}\mathbf{1}_{j\in A_s}} under removal.
-#' Under redistribution divide this by \eqn{\sum_{k\in A_s}W_{sk}} when nonempty.
+#' With `gate_action = "remove"` a child retains
+#' \eqn{Q_{sj}=W_{sj}\mathbf{1}_{j\in A_s}}. Closed children lose their variance.
 #' For a path to block \eqn{b} its scale variance is
 #' \deqn{V_b=T^2\prod_{(s,j)\in b}m_s Q_{sj}.}
 #' A realized total is the sum of retained variances in its tree, and its SD
@@ -408,8 +409,8 @@
 #'    and sampled mixture choice. Select the alternative or null SD law accordingly.
 #' 3. For an SD keep ancestor fractions. For a local share check the ancestors
 #'    are active but cancel their common scale. Normalize over active siblings
-#'    for redistribution and at the share denominator. `.allocation_share()`
-#'    gives each beta ratio. At a terminal split with removal include the
+#'    at the share denominator. `.allocation_share()` gives each beta ratio.
+#'    At a terminal split include the
 #'    sum of active weights. A closed path gives zero unless the denominator
 #'    itself vanishes, in which case omit the share.
 #' 4. For SDs use `slope` \eqn{\sqrt{\prod_s m_s}} and let `.append_share()`
@@ -425,6 +426,8 @@
 #' @section What must not change:
 #' An unrelated sibling gate cannot remove a local share. A separate allocation
 #' has its own realized total. Do not equate the SD before switching with the retained SD.
+#' The internal redistribution branch rescales surviving weights to sum to one,
+#' but `.validate_random_ownership()` rejects that declaration.
 #'
 #' @section Decisions:
 #' None recorded
@@ -1609,21 +1612,28 @@
 # same quantities.
 #' Correlation in a named covariance block
 #'
-#' Binds a local pair to its fitted coordinates for `.block_target()`.
+#' Binds a correlation selector to its fitted coordinates for `.block_target()`.
 #'
 #' @section Model and estimand of a block correlation:
-#' For Gaussian coefficients of block \eqn{b} with covariance \eqn{\Sigma_b},
-#' the target is \eqn{\Sigma_{b,ij}/\sqrt{\Sigma_{b,ii}\Sigma_{b,jj}}}
-#' on draws with the block active and both variances positive.
+#' For Gaussian coefficients with covariance \eqn{\Sigma} on the requested
+#' basis, a pair has correlation \eqn{\Sigma_{ij}/\sqrt{\Sigma_{ii}\Sigma_{jj}}}
+#' when both variances are positive. For exchangeable units, `rho` correlates
+#' signed level contrasts and `rho_total` measures the multiple correlation
+#' with the unit's orthogonal directions. `.unit_target()` keeps finite projections.
+#' Other selectors require open block gates and a positive root SD or, for
+#' explicit SDs, both selected axes positive in an unstructured block and
+#' at least one positive axis in other structures.
 #'
 #' @section Derivation:
-#' 1. Intersect every gate on the block path in `enabled`. Require positive
-#'    root scale or, for independent axes, the corresponding positive SD event.
-#'    A common positive variance factor cancels from the ratio.
-#' 2. For exchangeable units use `.unit_target()`. Otherwise use the original
-#'    basis rotation, direct scalar law or `.cpc_target()` for a partial
-#'    correlation representation. Map local identifiers through `ids` and
-#'    attach the qualifying `rows`.
+#' 1. With identity correlation among \eqn{k} directions, the squared
+#'    projection is \eqn{\rho_{\rm total}^2=\sum_{j=1}^k r_j^2} for pair
+#'    correlations \eqn{r_j}. One direction gives \eqn{|r_1|}. In the
+#'    identity-leading LKJ vine on \eqn{p} axes, `.unit_law()` gives the
+#'    square a \eqn{\mathrm{Beta}(k/2,\eta+(p-k-1)/2)} law for shape \eqn{\eta}.
+#' 2. Otherwise intersect the path gates with `.root_positive_event()` or
+#'    `.axis_correlation_event()`. A common positive scale cancels. Map the
+#'    rotated, direct or `.cpc_target()` coordinates through `ids` and attach
+#'    the eligible rows.
 #'
 #' @section What must not change:
 #' Keep the selected block's prior and draw columns together even when labels repeat.
