@@ -311,6 +311,8 @@
 #'    between models of the scale. A model with few draws can have most of the
 #'    density at a small SD. `.scale_strata()` makes these models strata, so that
 #'    `BayesTools::bt_ordinate()` uses draws of each and its error shows how few they are.
+#'    A proposal fitted within such a stratum has too few draws and shifts the density,
+#'    so that IWMDE averages normalized conditional densities, as qCMDE does.
 #'
 #' @section What must not change:
 #' Keep `display` on the raw target scale. Do not recover a physical
@@ -538,6 +540,7 @@
     if (ncol(bias_cols)) out_n <- cbind(out_n, bias_cols)
     out_n
   }
+  strata <- .scale_strata(a, rows, active)
   if (!is.null(a$budget) && a$budget$id %in% moving) {
     # The prior of the residual depends on the coefficients of the moderators.
     along <- matrix(0, n, length(a$budget$ids), dimnames = list(NULL, a$budget$ids))
@@ -548,20 +551,21 @@
         moved <- draws[i, , drop = FALSE]
         moved[, a$budget$id] <- value / scale[i]
         eval_loglik(moved, i)
-      }, stratum = .scale_strata(a, rows, active)
+      }, stratum = strata
     ))
   }
   .robma_ordinate_plan(x = x, log_kernel = kernel, gaussian = NULL, lower = lower, upper = upper,
-                       nuisance = nuisance, inverse = inverse, stratum = .scale_strata(a, rows, active),
-                       display = projection$raw[!as.logical(projection$atom)])
+                       nuisance = nuisance, inverse = inverse, stratum = strata,
+                       display = projection$raw[!as.logical(projection$atom)], proposal = is.null(strata))
 }
 
-# Models with different terms of the scale. The scale at the original origin can
-# differ by orders of magnitude between them.
+# Models with different terms of the scale, of those that move its origin. The
+# scale at the original origin can differ by orders of magnitude between them.
 # Model and estimand in .scalar_plan().
 .scale_strata <- function(a, rows, branches) {
-  gates <- intersect(paste0("scale:", unique(a$scale$terms)), colnames(a$events))
-  if (!length(gates) || !any(vapply(branches, function(s) !is.null(s$scale_shift), NA))) return(NULL)
+  ids <- unique(unlist(lapply(branches, function(s) names(s$scale_shift$weights))))
+  gates <- intersect(unlist(a$model$groups[ids]), colnames(a$events))
+  if (!length(gates)) return(NULL)
   key <- do.call(paste, unname(as.data.frame(a$events[rows, gates, drop = FALSE] + 0L)))
   if (length(unique(key)) > 1L) match(key, unique(key))
 }

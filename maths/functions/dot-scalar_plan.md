@@ -99,6 +99,8 @@ A share or slope that changes the unit variance adds `.division_density()`.
 between models of the scale. A model with few draws can have most of the
 density at a small SD. `.scale_strata()` makes these models strata, so that
 `BayesTools::bt_ordinate()` uses draws of each and its error shows how few they are.
+A proposal fitted within such a stratum has too few draws and shifts the density,
+so that IWMDE averages normalized conditional densities, as qCMDE does.
 
 ## What must not change
 

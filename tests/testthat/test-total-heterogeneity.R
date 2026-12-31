@@ -575,12 +575,26 @@ test_that("IWMDE follows the scale of a divided total", {
   expect_equal(test("qCMDE"), 2.184, tolerance = .1)
   # Few draws with the moderator have most of this density. The error shows that.
   few <- scaled(.02)
-  included <- few$fit$events[, "scale:age"]
-  for (method in c("IWMDE", "qCMDE")) {
-    value <- suppressWarnings(hypothesis(few, "tau = .001", density_method = method, density_control = list(samples = 200L)))
-    diagnostics <- density_diagnostics(value)
-    expect_gte(diagnostics$evaluated_rows, 200L + min(sum(included), 50L) / 2)
-    expect_false(diagnostics$bf_grade_met)
+  data$study <- seq_len(30)
+  # The same for the scale of one random effect
+  part <- suppressWarnings(BMA.mv(y, diag(data$v), mods = ~ x, random = list(study = ~ 1 | study), scale = list(study = ~ age), data = data, measure = "SMD",
+                                  prior_effect = prior("normal", list(0, 1)),
+                                  prior_scale = list(study = list(intercept = prior("normal", list(0, .5), list(0, Inf)), age = prior("normal", list(.3, .1), prior_weights = .02))),
+                                  sample = 2000L, burnin = 500L, adapt = 500L, chains = 2L, seed = 1L, silent = TRUE, convergence_checks = NULL))
+  for (fitted in list(few, part)) {
+    a <- RoBMA:::.analysis(fitted)
+    gate <- grep("^scale:", colnames(a$events), value = TRUE)
+    expect_length(gate, 1L)
+    # The density of the SD uses draws with heterogeneity.
+    included <- a$events[a$events[, grep("^tau", colnames(a$events))] == 1, gate]
+    expect_gt(sum(included), 5)
+    for (method in c("IWMDE", "qCMDE")) {
+      value <- suppressWarnings(hypothesis(fitted, "tau = .001", density_method = method, density_control = list(samples = 200L)))
+      diagnostics <- density_diagnostics(value)
+      # 50 draws of each model of the scale are added to a proportional sample.
+      expect_gte(diagnostics$evaluated_rows, 198 + max(0, min(sum(included), 50) - 200 * mean(included)))
+      expect_false(diagnostics$bf_grade_met)
+    }
   }
   # A concentrated share ties the remaining SD to the effects.
   fit <- fitted_model(brma, mods = ~ lat + year, prior_mods = prior_R2(prior("beta", list(10, 10))), sample = 1800L, data = weak)
@@ -642,4 +656,16 @@ test_that("a mixture of the total is the only difference between models", {
              sample = 400L, burnin = 300L, adapt = 500L, chains = 2L, seed = 1L, silent = TRUE, convergence_checks = NULL)
   indicator <- unclass(posterior::as_draws_matrix(fit))[, "tau_indicator"]
   expect_equal(as.numeric(table(factor(indicator, 1:2))) / length(indicator), as.data.frame(summary_models(fit))$post_prob)
+})
+
+test_that("IWMDE of tau in original units does not fit a proposal in each model of the scale", {
+  set.seed(78)
+  data <- data.frame(x = rnorm(40), v = runif(40, .02, .06))
+  data$y <- .35 + .35 * data$x + rnorm(40, 0, sqrt(.15^2 + data$v))
+  for (i in 1:4) data[[paste0("z", i)]] <- rnorm(40, .3, 1)
+  fit <- suppressWarnings(BMA(y, v, mods = ~ x, scale = ~ z1 + z2 + z3 + z4, data = data, measure = "RR", prior_effect = prior("normal", list(0, 1)),
+                              prior_heterogeneity = prior("normal", list(0, .5), list(0, Inf)), prior_mods = prior("normal", list(0, .5)), prior_scale = prior("normal", list(0, .1)),
+                              sample = 1500L, seed = 12L, chains = 2L, adapt = 500L, burnin = 500L, silent = TRUE, convergence_checks = NULL))
+  test <- function(method) suppressWarnings(as.data.frame(hypothesis(fit, "tau = .15", density_method = method, density_control = list(samples = Inf))))$BF10
+  expect_equal(test("IWMDE"), test("qCMDE"), tolerance = 1e-3)
 })
