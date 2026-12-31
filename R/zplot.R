@@ -131,9 +131,11 @@ zplot <- function(object, ...) UseMethod("zplot")
 #'    clusters use `.blup_draws()` and the following variance calculation.
 #'    Other fitted cases use `.conditional_effect_moments()`.
 #' 2. Let \eqn{h_i} and \eqn{b_i^2} be within and between variances and
-#'    \eqn{d_i=s_i^2/w_i}. At cluster depth use the fitted cluster mean and
-#'    \eqn{v_i=h_i}. At estimate depth the standardized cluster posterior
-#'    has precision \eqn{q=1+\sum_{j\in g}b_j^2/(h_j+d_j)}.
+#'    \eqn{d_i=s_i^2/w_i}. At cluster depth fix the cluster BLUP and use
+#'    \eqn{v_i=h_i}. At estimate depth the working projection uses precision
+#'    \eqn{q=1+\sum_{j\in g}b_j^2/(h_j+d_j)} for the shared standard normal.
+#'    With nonunit powers and within-cluster variation this can differ from
+#'    the fitted precision \eqn{1+\sum_{j\in g}w_j b_j^2/(h_j+s_j^2)}.
 #'    At fixed cluster effect the conditional variance is \eqn{h_i f_i}
 #'    with `fraction` \eqn{f_i=d_i/(h_i+d_i)}. The conditional mean has
 #'    cluster loading \eqn{b_i f_i} after shrinkage. Total variance gives
@@ -360,8 +362,11 @@ zplot <- function(object, ...) UseMethod("zplot")
 #' @section Derivation:
 #' 1. With `.z_population()` compute the tail for each normal law,
 #'    \eqn{\Phi((-t-m_i)/s_i^*)+\Phi((m_i-t)/s_i^*)} for z mean \eqn{m_i}
-#'    and z SD \eqn{s_i^*}. Multiply by `inverse` for ordinary marginal
-#'    extrapolation. Vector or conditional selection uses unit mass.
+#'    and z SD \eqn{s_i^*}. Ordinary marginal product selection divides
+#'    the Gaussian density by its reporting probability. Vector and
+#'    conditional selection use the unit-mass preselection law.
+#'    `other_random_effects = "integrate"` can trigger the vector
+#'    convention even for an ordinary product with no such effects.
 #' 2. For a fresh retained cluster integrate the weighted tails and
 #'    masses separately with `.z_cluster()`.
 #' 3. Divide the mean tail integral by `weight`, the mean total mass.
@@ -386,10 +391,7 @@ zplot <- function(object, ...) UseMethod("zplot")
 #' @param integration_control Numerical controls.
 #' @param ... Method options.
 #' @return Z plot record with per-draw reference summaries.
-#' @name as_zplot.brma
 #' @noRd
-NULL
-
 as_zplot.brma <- function(object, significance_level = stats::qnorm(.975), max_samples = 10000,
                           conditioning_depth = "marginal",
                           integration_control = set_selection_likelihood_control(), ...) {
@@ -490,10 +492,7 @@ as_zplot.brma <- function(object, significance_level = stats::qnorm(.975), max_s
 #' @param probs Summary probabilities.
 #' @param ... Method options.
 #' @return Summary and reference metadata.
-#' @name summary.zplot_brma
 #' @noRd
-NULL
-
 summary.zplot_brma <- function(object, probs = c(.025, .5, .975), ...) {
   .no_dots(...)
   z <- .z_record(object)
@@ -573,8 +572,10 @@ as.data.frame.summary.zplot_brma <- function(x, row.names = NULL, optional = FAL
 #' A bar represents its interval's share of all observations.
 #'
 #' @section Derivation:
-#' 1. Insert signed reporting cutoffs into `grid`. Count displayed
-#'    values in right-closed bins, including the lowest endpoint.
+#' 1. For each interior signed cutoff replace the nearest grid value,
+#'    appending the cutoff instead if the index is first, last or already
+#'    used. Sort the unique breaks and count displayed observations in
+#'    right-closed bins, including the lowest endpoint.
 #' 2. Divide `counts` by \eqn{N} and the actual bin widths. The sum of
 #'    areas is \eqn{1-N_{\rm outside}/N}.
 #'
@@ -643,13 +644,16 @@ as.data.frame.summary.zplot_brma <- function(x, row.names = NULL, optional = FAL
 #'    `.selection_z_density()` retains correlated siblings and any
 #'    best-result competition. Conditional scalar selection uses
 #'    `.z_conditional_selected()` and fresh retained clusters use `.z_cluster()`.
+#'    At estimate depth the scalar update reconstructs integrated truth
+#'    with \eqn{s_i^2/w_i} and replicates with \eqn{s_i^2}, but the joint
+#'    projection uses the original covariance for both, losing case powers.
 #' 2. Otherwise `C_rm_z_slices` averages normal densities from
 #'    `.z_population()` times `inverse` and, on eligible fitted rows,
 #'    the bin weights. Compare signed z with each cut. At equality
 #'    use the requested side or the branch's reflected boundary rule.
-#' 3. Extrapolation removes numerator weights. Vector or conditional
-#'    selection also removes inverse weights. `.chart_zlines()` takes
-#'    column means and `.chart_hd()` limits over posterior rows.
+#' 3. Extrapolation removes numerator weights. The vector and conditional
+#'    targets of `as_zplot.brma()` also omit inverse weights. `.chart_zlines()`
+#'    takes column means and `.chart_hd()` limits over posterior rows.
 #'
 #' @section What must not change:
 #' Preserve both one-sided limits. Conditional selection must normalize
