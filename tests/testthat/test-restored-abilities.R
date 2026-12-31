@@ -368,7 +368,7 @@ test_that("weights are powers of selection likelihoods without the estimate-leve
     expect_error(select(weights = quote(w), selection = selection), "selected independently", class = "RoBMA_input_error")
   }
   expect_error(select(weights = quote(w), cluster = quote(study), selection = selection_model("integrate", "integrate")),
-               "selected independently", class = "RoBMA_input_error")
+               "other_random_effects = 'condition'", class = "RoBMA_input_error")
 })
 
 test_that("interactions of ordered factors have one total and shares of each factor", {
