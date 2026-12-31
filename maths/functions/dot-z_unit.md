@@ -23,13 +23,16 @@ $`C`$, or its density on a grid.
    step in $`C_i`$ is at most 1.5 SDs of $`Z_i`$ given $`C`$, so that the density is smooth. The range covers
    $`\phi(u)/A`$, because $`A`$ is at least the product of the smallest weights.
    Two dimensions use the same rule on a square grid within a circle if all $`Z_i`$ given $`C`$ have an SD of at
-   least .5.
+   least .5. The radius covers all points at which $`\phi(u)/A`$ exceeds $`e^{-13}`$ of its maximum in eight directions.
 2. The other units use an additive sequence that doubles from 64 (products) or 256 to at most 4096 points. $`1/A`$ is large in rare
    contexts without significant estimates. The points therefore have another density with importance weights.
-   Under product selection $`A\approx\prod_iA_i(C_i)`$ with the publication probability $`A_i`$ of one estimate.
-   The coordinates of a triangular $`L`$ are drawn in turn from densities proportional to
-   $`\phi(u_l)/\tilde A_{i(l)}(C_{i(l)})`$, where $`\tilde A`$ is a step function close to $`A`$. The weight is the
-   product of their normalizing constants and of $`\tilde A`$. The average is thus exact for independent estimates.
+   Under product selection $`A\approx\prod_i\tilde A_i(C_i)`$, where $`\tilde A_i`$ is a step function close to the
+   publication probability of one estimate. Write $`H=\lambda\lambda'+R`$ with the common factor $`\lambda`$ from
+   `.common_factor()` and a triangular root of $`R`$. The factor $`v`$ is drawn first from a density proportional to
+   $`\phi(v)\prod_iE[1/\tilde A_i(C_i)|v]`$, with the logarithm of the product interpolated between 17 values of $`v`$.
+   Then the coordinates of $`R`$ are drawn in turn from densities proportional to
+   $`\phi(u_l)/\tilde A_{i(l)}(C_{i(l)})`$. The weight is the product of the inverse factors and normalizing constants.
+   It varies little if the estimates are almost independent given $`v`$, and it corrects any other density.
    For the best result half of the points have the density $`\phi(u-u^*)`$. Here $`u^*`$ is the largest value of
    $`\phi(u)/A`$ on the line to the smallest $`u`$ that moves all $`C_i`$ into the interval with the smallest weight,
    and the weight is $`2\phi(u)/\{\phi(u)+\phi(u-u^*)\}\le 2`$. Every draw uses another part of the sequence. The

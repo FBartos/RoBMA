@@ -70,7 +70,7 @@
 #'
 #' @param max_samples Maximum posterior draws for the summary. The default is 10000, or 1000 for selection
 #' models with estimates that are published together. Models with retained sampling errors can
-#' take several minutes, and unequal correlations of the sampling errors together with random slopes up to an hour.
+#' take several minutes, and correlated sampling errors together with random slopes more than an hour.
 #' Fewer draws are then faster.
 #'
 #' @param conditioning_depth Use \code{"marginal"} for a new literature,
@@ -598,7 +598,7 @@ zplot <- function(object, ...) UseMethod("zplot")
 
 # Smallest retained variation u that moves all estimates of a unit into the interval with the smallest weight
 # `center` and `slope` give the z scores center + slope u. Cyclic projections solve the quadratic program.
-# Two of the SDs `inner` are the distance to the cutoff of an interval without another bound.
+# Six of the SDs `inner` are the distance to the cutoff of an interval without another bound.
 # Model and estimand in `.z_unit()`.
 .least_published <- function(center, slope, cuts, weights, inner) {
   n <- nrow(center)
@@ -616,7 +616,7 @@ zplot <- function(object, ...) UseMethod("zplot")
   multiplier <- array(0, c(n, m, 2L))
   for (step in seq_len(50L)) for (j in seq_len(m)) for (side in 1:2) {
     a <- c(-1, 1)[side] * matrix(slope[, j, ], n)
-    excess <- (rowSums(a * u) + c(-1, 1)[side] * center[, j] - bounds[, side] + 2 * open * inner[, j]) / size[, j]
+    excess <- (rowSums(a * u) + c(-1, 1)[side] * center[, j] - bounds[, side] + 6 * open * inner[, j]) / size[, j]
     excess[size[, j] == 0] <- 0
     change <- pmax(excess, -multiplier[, j, side])
     multiplier[, j, side] <- multiplier[, j, side] + change
@@ -638,7 +638,7 @@ zplot <- function(object, ...) UseMethod("zplot")
     L <- matrix(root[d, , ], m)
     inner <- matrix(covariance[d, , ], m)
     # Integrated effects that are equal for all estimates give a singular covariance.
-    diag(inner) <- diag(inner) * (1 + 1e-8)
+    diag(inner) <- diag(inner) + 1e-8 * max(diag(inner))
     if (best) {
       scaled <- L / sqrt(diag(inner))
       growth[d] <- min(rowSums(scaled^2))
@@ -677,57 +677,148 @@ zplot <- function(object, ...) UseMethod("zplot")
   growth
 }
 
+# Mass of standard normal intervals, accurate in both tails
+# Model and estimand in `.z_unit()`.
+.normal_mass <- function(lower, upper) {
+  right <- lower > 0
+  value <- stats::pnorm(ifelse(right, -lower, upper)) - stats::pnorm(ifelse(right, -upper, lower))
+  pmax(value, 0)
+}
+
+# Standard normal values at the shares `p` of the mass of intervals
+# Model and estimand in `.z_unit()`.
+.normal_within <- function(p, lower, upper) {
+  right <- lower > 0
+  from <- stats::pnorm(ifelse(right, -upper, lower))
+  to <- stats::pnorm(ifelse(right, -lower, upper))
+  x <- stats::qnorm(from + ifelse(right, 1 - p, p) * (to - from)) * ifelse(right, -1, 1)
+  pmin(pmax(x, lower), upper)
+}
+
+# Share of covariance matrices that is due to one common factor
+# Returns the loadings of the factor and the root of the remaining covariance.
+# Model and estimand in `.z_unit()`.
+.common_factor <- function(covariance) {
+  n <- dim(covariance)[1L]
+  m <- dim(covariance)[2L]
+  column <- function(j) matrix(covariance[cbind(rep(seq_len(n), m), rep(seq_len(m), each = n), rep(j, m))], n)
+  variance <- vapply(seq_len(m), function(j) covariance[, j, j], numeric(n))
+  dim(variance) <- c(n, m)
+  # Principal factor with iterated communalities
+  first <- max.col(variance, ties.method = "first")
+  loading <- column(first)
+  loading[cbind(seq_len(n), first)] <- 0
+  loading[cbind(seq_len(n), first)] <- apply(abs(loading), 1L, max)
+  for (step in seq_len(50L)) {
+    product <- loading * (loading^2 - variance)
+    for (j in seq_len(m)) product <- product + matrix(covariance[, , j], n) * loading[, j]
+    size <- rowSums(product * loading)
+    loading <- product * ifelse(size > 0, 1 / sqrt(abs(size)), 0)
+  }
+  # The remaining covariance must be positive semidefinite.
+  root <- .pivoted_roots(variance, column)
+  coordinate <- matrix(0, n, dim(root)[3L])
+  for (l in seq_len(dim(root)[3L])) {
+    pivot <- max.col(abs(matrix(root[, , l], n)), ties.method = "first")
+    at <- function(k) root[cbind(seq_len(n), pivot, k)]
+    value <- loading[cbind(seq_len(n), pivot)]
+    for (k in seq_len(l - 1L)) value <- value - at(k) * coordinate[, k]
+    coordinate[, l] <- ifelse(at(l) == 0, 0, value / at(l))
+  }
+  coordinate <- coordinate * pmin(1, (1 - 1e-9) / pmax(sqrt(rowSums(coordinate^2)), 1e-300))
+  loading <- matrix(0, n, m)
+  for (l in seq_len(dim(root)[3L])) loading <- loading + matrix(root[, , l], n) * coordinate[, l]
+  size <- apply(variance, 1L, max)
+  root <- .pivoted_roots(pmax(variance - loading^2, 0), function(j) column(j) - loading * loading[cbind(seq_len(n), j)], size)
+  list(loading = loading, root = root, sd = sqrt(pmax(variance - loading^2, 0)))
+}
+
 # Proposal of z scores for products of publication probabilities
-# The density of each new coordinate is multiplied by a step function that approximates the inverse publication
-# probability of its estimate alone. The function returns the sampler with its importance weights.
+# The normal density of the common factor and then of each remaining coordinate is multiplied by step functions that
+# approximate the inverse publication probabilities of the single estimates. The function returns a sampler with
+# importance weights for the draws `active`, given the centers and `.common_factor()` of their z scores.
 # Model and estimand in `.z_unit()`.
 .product_proposal <- function(weights, cuts, inner) {
   n <- nrow(inner)
   m <- ncol(inner)
   offsets <- c(-8, -6, -4.5, -3.5, -3, -2.5, -2, -1.5, -1, -.5, 0, .5, 1, 1.5, 2, 2.5, 3, 3.5, 4.5, 6, 8)
   size <- length(offsets) * length(cuts)
-  breaks <- array(0, c(n, m, size))
+  breaks <- array(0, c(n, m, size + 2L))
   height <- array(0, c(n, m, size + 1L))
+  bounds <- c(-Inf, cuts, Inf)
   for (j in seq_len(m)) {
     b <- outer(inner[, j], offsets) %x% matrix(1, 1L, length(cuts)) + rep(rep(cuts, length(offsets)), each = n)
     b <- matrix(b[order(row(b), b)], n, byrow = TRUE)
     middle <- (cbind(b[, 1L] - inner[, j], b) + cbind(b, b[, size] + inner[, j])) / 2
-    below <- lapply(cuts, function(cut) stats::pnorm(cut, middle, inner[, j]))
-    below <- c(list(0), below, list(1))
     probability <- 0
-    for (l in seq_len(ncol(weights))) probability <- probability + weights[, l] * (below[[l + 1L]] - below[[l]])
-    breaks[, j, ] <- b
+    for (l in seq_len(ncol(weights))) {
+      probability <- probability + weights[, l] * .normal_mass((bounds[l] - middle) / inner[, j], (bounds[l + 1L] - middle) / inner[, j])
+    }
+    breaks[, j, ] <- cbind(-Inf, b, Inf)
     height[, j, ] <- 1 / pmax(probability, 1e-300)
   }
-  # Z scores center + root u for uniform `points`, whose dimensions belong to the estimates with the largest entries
-  function(center, root, points, active) {
-    rows <- seq_along(active)
-    log_weight <- numeric(length(rows))
-    for (l in seq_len(dim(root)[3L])) {
-      column <- matrix(root[, , l], length(rows))
-      j <- max.col(abs(column), ties.method = "first")
-      sd <- pmax(abs(column[cbind(rows, j)]), 1e-12)
-      at <- function(x) matrix(x[cbind(rep(active, dim(x)[3L]), rep(j, dim(x)[3L]), rep(seq_len(dim(x)[3L]), each = length(rows)))], length(rows))
-      below <- cbind(0, stats::pnorm((at(breaks) - center[cbind(rows, j)]) / sd), 1)
-      steps <- at(height)
-      mass <- steps * (below[, -1L, drop = FALSE] - below[, -ncol(below), drop = FALSE])
+  function(center, factor, active) {
+    count <- length(active)
+    rows <- seq_len(count)
+    pick <- function(x, j) {
+      cells <- dim(x)[3L]
+      matrix(x[cbind(rep(active, cells), rep(j, cells), rep(seq_len(cells), each = count))], count)
+    }
+    # Average height for each value of the common factor, log-linear between the nodes
+    nodes <- seq(-8, 8)
+    average <- matrix(0, count, length(nodes))
+    for (j in seq_len(m)) {
+      b <- pick(breaks, rep(j, count))
+      h <- pick(height, rep(j, count))
+      sd <- pmax(factor$sd[, j], 1e-10)
+      for (l in seq_along(nodes)) {
+        x <- (b - center[, j] - factor$loading[, j] * nodes[l]) / sd
+        average[, l] <- average[, l] + log(rowSums(h * .normal_mass(x[, -ncol(x), drop = FALSE], x[, -1L, drop = FALSE])))
+      }
+    }
+    cells <- length(nodes) - 1L
+    slope <- average[, -1L, drop = FALSE] - average[, -length(nodes), drop = FALSE]
+    level <- average[, -1L, drop = FALSE] - slope * rep(nodes[-1L], each = count)
+    lower <- matrix(rep(c(-Inf, nodes[-c(1L, length(nodes))]), each = count), count) - slope
+    upper <- matrix(rep(c(nodes[-c(1L, length(nodes))], Inf), each = count), count) - slope
+    shift <- apply(level + slope^2 / 2, 1L, max)
+    mass <- exp(level + slope^2 / 2 - shift) * .normal_mass(lower, upper)
+    # Cell and share within the cell of a uniform variable
+    choose <- function(p, mass) {
       total <- rowSums(mass)
-      target <- points[, l] * total
-      cell <- rep(1L, length(rows))
-      before <- sum <- numeric(length(rows))
-      for (b in seq_len(size)) {
+      target <- p * total
+      cell <- rep(1L, count)
+      before <- sum <- numeric(count)
+      for (b in seq_len(ncol(mass) - 1L)) {
         sum <- sum + mass[, b]
         after <- sum < target
         cell[after] <- b + 1L
         before[after] <- sum[after]
       }
-      step <- steps[cbind(rows, cell)]
-      u <- below[cbind(rows, cell)] + (target - before) / step
-      u <- stats::qnorm(pmin(pmax(u, 1e-15), 1 - 1e-15)) * sign(column[cbind(rows, j)])
-      log_weight <- log_weight + log(total) - log(step)
-      center <- center + column * u
+      cell <- cbind(rows, cell)
+      list(cell = cell, share = pmin(pmax((target - before) / mass[cell], 0), 1), total = total)
     }
-    list(center = center, w = exp(log_weight))
+    function(points) {
+      chosen <- choose(points[, 1L], mass)
+      u <- .normal_within(chosen$share, lower[chosen$cell], upper[chosen$cell]) + slope[chosen$cell]
+      log_weight <- log(chosen$total) + shift - level[chosen$cell] - slope[chosen$cell] * u
+      z <- center + factor$loading * u
+      for (l in seq_len(dim(factor$root)[3L])) {
+        column <- matrix(factor$root[, , l], count)
+        j <- max.col(abs(column), ties.method = "first")
+        sd <- column[cbind(rows, j)]
+        used <- sd != 0
+        x <- (pick(breaks, j) - z[cbind(rows, j)]) / ifelse(used, abs(sd), 1)
+        left <- x[, -ncol(x), drop = FALSE]
+        right <- x[, -1L, drop = FALSE]
+        h <- pick(height, j)
+        chosen <- choose(points[, l + 1L], h * .normal_mass(left, right))
+        u <- .normal_within(chosen$share, left[chosen$cell], right[chosen$cell])
+        log_weight <- log_weight + ifelse(used, log(chosen$total) - log(h[chosen$cell]), 0)
+        z <- z + column * ifelse(used, u * sign(sd), 0)
+      }
+      list(center = z, w = exp(log_weight))
+    }
   }
 }
 
@@ -748,13 +839,16 @@ zplot <- function(object, ...) UseMethod("zplot")
 #'    step in \eqn{C_i} is at most 1.5 SDs of \eqn{Z_i} given \eqn{C}, so that the density is smooth. The range covers
 #'    \eqn{\phi(u)/A}, because \eqn{A} is at least the product of the smallest weights.
 #'    Two dimensions use the same rule on a square grid within a circle if all \eqn{Z_i} given \eqn{C} have an SD of at
-#'    least .5.
+#'    least .5. The radius covers all points at which \eqn{\phi(u)/A} exceeds \eqn{e^{-13}} of its maximum in eight directions.
 #' 2. The other units use an additive sequence that doubles from 64 (products) or 256 to at most 4096 points. \eqn{1/A} is large in rare
 #'    contexts without significant estimates. The points therefore have another density with importance weights.
-#'    Under product selection \eqn{A\approx\prod_iA_i(C_i)} with the publication probability \eqn{A_i} of one estimate.
-#'    The coordinates of a triangular \eqn{L} are drawn in turn from densities proportional to
-#'    \eqn{\phi(u_l)/\tilde A_{i(l)}(C_{i(l)})}, where \eqn{\tilde A} is a step function close to \eqn{A}. The weight is the
-#'    product of their normalizing constants and of \eqn{\tilde A}. The average is thus exact for independent estimates.
+#'    Under product selection \eqn{A\approx\prod_i\tilde A_i(C_i)}, where \eqn{\tilde A_i} is a step function close to the
+#'    publication probability of one estimate. Write \eqn{H=\lambda\lambda'+R} with the common factor \eqn{\lambda} from
+#'    `.common_factor()` and a triangular root of \eqn{R}. The factor \eqn{v} is drawn first from a density proportional to
+#'    \eqn{\phi(v)\prod_iE[1/\tilde A_i(C_i)|v]}, with the logarithm of the product interpolated between 17 values of \eqn{v}.
+#'    Then the coordinates of \eqn{R} are drawn in turn from densities proportional to
+#'    \eqn{\phi(u_l)/\tilde A_{i(l)}(C_{i(l)})}. The weight is the product of the inverse factors and normalizing constants.
+#'    It varies little if the estimates are almost independent given \eqn{v}, and it corrects any other density.
 #'    For the best result half of the points have the density \eqn{\phi(u-u^*)}. Here \eqn{u^*} is the largest value of
 #'    \eqn{\phi(u)/A} on the line to the smallest \eqn{u} that moves all \eqn{C_i} into the interval with the smallest weight,
 #'    and the weight is \eqn{2\phi(u)/\{\phi(u)+\phi(u-u^*)\}\le 2}. Every draw uses another part of the sequence. The
@@ -869,10 +963,18 @@ zplot <- function(object, ...) UseMethod("zplot")
     # The most important context on the way to contexts in which no estimate is published
     rare <- .least_published(origin, root, selection$cuts, weights, law$inner)
     size <- rowSums(rare^2) / 2
-    value <- vapply(0:6 / 4, function(x) log(evaluate(move(x * rare, seq_len(n)), seq_len(n))) - x^2 * size, numeric(n))
-    rare <- rare * (max.col(matrix(value, n), ties.method = "first") - 1) / 4
+    value <- vapply(0:12 / 12, function(x) log(evaluate(move(x * rare, seq_len(n)), seq_len(n))) - x^2 * size, numeric(n))
+    rare <- rare * (max.col(matrix(value, n), ties.method = "first") - 1) / 12
   }
-  if (method == "product") proposal <- .product_proposal(weights, selection$cuts, law$inner)
+  if (method == "product") {
+    proposal <- .product_proposal(weights, selection$cuts, law$inner)
+    variation <- array(0, c(n, m, m))
+    for (j in seq_len(m)) for (l in seq_len(rank)) variation[, , j] <- variation[, , j] + matrix(root[, , l], n) * root[, j, l]
+    common <- .common_factor(variation)
+    part <- function(factor, active) {
+      list(loading = factor$loading[active, , drop = FALSE], root = factor$root[active, , , drop = FALSE], sd = factor$sd[active, , drop = FALSE])
+    }
+  }
   # Half of the points are shifted by `moved` and all have the importance weight `w`.
   mixture <- function(u, moved, q) {
     u <- u + if (q %% 2) 0 else moved
@@ -884,21 +986,16 @@ zplot <- function(object, ...) UseMethod("zplot")
     total <- law$total[active, j]
     if (method == "product") {
       # Retained variation that remains given the z score
-      loading <- vapply(seq_len(m), function(i) rowSums(slope * matrix(root[active, i, ], length(active))), numeric(length(active)))
-      loading <- matrix(loading, length(active)) / total
-      remaining <- .pivoted_roots(law$outer[active, , drop = FALSE]^2 - loading^2, function(pivot) {
-        vapply(seq_len(m), function(i) {
-          value <- numeric(length(active))
-          for (l in seq_len(rank)) value <- value + root[cbind(active, pivot, l)] * root[active, i, l]
-          value
-        }, numeric(length(active))) - loading * loading[cbind(seq_along(active), pivot)]
-      }, apply(law$total[active, , drop = FALSE]^2, 1L, max))
+      loading <- matrix(variation[active, , j], length(active)) / total
+      remaining <- variation[active, , , drop = FALSE]
+      for (i in seq_len(m)) remaining[, , i] <- remaining[, , i] - loading * loading[, i]
+      remaining <- .common_factor(remaining)
       return(function(z) {
+        center <- origin[active, , drop = FALSE] + loading * ((z(NULL) - origin[active, j]) / total)
+        sampler <- proposal(center, remaining, active)
         sum <- 0
         for (q in index) {
-          center <- origin[active, , drop = FALSE] + loading * ((z(NULL) - origin[active, j]) / total)
-          points <- stats::pnorm(.normal_points(m, q, start[active]))
-          p <- proposal(center, remaining, points, active)
+          p <- sampler(stats::pnorm(.normal_points(m + 1L, q, start[active])))
           sum <- sum + p$w * evaluate(p$center - origin[active, , drop = FALSE], active)
         }
         sum / length(index)
@@ -919,9 +1016,21 @@ zplot <- function(object, ...) UseMethod("zplot")
     }
   }
   # The range of the grid is 10 in one dimension and 8 in two dimensions, relative to `stretch`.
-  floor <- m * log(pmax(apply(weights, 1L, min), 1e-300))
-  stretch <- if (rank == 1L) ifelse(growth > 0, 1 / sqrt(1 - growth), pmax(1, sqrt(2 * (23 - floor)) / 10)) else
-    ifelse(growth > 0, 6 / sqrt(1 - growth), sqrt(2 * (13 - floor))) / 8
+  stretch <- rep(1, n)
+  if (method == "grid" && rank == 1L) {
+    floor <- m * log(pmax(apply(weights, 1L, min), 1e-300))
+    stretch <- ifelse(growth > 0, 1 / sqrt(1 - growth), pmax(1, sqrt(2 * (23 - floor)) / 10))
+  } else if (method == "grid") {
+    # Distance beyond which the integrand is negligible in eight directions
+    distance <- seq(0, 10, by = 2)
+    value <- matrix(-Inf, n, length(distance))
+    for (angle in seq_len(8) * pi / 4) for (l in seq_along(distance)) {
+      u <- matrix(distance[l] * c(cos(angle), sin(angle)), n, 2L, byrow = TRUE)
+      value[, l] <- pmax(value[, l], log(evaluate(move(u, seq_len(n)), seq_len(n))) - distance[l]^2 / 2)
+    }
+    relevant <- value > apply(value, 1L, max) - 13
+    stretch <- pmax(5.2, distance[max.col(relevant * 1, ties.method = "last")] + 1.5) / 8
+  }
   spread <- apply(law$outer / law$inner, 1L, max)
   first <- if (rank == 1L) 1 else 1.1
   # Densities of narrow z scores are computed given the z score. Tail probabilities of products are accurate without this.
@@ -955,12 +1064,13 @@ zplot <- function(object, ...) UseMethod("zplot")
       }
     } else {
       count <- (if (method == "product") 64 else 256) * 2^max(0L, level - 1L)
+      if (method == "product") sampler <- proposal(origin[active, , drop = FALSE], part(common, active), active)
       rule <- function(q) {
-        point <- .normal_points(rank, q + if (level) count else 0, start[active])
+        index <- q + if (level) count else 0
         value <- if (method == "product") {
-          proposal(origin[active, , drop = FALSE], root[active, , , drop = FALSE], stats::pnorm(point), active)
+          sampler(stats::pnorm(.normal_points(m + 1L, index, start[active])))
         } else {
-          mixed <- mixture(point, rare[active, , drop = FALSE], q)
+          mixed <- mixture(.normal_points(rank, index, start[active]), rare[active, , drop = FALSE], q)
           shifted(mixed$u, mixed$w)
         }
         value$w <- value$w / count

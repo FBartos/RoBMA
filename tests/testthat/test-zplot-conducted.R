@@ -447,6 +447,124 @@ test_that("weights of zero near the null include studies far from the cutoff", {
   expect_error(as_zplot(fit(.08, 1, bias)), "infinite", class = "RoBMA_zplot_integration_error")
 })
 
+test_that("correlated estimates are published together less often than independent ones", {
+  point <- function(x) prior("point", list(x))
+  cut <- stats::qnorm(.975)
+  fit <- function(size, bias, effect, random, heterogeneity, sample) {
+    d <- data.frame(study = rep(1:2, each = size), y = .4 + rep_len(c(.01, .08, -.05, -.13, -.04, .13, .06, -.02), 2 * size))
+    d$id <- seq_len(2 * size)
+    d$group <- ceiling(d$id / 2)
+    bselmodel.mv(yi = y, V = .01 * (.5 * outer(d$study, d$study, "==") + diag(.5, 2 * size)), random = random, data = d, measure = "SMD",
+                 effect_direction = "positive", prior_effect = effect, prior_heterogeneity = heterogeneity, prior_bias = bias, chains = 1L,
+                 sample = sample, burnin = 50L, adapt = 200L, seed = 1L, silent = TRUE, convergence_checks = NULL)
+  }
+  # Retained sampling errors with one common factor, given which the estimates are independent
+  bias <- prior_weightfunction("one-sided", .025, wf_fixed(c(1, .05)), model = selection_model(known_sampling_variance = "condition",
+                                                                                                other_random_effects = "integrate"))
+  sds <- prior_random(study = random_block(sd = point(0)), id = random_block(sd = point(.03)))
+  a <- fit(5L, bias, prior("normal", list(.45, .01)), list(~ 1 | study, ~ 1 | id), sds, 200L)
+  z <- as_zplot(a)
+  mean <- .analysis(a)$draws[, "mu_intercept"] / .1
+  u <- seq(-9, 9, by = .1)
+  weight <- stats::dnorm(u) * .1
+  at <- c(1, 2.5, 3.5)
+  expected <- vapply(mean, function(m) {
+    context <- outer(sqrt(.5) * u, sqrt(.5) * u, "+") + m
+    inverse <- 1 / (1 - .95 * stats::pnorm(cut, context, .3))
+    power <- stats::pnorm(-cut, context, .3) + stats::pnorm(cut, context, .3, lower.tail = FALSE)
+    one <- drop(weight %*% inverse)
+    rest <- weight * one^4
+    curve <- vapply(at, function(x) sum(rest * weight %*% (inverse * stats::dnorm(x, context, .3))), numeric(1))
+    c(sum(rest * one), sum(rest * weight %*% (inverse * power)), curve)
+  }, numeric(5))
+  expect_lt(abs(base::mean(z$zplot$estimates$EDR - expected[2L, ] / expected[1L, ])), .003)
+  expect_lt(abs(base::mean(z$zplot$estimates$weights) / base::mean(expected[1L, ]) - 1), .01)
+  curve <- prepare_plot(z, "zplot_lines", from = 1, to = 3.5, by = .5, extrapolate = TRUE)$payload$curve
+  curve <- curve[match(at, curve$x), ]
+  band <- .chart_hd(t(expected[3:5, ]), c(.025, .975))
+  expect_lt(max(abs(curve$y / rowMeans(expected[3:5, ]) - 1)), .02)
+  expect_lt(max(abs(curve$y_lCI / band[1L, ] - 1), abs(curve$y_uCI / band[2L, ] - 1)), .06)
+  # Three groups of two estimates in each study: a grid of the three retained effects gave .2775 and 3121.9.
+  bias <- prior_weightfunction("one-sided", .025, wf_fixed(c(1, .1)), model = selection_model())
+  sds <- prior_random(study = random_block(sd = point(.1)), group = random_block(sd = point(.1)), id = random_block(sd = point(.05)))
+  actual <- conducted_summary(fit(6L, bias, point(.3), list(~ 1 | study, ~ 1 | group, ~ 1 | id), sds, 100L))
+  expect_conducted(actual, c(EDR = .2775, missing = 3121.9), .02)
+  expect_lt(abs(actual[["EDR"]] - .2775), .003)
+  # Two-sided weights of zero with retained effects that vary much
+  bias <- prior_weightfunction("two-sided", .05, wf_fixed(c(1, 0)), model = selection_model(estimate_random_effects = "condition"))
+  estimates <- as_zplot(fit(2L, bias, point(0), ~ 1 | id, point(.3), 10L))$zplot$estimates
+  x <- seq(-24, 24, by = .2)
+  g <- seq(-9, 9, by = .2)
+  context <- outer(x, sqrt(.5) * g, "+")
+  significant <- stats::pnorm(cut, context, sqrt(.5), lower.tail = FALSE) + stats::pnorm(-cut, context, sqrt(.5))
+  published <- tcrossprod(sweep(significant, 2L, sqrt(stats::dnorm(g) * .2), "*"))
+  weight <- stats::dnorm(x, 0, 3) * .2
+  inverse <- outer(weight, weight) / published
+  power <- stats::pnorm(cut, x, lower.tail = FALSE) + stats::pnorm(-cut, x)
+  expect_equal(estimates$weights, rep(sum(inverse), 10L), tolerance = .02)
+  expect_equal(estimates$EDR, rep(sum(inverse * power) / sum(inverse), 10L), tolerance = .02)
+})
+
+test_that("weights of zero include studies with three estimates and estimates without integrated variation", {
+  point <- function(x) prior("point", list(x))
+  cut <- stats::qnorm(.975)
+  y <- c(.21, .32, .27, .39, .45, .26, .23, .34, .31, .28, .24, .36)
+  d <- data.frame(study = rep(1:4, each = 3), y = y)
+  fit <- function(effect, heterogeneity, allocation, rule, ...) {
+    bias <- prior_weightfunction("one-sided", .025, wf_independent(point(0)), model = selection_model(weight_rule = rule, group = "study", ...))
+    bselmodel(yi = y, sei = rep(.1, 12), cluster = study, data = d, measure = "SMD", effect_direction = "positive", prior_effect = point(effect),
+              prior_heterogeneity = point(heterogeneity), prior_heterogeneity_allocation = point(allocation), prior_bias = bias, chains = 1L,
+              sample = 50L, burnin = 50L, adapt = 200L, seed = 1L, silent = TRUE, convergence_checks = NULL)
+  }
+  # Retained errors with the same integrated effect: all estimates are significant if the one with the smallest error is.
+  estimates <- as_zplot(fit(.25, .2, 1, "product", known_sampling_variance = "condition", other_random_effects = "integrate"))$zplot$estimates
+  u <- seq(-12, 12, by = .02)
+  inverse <- 3 * stats::dnorm(u) * stats::pnorm(-u)^2 * .02 / stats::pnorm(cut, 2.5 + u, 2, lower.tail = FALSE)
+  expect_lt(abs(mean(estimates$weights) / sum(inverse) - 1), .02)
+  expect_true(all(estimates$weights > 1))
+  # Best of three estimates near the null with retained independent effects
+  estimates <- as_zplot(fit(0, .1, 0, "best", estimate_random_effects = "condition"))$zplot$estimates
+  u <- seq(-9, 9, by = .2)
+  weight <- stats::dnorm(u) * .2
+  significant <- stats::pnorm(cut, u, lower.tail = FALSE)
+  either <- function(x, y) outer(x, y, "+") - outer(x, y)
+  inverse <- outer(outer(weight, weight), weight) / either(either(significant, significant), significant)
+  power <- significant + stats::pnorm(-cut, u)
+  expect_lt(abs(mean(estimates$EDR) - sum(inverse * power) / sum(inverse)), .004)
+  expect_lt(abs(mean(estimates$weights) / sum(inverse) - 1), .02)
+  # The first estimate of each pair has no integrated variation, and its retained error decides about its publication.
+  d <- data.frame(study = rep(1:4, each = 2), x = rep(0:1, 4), y = y[1:8])
+  bias <- prior_weightfunction("one-sided", .025, wf_independent(point(0)),
+                               model = selection_model(known_sampling_variance = "condition", other_random_effects = "integrate",
+                                                       weight_rule = "best", group = "study"))
+  a <- bselmodel.mv(yi = y, V = rep(.01, 8), random = ~ diag(1 + x | study), data = d, measure = "SMD", effect_direction = "positive",
+                    prior_effect = point(.25), prior_bias = bias, standardize_continuous_predictors = FALSE,
+                    prior_heterogeneity = prior_random(study = random_block(terms = list(intercept = point(0), x = point(.2)))), chains = 1L,
+                    sample = 50L, burnin = 50L, adapt = 200L, seed = 1L, silent = TRUE, convergence_checks = NULL)
+  estimates <- as_zplot(a)$zplot$estimates
+  u <- seq(-12, 12, by = .02)
+  weight <- stats::dnorm(u) * .02
+  below <- stats::pnorm(cut, 2.5)
+  second <- stats::pnorm(cut, 2.5 + u, 2, lower.tail = FALSE)
+  mass <- 1 - below + below * sum(weight / second)
+  first <- 1 - below + stats::pnorm(-cut, 2.5) * sum(weight / second)
+  other <- sum(weight * (second + stats::pnorm(-cut, 2.5 + u, 2)) * (1 - below + below / second))
+  expect_equal(mean(estimates$weights), mass, tolerance = .005)
+  expect_equal(mean(estimates$EDR), (first + other) / (2 * mass), tolerance = .005)
+})
+
+test_that("the growth of the conducted studies uses the least favorable estimates", {
+  growth <- function(best, root, limit) {
+    root <- as.matrix(root)
+    .conducted_growth(cbind(0, 1), best, array(root, c(1L, dim(root))), array(diag(nrow(root)), c(1L, nrow(root), nrow(root))), limit)
+  }
+  # Slopes of opposite signs cancel in the best average, which leaves the intercept.
+  expect_equal(growth(TRUE, cbind(.68, 4 * c(-1, .3, 1)), .5), .68^2, tolerance = 1e-6)
+  # Only the estimates with slopes of the same sign become unpublishable together.
+  expect_equal(growth(FALSE, .25 * rep(c(-1, 1), 4), .3), 4 * .25^2, tolerance = 1e-6)
+  expect_equal(growth(FALSE, .25 * rep(c(-1, 1, 1, 1), length.out = 7), .3), 5 * .25^2, tolerance = 1e-6)
+})
+
 test_that("each bias branch keeps its own selection rule and publication units", {
   point <- function(x) prior("point", list(x))
   cut <- stats::qnorm(.975)
