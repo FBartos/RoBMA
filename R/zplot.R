@@ -21,7 +21,7 @@
 #' uses the fitted cluster mean and a new within-cluster deviation at cluster
 #' depth. At estimate depth it uses the conditional mean of each fitted latent
 #' effect and integrates uncertainty from both its cluster and estimate
-#' deviations. Likelihood weights enter only the update of the cluster effect.
+#' deviations. Likelihood weights enter only through the fitted parameters and cluster effects.
 #' Replication adds the original sampling variance. Selection-adjusted predictions retain
 #' the reporting event. For product weights, only outcomes connected by
 #' integrated covariance enter a given marginal normalizer. For best-result
