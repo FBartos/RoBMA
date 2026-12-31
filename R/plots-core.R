@@ -38,7 +38,28 @@ galbraith.brma <- function(x, ...) radial(x, ...)
   value
 }
 
-# Central interval with equal tails of probability (1 - level / 100) / 2.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Equal-tail interval probabilities
+#'
+#' @section Model and estimand of central interval coverage:
+#' For coverage `level` of \eqn{L} percent, the lower and upper quantile
+#' probabilities are \eqn{(100-L)/200} and \eqn{(100+L)/200}.
+#'
+#' @section Derivation:
+#' Split the excluded mass equally between the tails. Evaluating
+#' \eqn{1/2\pm L/200} can round the lower probability above an empirical
+#' jump, skipping its atom in a forest prediction interval.
+#'
+#' @section What must not change:
+#' At a jump use the first value whose cumulative mass reaches the target.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-plots.R` (ordinary study limits)
+#' @noRd
 .chart_probs <- function(level) {
   .chart_number(level, "confidence level")
   .plot_require(level > 0 && level < 100, "Use a confidence level between 0 and 100.")
