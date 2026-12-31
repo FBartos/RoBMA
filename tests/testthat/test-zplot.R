@@ -350,4 +350,5 @@ test_that("a selection setting for absent random effects does not change the mod
   # An estimate-level random formula has no other effects either.
   m <- fit("integrate", bselmodel.mv, yi = d$y, V = d$se^2, random = ~1 | id)
   expect_null(m$analysis$selection)
+  expect_identical(attr(log_lik(m), "retained_context"), "other_estimates")
 })

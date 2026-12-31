@@ -700,7 +700,7 @@ log_lik.brma <- function(object, unit = "estimate", ...) {
     paste0("log_lik_cluster[", .cluster_labels(a), "]")
   } else sprintf("log_lik[%d]", seq_len(ncol(ll)))
   if (a$multilevel || !is.null(a$V)) attr(ll,"retained_context") <-
-    if (unit == "cluster") "new_cluster" else if (a$family != "normal" || .selected(a)) "fitted_cluster" else "other_estimates"
+    if (unit == "cluster") "new_cluster" else if (a$multilevel && (a$family != "normal" || .selected(a))) "fitted_cluster" else "other_estimates"
   if (.selected(a) && unit == "cluster" && (is.null(a$selection) ||
       (!a$selection$sampling && a$selection$roles[["other"]] == "condition"))) {
     attr(ll, "retained_context") <- "fitted_cluster"
