@@ -443,6 +443,9 @@
 #' in `left` and `right`, then divide `left` by their sum. For a single
 #' fraction use the draw or its complement, as in `.allocation_share()`.
 #'
+#' @section What must not change:
+#' Excluded siblings contribute to neither sum.
+#'
 #' @section Decisions:
 #' None recorded
 #'
@@ -529,6 +532,9 @@
 #' \eqn{r=l+s u/(1-u)} with `unit` \eqn{s} the positive finite median
 #' from `BayesTools::bt_quantile()` or one. Then
 #' \eqn{dr=s\,du/(1-u)^2} on the unit interval.
+#'
+#' @section What must not change:
+#' Apply the inverse power to the full affine root, including its offset.
 #'
 #' @section Decisions:
 #' None recorded
