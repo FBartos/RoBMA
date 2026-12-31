@@ -12,7 +12,7 @@ test_that("a change from correlation to odds preserves continuous mass", {
 test_that("point and region scores use one population with distinct denominators", {
   x <- rep(c(-1, -.4, .1, .3, .9, 1.2, 1.7), 40)
   law <- prior("normal", list(.2, 1.3))
-  h <- hypothesis(x, "x < 0 vs x = 0 vs x > 0", prior = law,
+  h <- .scalar_hypothesis(x, "x < 0 vs x = 0 vs x > 0", prior = law,
                   parameter = "x", density_method = "normal")
   p <- stats::pnorm(0, .2, 1.3)
   scores <- c(mean(x < 0) / p,
@@ -22,7 +22,7 @@ test_that("point and region scores use one population with distinct denominators
   expect_equal(as.numeric(h$BF), expected)
 
   # -2 x + 1 <= .4 is x >= .3. The equality belongs to the event.
-  region <- hypothesis(x, "-2 * x + 1 <= 0.4", prior = law, parameter = "x",
+  region <- .scalar_hypothesis(x, "-2 * x + 1 <= 0.4", prior = law, parameter = "x",
                        include_probabilities = TRUE)
   expect_equal(region$prior_prob_alt, stats::pnorm(.3, .2, 1.3, lower.tail = FALSE))
   expect_equal(region$posterior_prob_alt, mean(x >= .3))

@@ -168,3 +168,20 @@ test_that("the prior curve of tau2 starts at its finite density at zero", {
   expect_equal(curve$y[1L], 18 * exp(-2 * shift[1L] / sd + 2 * (shift[2L] / sd)^2), tolerance = 1e-5)
   expect_identical(.square_zero_density(prior("gamma", list(3, 6))), 0)
 })
+
+test_that("the prior of tau includes the inclusion of the random terms", {
+  d <- data.frame(y = c(.1, .3, -.1, .2, .4, 0), v = .04, study = rep(1:3, 2), obs = 1:6)
+  f <- suppressWarnings(BMA.mv(yi = y, V = v, random = list(~ 1 | study, ~ 1 | obs), data = d, measure = "SMD", sample = 100L,
+                               burnin = 50L, adapt = 100L, chains = 1L, seed = 1L, convergence_checks = NULL, silent = TRUE))
+  for (parameter in c("tau", "tau2")) {
+    parts <- .prior_request(f, parameter, "auto", TRUE, FALSE)
+    total <- .prior_request(f, paste0(parameter, "_total"), "random", TRUE, FALSE)
+    expect_identical(names(parts), parameter)
+    expect_equal(unname(parts), unname(total))
+  }
+  # Without either of the terms, tau is zero with probability 1/4
+  exclusion <- hypothesis(f, "tau > 0", conditional = FALSE, include_probabilities = TRUE)$prior_prob_alt
+  masses <- vapply(.prior_request(f, "tau", "auto", TRUE, FALSE)$tau, function(part) part$mass, numeric(1L))
+  expect_equal(exclusion, .75)
+  expect_equal(masses, rep(.25, 4))
+})
