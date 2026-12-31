@@ -23,9 +23,10 @@
 #'    Offset the second stratum labels and use separate nuisance columns.
 #' 2. `map_a` and `map_b` send each request back to its local row. Scatter
 #'    kernels, inverse values, log Jacobians and direct densities back in
-#'    request order. Keep the maximum quadrature diagnostic. If one branch
-#'    needs directional limits, evaluate ordinary rows at `at_zero` for all
-#'    three requests so they contribute equally to both sides and their mean.
+#'    request order. Keep the maximum quadrature diagnostic. For directional
+#'    limits, ordinary rows need the same physical point `at_zero` on both
+#'    sides and in the mean. For repeated targets `.ordinate_plan()` leaves
+#'    it unset, so ordinary rows receive the direction codes instead.
 #' 3. `.merge_plan_list()` repeats the operation on sorted unions of indices.
 #'    `.robma_ordinate_plan()` passes the combined rows for one budget and one
 #'    chain-based error calculation. A logistic chart takes precedence.
@@ -200,6 +201,7 @@
 #'    \eqn{L(F^{-1}(q))}. `eval_at_u` updates each shared unit by
 #'    \eqn{X_jT_j[P(u)-P_{\rm cur}]} in location or log SD before
 #'    `.conditional_loglik()` evaluates the fitted data likelihood.
+#'    A component-specific scale unit on this allocation is unsupported.
 #' 3. Solve \eqn{u_*=((y-D)/T-d_0)/a}. On \eqn{0\le u_*\le1},
 #'    \deqn{f(y\mid\cdot)=\frac{L(u_*)b(u_*)}{|Ta|\int_0^1 L(F^{-1}(q))\,dq}.}
 #'    Outside the interval the contribution vanishes. `inverse` returns
@@ -207,11 +209,17 @@
 #'    share. `q_cur` keeps the sampled CDF away from numerical endpoints.
 #' 4. At a one-sign zero with \eqn{A=1}, use \eqn{u_*=0,b(0)=B}.
 #'    Only the side with sign \eqn{\mathrm{sign}(Ta)} receives this row.
-#'    For two-sided support the paired average gives it half weight.
+#'    For two-sided support the paired mean gives it half weight, subject
+#'    to the compatibility check in `.ordinate_result()`.
 #'
 #' @section What must not change:
 #' Use the same share in every consumer. IWMDE nuisance columns must stay
 #' fixed when the share changes. Keep the beta density in the Jacobian once.
+#' Equal weights project to their common value, but rounding the relative
+#' shares can put an exact endpoint outside the computed support.
+#' With three or more weights, conditioning on proportions above the minimum
+#' can miss a positive marginal density at the opposite extreme.
+#' A singleton IWMDE branch fails because the sample SD of `a_vec` is undefined.
 #'
 #' @section Decisions:
 #' None recorded
@@ -429,7 +437,8 @@
 #'    inverse moment. For mixed signs check the total inverse moment.
 #'    For shared totals also consider the union of used increments with
 #'    shape above one and a nonempty unused group.
-#' 3. For one random allocation add finite two- or three-weight corners.
+#' 3. For one random ordered unit with a moving total, add finite two- or
+#'    three-weight corners.
 #'    `BayesTools::bt_exact_sum_prods()` forms the negated residuals from
 #'    paired weights and coordinates, appending \eqn{(s_e,t_e)} for a corner
 #'    and \eqn{(-1,y)} for the grid value. The helpers reverse the sign.
