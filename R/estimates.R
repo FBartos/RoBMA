@@ -1401,8 +1401,7 @@ NULL
 #' Contributions are on the fitted analysis scale. The total is the
 #' estimate-depth location less the fixed location, evaluated draw by draw,
 #' \eqn{u_i = \hat{\theta}_i - \hat{\mu}_i}. Removing the same PET or PEESE
-#' shift from both leaves the deviation unchanged. Conditional filtering uses
-#' the location event, even for a single random component.
+#' shift from both leaves the deviation unchanged.
 #'
 #' For a dedicated cluster fit, `"cluster"` selects the common contribution and
 #' `"estimate"` the remaining deviation. For formula blocks, grouped output can

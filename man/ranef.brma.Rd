@@ -11,6 +11,7 @@
   component = "all",
   simplify = TRUE,
   expand = TRUE,
+  conditional = list(effect = FALSE, heterogeneity = FALSE),
   ...
 )
 }
@@ -59,8 +60,7 @@ multiple blocks. Without a random formula, the default is observation order.
 Contributions are on the fitted analysis scale. The total is the
 estimate-depth location less the fixed location, evaluated draw by draw,
 \eqn{u_i = \hat{\theta}_i - \hat{\mu}_i}. Removing the same PET or PEESE
-shift from both leaves the deviation unchanged. Conditional filtering uses
-the location event, even for a single random component.
+shift from both leaves the deviation unchanged.
 
 For a dedicated cluster fit, \code{"cluster"} selects the common contribution and
 \code{"estimate"} the remaining deviation. For formula blocks, grouped output can
