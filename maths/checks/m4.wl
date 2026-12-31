@@ -28,8 +28,14 @@ rules = {b -> -coeff[[3]], c -> coeff[[2]], f -> coeff[[1]]};
 average = D[Log[normalizer], c] /. rules;
 variance = D[Log[normalizer], {c, 2}] /. rules;
 a = h/(h + v/w);
+(* A powered normal is a constant times a normal with variance v/w.
+   Convolution adds h. Log derivatives alone lose the constant. *)
+mass = (2 Pi v)^((1 - w)/2)/Sqrt[w];
+marginal = mass Exp[-y^2/(2 (h + v/w))]/Sqrt[2 Pi (h + v/w)];
 zero[expr_] := And @@ (TrueQ[Cancel[Together[#]] === 0] & /@ Flatten[{expr}]);
 checks = {
+  TrueQ[FullSimplify[(normalizer /. rules) == marginal,
+    Assumptions -> h > 0 && v > 0 && w > 0 && Element[y, Reals]]],
   zero[gain . r - shift],
   zero[post - cov],
   zero[post - innovation],

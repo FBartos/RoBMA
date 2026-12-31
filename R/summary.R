@@ -259,6 +259,7 @@
 # Declared coding check replacing brittle 0/1 Z heuristics: only indexed
 # covariance structures and intercept-free independent categorical designs
 # report variance multipliers; all others report variance proportions.
+# Model and estimand in `.random_measures()`.
 .is_independent_cell_plan <- function(plan) {
   if (is.null(plan)) return(FALSE)
   if (plan$type %in% c("cs", "hcs", "ar", "har", "car")) return(TRUE)
@@ -885,7 +886,6 @@
 #' @param object Fitted analysis.
 #' @param ... Method options.
 #' @return Named numeric vector.
-#' @name coef.brma
 #' @noRd
 NULL
 
@@ -1292,6 +1292,7 @@ coef.brma <- function(object, ...) {
   )
 }
 
+# Model and estimand in `summary.brma()`.
 .is_fixed_zero_core <- function(a, key) {
   id <- if (identical(key, "intercept")) {
     idx <- match("intercept", a$design$terms)
@@ -1327,7 +1328,9 @@ coef.brma <- function(object, ...) {
 #' @section Derivation:
 #' 1. Take gate masses from the fitted model and sum `prior` over
 #'    mutually exclusive alternative bias branches. Pair each mass with
-#'    the corresponding `events` column for `.inclusion_row()`.
+#'    the corresponding `events` column for `.inclusion_row()`. Omit
+#'    model-averaged intercept or heterogeneity rows fixed at zero
+#'    across their declared branches.
 #' 2. Pass `.summary_blocks()` to `.estimate_bt_table()` for unconditional
 #'    and requested conditional summaries. Use `.inclusion_bt_table()`
 #'    to display evidence in the requested direction and units.
@@ -1350,7 +1353,6 @@ coef.brma <- function(object, ...) {
 #' @param logBF,BF01 Evidence units and direction.
 #' @param ... Method options.
 #' @return A set of posterior and inclusion tables.
-#' @name summary.brma
 #' @noRd
 NULL
 
@@ -1808,7 +1810,6 @@ summary_models.default <- function(object, ...) {
 #' @param include_mcmc_diagnostics Include diagnostic error.
 #' @param ... Method options.
 #' @return Model tables.
-#' @name summary_models.RoBMA
 #' @noRd
 NULL
 

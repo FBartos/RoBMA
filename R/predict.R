@@ -348,6 +348,7 @@
   lbl
 }
 
+# Model and estimand in `pooled_heterogeneity.brma()`.
 .scale_groups <- function(a) {
   keys <- names(a$mv$blocks)
   if (is.null(a$component_scale)) {
@@ -374,10 +375,11 @@
 #' Defines populations for conditional scales, allocations, plots and posterior draws.
 #'
 #' @section Model and estimand of active random sources:
-#' Let \eqn{A_j} be the inclusion event for block \eqn{j}. For group \eqn{B} use
-#' \eqn{\bigcup_{j\in B}A_j}. A variance proportion compares target and
-#' competing blocks within the same denominator. Conditional allocation
-#' summaries require variation on both sides of that split.
+#' Let \eqn{A_j} denote inclusion of block \eqn{j} and
+#' \eqn{A(B)=\bigcup_{j\in B}A_j}. For a gated share of \eqn{B} in split
+#' \eqn{S}, require \eqn{A(B)\cap A(S\setminus B)} and any applicable
+#' positive-root condition. One active competitor suffices. Use the
+#' enclosing split for a nested share and omit undefined ratios.
 #'
 #' @section Derivation:
 #' 1. Use the intersection of gates along each `path`, or the event
@@ -387,9 +389,8 @@
 #'    components with upper bounds \eqn{U_k}. Read the selected prior or null
 #'    branch and its component choices for the realized positive-root mask.
 #' 3. Cluster allocation combines its inclusion with positive common SD.
-#'    `.share_active()` uses the positive common root and, for gated or
-#'    component models, both block unions. Competing gates outside the
-#'    common target path can further restrict that population.
+#'    `.share_active()` checks positive common SD where applicable and
+#'    intersects the two unions for gated or component scales.
 #'
 #' @section What must not change:
 #' An included point zero and an excluded nonzero null are different events.
@@ -468,6 +469,7 @@
 
 # How the draws with positive heterogeneity are described. NULL if every
 # model has it.
+# Model and estimand in `.block_active()`.
 .tau_positive_text <- function(a) {
   mass <- if ("tau" %in% names(a$model$inclusion)) a$model$inclusion[["tau"]] else 1
   p_on <- .law_positive_prob(a$priors$tau)
@@ -882,6 +884,7 @@
 
 # Resolve names at the same time as the reported quantity. Row labels
 # correspond to predictions, while pooled draws name a single quantity.
+# Model and estimand in `predict.brma()`.
 .prediction <- function(a, values, keep, probs, target, pooled, cluster, conditional, as_measure,
                         output_measure, transform) {
   type <- target$type
@@ -1465,6 +1468,7 @@
   value + .gaussian_rows(S, context$V)
 }
 
+# Model and estimand in `predict.brma()`.
 .prediction_target <- function(a, context, type, depth, V_new) {
   has_blocks <- length(a$mv$blocks) > 0L
   target <- list(type = type, conditioning_depth = depth, known_v = !is.null(a$V),
@@ -1495,31 +1499,42 @@
 #' For each posterior draw let \eqn{\theta=X\beta+b+u} with centered
 #' Gaussian random contribution \eqn{u} and optional signed PET or PEESE
 #' offset \eqn{b}. Gaussian observations add \eqn{e\sim N(0,V)} independently
-#' before any selection. Count outcomes follow `.count_response()`.
-#' Terms return the fixed part. Scale returns random SDs. Estimate and
-#' response return draws of \eqn{\theta} and \eqn{Y}, respectively.
+#' before selection. `terms` gives the fixed location. For random formulas
+#' `terms.scale` gives component SDs and `scale` the square root of the
+#' summed variances. `estimate` draws \eqn{\theta}. A `response` gives a
+#' Gaussian observation or the corrected effect estimator from
+#' `.count_response()`, with paired counts for `as_measure = FALSE`.
 #'
 #' @section Derivation:
 #' 1. Evaluate `BayesTools::bt_formula_at()` on the fit and target design.
 #'    Unadjusted prediction includes applicable offsets using the target SE.
-#'    Location returns the fixed part, fitted cluster draws or estimate
-#'    BLUPs according to depth. Scale uses `.prediction_geometry()`.
-#' 2. Marginal prediction generates new random effects. For a cluster model
-#'    the contribution is
-#'    \deqn{u_i=\tau_i[\sqrt{\rho}\gamma_{g_i}+\sqrt{1-\rho}\epsilon_i]}
+#'    `location` gives the fixed part, fitted cluster draws or fitted
+#'    effects (Gaussian BLUPs or sampled count-model effects) by depth.
+#' 2. Explicit rows require marginal depth. Draw fresh random effects,
+#'    sharing them for repeated labels. Missing grouping columns give
+#'    independent levels unless a known group covariance requires labels.
+#'    For a cluster model the contribution is
+#'    \deqn{u_i=\tau_i[\sqrt{\rho}\gamma_{g_i}+\sqrt{1-\rho}\epsilon_i],}
 #'    with independent standard normals. Cluster depth keeps the fitted
 #'    \eqn{\gamma} and draws a new \eqn{\epsilon}. Estimate depth uses `.true_draws()`.
 #'    For random formulas draw jointly with `.prediction_random()`.
-#' 3. For pooled rows use `rowMeans` of locations and `.pooled_scale()`.
-#'    A new cluster location uses only \eqn{\sqrt{\rho}} times that SD.
-#'    For individual responses add fresh noise with covariance `V`.
+#' 3. With `newdata = TRUE` average locations and use pooled components
+#'    or the projected total from `.pooled_scale()`. A fresh cluster location
+#'    uses \eqn{\sqrt{\rho}} times that SD. Responses and unadjusted selected
+#'    estimates require individual rows.
+#' 4. Gaussian replication adds fresh error with covariance `V` or `V_new`.
 #'    Unadjusted selection uses `.selection_predict()` or `.selected_prediction()`.
-#' 4. Transform effect draws individually and apply `keep` from `.estimate_rows()`.
-#'    Scale uses heterogeneity inclusion, or component events for separate SDs.
+#'    Transform each effect. With `conditional = TRUE`, `.estimate_rows()`
+#'    filters joint draws by location inclusion, heterogeneity for total SD
+#'    or component events for separate SDs.
 #'
 #' @section What must not change:
 #' Design identity, conditioning depth and model inclusion are separate.
 #' Preserve full sampling dependence and original response variance.
+#' `latent_augmentation` denotes reconstruction of integrated truth at
+#' estimate depth for selected estimates or responses with integrated
+#' sampling error, but the simple path also marks known-V fits without
+#' random blocks.
 #'
 #' @section Decisions:
 #' None recorded
