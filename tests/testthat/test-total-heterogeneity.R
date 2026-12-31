@@ -524,22 +524,25 @@ test_that("tests of ordered moderators need no common SD and no unique scale slo
   expect_lt(abs(log(bf(fit, "log_tau_kind[b] = .2", "qCMDE"))), .1)
 })
 
-test_that("gated random effects have one meaning of tau and tau2", {
+test_that("tau and tau2 of gated random effects have one meaning in tests and displays", {
   gated <- prior_random(random_variance_allocation("split", terms = c("kind", "lab_kind"), sd = total, inclusion = list(kind = .5, lab_kind = .5)))
   bf <- function(fit, statement, ...) as.data.frame(hypothesis(fit, statement, standardized_coefficients = TRUE, ...))$BF10
   for (law in list(prior_R2(), prior("normal", list(0, .5)))) {
     fit <- brma.mv(y, v, mods = ~ lat, scale = ~ year, data = bcg, measure = "RR", prior_effect = effect, prior_mods = law, random = ~ 1 | kind / lab,
                    prior_heterogeneity = gated, sample = 1000L, seed = 1L, silent = TRUE, convergence_checks = NULL)
     mass <- function(name) sum(vapply(.prior_request(fit, name, "auto", TRUE, FALSE)[[1L]], function(part) if (part$law$distribution == "point") part$mass else 0, 0))
-    expect_equal(vapply(c("tau", "tau2", "tau_total", "tau2_total", "exp(intercept)"), mass, 0, USE.NAMES = FALSE), c(.25, .25, .25, .25, 0))
-    expect_equal(bf(fit, "tau < .1"), bf(fit, "tau_total < .1"))
+    expect_equal(vapply(c("tau", "tau2", "exp(intercept)", "tau_total", "tau2_total"), mass, 0, USE.NAMES = FALSE), c(0, 0, 0, .25, .25))
     expect_equal(bf(fit, "tau2 < .01"), bf(fit, "tau < .1"), tolerance = 1e-4)
-    expect_equal(bf(fit, "tau < .1", component = "scale"), bf(fit, "exp(intercept) < .1"))
+    expect_equal(bf(fit, "tau < .1"), bf(fit, "exp(intercept) < .1"))
     shown <- function(name) sum(.density_values(fit, .analysis(fit), .plot_selector(.analysis(fit), name), FALSE, TRUE)$atom)
-    expect_equal(shown("tau2"), shown("tau"))
-    expect_gt(shown("tau"), 0)
-    expect_equal(shown("exp(intercept)"), 0)
+    expect_equal(c(shown("tau"), shown("tau2"), shown("exp(intercept)")), c(0, 0, 0))
+    expect_gt(shown("tau_total"), 0)
   }
+  # Without a scale regression they are the realized SD.
+  fit <- fitted_model(BMA.mv, mods = ~ lat, prior_mods = prior_R2(), random = list(~ 1 | lab, ~ 1 | kind), sample = 400L)
+  expect_equal(vapply(c("tau", "tau2", "tau_total"), mass, 0, USE.NAMES = FALSE), c(.25, .25, .25))
+  expect_equal(bf(fit, "tau < .1"), bf(fit, "tau_total < .1"))
+  expect_equal(c(shown("tau"), shown("tau2")), rep(shown("tau_total"), 2))
 })
 
 test_that("a mixture of the total is the only difference between models", {
