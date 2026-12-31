@@ -116,7 +116,8 @@
 }
 
 # Keep each independent fraction once for point and region tests.
-# A conditional density varies one coordinate and retains the others.
+# A conditional density varies one coordinate and retains the others. Beyond two
+# splits only full beta products (including unit uniforms) support point tests.
 # Model and estimand in .allocation_cases().
 .append_share <- function(state, share) {
   if (is.null(share) || state$fixed && state$shift == 0) return(state)
