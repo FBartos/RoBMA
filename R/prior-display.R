@@ -67,7 +67,7 @@
 #' 2. With gated random totals, `tau_slab` precedes switching and `tau_total`
 #'    and `tau2_total` report retained SD and variance. `tau` and `tau2`
 #'    are the retained totals, as in tests and summaries. With a scale
-#'    regression they are the SD at the scale intercept, before switching.
+#'    regression they are the SD and variance at the scale intercept, before switching.
 #'    A realized total or share uses `.allocation_prior_cases()`
 #'    or `.random_prior()`. Explicit axes use `.axis_prior()` and a scale
 #'    intercept uses `.scale_prior()`. A paired midpoint takes its declared law.
@@ -225,6 +225,9 @@
     if (!component %in% c("auto", "scale", "random")) .invalid("Heterogeneity is not a location term.")
     label <- if (parameter == "heterogeneity") "tau" else parameter
     return(setNames(list(.scale_prior(a, label, standardized, conditional)), label))
+  }
+  if (parameter == "tau2" && component == "scale" && !parameter %in% a$scale$terms) {
+    return(setNames(list(.square_sd(.scale_prior(a, "tau", standardized, conditional))), parameter))
   }
   if (component %in% c("random", "auto") &&
       (component == "random" || !parameter %in% c(a$design$terms, a$scale$terms)) &&

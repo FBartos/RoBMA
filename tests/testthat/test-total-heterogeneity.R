@@ -634,6 +634,7 @@ test_that("tau and tau2 of gated random effects have one meaning in tests and di
                    prior_heterogeneity = gated, sample = 1000L, seed = 1L, silent = TRUE, convergence_checks = NULL)
     mass <- function(name) sum(vapply(.prior_request(fit, name, "auto", TRUE, FALSE)[[1L]], function(part) if (part$law$distribution == "point") part$mass else 0, 0))
     expect_equal(vapply(c("tau", "tau2", "exp(intercept)", "tau_total", "tau2_total"), mass, 0, USE.NAMES = FALSE), c(0, 0, 0, .25, .25))
+    expect_equal(plot_prior(fit, "tau2", component = "scale", as_data = TRUE)$curves, plot_prior(fit, "tau2", as_data = TRUE)$curves)
     expect_equal(bf(fit, "tau2 < .01"), bf(fit, "tau < .1"), tolerance = 1e-4)
     expect_equal(bf(fit, "tau < .1"), bf(fit, "exp(intercept) < .1"))
     shown <- function(name) sum(.density_values(fit, .analysis(fit), .plot_selector(.analysis(fit), name), FALSE, TRUE)$atom)
@@ -676,9 +677,20 @@ test_that("IWMDE of tau in original units does not fit a proposal in each model 
 })
 
 test_that("the prior of the remaining variance does not start at a false zero", {
-  fit <- brma(y, v, mods = ~ lat, data = bcg, measure = "RR", prior_effect = effect, prior_mods = prior_R2(), prior_heterogeneity = prior("uniform", list(.1, .6)),
-              sample = 200L, seed = 1L, silent = TRUE, convergence_checks = NULL)
-  curve <- plot_prior(fit, "tau2", prior_range = c(0, .25), n_points = 51L, as_data = TRUE)$curves
+  fit <- brma(y, v, mods = ~ lat, data = bcg, measure = "RR", prior_effect = effect, prior_mods = prior_R2(), prior_heterogeneity = prior("uniform", list(.1, .6)), only_priors = TRUE)
   # V = T^2 (1 - R) has the density E[1 / T^2] below .1^2.
-  expect_equal(curve$y[curve$x < .01], rep(1 / (.1 * .6), sum(curve$x < .01)), tolerance = .02)
+  for (range in list(c(0, .25), c(0, .05), c(-.01, .24))) {
+    curve <- ggplot2::ggplot_build(plot_prior(fit, "tau2", prior_range = range, n_points = 51L, plot_type = "ggplot"))$data[[1L]]
+    near <- curve$x >= 0 & curve$x < .01
+    expect_true(any(near))
+    expect_equal(curve$y[near], rep(1 / (.1 * .6), sum(near)), tolerance = .02)
+  }
+  # The density has a pole at zero, which a range from zero leaves out.
+  pole <- brma(y, v, mods = ~ lat, data = bcg, measure = "RR", prior_effect = effect, prior_mods = prior_R2(), prior_heterogeneity = prior("gamma", list(1.5, 5)), only_priors = TRUE)
+  expect_true(all(is.finite(plot_prior(pole, "tau2", prior_range = c(0, .25), as_data = TRUE)$curves$y)))
+  # The share of a random effect has simulated multiples with a scale regression.
+  part <- BMA.mv(y, diag(v), mods = ~ lat, scale = ~ year, random = ~ 1 | kind / lab, data = bcg, measure = "RR", prior_effect = effect, prior_mods = prior_R2(prior("beta", list(1, 2))),
+                 prior_heterogeneity = prior("uniform", list(.1, .6)), only_priors = TRUE)
+  curve <- plot_prior(part, "tau2(kind)", prior_range = c(0, .25), n_points = 51L, as_data = TRUE)$curves
+  expect_lt(abs(log(curve$y[1L] / curve$y[2L])), .3)
 })

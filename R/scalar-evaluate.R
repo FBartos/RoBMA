@@ -549,7 +549,7 @@
       m <- a$model$inclusion[["tau"]]
       if (m < 1) cond_text <- "inclusion of tau"
       add("tau", root, a$events[, "tau"], m, slope = multiplier, split = proportion)
-      if (m < 1) add("tau", a$nulls$tau, !a$events[, "tau"], 1 - m, FALSE,
+      if (m < 1) add("tau", a$nulls$tau, if (!is.null(a$events)) !a$events[, "tau"], 1 - m, FALSE,
                      slope = multiplier, split = proportion)
     }
   }
@@ -660,9 +660,11 @@
 #' `BayesTools::bt_zero_order()` below two gives infinity and above two gives
 #' zero. At two, `slope` approximates \eqn{C} by
 #' \eqn{f(\epsilon)/\epsilon} with \eqn{\epsilon=\min(10^{-8},10^{-4}h)}
-#' for upper bound \eqn{h}, using `BayesTools::bt_log_density()`. For a coordinate
-#' of a divided total it is missing, because this density averages over simulated
-#' multiples, which do not resolve \eqn{\epsilon}.
+#' for upper bound \eqn{h}, using `BayesTools::bt_log_density()`. The density of a
+#' coordinate of a divided total averages over simulated multiples, which do not
+#' resolve this \eqn{\epsilon}. Use its 1\% quantile there, also if the order of a
+#' simulated multiple is not known. This value is for displays, since tests refuse a
+#' coordinate of a divided total at zero.
 #'
 #' @section What must not change:
 #' Use the one-sided limit before evaluating the singular derivative.
@@ -677,10 +679,10 @@
   # Density of V = (scale * T)^2 at v = 0+, i.e. lim_{x -> 0+} f_T(x / scale) / (2 * scale * x).
   order <- BayesTools::bt_zero_order(law)
   if (order < 2) return(Inf)
-  if (order > 2) return(0)
-  if (inherits(law, "budget_law")) return(NA_real_)
-  eps <- 1e-8
-  if (is.finite(law$upper)) eps <- min(eps, 1e-4 * law$upper)
+  divided <- inherits(law, "budget_law")
+  known <- !divided || all(vapply(law$fractions, inherits, NA, "bt_law"))
+  if (law$lower > 0 || order > 2 && known) return(0)
+  eps <- if (divided) BayesTools::bt_quantile(law, .01) else min(1e-8, 1e-4 * law$upper)
   slope <- exp(BayesTools::bt_log_density(law, eps) - log(eps))
   slope / (2 * scale^2)
 }

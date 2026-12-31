@@ -1102,23 +1102,10 @@
 
 # Model and estimand in .mapped_density().
 .square_singular_zero <- function(law) {
-  if (identical(law$distribution, "beta_product_scale")) {
-    return(isTRUE(is.infinite(law$zero_d2)))
-  }
-  if (!is.null(law$split)) {
-    zero <- .allocated_zero_density(law, 2L)
-    if (!is.na(zero)) return(is.infinite(zero))
-  }
+  zero <- .square_zero_density(law)
+  if (length(zero) == 1L && !is.na(zero)) return(is.infinite(zero))
   if (isTRUE(law$singular)) return(TRUE)
   if (is.null(law$lower) || is.null(law$upper) || law$lower > 0 || law$upper <= 0) return(FALSE)
-  if (inherits(law, "bt_law")) {
-    dist <- law$distribution
-    if (dist %in% c("gamma", "weibull")) return(isTRUE(law$parameters$shape < 2))
-    if (identical(dist, "beta")) return(law$lower == 0 && isTRUE(law$parameters$alpha < 2))
-    if (dist %in% c("invgamma", "lognormal", "moment")) return(FALSE)
-    ld0 <- tryCatch(BayesTools::bt_log_density(law, 0), error = function(e) -Inf)
-    return(is.finite(ld0) || (is.infinite(ld0) && ld0 > 0))
-  }
   y0 <- tryCatch(.prior_pdf(law, 0), error = function(e) NA_real_)
   length(y0) == 1L && !is.na(y0) && (y0 > 0)
 }
