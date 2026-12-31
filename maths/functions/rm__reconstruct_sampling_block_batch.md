@@ -50,4 +50,5 @@ None recorded
 
 ## Checks
 
-`maths/checks/selection-conditioning.wl` and `tests/testthat/test-maths-m3.R`.
+`maths/checks/selection-conditioning.wl`, `tests/testthat/test-maths-m3.R`
+and `tests/testthat/test-maths-m3-coordinates.R`.

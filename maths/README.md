@@ -17,7 +17,7 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`prior_PEESE()`](functions/prior_PEESE.md) | PEESE slope prior |
 | [`wf_cumulative()`](functions/wf_cumulative.md) | Cumulative relative publication weights |
 | [`wf_fixed()`](functions/wf_fixed.md) | Fixed relative publication weights |
-| [`wf_independent()`](functions/wf_independent.md) | Independent relative publication weights |
+| [`wf_independent()`](functions/wf_independent.md) | Independent selection weights  |
 | [`prior_weightfunction()`](functions/prior_weightfunction.md) | Step selection by significance |
 | [`.psma()`](functions/dot-psma.md) | Default alternative publication-bias mixture |
 | [`.bias_plan()`](functions/dot-bias_plan.md) | Common significance partition and prior branch probabilities |

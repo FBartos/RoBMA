@@ -51,15 +51,18 @@ in this allocation. If $`N=0`$ the residual identifies the effect.
 integrated effect covariance. For unit powers $`N=V`$. For an
 independently powered row the fitted Gaussian kernel gives
 $`N_{ii}=V_{ii}/w_i`$ by multiplying its quadratic by $`w_i`$.
-The code uses `V_blk` in the gain and `H_post`. For replication take
-$`H=H_*`$ and $`I=V`$. With retained sampling the truth is
+Replication uses $`H=H_*`$ and $`I=V`$. With retained sampling the truth is
 $`y-e`$. A fresh retained error then fixes the candidate, so the
 positive tilt cancels and each z density has unit SD.
 
 **Step 4.** At cluster depth use the fitted retained cluster shift, or apply step 2
 with `C_blk` the integrated cluster covariance and `N_blk` the remaining
-integrated variation. Add fresh within variance `W_blk` and sampling
-covariance to `H_cl` or `I_blk` according to each source's role.
+integrated variation (integrated within variance plus the sampling
+variance from step 3 if sampling is integrated). Both fitted
+updates use the original $`V_{ii}`$ in place of $`V_{ii}/w_i`$,
+ignoring nonunit powers in the gain and conditional covariance.
+Add fresh within and sampling variances to $`H`$ or $`I`$
+according to each source's role.
 
 **Step 5.** For product weights split by connected components of `I` because
 other factors cancel at each context. For best selection keep whole

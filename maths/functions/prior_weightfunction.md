@@ -22,6 +22,10 @@ relative weights $`\omega_j`$. Publication reweights the candidate law
 dP_{\rm pub}(y)=H(y)\,dP(y)/E_P[H(Y)].
 ```
 
+The denominator must be positive for almost every retained context.
+[`.selection_plan()`](dot-selection_plan.md) does not enforce this for independent point
+priors at zero when sampling error is retained.
+
 ## Derivation
 
 1. With `size` equal to the number of cuts plus one, anchor the
@@ -33,7 +37,7 @@ dP_{\rm pub}(y)=H(y)\,dP(y)/E_P[H(Y)].
 
 ## What must not change
 
-Weights are relative. They need not be probabilities. Keep the prior mass of the mechanism separate.
+Keep relative publication weights separate from prior model mass.
 
 ## Decisions
 

@@ -35,12 +35,13 @@ interval has constant local rank. Evaluate at its midpoint for `map`.
 **Step 3.** For each interior cut $`c`$ use `z` $`=\Phi^{-1}(1-c)=-\Phi^{-1}(c)`$.
 `.selection_regions()` starts in bin one and increments for
 $`d y<s z`$, also for equality at a reflected cut. Conflicting
-inclusions at an observed eligible tie are refused. Keep both union
-and branch-specific reflection flags.
+inclusions at an observed eligible tie are refused. For product
+weights this outcome-scale comparison can differ by rounding from
+the specified comparison of $`d y/s`$ with $`z`$.
 
 ## What must not change
 
-Keep the fitted outcome scale. Assign ties directly without recomputing p-values. Preserve physical bins for exempt rows.
+Assign ties in outcome units. Keep shared and branch-specific reflection flags and physical bins for exempt rows.
 
 ## Decisions
 

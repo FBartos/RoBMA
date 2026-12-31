@@ -22,9 +22,11 @@ covariance $`V`$ the unselected outcome has law
 Y\mid U_R\sim N(m,S),\qquad S=V+K,\qquad K=\sum_{q\in I}a_qD_q B_qD_q.
 ```
 
-Publication multiplies its density by $`H(y)/E[H(X)]`$, with the
-denominator conditional on retained sources. When sampling is retained
-use the joint error and outcome construction of [`Event::evaluate()`](rm__sel__Event__evaluate.md).
+For publication weight $`H`$, let $`Z(a,C)=E_{X\sim N(a,C)}[H(X)]`$.
+Integrating sampling error gives density $`\varphi_S(y-m)H(y)/Z(m,S)`$.
+Retaining it gives the factor $`\varphi_S(y-m)H(y)/Z(m+e,K)`$ at the
+supplied auxiliary normals. The marginal density averages this factor
+over the unselected law of $`e\mid y`$ from [`Event::evaluate()`](rm__sel__Event__evaluate.md).
 
 ## Derivation
 
@@ -40,8 +42,9 @@ Taking row design products gives covariance before SD scaling
 \operatorname{Cov}(U_i,U_k)=G_{g(i),g(k)} Z_i C Z_k^\top.
 ```
 
-**Step 2.** For general retained blocks `rmchol` factors the weighted sum of
-row kernels and `rmapply` maps standard normals through the factor.
+**Step 2.** For other retained blocks map standard normals through the square root
+of the weighted kernel sum (scalar for one row, otherwise `rmchol`
+and `rmapply`).
 Multiply by the owning spread and add each retained effect to `eta`.
 Add the gated PET or PEESE shift of [`.observation_code()`](dot-observation_code.md) to form
 `selectedMean`. These are forward draws with standard normal priors.
@@ -56,10 +59,12 @@ S_{ik}=V_{ik}+\sum_{q\in I}D_{q,ii}D_{q,kk}a_q B_{q,ik}.
 For independent product rows with sampling integrated, `prec` is
 $`1/S_{ii}`$. Dividing a small kernel by a positive scale and
 multiplying its SD by the square root preserves that product.
-Use `drmunisel` with signed data and location and the row powers.
+Use `drmunisel` with signed data, location and row powers, or `dnorm`
+for unit powers when all rows are exempt or there is only one bin.
 
-**Step 4.** Otherwise `drmselected` uses `M` in both Gaussian density and
-normalizer. `drmconditioned` also receives `V`, `inner` and the
+**Step 4.** For vectors `drmselected` uses $`S`$ in both density and normalizer
+(`V` directly if no random effects are integrated). With sampling
+retained, `drmconditioned` also receives `V`, `inner` and the
 two innovation vectors for a denominator with mean $`m+e`$ and
 covariance $`K`$. Pass branch weights and ranks, zero regions for
 exemptions and publication labels when best spans multiple groups.
@@ -77,3 +82,4 @@ None recorded
 * `tests/testthat/test-selection-grouped.R`
 * `tests/testthat/test-selection-cache.R`
 * `tests/testthat/test-mv-fastpaths.R`
+* `tests/testthat/test-maths-m2-graph.R`

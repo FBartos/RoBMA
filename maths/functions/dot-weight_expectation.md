@@ -36,7 +36,9 @@ $`dw=e^x dx`$ because $`w=e^x`$.
 
 ## What must not change
 
-A finite mean is required. Preserve truncation and the scale of integration.
+Preserve truncation and the scale of integration. A single integral
+over the full support can miss a narrow peak and return a finite
+value near zero even when the mean is appreciable.
 
 ## Decisions
 

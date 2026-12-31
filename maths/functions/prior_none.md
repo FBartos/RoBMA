@@ -13,9 +13,12 @@ Declares a branch for [`.bias_plan()`](dot-bias_plan.md).
 ## Model and estimand of the no-bias branch
 
 For Gaussian observations with baseline means $`\mu_i`$, set both
-bias slopes to zero and the publication weight to one. Thus
-$`m_i=\mu_i`$ and $`H(y)/E[H(Y)]=1`$ for every outcome.
-`.mechanism()` stores this choice as `none` with its relative mass.
+bias slopes to zero and the publication weight to one.
+
+## Derivation
+
+The location stays $`m_i=\mu_i`$ and the constant weight cancels
+in $`H(y)/E[H(Y)]=1`$. `.mechanism()` stores this branch as `none`.
 
 ## Decisions
 

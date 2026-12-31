@@ -45,8 +45,9 @@ nodes or shifted Halton points mapped through the normal quantile.
 `ratio` $`r=I_{\cdot i}/I_{ii}`$, the numerator uses `candidate`
 $`c+r(y-c_i)`$ and `conditional` $`I-rr^\top I_{ii}`$.
 When $`I_{ii}=0`$, the context already fixes that coordinate and
-$`r=0`$. Set the fixed coordinate to a representative of its bin
-after updating the others at the actual query.
+$`r=0`$. At a cut, the code substitutes a bin representative only
+for the displayed coordinate, so a deterministic sibling tied at a
+cut can take its endpoint weight instead of the one-sided limit.
 
 **Step 4.** Subtract the two `.selection_native()` log masses and exponentiate
 before averaging. A constant positive tilt leaves `base` unchanged.
@@ -55,8 +56,9 @@ densities if the factor calculation is unavailable.
 
 ## What must not change
 
-Use the requested one-sided limit at a cut. Keep selection on correlated
-siblings when the query is exempt. A zero-weight query can still be
+Follow the conditional support to the requested side of a cut for all
+tied coordinates. Keep selection on correlated siblings when the
+query is exempt. A zero-weight query can still be
 reported under best selection if a sibling wins.
 
 ## Decisions

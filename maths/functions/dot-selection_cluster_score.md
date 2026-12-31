@@ -43,11 +43,11 @@ where $`S`$ is diagonal with the deleted SEs and the expectation
 uses the deleted Gaussian base. Independent scalar scores from
 `.normal_log_rows()` can be summed directly.
 
-**Step 2.** With sampling conditioned use [`.cluster_sampling_score()`](dot-cluster_sampling_score.md). For `ordinary`
-draws (inactive selection, constant weights or no eligible integrated
-variation), the implementation calls `.cluster_terms()` with both
-random terms integrated. The exception for constant or degenerate
-selection is Not stated in the help.
+**Step 2.** With sampling conditioned, classify each draw before splitting events.
+If selection is inactive, all bin weights agree or all eligible
+integrated variances vanish, `.cluster_terms()` integrates both random
+effects, including those the help says to hold fixed. Otherwise
+[`.cluster_sampling_score()`](dot-cluster_sampling_score.md) retains the declared random context.
 
 **Step 3.** Independence makes joint log scores additive. Multiply each event
 contribution by its case power where admitted (independent singletons).

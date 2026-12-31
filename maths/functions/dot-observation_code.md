@@ -36,8 +36,9 @@ or one for exempt rows. The likelihood with case powers $`a_i`$ is
 density uses `dnorm`.
 
 **Step 2.** Orient both data and mean by $`d`$ (absolute Jacobian one).
-For descending `cutoff` values with infinite endpoints, `drmunisel`
-uses `region` for the numerator and normal interval masses for
+For exempt rows $`h_i(y)=E[h_i(Y_i)]=1`$. For eligible rows
+`drmunisel` uses `region` for the numerator and descending cuts
+$`c_j`$ with infinite outer endpoints for the denominator
 
 ```math
 E[h_i(Y_i)]=\sum_j w_j\left[\Phi((s_i c_{j-1}-d m_i)/\sqrt{v_i})-\Phi((s_i c_j-d m_i)/\sqrt{v_i})\right].
@@ -59,3 +60,4 @@ None recorded
 
 * `tests/testthat/test-selection-target.R`
 * `tests/testthat/test-maths-m2.R`
+* `tests/testthat/test-maths-m2-graph.R`

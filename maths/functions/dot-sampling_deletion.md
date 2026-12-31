@@ -50,7 +50,9 @@ D=E_T[B(T)/A(T)].
 integrated covariance and the original mean before conditioning on
 $`u_R`$. For an independent product factor we can take $`A=B`$.
 
-**Step 3.** Completing the square gives `given` and `scale` in `.selection_error_integral()`:
+**Step 3.** The density requires $`a+b>0`$. If both variances vanish,
+`.sampling_deletion()` raises `RoBMA_unavailable` before testing
+for cancellation. Completing the square gives
 
 ```math
 T|X=z\sim N(az/(a+b),ab/(a+b)),\qquad z=s(y_i-o).
@@ -63,7 +65,9 @@ normal density of variance $`v`$, the log score is
 \log\phi_{a+b}(z)+\log w(z)+\log E[1/A(T)|X=z]-\log D.
 ```
 
-The last two terms are `out[1]`. A zero conditional variance denotes an atom.
+The last two terms are `out[1]` from `.selection_error_integral()`.
+If $`a=0`$, fix $`T=0`$ and normalize the step law directly.
+If $`b=0`$, mix the point masses $`X=T`$ over the error law.
 
 **Step 4.** Mix the step means $`m_t`$ and variances $`v_t`$ with probability
 $`dP_*(t)=B(t)dP_T(t)/(A(t)D)`$. For $`c=E_* m_T`$, return

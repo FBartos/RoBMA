@@ -14,7 +14,11 @@ Declares constants for [`prior_weightfunction()`](prior_weightfunction.md).
 
 The prior on the local weight vector is the point mass
 $`\delta_{\omega}`$, with $`\omega_1=1`$ and $`\omega_j\ge0`$.
-Store `omega` for direct lookup by [`.bias_code()`](dot-bias_code.md).
+
+## Derivation
+
+Each bin has a single possible weight, so [`.bias_code()`](dot-bias_code.md) reads it
+directly from `omega`.
 
 ## Decisions
 
