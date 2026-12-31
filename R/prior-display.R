@@ -65,9 +65,8 @@
 #'    and supplies component laws and weights. For a model use the requested
 #'    inclusion event. A single model averaging its own spikes keeps both states.
 #' 2. With gated random totals, `tau_slab` precedes switching and `tau_total`
-#'    and `tau2_total` report retained SD and variance. Standalone prior
-#'    plots and printing currently use the slab for `tau` and `tau2` where
-#'    regional tests use the retained totals.
+#'    and `tau2_total` report retained SD and variance. `tau` and `tau2`
+#'    are the retained totals, as in tests and summaries.
 #'    A realized total or share uses `.allocation_prior_cases()`
 #'    or `.random_prior()`. Explicit axes use `.axis_prior()` and a scale
 #'    intercept uses `.scale_prior()`. A paired midpoint takes its declared law.
@@ -128,6 +127,13 @@
   if (is.null(parameter)) parameter <- if (component == "scale") "tau" else "mu"
   if (length(parameter) != 1L) .invalid("Select one prior for a single panel.")
   parameter <- .scale_name(a, parameter, component)
+  # The SD of random effects with separate gates is their total, as in summary() and hypothesis().
+  if (length(a$mv$switches) && parameter %in% c("tau", "heterogeneity", "tau2") &&
+      (component %in% c("scale", "random") || (component == "auto" && !parameter %in% a$design$terms))) {
+    total <- if (parameter == "tau2") "tau2_total" else "tau_total"
+    parts <- .prior_request(object, total, "random", standardized, conditional)
+    return(setNames(parts, if (parameter == "tau2") "tau2" else "tau"))
+  }
   if (startsWith(parameter, "omega[")) .invalid("Use parameter = 'omega' for the prior of the selection weights.")
   if (identical(parameter, "random") &&
       (component == "random" || (component == "auto" && !"random" %in% c(a$design$terms, a$scale$terms)))) {

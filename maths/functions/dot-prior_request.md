@@ -28,9 +28,8 @@ Use prior weights also when the object has posterior draws.
    and supplies component laws and weights. For a model use the requested
    inclusion event. A single model averaging its own spikes keeps both states.
 2. With gated random totals, `tau_slab` precedes switching and `tau_total`
-   and `tau2_total` report retained SD and variance. Standalone prior
-   plots and printing currently use the slab for `tau` and `tau2` where
-   regional tests use the retained totals.
+   and `tau2_total` report retained SD and variance. `tau` and `tau2`
+   are the retained totals, as in tests and summaries.
    A realized total or share uses [`.allocation_prior_cases()`](dot-allocation_prior_cases.md)
    or [`.random_prior()`](dot-random_prior.md). Explicit axes use [`.axis_prior()`](dot-axis_prior.md) and a scale
    intercept uses [`.scale_prior()`](dot-scale_prior.md). A paired midpoint takes its declared law.

@@ -93,9 +93,9 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 #' from `.scale_plan()` and \eqn{N^+} doubles the positive normal density.
 #' `default` reads the corresponding fractions from `RoBMA.get_option()`.
 #' 2. For medicine, pass the subfield (default Cochrane), parameter
-#'    and measure to `BayesTools::prior_informed()`. The lookup also accepts
-#'    van Erp and Oosterwijk, which substitute a psychology SMD law
-#'    for both requested parameters. Medical subgroups use the calibrated
+#'    and measure to `BayesTools::prior_informed()`. Refuse the psychology
+#'    priors of this lookup, van Erp and Oosterwijk, which have the same law
+#'    for both parameters. Medical subgroups use the calibrated
 #'    centered Student law for effects and inverse gamma for SDs
 #'    (half-normal for risk differences). Moderator scales use half
 #'    the effect scale by default. For several centered contrasts
@@ -407,6 +407,9 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
       type <- switch(measure,SMD="smd",OR="logor",RR="logrr",RD="rd",HR="loghr",.unsupported("Medical priors for this measure"))
       law <- prior_informed(get_arg("prior_informed_subfield","Cochrane"),
                             if (term=="tau") "heterogeneity" else "effect",type)
+      if (!identical(attr(law, "provenance")$field, "medicine")) {
+        .invalid("Use a subfield of medicine from 'BayesTools::prior_informed_medicine_names' in 'prior_informed_subfield'.")
+      }
       if (!term %in% c("tau", "intercept")) {
         law$parameters$scale <- law$parameters$scale * RoBMA.get_option("default_informed_priors.mods")
       }

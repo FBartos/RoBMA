@@ -221,6 +221,26 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
   probs
 }
 
+# The draws of `ranef(conditional = list(effect = , heterogeneity = ))`, or NULL
+# for all of them. Heterogeneity is the inclusion of the reported random effect,
+# as in `pooled_heterogeneity()`.
+# Model and estimand in `.estimate_rows()`.
+.random_condition <- function(a, conditional, key = NULL) {
+  if (identical(conditional, FALSE)) return(NULL)
+  if (!is.list(conditional) || !length(conditional) || is.null(names(conditional)) || anyDuplicated(names(conditional)) ||
+      !all(names(conditional) %in% c("effect", "heterogeneity"))) {
+    .invalid("State what 'ranef()' conditions on, such as conditional = list(effect = TRUE, heterogeneity = TRUE).")
+  }
+  on <- vapply(names(conditional), function(name) .flag(conditional[[name]], name), logical(1L))
+  if (!any(on)) return(NULL)
+  keep <- rep(TRUE, nrow(a$draws))
+  if (isTRUE(on["effect"])) keep <- keep & .estimate_rows(a, TRUE)
+  if (isTRUE(on["heterogeneity"])) {
+    keep <- keep & .estimate_rows(a, TRUE, if (isTRUE(key %in% names(a$mv$blocks))) .block_active(a, key) else "tau")
+  }
+  keep
+}
+
 # Model and estimand in `.estimate_rows()`.
 .estimate_result <- function(a, values, names, component, title, probs, conditional,
                              term = "intercept", mixture = NULL) {
@@ -1334,9 +1354,10 @@ true_effects.brma <- function(object, bias_adjusted = FALSE, output_measure = NU
 #' In \eqn{y=m+\sum_j u_j+e} the target for block \eqn{j} is its contribution
 #' on the observation scale, conditionally averaged for integrated Gaussian
 #' effects. The total is their sum.
-#' By default keep all draws. With `conditional = TRUE`, condition every
-#' contribution and the total on intercept inclusion, or the union of
-#' location terms if there is no intercept event.
+#' By default keep all draws. The list `conditional` conditions on `effect`,
+#' the intercept inclusion or the union of location terms if there is no
+#' intercept event, on `heterogeneity`, the inclusion of the reported random
+#' effect (any for the total), or on both.
 #'
 #' @section Derivation:
 #' 1. With known covariance use `.mv_random_shifts()` or the decomposition
@@ -1404,9 +1425,11 @@ NULL
 #' a fitted random formula is one contribution per observed group and indicator
 #' combination. Use \code{TRUE} for varying slopes or scales.
 #'
-#' @param ... For model averaging, use `conditional = TRUE` to retain draws with
-#' the location intercept included, or any location term when there is no
-#' intercept event.
+#' @param ... For model averaging, use
+#' `conditional = list(effect = TRUE, heterogeneity = TRUE)` to retain draws that
+#' include both, or name one of them. `effect` is the location intercept, or any
+#' location term when there is no intercept event. `heterogeneity` is the reported
+#' random effect, or any random effect for the total.
 #'
 #' @return A \code{brma_samples} object for a single selected/simplified
 #' component, or a named list of \code{brma_samples} objects for decomposed
@@ -1451,7 +1474,8 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
     title <- if (is.null(key)) "Random Effects" else if (is.null(a$mv)) {
       if (key == "cluster") "Cluster-Level Random Effects" else "Estimate-Level Random Effects"
     } else paste0("Random Effects (", key, ")")
-    .estimate_result(a, x, paste0(prefix, "[", labels, "]"), component, title, probs, conditional)
+    event <- .random_condition(a, conditional, key)
+    .estimate_result(a, x, paste0(prefix, "[", labels, "]"), component, title, probs, !is.null(event), event)
   }
   if (length(a$mv$blocks)) {
     keys <- names(a$mv$blocks)
@@ -1560,9 +1584,10 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
 #'    `residual_space` divided rowwise by `a`'s SEs.
 #'
 #' @section What must not change:
-#' Use sampling SEs without case powers. A supplied sampling covariance,
-#' invalid SEs or any represented design with zero residual degrees of
-#' freedom makes every reference missing and omits `I2` and `H2` throughout.
+#' Use sampling SEs without case powers. A supplied sampling covariance or
+#' invalid SEs make every reference missing. A represented design with zero
+#' residual degrees of freedom makes only its own references missing. `I2`
+#' and `H2` then average over the other models, and are omitted without any.
 #'
 #' @section Decisions:
 #' None recorded
@@ -1581,7 +1606,7 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
   for (group in .design_classes(a, rows)) {
     basis <- qr(group$X / a$se)
     df <- length(a$se) - basis$rank
-    if (!df) return(rep(NA_real_, length(rows)))
+    if (!df) next
     residual_space <- qr.Q(basis, complete = TRUE)[, basis$rank + seq_len(df), drop = FALSE]
     reference[group$index] <- df / sum((residual_space / a$se)^2)
   }
@@ -2226,7 +2251,7 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), compon
                      tau2 = total, "tau2 [within]" = total * (1 - rho), "tau2 [between]" = total * rho)
   }
   reference <- .reference_variance(a, seq_len(nrow(variance)))
-  if (!anyNA(reference)) {
+  if (!all(is.na(reference))) {
     measures$I2 <- 100 * rowMeans(variance / (variance + reference))
     if (!is.null(a$cluster)) {
       measures[["I2 [within]"]] <- measures$I2 * (1 - rho)
@@ -2274,7 +2299,8 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), compon
   undefined <- vapply(measures, function(x) sum(is.na(x)), integer(1L))
   if (any(undefined > 0L)) {
     ids <- names(undefined)[undefined > 0L]
-    fn <- c(fn, paste(ids, "omits", undefined[ids], "draws with zero variance."))
+    reason <- ifelse(grepl("^[IH]2", ids), "of models with as many coefficients as estimates.", "with zero variance.")
+    fn <- c(fn, paste(ids, "omits", undefined[ids], "draws", reason))
   }
   fn <- unique(c(fn, extra_footnotes[nzchar(extra_footnotes)]))
 

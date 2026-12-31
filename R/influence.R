@@ -1095,6 +1095,21 @@ dffits.brma <- function(model, ...) {
   X
 }
 
+# The SDs with priors of their own, under their names in the summary
+# See `.coefficient_block()`.
+.explicit_sds <- function(a, standardized) {
+  X <- .random_quantities(a, standardized)
+  several <- length(a$mv$blocks) > 1L
+  do.call(cbind, unname(lapply(a$component_scale$roots, function(root) {
+    label <- .scale_root_label(a, root)
+    if (length(root$axis_ids)) {
+      shape <- .block_shape(a$mv, match(root$blocks, names(a$mv$blocks)))
+      return(X[, paste0(if (several) paste0(label, ": "), "tau(", .sd_labels(shape), ")"), drop = FALSE])
+    }
+    matrix(a$draws[, root$id], ncol = 1L, dimnames = list(NULL, if (several) paste0("tau(", label, ")") else "tau"))
+  })))
+}
+
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Coordinates of posterior influence diagnostics
@@ -1115,9 +1130,8 @@ dffits.brma <- function(model, ...) {
 #'    supplies the design's coefficient map \eqn{B}. In the unexpanded original
 #'    basis set \eqn{a=B(0,\gamma^\top)^\top} and return
 #'    \eqn{(t\exp a_1,a_2,\ldots)}. Zero SD remains zero.
-#'    For explicit plans, the unexpanded scale block keeps only the
-#'    first SD per multi-SD root and the empty expanded block causes
-#'    default scale DFBETAS to fail.
+#'    For random effects with SD priors of their own, `.explicit_sds()`
+#'    returns each of these SDs once.
 #' 3. For random effects take `.random_quantities()` in the requested basis.
 #'    Require a defined column for every draw. Unrequested incomplete shares
 #'    can be omitted from the collection with a note.
@@ -1146,6 +1160,7 @@ dffits.brma <- function(model, ...) {
     return(.named_coefficient_matrix(.bias_blocks(a)))
   }
   if (type == "scale") {
+    if (isTRUE(a$component_scale$explicit)) return(.explicit_sds(a, standardized))
     if (!is.null(a$component_scale)) {
       if (transform_factors) return(.named_coefficient_matrix(.component_scale_display(a, standardized)))
       pieces <- lapply(a$component_scale$roots, function(root) {
