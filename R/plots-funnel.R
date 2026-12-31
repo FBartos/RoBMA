@@ -214,8 +214,9 @@
 #' @section Derivation:
 #' 1. `.funnel_sources()` adds variances by declared role. A retained
 #'    sampling error moves \eqn{s^2} into `context` squared while `cutoff_se`
-#'    stays fixed. If the remaining response is deterministic, a positive
-#'    reporting weight cancels.
+#'    stays fixed. For a deterministic response the occupied weight
+#'    cancels if positive almost surely over the context. The code rejects
+#'    any zero bin weight even when a fixed context cannot reach that bin.
 #' 2. For ordinary rows convolve the context directly, giving `total`
 #'    \eqn{\sqrt{t^2+c^2}}. For selected rows approximate
 #'    \deqn{\int F^*(x\mid h)\phi(h)\,dh\ \simeq\ \sum_l p_l F^*(x\mid h_l).}
