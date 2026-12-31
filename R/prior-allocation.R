@@ -57,9 +57,11 @@
 #'    density is positive or infinite.
 #' 3. For a continuous root and beta product retain the affine root parameters
 #'    for `.beta_product_scale_density()` and both SD and variance limits at
-#'    zero. With one other fraction \eqn{U} on \eqn{[l,h]} integrate over the total in its quantiles,
-#'    \deqn{f_{kT\sqrt U}(y)=\int_{y/\sqrt h}^{y/\sqrt l}f_{\sqrt U}(y/t)\frac{dF_T(t)}{t}}
-#'    at \eqn{k=1}, by `.allocated_density()`, with the limit at zero of `.split_zero_density()`. For other
+#'    zero. With one other fraction \eqn{U}, split the integral over the fraction at \eqn{m},
+#'    \deqn{f_{T\sqrt U}(y)=\int_{u>m}\frac{f_T(y/\sqrt u)}{\sqrt u}dF_U(u)+\int_{t>y/\sqrt m}f_{\sqrt U}(y/t)\frac{dF_T(t)}{t}.}
+#'    `.allocated_density()` integrates each part in the quantiles of its measure, with panels bounded by
+#'    quantiles of both laws, so that a narrow or unbounded law is resolved. The limit at zero is that of
+#'    `.split_zero_density()`. For other
 #'    supported paths, and for probabilities, average over nodes of \eqn{\sqrt U} by `.integrated_values()`.
 #' 4. `.square_sd()` squares the external multiplier and the nonnegative
 #'    coordinate, cancelling an inner unshifted square root when present.
@@ -158,29 +160,52 @@
   tryCatch(.split_zero_density(split, power), error = function(e) NA_real_)
 }
 
-# Density of T * sqrt(U) for one share U without a closed form. Only the totals T that
-# can give x contribute, and short panels resolve both ends of their law.
+# Density of T * sqrt(U) for one share U without a closed form. Shares above 'middle' are
+# integrated in the quantiles of U and the others, which need large T, in those of T. Each
+# rule absorbs a pole of its own law, and the quantiles of both laws bound the panels.
 # Model and estimand in .allocated_sd().
 .allocated_density <- function(curve, x) {
   split <- curve$split
   root <- split$law
   share <- split$split$law
   rule <- .prior_nodes(prior("uniform", list(0, 1)), 16L)
-  edges <- c(0, 1e-6, 1e-4, .01, .1, .5, .9, .99, 1 - 1e-4, 1 - 1e-6, 1)
-  at <- as.numeric(outer(rule$x, diff(edges)) + rep(edges[-length(edges)], each = length(rule$x)))
-  mass <- as.numeric(outer(rule$mass, diff(edges)))
-  below <- function(total) BayesTools::bt_cdf(root, (total - split$shift) / split$slope)
+  probs <- c(0, 1e-6, 1e-4, .01, .1, .25, .5, .75, .9, .99, 1 - 1e-4, 1 - 1e-6, 1)
+  share_at <- BayesTools::bt_quantile(share, probs)
+  total_at <- split$shift + split$slope * BayesTools::bt_quantile(root, probs)
+  # The integral of 'value' over the probabilities of a law between two of its values
+  panels <- function(cdf, quantile, from, to, at, value) {
+    edges <- cdf(c(from, sort(at[at > from & at < to]), to))
+    width <- diff(edges)
+    edges <- edges[-length(edges)][width > 0]
+    width <- width[width > 0]
+    if (!length(width)) return(0)
+    sum(as.numeric(outer(rule$mass, width)) * value(quantile(as.numeric(outer(rule$x, width)) + rep(edges, each = length(rule$x)))))
+  }
+  lower <- function(x, from, to, at) {
+    panels(function(total) BayesTools::bt_cdf(root, (total - split$shift) / split$slope),
+           function(p) split$shift + split$slope * BayesTools::bt_quantile(root, p), from, to, at,
+           # Quantiles at probabilities that round to one can be infinite, where the density of the SD is zero.
+           function(total) ifelse(total == Inf, 0, exp(.split_log_density_combined(split$split, rep(x, length(total)), total))))
+  }
   vapply(x, function(x) {
     if (x < 0) return(0)
     if (x == 0) {
       zero <- .allocated_zero_density(curve)
       if (!is.na(zero)) return(zero)
+      if (share_at[1L] > 0) return(0)
+      return(lower(0, total_at[1L], total_at[length(probs)], total_at))
     }
-    from <- below(x / sqrt(share$upper))
-    to <- if (share$lower > 0) below(x / sqrt(share$lower)) else 1
+    shares <- c(share_at, ifelse(total_at > 0, (x / total_at)^2, Inf))
+    from <- max(share_at[1L], (x / total_at[length(probs)])^2)
+    to <- min(share_at[length(probs)], if (total_at[1L] > 0) (x / total_at[1L])^2)
     if (from >= to) return(0)
-    total <- split$shift + split$slope * BayesTools::bt_quantile(root, from + (to - from) * at)
-    (to - from) * sum(mass * exp(.split_log_density_combined(split$split, rep(x, length(total)), total)))
+    middle <- min(max(share_at[7L], from), to)
+    if (middle == from || middle == to) middle <- (from + to) / 2
+    upper <- panels(function(u) BayesTools::bt_cdf(share, u), function(p) BayesTools::bt_quantile(share, p), middle, to, shares, function(u) {
+      total <- x / sqrt(u)
+      exp(BayesTools::bt_log_density(root, (total - split$shift) / split$slope)) / (split$slope * sqrt(u))
+    })
+    upper + lower(x, x / sqrt(middle), x / sqrt(from), x / sqrt(shares))
   }, 0)
 }
 

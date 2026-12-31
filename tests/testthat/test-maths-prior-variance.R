@@ -171,4 +171,14 @@ test_that("an allocated SD keeps its density near zero for other laws of the sha
   }
   law <- .allocated_sd(list(.prior_component(totals[[1L]], 1)), shares[[1L]])[[1L]]$law
   expect_equal(.prior_pdf(law, 0), sqrt(2) * log(3) / .4, tolerance = 1e-6)
+  # A narrow share, and one with a pole at one: (1 - U)^b is uniform for U ~ beta(1, b)
+  law <- .allocated_sd(list(.prior_component(totals[[1L]], 1)), prior("normal", list(.5, .01), list(0, 1)))[[1L]]$law
+  exact <- stats::integrate(function(z) stats::dnorm(z) / sqrt(.5 + .01 * z), -10, 10, rel.tol = 1e-10)$value / .4
+  expect_equal(.prior_pdf(law, c(.208, .3, .4)), rep(exact, 3L), tolerance = 1e-5)
+  law <- .allocated_sd(list(.prior_component(totals[[1L]], 1)), prior("beta", list(1, .1), list(.1, 1)))[[1L]]$law
+  exact <- stats::integrate(function(v) 1 / sqrt(1 - v^10), 0, .75^.1, rel.tol = 1e-10)$value / (.4 * .9^.1)
+  expect_equal(.prior_pdf(law, .3), exact, tolerance = 1e-5)
+  # A pole of the share at zero with an unbounded total
+  law <- .allocated_sd(list(.prior_component(prior("cauchy", list(0, .5), list(0, Inf)), 1)), prior("beta", list(.1, .1), list(0, .95)))[[1L]]$law
+  expect_true(all(is.finite(.prior_pdf(law, c(1e-5, .01, 1, 100)))))
 })

@@ -42,13 +42,15 @@ density is positive or infinite.
 
 **Step 3.** For a continuous root and beta product retain the affine root parameters
 for [`.beta_product_scale_density()`](dot-beta_product_scale_density.md) and both SD and variance limits at
-zero. With one other fraction $`U`$ on $`[l,h]`$ integrate over the total in its quantiles,
+zero. With one other fraction $`U`$, split the integral over the fraction at $`m`$,
 
 ```math
-f_{kT\sqrt U}(y)=\int_{y/\sqrt h}^{y/\sqrt l}f_{\sqrt U}(y/t)\frac{dF_T(t)}{t}
+f_{T\sqrt U}(y)=\int_{u>m}\frac{f_T(y/\sqrt u)}{\sqrt u}dF_U(u)+\int_{t>y/\sqrt m}f_{\sqrt U}(y/t)\frac{dF_T(t)}{t}.
 ```
 
-at $`k=1`$, by `.allocated_density()`, with the limit at zero of [`.split_zero_density()`](dot-split_zero_density.md). For other
+`.allocated_density()` integrates each part in the quantiles of its measure, with panels bounded by
+quantiles of both laws, so that a narrow or unbounded law is resolved. The limit at zero is that of
+[`.split_zero_density()`](dot-split_zero_density.md). For other
 supported paths, and for probabilities, average over nodes of $`\sqrt U`$ by [`.integrated_values()`](dot-integrated_values.md).
 
 **Step 4.** `.square_sd()` squares the external multiplier and the nonnegative
