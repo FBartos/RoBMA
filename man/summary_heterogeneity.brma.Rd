@@ -63,13 +63,15 @@ A heterogeneity summary reports fitted variance shares or level-specific SDs
 and the correlations of the fitted structure. For indicator levels with no
 observed rows, the SD calculation uses the mean squared scale over all
 retained rows. With several components, the first table summarizes total
-variance and its allocation. It adds the mean squared SDs of the components,
-without the values of random slope predictors, and calls the result
-\code{tau_total}, like the prior, \code{\link[=summary.brma]{summary.brma()}} and \code{\link[=hypothesis]{hypothesis()}}. With \code{component =
-"total"}, a structured model without scale predictors gives the average
-variance of the random effects over the estimates. With random slopes, and with levels that have
-different SDs, this variance depends on the predictors of the random effects. If it differs from the sum, its
-rows are \code{tau_average} and \code{tau2_average}. \code{\link[=summary_R2]{summary_R2()}} reports it as \code{random}. \code{\link[=pooled_heterogeneity]{pooled_heterogeneity()}}
+variance and its allocation. \code{tau2_total} adds the mean squared SD of each random effect,
+without the values of random slope predictors, and \code{tau_total} is its square root, as in
+\code{\link[=summary.brma]{summary.brma()}} and \code{\link[=hypothesis]{hypothesis()}}. With \code{component =
+"total"}, a model without scale predictors gives the
+variance of the random effects averaged over the estimates. With random slopes, with levels that have
+different SDs and with known covariance matrices in \code{R} that have unequal or non-unit variances, this average
+depends on the data. If it differs from the sum, its rows are \code{tau2_average} and its square root
+\code{tau_average}, which \code{\link[=summary_R2]{summary_R2()}} reports as \code{random}. Neither total includes
+the variance that moderators explain. \code{\link[=pooled_heterogeneity]{pooled_heterogeneity()}}
 uses the average design. The summaries include all
 sampled models. Where a measure is undefined at zero variance, the table
 notes how many draws were omitted for that measure.

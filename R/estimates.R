@@ -2094,10 +2094,10 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
 #'
 #' @section Derivation:
 #' 1. Add independent variances for a total. The first of several tables adds
-#'    the mean squared block scales, before the random designs apply. For
-#'    `component = "total"` of a structured model without scale predictors use
-#'    the row projections from `.row_scale()`. If the predictors of the random effects
-#'    make the two totals differ (`.design_changes_total()`), the second one is `tau_average`.
+#'    the mean squared block scales, before the random designs apply. If the predictors
+#'    or the known covariance matrices of the random effects give them another average
+#'    variance over the estimates (`.design_changes_total()`), `component = "total"` of a model
+#'    without scale predictors is this average, `tau_average`, from the row projections of `.row_scale()`.
 #'    `.random_measures()` supplies coefficient summaries.
 #' 2. Divide each heterogeneity variance by its total with sampling
 #'    variance for `I2`. Averaging total divided by sampling variance gives
@@ -2146,13 +2146,15 @@ NULL
 #' and the correlations of the fitted structure. For indicator levels with no
 #' observed rows, the SD calculation uses the mean squared scale over all
 #' retained rows. With several components, the first table summarizes total
-#' variance and its allocation. It adds the mean squared SDs of the components,
-#' without the values of random slope predictors, and calls the result
-#' `tau_total`, like the prior, [summary.brma()] and [hypothesis()]. With \code{component =
-#' "total"}, a structured model without scale predictors gives the average
-#' variance of the random effects over the estimates. With random slopes, and with levels that have
-#' different SDs, this variance depends on the predictors of the random effects. If it differs from the sum, its
-#' rows are `tau_average` and `tau2_average`. [summary_R2()] reports it as `random`. [pooled_heterogeneity()]
+#' variance and its allocation. `tau2_total` adds the mean squared SD of each random effect,
+#' without the values of random slope predictors, and `tau_total` is its square root, as in
+#' [summary.brma()] and [hypothesis()]. With \code{component =
+#' "total"}, a model without scale predictors gives the
+#' variance of the random effects averaged over the estimates. With random slopes, with levels that have
+#' different SDs and with known covariance matrices in `R` that have unequal or non-unit variances, this average
+#' depends on the data. If it differs from the sum, its rows are `tau2_average` and its square root
+#' `tau_average`, which [summary_R2()] reports as `random`. Neither total includes
+#' the variance that moderators explain. [pooled_heterogeneity()]
 #' uses the average design. The summaries include all
 #' sampled models. Where a measure is undefined at zero variance, the table
 #' notes how many draws were omitted for that measure.
@@ -2304,12 +2306,11 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), compon
         measures <- .random_measures(a, scales[[id]], block = j)
         return(.heterogeneity_table(measures, probs, public, extra_footnotes = extra_fn))
       }
-      projected <- !is.null(a$mv$structure) || any(!vapply(a$mv$components, is.null, logical(1)))
-      variance <- if (id == "total" && projected && !has_global_scale && !has_comp_scale) .row_scale(a)^2 else scales[[id]]^2
-      tau2 <- rowMeans(variance)
-      measures <- if (id == "total" && projected && !has_global_scale && !has_comp_scale && .design_changes_total(a)) {
-        extra_fn <- c(extra_fn, paste0("'tau2_average' is the average variance of the random effects over the estimates, which depends on their predictors.",
-                                       if (length(block_keys) > 1L) " 'tau_total' adds the squared SDs of the random effects instead."))
+      average <- id == "total" && !has_global_scale && !has_comp_scale && .design_changes_total(a)
+      tau2 <- rowMeans(if (average) .row_scale(a)^2 else scales[[id]]^2)
+      measures <- if (average) {
+        extra_fn <- c(extra_fn, paste0("'tau2_average' is the average variance of the random effects over the estimates, which depends on their predictors and known covariance matrices.",
+                                       if (length(block_keys) > 1L) " 'tau2_total' adds the mean squared SD of each random effect instead."))
         list(tau_average = sqrt(tau2), tau2_average = tau2)
       } else if (id == "total" && length(block_keys) > 1L) {
         list(tau_total = sqrt(tau2), tau2_total = tau2)
@@ -2333,7 +2334,7 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), compon
       if (!is.null(chain_lbl)) chain_lbl else paste(names(result), collapse = "+")
     }
     if (.design_changes_total(a)) {
-      total_note <- c(total_note, paste0("'tau_total' adds the squared SDs of the random effects, as in the prior. Their average variance over the estimates also depends on the predictors of the random effects",
+      total_note <- c(total_note, paste0("'tau2_total' adds the mean squared SD of each random effect. Their average variance over the estimates also depends on the predictors and known covariance matrices of the random effects",
                                          if (!has_global_scale && !has_comp_scale) ", see component = \"total\"", "."))
     }
     top_tbl <- .heterogeneity_table(allocation, probs, name, extra_footnotes = total_note)
@@ -2378,8 +2379,8 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), compon
   .heterogeneity_table(measures, probs, "heterogeneity", extra_footnotes = extra_fn)
 }
 
-# Whether the predictors of the random effects give them another average variance
-# over the estimates than the sum of their squared SDs.
+# Whether the predictors or known covariance matrices of the random effects give them
+# another average variance over the estimates than the sum of their mean squared SDs.
 # Model and estimand in `summary_heterogeneity.brma()`.
 .design_changes_total <- function(a) {
   tau <- .prediction_scales(a)
