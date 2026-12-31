@@ -94,6 +94,9 @@
 #' 3. Collect like powers before evaluating `t1` and `t2`:
 #'    \deqn{J_{\rm SD}=(2C/B)r^{2a-1}h(r^2),\qquad J_{\rm var}=(C/B)r^{a-1}h(r).}
 #'    A zero exponent gives log factor zero even at the boundary.
+#'    For a forward beta-prime share with \eqn{a=1/2}, the generic
+#'    log formula adds opposite infinities at zero and returns `NaN`
+#'    despite the finite SD limit \eqn{2C/B}.
 #'
 #' @section What must not change:
 #' Keep the truncation probability and combine cancelling powers before
@@ -183,6 +186,9 @@
 #'    For a zero request return that share index when it supplies the
 #'    limit. Otherwise use the moving root (index zero) or the first
 #'    share for a fixed root. Without shares use the root.
+#' 3. At a finite upper endpoint reached only when two continuous
+#'    factors are maximal, fixing either below its maximum gives zero
+#'    on every row even when the marginal left limit is positive.
 #'
 #' @section What must not change:
 #' Conditioning on a strictly positive draw of the sole order-one
@@ -253,8 +259,10 @@
 #' @section Derivation:
 #' 1. For primitive \eqn{R} with density \eqn{p_R}, write the raw value
 #'    as \eqn{S=b+mR} with `shift` \eqn{b} and `scale` \eqn{m}.
-#'    The multiplier includes retained square roots of shares or the
-#'    exponential slope shift. For a conditional correlation interval
+#'    Retained square roots of shares multiply the slope alone here,
+#'    so a nonzero root offset would miss those factors. A scale
+#'    regression multiplies the slope by the exponential shift.
+#'    For a conditional correlation interval
 #'    use its lower endpoint and width. Map prior endpoints to obtain
 #'    `lower` and `upper`. With `candidate` \eqn{x} the inverse and prior
 #'    factor for the SD or affine coordinate are
@@ -270,9 +278,12 @@
 #'    interval. `.split_quantile()` recovers shares at integration nodes.
 #'    At the requested point use `p_at` directly in `.replace_share()`
 #'    and attach `.split_log_density_combined()` as log Jacobian.
-#' 3. For fixed intercept \eqn{B>0} and moving log shift \eqn{X},
+#' 3. If all active branches have fixed intercepts \eqn{B>0}
+#'    and moving log shifts \eqn{X},
 #'    \eqn{Y=B e^X} gives \eqn{g(y)=\log y-\log B} and log Jacobian
 #'    \eqn{-\log y}. `.ordinate_plan()` normalizes the shift.
+#'    Mixing fixed and moving intercepts sends the fixed rows through
+#'    the affine inverse with zero slope, leaving their bounds undefined.
 #' 4. For a rotated correlation let \eqn{r} be fitted correlation,
 #'    \eqn{u} intercept share and \eqn{t=c\sqrt{(1-u)/u}}. As in
 #'    `.rotation_probability()`, the displayed value is
