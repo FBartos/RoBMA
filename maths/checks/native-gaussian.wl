@@ -2,7 +2,7 @@
    Run from the package root with math -script maths/checks/native-gaussian.wl. *)
 zero[x_] := AllTrue[Flatten[{x}], Together[#] === 0 &];
 
-(* One common variance after orthogonal rotation. *)
+(* Rank-one update in diagonal coordinates for a general loading vector. *)
 diag = DiagonalMatrix[{d1, d2, d3}];
 u = {1, -2, 1};
 r = {x, y, z};
