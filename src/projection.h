@@ -468,9 +468,8 @@ struct Projection {
     return std::isfinite(discrepancy);
   }
 
-  // MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-  // BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-  // same quantities.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
   //' Gaussian factor projection of a publication event
   //'
   //' Computes the sum of row densities for `.project_part()` and the batched projection.

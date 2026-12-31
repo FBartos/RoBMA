@@ -278,9 +278,8 @@ struct Gaussian {
     }
     return x;
   }
-  // MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-  // BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-  // same quantities.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
   //' Joint Gaussian density from a triangular factor
   //'
   //' Base density for `Event::evaluate()` and `Event::logpdf()`.

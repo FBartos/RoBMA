@@ -65,9 +65,8 @@ struct Event {
     }
     return out;
   }
-  // MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-  // BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-  // same quantities.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
   //' Observed publication weight
   //'
   //' Supplies the numerator to `Event::evaluate()` and `Event::logpdf()`.
@@ -143,9 +142,8 @@ struct Event {
     return conditional_ac(mu, loading.data(), sd.data(), z, nullptr);
   }
   bool full_factor(const double *cov, double* load, double* sd) const;
-  // MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-  // BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-  // same quantities.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
   //' Gaussian density with one common factor
   //'
   //' Used by `Event::logpdf()` for a diagonal covariance plus one outer product.
@@ -205,9 +203,8 @@ struct Event {
   bool factor(const double *cov, Vec& load, Vec& sd) const;
   // Composite Gauss-Legendre on the real normal axis. Integrate in log
   // space, with explicit transition knots and a bound on omitted mass.
-  // MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-  // BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-  // same quantities.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
   //' Split integration over one standard normal
   //'
   //' Fallback for `Event::factor_integral_ptr()` and `Event::nested()`.
@@ -368,9 +365,8 @@ struct Event {
   // the other candidate sources. Draw from the joint Gaussian conditional
   // using independent prior innovations and a residual correction.
   Vec sampling_error(const double *y, const SelectionArgs& a, const Gaussian& total) const;
-  // MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-  // BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-  // same quantities.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
   //' Selected Gaussian likelihood with retained sampling errors
   //'
   //' Shared by `Event::logpdf()` and `Event::proposal_logpdf()` for the augmented observation node.
