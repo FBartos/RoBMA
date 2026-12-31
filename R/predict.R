@@ -657,23 +657,38 @@
     sets <- split(seq_len(n), ceiling(seq_len(n) / batch))
     return(do.call(rbind, lapply(sets, function(i) .weighted_rows(kernels, weights[i, , drop = FALSE]))))
   }
-  # Rounding error of the entries of the sum
-  limit <- 1e-12 * drop(abs(weights) %*% vapply(kernels, function(K) max(abs(K)), numeric(1L)))
   variance <- tcrossprod(weights, matrix(vapply(kernels, diag, numeric(size)), size))
-  root <- array(0, c(n, size, size))
+  root <- .pivoted_roots(variance, function(pivot) {
+    Reduce("+", Map(function(K, l) weights[, l] * K[pivot, , drop = FALSE], kernels, seq_along(kernels)))
+  }, drop(abs(weights) %*% vapply(kernels, function(K) max(abs(K)), numeric(1L))))
   result <- matrix(0, n, size)
-  for (step in seq_len(size)) {
+  for (l in seq_len(size)) result <- result + root[, , l] * stats::rnorm(n)
+  result
+}
+
+# Pivoted Cholesky factors of one covariance matrix per draw, as a draw by coordinate by step array.
+# `row_of()` returns the row of each covariance that belongs to a vector of pivots, and `size` bounds its entries.
+# Without `size`, steps at the end that are zero in every draw are dropped.
+# Model and estimand in `.prediction_random()`.
+.pivoted_roots <- function(variance, row_of, size = NULL) {
+  n <- nrow(variance)
+  root <- array(0, c(n, ncol(variance), ncol(variance)))
+  # Rounding error of the entries of the covariance
+  limit <- 1e-12 * if (is.null(size)) apply(variance, 1L, max) else size
+  rank <- 0L
+  for (step in seq_len(ncol(variance))) {
     if (any(variance < -100 * limit)) .invalid("Prediction covariance must be positive semidefinite.")
     pivot <- max.col(variance, ties.method = "first")
     largest <- variance[cbind(seq_len(n), pivot)]
-    column <- Reduce("+", Map(function(K, l) weights[, l] * K[pivot, , drop = FALSE], kernels, seq_along(kernels)))
+    if (all(largest <= limit)) break
+    column <- matrix(row_of(pivot), n)
     for (l in seq_len(step - 1L)) column <- column - root[, , l] * root[cbind(seq_len(n), pivot, l)]
     column <- column * ifelse(largest > limit, 1 / sqrt(abs(largest)), 0)
     root[, , step] <- column
-    result <- result + column * stats::rnorm(n)
     variance <- variance - column^2
+    rank <- step
   }
-  result
+  if (is.null(size)) root[, , seq_len(rank), drop = FALSE] else root
 }
 
 # Matrix L returns jointly Gaussian rows Z %*% L with the requested

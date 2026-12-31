@@ -488,8 +488,7 @@
   list(laws = laws, indices = fields)
 }
 
-.selection_options <- function(a, best) {
-  p <- a$selection$control
+.selection_options <- function(a, best, p = a$selection$control) {
   c(a$bias$sign, as.numeric(best), p$points_per_scramble, p$max_points_per_scramble,
     p$scrambles, p$relative_tolerance, p$seed)
 }

@@ -13,14 +13,17 @@
 #' initial weight, regardless of likelihood powers or cluster size.
 #'
 #' In every selection model the reference describes all conducted studies, published or not. A published estimate
-#' stands for one over its publication probability conducted ones, where estimates in the reference interval
-#' of the weight function are always published. The expected discovery rate is the average power of the
-#' conducted studies without selection, and Missing N is the number of estimates that were never published.
+#' stands for one over its publication probability conducted ones. The reference interval of the weight function has
+#' weight one, so that an estimate in it is always published if estimates are selected separately. The expected
+#' discovery rate is the average power of the conducted studies without selection, and Missing N is the number of
+#' estimates that were never published.
 #' Estimates that are published together also go missing together. These are the estimates that share
 #' integrated variation, such as all estimates of a study under
-#' \code{selection_model(other_random_effects = "integrate")}, or a publication under best-result selection. Missing N then
-#' counts all estimates of the missing studies and can be large. Models with \code{selection_model()} settings
-#' that need simulated random effects or sampling errors use a fixed random number stream.
+#' \code{selection_model(other_random_effects = "integrate")} or estimates with correlated sampling errors, and the
+#' estimates of a publication under best-result selection. The publication probability of such a group is the expected
+#' product of its weights, or the weight of its best result. Missing N then counts all estimates of the missing groups
+#' and can be large. It is infinite, with an error, if a weight of zero meets retained random effects that vary more
+#' than the integrated variation.
 #' The reference removes the PET or PEESE shift. On the z scale the standard error is absorbed into the normal
 #' mean and standard deviation. For random coefficients each observation uses
 #' its marginal variance at the fitted design row. A Gaussian cluster model
@@ -39,8 +42,10 @@
 #' event has a supported single-factor or nested structure, the projection
 #' reuses its normalizer across displayed outcomes and grid points during
 #' Gauss-Hermite refinement. Remaining cases use direct Gaussian conditioning
-#' and numerical integration. The extrapolated density of the conducted studies integrates to their number
-#' per published study. At the conditioning depths \code{"cluster"} and \code{"estimate"} of selection models the
+#' and numerical integration. The extrapolated density integrates to the number of conducted estimates per
+#' observed estimate, one plus Missing N divided by the number of observed estimates. The displayed curve averages the densities
+#' over the draws. Draws with more missing estimates weigh more in it, so that its share beyond the threshold differs
+#' from the mean EDR. At the conditioning depths \code{"cluster"} and \code{"estimate"} of selection models the
 #' reference replicates the published studies. It is the normalized Gaussian predictive
 #' law before selection, and no missing count is reported. The element
 #' \code{target$reference} of the summary names the reference used. Missing N
@@ -62,7 +67,8 @@
 #' @param significance_level Positive two-sided threshold in standard-normal
 #' units.
 #'
-#' @param max_samples Maximum posterior draws for the summary.
+#' @param max_samples Maximum posterior draws for the summary. The default is 10000, or 1000 for selection
+#' models with estimates that are published together.
 #'
 #' @param conditioning_depth Use \code{"marginal"} for a new literature,
 #' \code{"cluster"} to retain fitted clusters (models fitted with
@@ -434,27 +440,27 @@ zplot <- function(object, ...) UseMethod("zplot")
 #' Before publication \eqn{Y=C+U} with retained variation \eqn{C\sim N(m,H)}, which includes the sampling errors if
 #' selection conditions on them, and integrated variation \eqn{U\sim N(0,I)}. The estimates of a publication unit \eqn{g}
 #' are published together with probability \eqn{A_g(c)=E[W_g(Y)|C=c]} relative to the reference weight one. A published
-#' unit with context \eqn{c} represents \eqn{1/A_g(c)} conducted ones. The intensity of z scores of the conducted studies is
+#' unit with context \eqn{c} represents \eqn{1/A_g(c)} conducted ones. The intensity of z scores of the conducted
+#' estimates is
 #' \deqn{r_i(z)=E_C\left[\frac{f_{Z_i|C}(z)}{A_{g(i)}(C)}\right].}
-#' It gives the mean mass \eqn{w=k^{-1}\sum_i\int r_i} and the discovery rate \eqn{\sum_i\int_{|z|>t}r_i/\sum_i\int r_i}.
+#' It gives the mean mass \eqn{w=k^{-1}\sum_i\int r_i} and the discovery rate \eqn{\sum_i\int_{|z|>t}r_i/\sum_i\int r_i}
+#' of each posterior draw.
 #'
 #' @section Derivation:
 #' 1. Under product selection, estimates that share integrated variation form a unit. Under the rule "best" the unit is the
 #'    publication group. A unit follows from the model and not from the values of a draw, so that a heterogeneity of zero
 #'    does not split a study. The published law is normalized given \eqn{C}, so that \eqn{C} keeps its
 #'    distribution \eqn{N(m,H)} among the published units.
-#' 2. `.selection_eval_block()` gives \eqn{\log A_g}. Without retained variation there is a single context \eqn{C=m}.
-#'    Otherwise average over independent contexts from `.block_innovation()` and `.gaussian_rows()`. Their number
-#'    decreases with the number of posterior draws, because the errors average out over the draws.
-#' 3. Exempt estimates are always published and have \eqn{A=1}.
-#' 4. With integrated sampling errors \eqn{I_{ii}\ge s_i^2}, and the average of the normal densities is smooth in \eqn{z}.
-#'    With retained errors use \eqn{r_i(z)=f_{Z_i}(z)E[1/A(C)|Z_i=z]} and estimate the expectation by the average of
-#'    \eqn{1/A} with weights proportional to \eqn{f_{Z_i|C}(z)}, where the SD of this kernel is at least .1.
-#'    An integrated variance of zero makes \eqn{A} a step function. The variance of
-#'    \eqn{10^{-8}s_i^2} gives the same steps.
+#' 2. Exempt estimates and branches without selection have \eqn{A=1} and a normal intensity with the total variance.
+#' 3. A unit of one estimate depends on \eqn{C_i\sim N(m_i,H_{ii})} only. `C_rm_z_cluster` integrates over it as in
+#'    `.z_cluster()`. Without integrated variation \eqn{A} is a step function. An SD of \eqn{10^{-5}} of the retained
+#'    SD gives its limit.
+#' 4. For larger units `.selection_eval_block()` gives \eqn{\log A_g} at \eqn{c=m+Lu} with \eqn{LL'=H} from
+#'    `.pivoted_roots()`. `.z_unit()` averages over \eqn{u}.
 #'
 #' @section What must not change:
-#' Do not count a unit more often than its estimates are published together.
+#' Do not count a unit more often than its estimates are published together. Do not average over a few random
+#' contexts in each draw. The ratio of two such averages is biased, also if there are many draws.
 #'
 #' @section Decisions:
 #' `2026-12-31-zplot-describes-conducted-studies`
@@ -464,106 +470,262 @@ zplot <- function(object, ...) UseMethod("zplot")
 #'
 #' @param a Prepared analysis with a selection plan.
 #' @param rows Draw indices.
+#' @param control Integration settings.
 #' @param threshold Discovery cutoff.
 #' @param grid Z coordinates, instead of the threshold.
 #' @return Per-draw mass and tail integral, or the intensity on the grid.
 #' @noRd
-.z_conducted <- function(a, rows, threshold = NULL, grid = NULL) {
+.z_conducted <- function(a, rows, control, threshold = NULL, grid = NULL) {
   batches <- .selection_batches(a, length(rows))
-  contexts <- .z_contexts(a, length(rows))
-  batches <- if (is.null(batches)) list(seq_along(rows)) else batches
-  .fixed_stream(do.call(rbind, lapply(batches, function(i) .z_conducted_batch(a, rows[i], contexts, threshold, grid))))
+  if (is.null(batches)) return(.z_conducted_batch(a, rows, control, threshold, grid))
+  do.call(rbind, lapply(batches, function(i) .z_conducted_batch(a, rows[i], control, threshold, grid)))
 }
 
-# Model and estimand in `.z_conducted()`.
-.z_contexts <- function(a, n) {
-  if (!length(a$selection$retained) && !a$selection$sampling) return(1L)
-  min(1000L, max(8L, ceiling(2e4 / n)))
-}
-
-# Sets of estimates that are published together
+# Sets of eligible estimates that are published together
 # Model and estimand in `.z_conducted()`.
 .publication_units <- function(a, best) {
   s <- a$selection
-  if (best) return(unname(split(seq_along(a$y), s$publication_groups)))
-  kernels <- if (is.null(a$mv)) list(diag(length(a$y)), outer(a$cluster, a$cluster, "==") * 1) else a$mv$kernel
+  open <- which(!a$bias$exempt)
+  if (best) return(unname(split(open, s$publication_groups[open])))
+  kernels <- if (!is.null(a$mv)) a$mv$kernel else
+    c(list(diag(length(a$y))), if (!is.null(a$cluster)) list(outer(a$cluster, a$cluster, "==") * 1))
   links <- if (s$sampling) diag(length(a$y)) else abs(s$known)
-  .dependency_blocks(Reduce("+", lapply(kernels[s$integrated], abs), init = links))
+  links <- Reduce("+", lapply(kernels[s$owner %in% s$integrated], abs), init = links)
+  lapply(.dependency_blocks(links[open, open, drop = FALSE]), function(unit) open[unit])
+}
+
+# Does any selection branch publish several estimates together?
+# Model and estimand in `.z_conducted()`.
+.published_together <- function(a) {
+  if (is.null(a$selection)) return(FALSE)
+  rules <- unique(a$selection$best[a$bias$kind == "selection"])
+  any(vapply(rules, function(best) any(lengths(.publication_units(a, best)) > 1L), logical(1)))
+}
+
+# Variances and covariances of the rows of a selection source, one row per draw
+# Model and estimand in `.z_conducted()`.
+.source_covariance <- function(source, first, second) {
+  total <- matrix(source$fixed[cbind(first, second)], nrow(source$weights), length(second), byrow = TRUE)
+  for (l in seq_along(source$kernels)) {
+    root <- source$roots[[source$index[l]]]
+    total <- total + source$weights[, l] * root[, first, drop = FALSE] * root[, second, drop = FALSE] *
+      rep(source$kernels[[l]][cbind(first, second)], each = nrow(total))
+  }
+  total
 }
 
 # Model and estimand in `.z_conducted()`.
-.z_conducted_batch <- function(a, rows, contexts, threshold, grid) {
+.z_conducted_batch <- function(a, rows, control, threshold, grid) {
   s <- a$selection
   k <- length(a$y)
   n <- length(rows)
   draws <- a$draws[rows, , drop = FALSE]
   mu <- BayesTools::bt_contributions(a$model, draws) %*% t(a$design$matrix)
   frame <- .selection_frame(a, draws, mu, .study_scales(a, draws), skip_reconstruction = TRUE)
-  variances <- function(x) {
-    total <- matrix(diag(x$fixed), n, k, byrow = TRUE)
-    for (l in seq_along(x$kernels)) {
-      total <- total + x$weights[, l] * x$roots[[x$index[l]]]^2 * rep(diag(x$kernels[[l]]), each = n)
-    }
-    total
-  }
-  inner <- sqrt(variances(frame$cov))
-  covariance <- frame$cov
-  if (s$sampling) diag(covariance$fixed) <- diag(covariance$fixed) + 1e-8 * a$se^2
+  integrated <- frame$cov
+  retained <- frame$retained_cov
+  if (s$sampling) retained$fixed <- s$known
+  z <- function(x) sweep(x, 2L, a$se, "/")
+  law <- list(center = z(mu), outer = z(sqrt(.source_covariance(retained, seq_len(k), seq_len(k)))),
+              inner = z(sqrt(.source_covariance(integrated, seq_len(k), seq_len(k)))))
+  law$total <- sqrt(law$outer^2 + law$inner^2)
+  law$inner <- pmax(law$inner, 1e-5 * law$total)
   selected <- a$bias$kind[draws[, "bias_indicator"]] == "selection"
   best <- s$best[draws[, "bias_indicator"]]
-  events <- list()
+  weights <- .chart_weights(a, rows, TRUE)
+  result <- matrix(0, n, if (is.null(grid)) 2L else length(grid))
+  gaussian <- matrix(TRUE, n, k)
   for (rule in c(FALSE, TRUE)) {
     at <- which(selected & best == rule)
-    if (length(at)) events <- c(events, lapply(.publication_units(a, rule), function(unit) list(at = at, unit = unit)))
-  }
-  owner <- s$owner[s$owner %in% s$retained]
-  mass <- tail <- numeric(n)
-  centers <- inverses <- vector("list", contexts)
-  z <- function(x) sweep(x, 2L, a$se, "/")
-  for (q in seq_len(contexts)) {
-    context <- matrix(0, n, k)
-    for (j in s$retained) {
-      l <- which(owner == j)
-      context <- context + .block_innovation(frame$retained_cov$kernels[l], frame$retained_cov$weights[, l, drop = FALSE],
-                                             frame$retained_cov$roots[[frame$retained_cov$index[l[1L]]]])
+    if (!length(at)) next
+    gaussian[at, !a$bias$exempt] <- FALSE
+    units <- .publication_units(a, rule)
+    single <- unlist(units[lengths(units) == 1L])
+    if (length(single)) {
+      part <- function(x) x[at, single, drop = FALSE]
+      value <- .Call(C_rm_z_cluster, part(law$center), part(law$outer), part(law$inner), as.double(weights$cuts),
+                     weights$weights[at, , drop = FALSE], logical(length(single)), if (!is.null(grid)) as.double(grid), NULL,
+                     if (is.null(threshold)) 0 else as.double(threshold), as.double(control$relative_tolerance))
+      if (value$fail_code) .z_conducted_error(single[value$fail_study], rows[at[value$fail_draw]])
+      result[at, ] <- result[at, ] + value$values * length(single)
     }
-    if (s$sampling) context <- context + .gaussian_rows(n, s$known)
-    location <- .bias_shift(a, draws, mu + context)
-    inverse <- matrix(1, n, k)
-    for (event in events) {
-      open <- event$unit[!a$bias$exempt[event$unit]]
-      if (!length(open)) next
-      inverse[event$at, open] <- exp(-.selection_eval_block(a, draws, event$unit, event$at, location, covariance, TRUE))
-    }
-    center <- z(mu + context)
-    if (is.null(grid)) {
-      discovery <- stats::pnorm(-threshold, center, z(inner)) + stats::pnorm(threshold, center, z(inner), lower.tail = FALSE)
-      mass <- mass + rowMeans(inverse) / contexts
-      tail <- tail + rowMeans(inverse * discovery) / contexts
-    } else {
-      centers[[q]] <- center
-      inverses[[q]] <- inverse
+    for (unit in units[lengths(units) > 1L]) {
+      result[at, ] <- result[at, ] + .z_unit(a, draws, at, unit, .bias_shift(a, draws, mu), integrated, retained, law,
+                                             control, threshold, grid, rows)
     }
   }
-  if (is.null(grid)) return(cbind(mass, tail, deparse.level = 0L))
-  if (!s$sampling) {
-    sd <- z(inner)[, rep(seq_len(k), contexts), drop = FALSE]
-    return(.Call(C_rm_z_slices, as.double(grid), do.call(cbind, centers), sd, do.call(cbind, inverses), NULL, NULL))
-  }
-  total <- z(sqrt(inner^2 + variances(frame$retained_cov) + rep(diag(s$known), each = n)))
-  bandwidth <- pmax(z(inner), .1)
-  result <- matrix(0, n, length(grid))
   for (j in seq_len(k)) {
-    at <- do.call(cbind, lapply(centers, function(x) x[, j]))
-    value <- do.call(cbind, lapply(inverses, function(x) x[, j]))
-    for (g in seq_along(grid)) {
-      kernel <- -.5 * ((grid[g] - at) / bandwidth[, j])^2
-      kernel <- exp(kernel - kernel[cbind(seq_len(n), max.col(kernel, ties.method = "first"))])
-      result[, g] <- result[, g] + stats::dnorm(grid[g], mu[, j] / a$se[j], total[, j]) *
-        rowSums(kernel * value) / rowSums(kernel) / k
-    }
+    at <- which(gaussian[, j])
+    if (!length(at)) next
+    result[at, ] <- result[at, ] + .z_gaussian(law$center[at, j], law$total[at, j], threshold, grid)
   }
-  result
+  result / k
+}
+
+# Mass and tail probability, or density, of a normal z score
+# Model and estimand in `.z_conducted()`.
+.z_gaussian <- function(center, sd, threshold, grid) {
+  if (!is.null(grid)) return(stats::dnorm(outer(-center, grid, "+") / sd) / sd)
+  cbind(1, stats::pnorm(-threshold, center, sd) + stats::pnorm(threshold, center, sd, lower.tail = FALSE), deparse.level = 0L)
+}
+
+.z_conducted_error <- function(study, draw) {
+  .plot_error(sprintf(paste("The number of studies conducted for estimate %d is infinite or did not converge at draw %d.",
+                            "Weights of zero with retained random effects imply an infinite number.",
+                            "Use lines(fit) for the fitted curve or increase integration_control."), study, draw),
+              "RoBMA_zplot_integration_error")
+}
+
+# Points and weights that double the rule of the previous level, for a standard normal with `rank` dimensions.
+# One dimension uses the trapezoidal rule and more dimensions use an additive sequence.
+# Model and estimand in `.z_unit()`.
+.normal_rule <- function(rank, level, range) {
+  if (rank == 1L) {
+    step <- 2^-max(0L, level - 1L)
+    u <- if (level) step * (seq(-ceiling(range / step), ceiling(range / step)) + .5) else seq(-ceiling(range), ceiling(range))
+    u <- u[abs(u) <= range]
+    return(list(u = matrix(u), w = step * stats::dnorm(u)))
+  }
+  index <- if (level) 64 * 2^(level - 1L) + seq_len(64 * 2^(level - 1L)) else seq_len(64)
+  # The powers of the root of x^(rank + 1) = x + 1 fill the unit cube evenly.
+  ratio <- stats::uniroot(function(x) x^(rank + 1L) - x - 1, c(1, 2), tol = 1e-14)$root
+  points <- (.5 + outer(index, ratio^-seq_len(rank))) %% 1
+  list(u = stats::qnorm(points), w = rep(1 / length(index), length(index)))
+}
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Conducted estimates of one publication unit
+#'
+#' Integrates the inverse publication probability of `.z_conducted()` over the retained variation.
+#'
+#' @section Model and estimand of a publication unit:
+#' For the unit \eqn{g} with \eqn{C=m+Lu} and \eqn{u\sim N(0,I_r)} the function returns
+#' \eqn{\sum_{i\in g}E_u[h_i(C)/A_g(C)]}. Here \eqn{h_i} is one and the two-sided tail probability of \eqn{Z_i} given
+#' \eqn{C}, or its density on a grid.
+#'
+#' @section Derivation:
+#' 1. Without retained variation there is one point. With one dimension the trapezoidal rule converges geometrically.
+#'    It halves the step until the mass and tail change by less than the relative tolerance, and until the
+#'    step in \eqn{C_i} is at most 1.5 SDs of \eqn{Z_i} given \eqn{C}, so that the density is smooth.
+#' 2. The range covers \eqn{\phi(u)/A} up to \eqn{10^{-6}}, because \eqn{A} is at least the product of the
+#'    smallest weights. If the ends still matter, the integral is infinite.
+#' 3. More dimensions use a sequence that doubles from 64 to at most 4096 points.
+#' 4. If selection conditions on the sampling errors, \eqn{Z_i} given \eqn{C} can have a small variance. Then
+#'    \eqn{r_i(z)=f_{Z_i}(z)E[1/A(C)|Z_i=z]}, and the expectation is the ratio of the averages with and without
+#'    \eqn{1/A}. The SD of the kernel is at least .1.
+#'
+#' @section What must not change:
+#' Use the same points for the numerator and the denominator of a ratio.
+#'
+#' @section Decisions:
+#' `2026-12-31-zplot-describes-conducted-studies`
+#'
+#' @section Checks:
+#' * `tests/testthat/test-zplot-conducted.R`
+#'
+#' @param a Prepared analysis.
+#' @param draws Posterior draws of the batch.
+#' @param at Draws with this selection rule.
+#' @param unit Estimates of the unit.
+#' @param location Biased location of each draw.
+#' @param integrated,retained Covariance sources.
+#' @param law Centers and SDs of the z scores.
+#' @param control Integration settings.
+#' @param threshold,grid Discovery cutoff or z coordinates.
+#' @param rows Draw indices for messages.
+#' @return One row per element of `at`, summed over the unit.
+#' @noRd
+.z_unit <- function(a, draws, at, unit, location, integrated, retained, law, control, threshold, grid, rows) {
+  n <- length(at)
+  m <- length(unit)
+  part <- function(x) x[at, unit, drop = FALSE]
+  law <- lapply(law, part)
+  source <- retained
+  source$weights <- source$weights[at, , drop = FALSE]
+  source$roots <- lapply(source$roots, function(x) x[at, , drop = FALSE])
+  root <- .pivoted_roots(.source_covariance(source, unit, unit), function(pivot) {
+    vapply(seq_len(m), function(j) {
+      value <- numeric(n)
+      for (i in unique(pivot)) value[pivot == i] <- .source_covariance(source, unit[i], unit[j])[pivot == i]
+      value
+    }, numeric(n))
+  })
+  rank <- dim(root)[3L]
+  evaluate <- function(u, active) {
+    shift <- matrix(0, length(active), m)
+    for (l in seq_len(rank)) shift <- shift + root[active, , l] * u[l]
+    location[at[active], unit] <- location[at[active], unit, drop = FALSE] + shift
+    inverse <- exp(-.selection_eval_block(a, draws, unit, at[active], location, integrated, TRUE, control = if (rank) inner_control else control))
+    list(center = law$center[active, , drop = FALSE] + shift / rep(a$se[unit], each = length(active)), inverse = inverse)
+  }
+  level_of <- function(level, active, range) {
+    rule <- if (rank) .normal_rule(rank, level, range) else list(u = matrix(0, 1L, 0L), w = 1)
+    points <- lapply(seq_along(rule$w), function(q) evaluate(rule$u[q, ], active))
+    inner <- law$inner[active, , drop = FALSE]
+    power <- function(p) rowSums(.z_gaussian(p$center, inner, cutoff, NULL)[, -1L, drop = FALSE])
+    value <- list(mass = Reduce("+", Map(function(p, w) w * m * p$inverse, points, rule$w)),
+                  tail = Reduce("+", Map(function(p, w) w * p$inverse * power(p), points, rule$w)))
+    if (rank == 1L) {
+      ends <- abs(rule$u[, 1L]) > range - 1
+      value$ends <- Reduce("+", Map(function(p, w) w * m * p$inverse, points[ends], rule$w[ends]))
+    }
+    if (is.null(grid)) return(value)
+    # Averages of the native function are over columns.
+    slices <- function(j, inverse, sd) {
+      .Call(C_rm_z_slices, as.double(grid), do.call(cbind, lapply(points, function(p) p$center[, j, drop = FALSE])),
+            matrix(sd, length(active), length(points)), inverse, NULL, NULL) * length(points)
+    }
+    count <- rep(rule$w, each = length(active))
+    inverse <- matrix(count * unlist(lapply(points, `[[`, "inverse")), length(active))
+    for (j in seq_len(m)) {
+      sd <- if (smooth) pmax(inner[, j], .1) else inner[, j]
+      value[[paste0("n", j)]] <- slices(j, inverse, sd)
+      if (smooth) value[[paste0("d", j)]] <- slices(j, matrix(count, length(active)), sd)
+    }
+    value
+  }
+  smooth <- !is.null(grid) && rank > 0L && a$selection$sampling
+  # The errors of the probabilities average out over the points of the rule and the draws.
+  inner_control <- control
+  inner_control$relative_tolerance <- 4 * control$relative_tolerance
+  inner_control$points_per_scramble <- max(1, ceiling(control$points_per_scramble / 8))
+  cutoff <- if (is.null(threshold)) stats::qnorm(.975) else threshold
+  ids <- grep("^omega\\[", colnames(draws))
+  smallest <- m * log(pmax(apply(draws[at, ids, drop = FALSE], 1L, min), 1e-8))
+  range <- min(12, ceiling(sqrt(2 * max(log(1e6) - smallest))))
+  total <- level_of(0L, seq_len(n), range)
+  active <- if (rank) seq_len(n) else integer()
+  last <- 6L
+  spread <- apply(law$outer / law$inner, 1L, max)
+  for (level in seq_len(last)) {
+    if (!length(active)) break
+    new <- level_of(level, active, range)
+    change <- 0
+    for (name in names(total)) {
+      old <- total[[name]]
+      if (is.matrix(old)) {
+        total[[name]][active, ] <- (old[active, , drop = FALSE] + new[[name]]) / 2
+      } else {
+        total[[name]][active] <- (old[active] + new[[name]]) / 2
+        if (name %in% c("mass", "tail")) change <- pmax(change, abs(total[[name]][active] / old[active] - 1))
+      }
+    }
+    coarse <- rank == 1L & !is.null(grid) & 2^-level * spread[active] > 1.5
+    done <- is.finite(change) & change < control$relative_tolerance & !coarse
+    failed <- !is.finite(change) | (level == last & change > .1)
+    if (rank == 1L) failed <- failed | (done & total$ends[active] > .01 * total$mass[active])
+    if (any(failed)) .z_conducted_error(unit[1L], rows[at[active[failed][1L]]])
+    active <- active[!done]
+  }
+  if (is.null(grid)) return(cbind(total$mass, total$tail, deparse.level = 0L))
+  Reduce("+", lapply(seq_len(m), function(j) {
+    value <- total[[paste0("n", j)]]
+    if (!smooth) return(value)
+    share <- value / total[[paste0("d", j)]]
+    share[!is.finite(share)] <- 0
+    share * .z_gaussian(law$center[, j], law$total[, j], NULL, grid)
+  }))
 }
 
 # For conditional depth on an independent-product selection model, any retained
@@ -677,20 +839,24 @@ NULL
 #' @rdname as_zplot.brma
 #' @method as_zplot brma
 #' @order 2
-as_zplot.brma <- function(object, significance_level = stats::qnorm(.975), max_samples = 10000,
+as_zplot.brma <- function(object, significance_level = stats::qnorm(.975), max_samples = NULL,
                           conditioning_depth = "marginal",
                           integration_control = set_selection_likelihood_control(), ...) {
   .no_dots(...)
   a <- .analysis(object)
   data <- .z_design(object, significance_level, conditioning_depth, integration_control)
   projection <- .z_selection_target(a)
+  # The joint publication probabilities are integrals in each draw.
+  if (is.null(max_samples)) {
+    max_samples <- if (conditioning_depth == "marginal" && .published_together(a)) 1000 else 10000
+  }
   rows <- .chart_rows(nrow(a$draws), max_samples)
   conditional_selected <- conditioning_depth != "marginal" && .selected(a)
   if (conditioning_depth == "marginal" && (.z_retained(a) || !is.null(a$selection))) {
     terms <- if (is.null(a$selection)) {
       .z_cluster(a, rows, TRUE, data$integration_control, threshold = significance_level)
     } else {
-      .z_conducted(a, rows, threshold = significance_level)
+      .z_conducted(a, rows, data$integration_control, threshold = significance_level)
     }
     weight <- terms[, 1L]
     edr <- terms[, 2L] / weight
@@ -702,10 +868,11 @@ as_zplot.brma <- function(object, significance_level = stats::qnorm(.975), max_s
     edr <- rowMeans(pop$inverse * discovery) / weight
   }
   .plot_require(all(is.finite(weight)) && all(is.finite(edr)), "Invalid extrapolation probabilities.")
-  target <- list(fitted = NULL, reference = "conducted_studies",
+  target <- list(fitted = NULL, reference = if (.selected(a)) "conducted_studies" else "univariate_extrapolation",
                  conditioning_depth = conditioning_depth, publication_groups = NULL,
                  source_roles = NULL, sampling_structure = NULL, row_index = NULL,
-                 missing_count = "full_reference_reporting", missing_count_reason = NULL)
+                 missing_count = if (.selected(a)) "full_reference_reporting" else "univariate_convention",
+                 missing_count_reason = NULL)
   if (!is.null(projection)) target[names(projection)] <- projection
   if (conditional_selected) {
     if (is.null(projection)) target$fitted <- "product"
@@ -785,8 +952,8 @@ NULL
 #' `alpha`, the Soric false discovery rate `(1 - EDR) / EDR * alpha / (1 -
 #' alpha)` is the upper bound that attributes all nondiscoveries to null
 #' effects. Zero EDR prevents this calculation. Missing N is the number of conducted estimates that were
-#' never published. A published estimate stands for one over its publication probability conducted ones, assuming
-#' that estimates in the reference interval of the weight function are always published. It is
+#' never published. A published estimate stands for one over its publication probability conducted ones, where
+#' the reference interval of the weight function has weight one. It is
 #' negative if relative weights above one make the published estimates more numerous than the conducted ones. Estimates
 #' that are published together also go missing together (see [as_zplot()]). Missing N is zero without selection
 #' and is not available at conditional depths of selection models. All three
@@ -1045,7 +1212,7 @@ as.data.frame.summary.zplot_brma <- function(x, row.names = NULL, optional = FAL
   if (!extrapolate && conditional_selected) {
     return(.z_conditional_selected(a, rows, depth, control, grid, side))
   }
-  if (depth == "marginal" && !is.null(a$selection)) return(.z_conducted(a, rows, grid = grid))
+  if (depth == "marginal" && !is.null(a$selection)) return(.z_conducted(a, rows, control, grid = grid))
   if (.z_retained(a) && depth == "marginal") return(.z_cluster(a, rows, extrapolate, control, grid, side))
   pop <- .z_population(a, rows, extrapolate, depth, conditional_selected && extrapolate)
   selected <- !extrapolate && !is.null(pop$selection)
@@ -1110,7 +1277,8 @@ as.data.frame.summary.zplot_brma <- function(x, row.names = NULL, optional = FAL
   list(curve = line, plot_ci = plot_ci, col = col, extrapolate = extrapolate,
        target = list(probs = probs, depth = conditioning_depth, draws = length(rows),
                      reference = if (!extrapolate) "fitted" else if (conditioning_depth != "marginal" && .selected(a))
-                       "conditional_pre_selection_gaussian" else "conducted_studies"))
+                       "conditional_pre_selection_gaussian" else if (.selected(a)) "conducted_studies"
+                       else "univariate_extrapolation"))
 }
 
 .chart_zplot <- function(object, probs = c(.025, .975),
@@ -1402,7 +1570,7 @@ hist.zplot_brma <- function(x, plot_type = "base", from = -6, to = 6, by = .5, l
 #' @param plot_ci Display pointwise credible bands.
 #'
 #' @param extrapolate Display the reference curve defined in [as_zplot()]. The
-#' univariate extrapolation can have total mass other than one. At each
+#' extrapolation of selection models can have total mass other than one. At each
 #' interior selection cutoff the fitted curve retains both one-sided limits.
 #'
 #' @param from Lower z limit.
