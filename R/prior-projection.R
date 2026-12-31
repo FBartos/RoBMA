@@ -1151,8 +1151,8 @@
 #'    `BayesTools::bt_log_density()` at the inverse argument.
 #' 3. For \eqn{f_X(x)\sim C x^{k-1}} as \eqn{x\downarrow0}, the square
 #'    has density asymptotic to \eqn{(C/2)y^{k/2-1}}. Thus a pole occurs
-#'    when \eqn{k<2}. For an allocated beta product use the stored
-#'    variance limit `zero_d2` before dividing by \eqn{|a|}.
+#'    when \eqn{k<2}, and \eqn{C/2} is the limit for \eqn{k=2}.
+#'    `.square_zero_density()` supplies it before dividing by \eqn{|a|}.
 #'
 #' @section What must not change:
 #' Keep the absolute scale Jacobian and enforce the inverse domain.
@@ -1176,10 +1176,11 @@
   if (law$type == "exp") use <- use & u > 0
   if (!any(use)) return(y)
   u_use <- u[use]
-  if (identical(law$type, "square") && identical(law$law$distribution, "beta_product_scale") && any(u_use == 0)) {
+  zero <- if (identical(law$type, "square") && any(u_use == 0)) .square_zero_density(law$law)
+  if (!is.null(zero)) {
     zero_u <- u_use == 0
     out_u <- numeric(length(u_use))
-    out_u[zero_u] <- law$law$zero_d2 / abs(law$multiplier)
+    out_u[zero_u] <- zero / abs(law$multiplier)
     pos_u <- !zero_u
     if (any(pos_u)) {
       inv <- sqrt(u_use[pos_u])
@@ -1192,6 +1193,15 @@
   jacobian <- switch(law$type, sqrt = 2*u_use, exp = 1/u_use, log = exp(u_use), square = 1/(2*sqrt(u_use)), affine = 1)
   y[use] <- .prior_pdf(law$law, inverse) * jacobian / abs(law$multiplier)
   y
+}
+
+# Density of a squared SD at zero, where the change of variables gives 0 * Inf.
+# Model and estimand in .mapped_density().
+.square_zero_density <- function(law) {
+  if (inherits(law, "bt_law")) return(.law_variance_zero_density(law))
+  switch(law$distribution,
+         beta_product_scale = law$zero_d2,
+         scale_shift = .law_variance_zero_density(law$law) * exp(2 * (law$width^2 - law$center)))
 }
 
 # Model and estimand in .mapped_density().
