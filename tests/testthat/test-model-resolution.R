@@ -369,6 +369,24 @@ test_that("a control or label update never starts a sampler", {
   expect_identical(as_draws_matrix(again),as_draws_matrix(f))
 })
 
+test_that("factors made by a function have a coding next to other factors", {
+  data <- data.frame(y = seq(-.5, .6, .1), se = .2, x = 1:12, f = factor(rep(c("a", "b", "c"), 4)), g = rep(c("u", "v"), 6))
+  coding <- function(formula, contrast = "meandif", part = "mods", ...) {
+    arguments <- list(yi = data$y, sei = data$se, data = data, measure = "SMD", set_contrast_factor_predictors = contrast, only_priors = TRUE, ...)
+    arguments[[part]] <- formula
+    do.call(brma, arguments)$analysis[[c(mods = "design", scale = "scale")[[part]]]]$contrast
+  }
+  for (part in c("mods", "scale")) {
+    expect_identical(coding(~ factor(g) + x, part = part), c("factor(g)" = "meandif"))
+    expect_identical(coding(~ f + cut(x, c(0, 5, 13)), part = part), c(f = "meandif", "cut(x, c(0, 5, 13))" = "meandif"))
+  }
+  expect_identical(coding(~ factor(g) + x, "independent", formula_parsing = "R"), c("factor(g)" = "independent"))
+  expect_identical(coding(~ factor(g) + f, c("factor(g)" = "treatment", f = "meandif")), c("factor(g)" = "treatment", f = "meandif"))
+  # The contrast of a prior
+  expect_identical(coding(~ factor(g) + f, prior_mods = list("factor(g)" = prior_factor("normal", list(0, 1), contrast = "independent"))),
+                   c("factor(g)" = "independent", f = "meandif"))
+})
+
 test_that("psychology priors are not subfields of medicine", {
   for (subfield in c("van Erp", "Oosterwijk")) {
     expect_error(brma(yi = c(.1, .2, .3), sei = c(.1, .1, .1), measure = "SMD", prior_informed_field = "medicine",
