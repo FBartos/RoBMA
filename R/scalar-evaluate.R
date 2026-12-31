@@ -120,8 +120,10 @@
 #' For model state \eqn{j}, let \eqn{X_j} denote the named raw SD,
 #' fraction, correlation, multiplier or bias slope. The test concerns
 #' \eqn{wX_j^p} or \eqn{w\log X_j} in the population where it is
-#' defined, restricted to the requested inclusion event for conditional
-#' inference. For two separately switched components let \eqn{T} be the
+#' defined. Conditional tests also require inclusion of the final contrast,
+#' except that a single model with spike-and-slab priors averages over
+#' the spike under either setting (`.averages_spikes()`). For two
+#' separately switched components let \eqn{T} be the
 #' root SD, \eqn{U_1=1-\rho}, \eqn{U_2=\rho} and \eqn{G_k} their gates.
 #' Component variance, realized total variance and realized fraction are
 #' \deqn{V_k=G_k T^2 U_k,\qquad V=\sum_k V_k,\qquad P_k=V_k/V\quad(V>0).}
@@ -480,8 +482,11 @@
 #'    shapes \eqn{a,b}, or forward Gamma shape and rate \eqn{a,r},
 #'    the respective leading constants recovered at interior `x0` are
 #'    \deqn{C_{\rm B}=\frac{f(x_0)}{x_0^{a-1}(1-x_0)^{b-1}},\qquad C_{\rm G}=\frac{f(x_0)e^{rx_0}}{x_0^{a-1}}.}
-#'    These retain the truncation constant. The forward fallback
-#'    returns the endpoint density for order one and zero otherwise.
+#'    These retain the truncation constant. For a forward beta-prime
+#'    share of scale \eqn{s}, divide the truncated density by
+#'    \eqn{x_0^{a-1}(1+x_0/s)^{-a-b}} to obtain \eqn{C}.
+#'    The fallback instead returns zero for orders other than one,
+#'    losing the finite SD density at \eqn{a=1/2}.
 #'
 #' @section What must not change:
 #' Order and leading coefficient are distinct. A zero placeholder for
@@ -966,8 +971,10 @@
 #' For state \eqn{j} with probability \eqn{\pi_j} and raw value \eqn{X_j},
 #' the tested variable is \eqn{Y=w g(X_j)} for nonzero \eqn{w} and
 #' identity, square on nonnegative SDs or logarithm on positive SDs.
-#' For the eligible states \eqn{E}, return the continuous density, strict
-#' tails and mass at `threshold` \eqn{t}, all conditional on \eqn{E}.
+#' Conditional on eligible states \eqn{E}, `need = "all"` returns the
+#' continuous density, strict tails and atom at `threshold` \eqn{t}.
+#' With `"density"` or `"probability"`, use only the requested density
+#' or tails and the atom. Other fields can be zero placeholders.
 #'
 #' @section Derivation:
 #' 1. `.scalar_prior_cases()` expands model and slope mixtures.
@@ -979,8 +986,13 @@
 #'    \deqn{\left|\frac{dx}{dt}\right|=\frac{1}{|w|},\qquad \frac{\exp(z)}{|w|},\qquad \frac{1}{2|w|\sqrt z}\quad(z>0\ \text{for square}).}
 #'    Multiply the density only. At variance zero use the right
 #'    limit from `.law_variance_zero_density()`, `.split_zero_density()`
-#'    or `.multi_split_zero_density()` as applicable. Negative variance
-#'    coordinates lie below support. Exchange strict tails for \eqn{w<0}.
+#'    or `.multi_split_zero_density()` as applicable. For \eqn{X=T e^S}
+#'    with independent \eqn{S\sim N(\mu,\sigma^2)}, conditioning on
+#'    \eqn{S} gives \eqn{f_{X^2}(0+)=f_{T^2}(0+)e^{-2\mu+2\sigma^2}}
+#'    by averaging the inverse scale \eqn{e^{-2S}}.
+#'    The scale-shift fallback infers the limit from the SD density
+#'    alone, returning zero even for a root of order two.
+#'    Exchange strict tails for \eqn{w<0}.
 #' 3. For each output \eqn{A}, multiply the corresponding row of `values`
 #'    by the normalized `probability` vector:
 #'    \deqn{A(t\mid E)=\frac{\sum_{j\in E}\pi_j A_j(t)}{\sum_{j\in E}\pi_j}.}
@@ -1127,11 +1139,10 @@
 #'
 #' @section Derivation:
 #' 1. Sort affine images of the law endpoints. For a nonnegative root
-#'    with limits \eqn{l,h} and share limits \eqn{a,b}, monotonicity
-#'    gives \eqn{[l\sqrt a,h\sqrt b]}. Reverse the share limits for a
-#'    complement. The split calculation uses the first fraction only,
-#'    so further fractions with full unit support preserve these bounds
-#'    when the lower endpoint is already zero.
+#'    with limits \eqn{l,h} and oriented share limits \eqn{a_j,b_j},
+#'    monotonicity gives \eqn{[l\prod_j\sqrt{a_j},h\prod_j\sqrt{b_j}]}.
+#'    The split calculation uses only the first share and omits the
+#'    offset of a moving root, so its interval can exclude valid draws.
 #' 2. Use the natural envelopes \eqn{[-1,1]} for correlations,
 #'    \eqn{[0,1]} for a unit total and \eqn{[0,\infty)} for a shifted
 #'    SD. Take the range of the resulting intervals.
