@@ -115,9 +115,8 @@
   list(path = path, axes = axes, root = root, selectors = selectors)
 }
 
-# Multiplying independent variance shares leaves one SD coordinate for
-# replacement. All other shares retain their fitted values. The third
-# split and deeper support region tests without claiming a point density.
+# Keep each independent fraction once for point and region tests.
+# A conditional density varies one coordinate and retains the others.
 # Model and estimand in .allocation_cases().
 .append_share <- function(state, share) {
   if (is.null(share) || state$fixed && state$shift == 0) return(state)
