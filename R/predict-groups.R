@@ -20,6 +20,17 @@
            BayesTools_invalid_group = function(e) .invalid(conditionMessage(e)))
 }
 
+# The labels `x` as the fitted rows write them: 60 seconds are "1" if the fitted
+# times are in minutes, and "1e+02" is the fitted "100".
+.fitted_labels <- function(x, fitted, name) {
+  if (inherits(x, "difftime") && inherits(fitted, "difftime")) units(x) <- units(fitted)
+  if (inherits(x, "POSIXct") && inherits(fitted, "POSIXct")) attr(x, "tzone") <- attr(fitted, "tzone")
+  known <- levels(.group_factor(fitted, name))
+  label <- if (is.double(x) && !is.object(x)) BayesTools::bt_group_text(x) else as.character(factor(x))
+  same <- match(BayesTools::bt_group_text(label), BayesTools::bt_group_text(known))
+  ifelse(is.na(same), label, known[same])
+}
+
 # The groups of one block for the fitted rows followed by the new rows, and the
 # group covariance split into `kernel`, the part that the fitted groups explain at the
 # new rows, and `fresh`, the covariance that is left.
@@ -40,7 +51,7 @@
   } else {
     joint <- lapply(setNames(spec$columns, spec$columns), function(name) {
       if (is.null(data[[name]]) || anyNA(data[[name]])) .invalid(paste("Known R requires the grouping identifiers", name))
-      c(as.character(.group_factor(fitted[[name]], name)), as.character(.group_factor(data[[name]], name)))
+      c(as.character(.group_factor(fitted[[name]], name)), .fitted_labels(data[[name]], fitted[[name]], name))
     })
     group <- .prediction_group(spec, as.data.frame(joint, optional = TRUE))
     outside <- setdiff(BayesTools::bt_group_text(levels(group)), BayesTools::bt_group_text(rownames(spec$R)))

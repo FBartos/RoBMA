@@ -266,6 +266,18 @@ test_that("new rows find the fitted groups by any form of their labels", {
   related <- suppressWarnings(brma.mv(yi = y, V = diag(v), random = ~ 1 | study, R = list(study = R), data = data, measure = "SMD",
     sample = 50L, chains = 1L, adapt = 50L, burnin = 50L, seed = 1L, silent = TRUE, convergence_checks = NULL))
   withr::with_options(list(scipen = 20), expect_identical(dim(as.matrix(predict(related, data, type = "estimate"))), c(50L, 8L)))
+  # Another form of a fitted label, also if its digits are those of another group
+  time <- as.POSIXct("2024-01-14 10:00", tz = "UTC")
+  forms <- list(list(as.difftime(c(1, 60, 2, 3), units = "mins"), as.difftime(60, units = "secs")),
+                list(time + 3600 * 0:3, structure(time, tzone = "Europe/Amsterdam")), list(1:4 * 100, "1e+02"))
+  for (form in forms) {
+    data <- transform(groups_data, study = form[[1L]][id])
+    dimnames(R) <- rep(list(as.character(form[[1L]])), 2L)
+    related <- suppressWarnings(brma.mv(yi = y, V = diag(v), random = ~ 1 | study, R = list(study = R), data = data, measure = "SMD",
+      sample = 50L, chains = 1L, adapt = 50L, burnin = 50L, seed = 1L, silent = TRUE, convergence_checks = NULL))
+    kernel <- .linked_geometry(.analysis(related), data.frame(study = form[[2L]]), NULL)$joint$kernel[[1L]]
+    expect_identical(kernel[9L, 1:8], as.numeric(id == 1L))
+  }
   same <- transform(groups_data, study = c("100", "1e+02")[c(1, 1, 2, 2, 1, 1, 2, 2)])
   expect_error(fit(quote(study), same), "same number", class = "RoBMA_input_error")
   expect_error(brma.mv(yi = y, V = diag(v), random = ~ 1 | study, data = same, measure = "SMD"), "same number", class = "RoBMA_input_error")
