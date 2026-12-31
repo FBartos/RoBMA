@@ -61,7 +61,7 @@ summary_models(object, ...)
   \item{logBF}{Display and export Bayes factors on the natural log scale.}
   \item{BF01}{Report the reciprocal of each inclusion Bayes factor.}
   \item{type}{Use \code{"marginal"} for probabilities within each
-  component or \code{"individual"} for the Cartesian product of the
+  component or \code{"individual"} for all possible combinations of the
   declared component states.}
   \item{digits}{Number of decimal places for printed values. By default, three, and Bayes factors have digits that suit their size.}
   \item{scientific}{Use \code{1.234 x 10^6} notation for Bayes factors with
@@ -82,7 +82,10 @@ A single two-sided weight function reports its two-sided p-value intervals
 once each. Model-averaged weights use the common one-sided p-value grid.
 Empty events give missing estimates. The default summaries always
 include all retained draws. The model probabilities use the declared
-independent gates and the mutually exclusive publication bias branches.
+independent gates and the mutually exclusive publication bias branches. If
+\code{\link[=brma]{prior_mods = prior_R2()}} divides the total heterogeneity, models
+without heterogeneity have no moderators. The tables then compare moderators among the models
+with heterogeneity, while \code{coef()} gives their inclusion probability among all models.
 
 The inclusion Bayes factor divides posterior odds by prior odds. When a
 component has no observed transitions to the opposite state, the

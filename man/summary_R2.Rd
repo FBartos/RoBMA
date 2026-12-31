@@ -38,7 +38,8 @@ one fit instead, and has a posterior distribution.
 With several moderators, a second table shows the share of each of them. A moderator is
 measured on its own, so the shares do not describe the correlations between
 moderators. With several random effects, a third table divides the variance of the
-random effects.
+random effects between their formulas. The variance of a formula with slopes includes the
+correlations of its intercept and slopes, so that these shares add up to one.
 
 \code{\link[=brma]{prior_mods = prior_R2()}} adds the variances of the moderators in
 this way, and all random effects of the model, included or not. With correlated

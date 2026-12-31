@@ -1119,7 +1119,8 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), compon
   .heterogeneity_table(measures, probs, "heterogeneity", extra_footnotes = extra_fn)
 }
 
-.heterogeneity_table <- function(measures, probs, component, extra_footnotes = character(0), title = NULL) {
+.heterogeneity_table <- function(measures, probs, component, extra_footnotes = character(0), title = NULL,
+                                 role = "sd", omitted = "with zero variance") {
   prob_chr <- as.character(probs)
   prob_cols <- make.unique(prob_chr)
   distinct <- unique(probs)
@@ -1141,7 +1142,8 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), compon
     )
   }
 
-  roles <- vapply(param_names, .infer_param_role, character(1L), fallback = "sd")
+  roles <- vapply(param_names, .infer_param_role, character(1L), fallback = role)
+  roles[param_names %in% c("R2", "R2 (prior)")] <- "share"
   rows_df <- data.frame(
     id = paste0(component, ":", seq_along(param_names)),
     component = rep(component, length(param_names)),
@@ -1155,7 +1157,7 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), compon
   undefined <- vapply(measures, function(x) sum(is.na(x)), integer(1L))
   if (any(undefined > 0L)) {
     ids <- names(undefined)[undefined > 0L]
-    fn <- c(fn, paste(ids, "omits", undefined[ids], "draws with zero variance."))
+    fn <- c(fn, paste(ids, "omits", undefined[ids], paste0("draws ", omitted, ".")))
   }
   fn <- unique(c(fn, extra_footnotes[nzchar(extra_footnotes)]))
 
@@ -1250,6 +1252,15 @@ as.data.frame.summary_heterogeneity.brma_list <- function(x, row.names = NULL, o
 .total_draws <- function(a) {
   parts <- BayesTools::bt_total_budget_draws(a$budget, a$draws)
   cbind(total_heterogeneity = parts$total, R2 = parts$R2)
+}
+
+# The draws of models that define them. A share is conditional on a moderator.
+.conditional_total_draws <- function(a) {
+  states <- .division_states(a)
+  draws <- .total_draws(a)
+  draws[!states[, a$budget$id], ] <- NA_real_
+  draws[rowSums(states) < 2, "R2"] <- NA_real_
+  draws
 }
 
 .heterogeneity_event <- function(a) {

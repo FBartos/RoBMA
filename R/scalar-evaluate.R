@@ -84,6 +84,7 @@
 # shares the components of the moderator.
 .mixture_choice <- function(a, id, on = TRUE) {
   if (id == "tau" && !is.null(a$mv$shared_sd)) id <- a$mv$shared_sd
+  if (identical(id, a$budget$id)) return(if (on) a$fit$total_component)
   a$fit$choices[[id]][[if (on) "on" else "off"]]
 }
 
@@ -143,6 +144,21 @@
 
 .division_density <- function(a, rows, draws) BayesTools::bt_total_budget_density(a$budget, draws, .division_states(a, rows))
 
+# The likelihood of new log SDs that shares of ordered factors move, and the
+# prior of tau and the moderators, whose unit variance depends on them
+.share_loglik <- function(a, rows, location, tau) {
+  value <- .conditional_loglik(a, rows, location, tau)
+  ids <- intersect(a$scale$ids, a$budget$unit_variance$ids)
+  draws <- a$draws[rows, , drop = FALSE]
+  use <- is.finite(value) & draws[, "tau"] > 0
+  if (!length(ids) || !any(use)) return(value)
+  draws <- draws[use, , drop = FALSE]
+  X <- a$scale$matrix[, ids, drop = FALSE]
+  draws[, ids] <- t(qr.coef(qr(X), t(log(tau[use, , drop = FALSE] / draws[, "tau"]))))
+  value[use] <- value[use] + .division_density(a, rows[use], draws)
+  value
+}
+
 # Which moderators and whether the heterogeneity are part of the model of a draw
 .division_states <- function(a, rows = TRUE) {
   states <- a$fit$events[rows, c(names(a$budget$terms), a$budget$id), drop = FALSE]
@@ -174,14 +190,13 @@
                               plain %in% c("tau_total", "tau2_total") && !length(a$mv$switches) && .total_is_root(a))) {
       return(.scale_total_target(a, plain, standardized, component))
     }
-    if (key %in% names(tree$selectors) && !(plain == "tau" && !(is.null(a$scale) && (is.null(a$budget) || length(a$mv$switches))))) {
+    if (key %in% names(tree$selectors) &&
+        !(plain %in% c("tau", "tau2") && !(is.null(a$scale) && (is.null(a$budget) || length(a$mv$switches))))) {
       if (!component %in% c("auto", "random", if (plain %in% c("tau", "tau2")) "scale")) {
         .invalid("Use the random component for a variance allocation.")
       }
-      if (!tree$selectors[[key]]$proportion && .scale_shifted(a, standardized)) {
-        .stop_shifted_sd()
-      }
-      return(.allocation_cases(a, tree, key))
+      target <- .allocation_cases(a, tree, key)
+      return(if (tree$selectors[[key]]$proportion) target else .shift_cases(a, target, standardized))
     }
   }
   local <- .component_fields(a)[[plain]]
@@ -205,6 +220,7 @@
     }
   }
   if (label == "(log_tau) intercept") label <- "log_tau_intercept"
+  moved <- FALSE
   if (!is.null(a$component_scale)) {
     root <- .scale_reference(a, label)
     if (!is.null(root) && !length(root$root$axis_ids) && root$term == "intercept") {
@@ -230,9 +246,8 @@
          sole && field$key %in% c("tau", "tau2")) && !length(a$mv$switches)) {
       return(.scale_total_target(a, label, standardized, if (sole && component == "scale") "auto" else component))
     }
-    if (!label %in% c("tau", "log_tau_intercept", "exp(intercept)") &&
-        field$key %in% c("tau", "tau2", "tau_common", "tau2_common", "tau_total", "tau2_total") &&
-        .scale_shifted(a, standardized)) .stop_shifted_sd()
+    moved <- !label %in% c("tau", "log_tau_intercept", "exp(intercept)") &&
+      field$key %in% c("tau", "tau2", "tau_common", "tau2_common", "tau_total", "tau2_total")
   }
   if (label %in% .exchangeable_labels(a$mv$structure)) {
     if (!component %in% c("auto", "random")) .invalid("Use the random component for a correlation.")
@@ -275,7 +290,7 @@
   components <- function(id, law, on) {
     if (!inherits(law, "bt_mixture")) return(list(list(law = law, rows = TRUE, probability = 1)))
     choice <- .mixture_choice(a, id, on)
-    if (!length(choice)) .invalid("Missing component membership.")
+    if (!length(choice) && !is.null(a$fit)) .invalid("Missing component membership.")
     lapply(seq_along(law$laws), function(k) list(law = law$laws[[k]], rows = choice == k, probability = law$probability[k]))
   }
   add <- function(id, law, rows, probability, include = TRUE, slope = 1, shift = 0, split = NULL) {
@@ -305,7 +320,7 @@
       }
     }
   }
-  all_rows <- rep(TRUE, nrow(a$draws))
+  all_rows <- if (is.null(a$draws)) logical() else rep(TRUE, nrow(a$draws))
   zero <- prior("point", list(0))
   gates <- a$mv$switches
   plan <- a$mv$structure
@@ -410,8 +425,9 @@
     }
   }
   pub_gate <- if (component_type == "random" && !is.null(a$mv)) .component_coordinate(a$mv, label, public = TRUE) else label
-  list(weights = setNames(1, label), gate = pub_gate, term = label, component = component_type,
-       cases = branches, power = power, offset = 0, condition_text = cond_text)
+  target <- list(weights = setNames(1, label), gate = pub_gate, term = label, component = component_type,
+                 cases = branches, power = power, offset = 0, condition_text = cond_text)
+  if (moved) .shift_cases(a, target, standardized) else target
 }
 
 .split_law <- function(split, at) {

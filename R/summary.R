@@ -10,18 +10,22 @@
     }, NA))
   }
   ids <- names(a$model$mixtures)
-  unname(a$model$groups[ids[vapply(ids, scalar, NA)]])
+  budget <- a$model$structured$budget
+  c(unname(a$model$groups[ids[vapply(ids, scalar, NA)]]),
+    if (inherits(budget, "bt_total_budget") && inherits(budget$total, "bt_mixture")) budget$id)
 }
 
 # Model identity uses sampled states, including the particular bias branch.
 # A model may have no draws, or share an inclusion pattern with another one.
 .model_states <- function(record) {
   states <- 1L + record$events
-  for (id in names(record$fit$choices)) {
+  component <- record$fit$total_component
+  all_choices <- c(record$fit$choices, if (!is.null(component)) setNames(list(list(on = component)), record$budget$id))
+  for (id in names(all_choices)) {
     term <- record$model$groups[[id]]
     if (!term %in% .mixture_terms(record)) next
     active <- record$events[,term]
-    choices <- record$fit$choices[[id]]
+    choices <- all_choices[[id]]
     if (length(choices$off)) states[!active,term] <- choices$off[!active]
     n_null <- if (is.null(record$nulls[[id]])) 0L else max(1L,length(record$nulls[[id]]$laws))
     states[active,term] <- n_null + if (length(choices$on)) choices$on[active] else 1L
@@ -1313,7 +1317,10 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
     contrast <- if (term %in% names(a$design$contrast)) a$design$contrast[[term]]
     p <- inclusion[[term]]
     if (term %in% .mixture_terms(a)) {
-      components <- .coordinate_prior(a,id)
+      components <- if (identical(id, a$budget$id)) {
+        c(if (p < 1) list(.prior_component(a$nulls[[id]], 1 - p)),
+          Map(.prior_component, a$budget$total$laws, a$budget$total$probability * p))
+      } else .coordinate_prior(a,id)
       labels <- vapply(components,function(z) .law_label(z$law,contrast),"")
       mass <- vapply(components,function(z) z$mass,0)
       n_null <- if (is.null(a$nulls[[id]])) 0L else max(1L,length(a$nulls[[id]]$laws))
@@ -1439,8 +1446,7 @@ summary_models.RoBMA <- function(object, type = "marginal", include_mcmc_diagnos
     joint <- a$budget$gate_prior
     mass <- rep(1, nrow(grid))
     if (!is.null(joint)) {
-      open <- as.matrix(grid[match(joint$gates, names(axes))]) == 2
-      colnames(open) <- joint$gates
+      open <- vapply(joint$gates, function(gate) !(if (is.null(axes[[gate]]$null)) axes[[gate]]$states == 1 else axes[[gate]]$null)[match(grid[[match(gate, names(axes))]], axes[[gate]]$states)], logical(nrow(grid)))
       mass <- BayesTools::bt_gate_mass(a$model, open)
       grid <- grid[mass > 0, , drop = FALSE]
       mass <- mass[mass > 0]
@@ -1448,7 +1454,11 @@ summary_models.RoBMA <- function(object, type = "marginal", include_mcmc_diagnos
     for (j in seq_along(axes)) {
       axis <- axes[[j]]
       index <- match(grid[[j]], axis$states)
-      if (!names(axes)[j] %in% joint$gates) mass <- mass * axis$prior[index]
+      if (!names(axes)[j] %in% joint$gates) mass <- mass * axis$prior[index] else if (!is.null(axis$null)) {
+        # The joint prior has the inclusion, and the axis the components given it.
+        on <- !axis$null[index]
+        mass[on] <- mass[on] * axis$prior[index][on] / sum(axis$prior[!axis$null])
+      }
       labels[[titles[j]]] <- as.character(axis$labels[index])
       label_specs[[j]] <- BayesTools::bt_column_spec(titles[j], titles[j], type = "string",
                                                      export_name = export_names[j])

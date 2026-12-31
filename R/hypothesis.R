@@ -520,7 +520,7 @@
                 "BayesTools_hypothesis_unavailable"), call = NULL))
   }
   at_zero <- if (is.null(target$cases)) is.na(prior$density) && any(names(target$weights) %in% a$budget$ids) else {
-    threshold == 0 && any(vapply(target$cases, function(s) inherits(s$law, "budget_law") && s$law$id == a$budget$id, NA))
+    threshold == 0 && !isTRUE(target$logged) && any(vapply(target$cases, function(s) inherits(s$law, "budget_law") && s$law$id == a$budget$id, NA))
   }
   if (at_zero) {
     stop(errorCondition(paste("Parts of the total heterogeneity have no Bayes factor of a point at zero, because the total itself could be zero there.",

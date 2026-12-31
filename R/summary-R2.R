@@ -39,7 +39,7 @@ summary_R2.brma <- function(object, probs = c(.025, .5, .975), conditional = FAL
     prior <- BayesTools::bt_total_budget_draws(a$budget, a$draws)
     if (any(abs(prior$total - measures$total) > 1e-8 * prior$total)) {
       measures[["total (prior)"]] <- prior$total
-      measures[["R2 (prior)"]] <- ifelse(prior$total > 0, prior$R2, NA_real_)
+      measures[["R2 (prior)"]] <- prior$R2
       notes <- c(notes, paste0("'total (prior)' and 'R2 (prior)' are the quantities of the prior. They add the variances of the moderators without their correlations",
                                if (length(a$mv$switches)) " and include the random effects that the model excludes", "."))
     }
@@ -48,14 +48,18 @@ summary_R2.brma <- function(object, probs = c(.025, .5, .975), conditional = FAL
   if (ncol(parts$terms) > 1L) {
     shares <- share(parts$terms, rowSums(parts$terms))
     note <- "Each moderator is measured on its own, without its correlations with the others."
+    omitted <- "with zero variance"
     if (conditional) {
       for (term in colnames(shares)) if (term %in% colnames(a$events)) shares[!a$events[, term], term] <- NA_real_
       note <- c(note, "Conditional on the inclusion of each moderator.")
+      omitted <- "without the moderator or with zero variance"
     }
-    tables$moderators <- .heterogeneity_table(.column_list(shares), probs, "moderators", note, "Moderators (Share of Their Variance)")
+    tables$moderators <- .heterogeneity_table(.column_list(shares), probs, "moderators", note, "Moderators (Share of Their Variance)",
+                                              role = "share", omitted = omitted)
   }
   if (ncol(parts$random) > 1L) {
-    tables$random <- .heterogeneity_table(.column_list(share(parts$random, random)), probs, "random", title = "Random Effects (Share of Their Variance)")
+    tables$random <- .heterogeneity_table(.column_list(share(parts$random, random)), probs, "random", title = "Random Effects (Share of Their Variance)",
+                                           role = "share")
   }
   out <- BayesTools::bt_table_set(tables = tables, id = "summary_R2.brma", title = NULL)
   class(out) <- c("summary_R2.brma", "summary_heterogeneity.brma_list", class(out))

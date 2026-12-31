@@ -59,7 +59,7 @@
 
   ld_out <- rep(-Inf, n)
   max_qerr <- 0
-  can_dedup <- identical(a$family, "normal") && is.null(a$V) && is.null(a$bias) && is.null(a$mv) && is.null(a$selection) && is.null(a$cluster)
+  can_dedup <- identical(a$family, "normal") && is.null(a$V) && is.null(a$bias) && is.null(a$mv) && is.null(a$selection) && is.null(a$cluster) && is.null(a$budget)
   dedup_cache <- if (can_dedup) new.env(hash = TRUE, parent = emptyenv()) else NULL
 
   for (k in seq_len(n)) {
@@ -188,7 +188,7 @@
       # 1. Numerator
       if (u_const_at_w0) {
         ll0_val <- if (!is.null(ginfo)) ginfo$ll0 else {
-          .conditional_loglik(a, r, matrix(eta_00, 1L), matrix(tau_00, 1L))
+          .share_loglik(a, r, matrix(eta_00, 1L), matrix(tau_00, 1L))
         }
         log_N <- lp_0 + log_inv_u_const + ll0_val
       } else {
@@ -199,7 +199,7 @@
           eta_n <- matrix(eta_00, length(u_n), length(eta_00), byrow = TRUE) + outer(u_n, eta_01)
           tau_n <- matrix(tau_00, length(u_n), length(tau_00), byrow = TRUE)
           if (any_sc_split) tau_n <- tau_n * exp(outer(u_n, sc_01))
-          ll_n <- .conditional_loglik(a, rep(r, length(u_n)), eta_n, tau_n)
+          ll_n <- .share_loglik(a, rep(r, length(u_n)), eta_n, tau_n)
         }
         log_N <- lp_0 + log_inv_u_const + .logsumexp_w(log(n_num$w) + ll_n)
       }
@@ -286,7 +286,7 @@
               tau_w <- tau_w * exp(matrix(uj * sc_01, length(w_grid), length(sc_01), byrow = TRUE) +
                                      outer(w_grid, sc_w0 + uj * sc_w1))
             }
-            ll_w <- .conditional_loglik(a, rep(r, length(w_grid)), eta_w, tau_w)
+            ll_w <- .share_loglik(a, rep(r, length(w_grid)), eta_w, tau_w)
             log_Zw[ui] <- .logsumexp_w(lw_tot + ll_w)
           }
         }

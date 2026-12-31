@@ -1514,9 +1514,7 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
     draws <- cbind(given(scaled$intercept, if (conditional) .induced_intercept_event(a)), draws)
   }
   if (!is.null(a$budget)) {
-    total <- .total_draws(a)
-    if (conditional) total[!a$events[, a$budget$id], ] <- NA_real_
-    draws <- cbind(draws, total)
+    draws <- cbind(draws, if (conditional) .conditional_total_draws(a) else .total_draws(a))
   }
   if (length(a$mv$blocks)) {
     measures <- .public_random_draws(a, include_auxiliary, standardized)

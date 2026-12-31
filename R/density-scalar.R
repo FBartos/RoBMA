@@ -218,10 +218,10 @@
         shift[use] <- s$correlation$lower[rows[use]]
         scale[use] <- s$correlation$upper[rows[use]] - shift[use]
       }
-      if (!is.null(s$scale_shift)) scale[use] <- scale[use] * s$scale_shift$multiplier[rows[use]]
       if (!is.null(s$split)) {
         scale[use] <- s$slope * sqrt(.split_values(s$split, draws[use, , drop = FALSE]))
       }
+      if (!is.null(s$scale_shift)) scale[use] <- scale[use] * s$scale_shift$multiplier[rows[use]]
       scale[use] <- scale[use] * secondary
       bounds <- sort(s$slope * c(s$law$lower, s$law$upper))
       lo_sd <- shift[use] + bounds[1L] * (scale[use] / s$slope)
@@ -250,7 +250,10 @@
       eta <- BayesTools::bt_contributions(a$model, sel) %*% t(a$design$matrix)
     }
     value <- .conditional_loglik(a, rows[row_idx], eta, .study_scales(a, sel), draws = sel)
-    if (!"tau" %in% moving && .moves_unit(a, moving)) value <- value + .division_density(a, rows[row_idx], sel)
+    use <- is.finite(value)
+    if (!"tau" %in% moving && .moves_unit(a, moving) && any(use)) {
+      value[use] <- value[use] + .division_density(a, rows[row_idx[use]], sel[use, , drop = FALSE])
+    }
     value
   }
   kernel <- function(i, candidate) {

@@ -1117,6 +1117,7 @@
     along[, divided] <- if (length(ids) == 1L) 1 / weights[1L] else direction[, match(divided, ids)]
     along <- along * present[, a$budget$id]
   }
+  moves_unit <- !length(divided) && .moves_unit(a, c(ordinary, unlist(lapply(chart$ordered, `[[`, "ids"), use.names = FALSE)))
   log_kernel <- function(i, candidate) {
     if (change_tau && .jeffreys_tau(a)) candidate <- .positive_scale(a, candidate)
     delta <- candidate - x[i]
@@ -1127,10 +1128,17 @@
       }
       .shared_sd_likelihood(a, proposed, shared, chart$ordered)
     }
-    if (!length(divided) && .moves_unit(a, ids)) {
+    if (moves_unit) {
       moved <- a$draws[rows[i], , drop = FALSE]
-      moved[, ids] <- if (length(ids) == 1L && is.null(W_row)) candidate / weights[1L] else z[i, , drop = FALSE] + delta * direction[i, , drop = FALSE]
-      value <- value + .division_density(a, rows[i], moved)
+      new <- if (length(ids) == 1L && is.null(W_row)) matrix(candidate / weights[1L], length(i), 1L) else {
+        z[i, , drop = FALSE] + delta * direction[i, , drop = FALSE]
+      }
+      moved[, ordinary] <- new[, match(ordinary, ids)]
+      # An ordered total moves all increments of its factor.
+      for (unit in chart$ordered) moved[, unit$ids] <- new[, match(unit$total, ids)] * .ordered_unit_shares(moved, unit)
+      # A likelihood of zero stays zero where the unit variance overflows.
+      use <- is.finite(value)
+      if (any(use)) value[use] <- value[use] + .division_density(a, rows[i[use]], moved[use, , drop = FALSE])
     }
     for (component in laws) {
       use <- component$use[i]

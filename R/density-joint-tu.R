@@ -55,7 +55,7 @@
   }
   any_sc_split <- any(vapply(split_units, function(u2) isTRUE(u2$scale_component), logical(1)))
   is_unif_u <- abs(A - 1) <= 1e-12 && abs(B - 1) <= 1e-12
-  can_dedup <- identical(a$family, "normal") && is.null(a$V) && is.null(a$bias) && is.null(a$mv) && is.null(a$selection) && is.null(a$cluster)
+  can_dedup <- identical(a$family, "normal") && is.null(a$V) && is.null(a$bias) && is.null(a$mv) && is.null(a$selection) && is.null(a$cluster) && is.null(a$budget)
 
   eval_joint_rows <- function(idx, sgn_mode) {
     m_i <- length(idx)
@@ -152,7 +152,7 @@
           d_sc <- outer(t_v, sc_t0[k, ]) + outer(u_v, sc_u0[k, ]) + outer(t_v * u_v, sc_tu[k, ])
           tau_q <- tau_q * exp(d_sc)
         }
-        .conditional_loglik(a, rep(r, m_p), eta_q, tau_q)
+        .share_loglik(a, rep(r, m_p), eta_q, tau_q)
       }
 
       # 1. Numerator log_N

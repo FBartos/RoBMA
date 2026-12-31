@@ -776,7 +776,7 @@
   if (!is.null(a$bias) && identical(a$bias$kind[dr[1L, "bias_indicator"]], "selection")) return(NULL)
   eta0_m <- matrix(eta0, 1L, length(eta0))
   tau0_m <- matrix(tau0, 1L, length(tau0))
-  ll0 <- .conditional_loglik(a, row_id, eta0_m, tau0_m)
+  ll0 <- .share_loglik(a, row_id, eta0_m, tau0_m)
   mean_obs <- as.numeric(.bias_shift(a, dr, .cluster_location(a, dr, eta0_m, tau0_m)))
   inv_var <- 1 / (as.numeric(.within(a, dr, tau0_m))^2 + a$se^2)
   if (!is.null(a$weights)) inv_var <- inv_var * a$weights
@@ -879,7 +879,7 @@
     } else {
       tau_mat <- matrix(tau_all[k, ], m_all, ncol(tau_all), byrow = TRUE)
     }
-    ll <- .conditional_loglik(a, rep(r, m_all), eta_mat, tau_mat)
+    ll <- .share_loglik(a, rep(r, m_all), eta_mat, tau_mat)
     ll_num <- ll[seq_len(m_num)]
     ll_den <- ll[seq.int(m_num + 1L, m_all)]
     mx_n <- max(ll_num); mx_d <- max(ll_den)

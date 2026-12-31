@@ -126,7 +126,8 @@ test_that("other models divide the total heterogeneity", {
   for (fit in fits) {
     draws <- unclass(posterior::as_draws_matrix(fit))
     expect_true(all(c("total_heterogeneity", "R2") %in% colnames(draws)))
-    expect_true(all(draws[, "R2"] >= 0 & draws[, "R2"] <= 1))
+    expect_identical(unname(is.na(draws[, "R2"])), unname(draws[, "total_heterogeneity"] == 0))
+    expect_true(all(draws[, "R2"] >= 0 & draws[, "R2"] <= 1, na.rm = TRUE))
   }
   table <- as.data.frame(summary(fits[[6L]]))
   expect_equal(table$prior_prob[table$parameter == "lat" & table$component == "inclusion location"], .3)
@@ -391,4 +392,102 @@ test_that("a formula without an intercept and separate components divide the tot
   expect_equal(unname(draws[, "mu_lat"]^2 * mean(x_both[, "lat"]^2) + draws[, "tau"]^2), unname(division[, "total_heterogeneity"]^2), tolerance = 1e-6)
   listed <- fitted_model(brma.mv, mods = ~ lat, prior_mods = prior_R2(), random = list(~ 1 | lab, ~ 1 | kind), sample = 400L)
   expect_true(all(c("lab", "kind", "R2") %in% as.data.frame(summary_R2(listed))$parameter))
+})
+
+weak <- transform(bcg, y = y / 5, v = v + .3)
+
+test_that("slopes of the scale move the prior of tau and the moderators", {
+  # References by integration over 400000 draws of the prior
+  fit <- fitted_model(brma, mods = ~ lat, scale = ~ kind, prior_mods = prior_R2(), data = weak, sample = 10000L,
+                      prior_scale = list(kind = prior_ordered(prior("normal", list(0, 1.2)))))
+  exact <- c("log_tau_kind[c] = 0" = 1.0077, "log_tau_kind[c] = 1.5" = .9898, "log_tau_kind[b] = .3" = .9973, "log_tau_kind[c] - log_tau_kind[b] = .3" = 1.0031)
+  for (method in c("qCMDE", "IWMDE")) for (statement in names(exact)) {
+    bf <- suppressWarnings(as.data.frame(hypothesis(fit, statement, density_method = method)))$BF10
+    expect_lt(abs(log(bf / exact[[statement]])), .1, label = paste(method, statement))
+  }
+
+  # The SDs of clusters at the origin of the predictor
+  fit <- fitted_model(brma, mods = ~ lat, scale = ~ year, prior_mods = prior_R2(), cluster = quote(lab), data = weak, sample = 10000L)
+  for (part in c("tau(between)", "tau(within)")) {
+    bf <- suppressWarnings(as.data.frame(hypothesis(fit, paste(part, "= .1"))))$BF10
+    expect_lt(abs(log(bf)), .1)
+    expect_no_error(plot_prior(fit, part, standardized_coefficients = FALSE, as_data = TRUE))
+  }
+  below <- function(...) BayesTools::bt_cdf(.prior_request(fit, "tau", "auto", ..., FALSE)[[1L]][[1L]]$law, .1)
+  expect_gt(below(FALSE), below(TRUE) + .05)
+  # one is not the limit of an SD
+  bf <- function(statement) suppressWarnings(as.data.frame(hypothesis(fit, statement)))$BF10
+  expect_equal(bf("log_tau_intercept = 0"), bf("tau = 1"))
+})
+
+test_that("heavy tails and an intercept of the scale divide the total", {
+  for (law in list(prior("cauchy", list(0, .5)), prior("t", list(0, .5, 3)))) {
+    fit <- fitted_model(brma, mods = ~ lat, scale = ~ year, prior_mods = prior_R2(), prior_scale = law, sample = 400L)
+    expect_true(all(is.finite(as.data.frame(summary_R2(fit))$Mean)))
+    expect_true(is.finite(as.data.frame(hypothesis(fit, "tau < .2"))$BF10))
+  }
+  constant <- fitted_model(brma, mods = ~ lat, scale = ~ 1, prior_mods = prior_R2(), sample = 400L)
+  expect_true("R2" %in% as.data.frame(summary_R2(constant))$parameter)
+})
+
+test_that("names of the heterogeneity denote one quantity in tests and displays", {
+  allocation <- prior_random(random_variance_allocation("split", terms = c("lab", "kind"), sd = total, scale = "mean_variance"))
+  fit <- fitted_model(brma.mv, mods = ~ lat, prior_mods = prior_R2(), random = list(~ 1 | lab, ~ 1 | kind), sample = 2000L)
+  bf <- function(fit, statement, ...) as.data.frame(hypothesis(fit, statement, ...))$BF10
+  expect_equal(bf(fit, "tau2 < .04"), bf(fit, "tau < .2"), tolerance = 1e-4)
+  average <- brma.mv(y, v, mods = ~ lat, data = bcg, measure = "RR", prior_effect = effect, prior_mods = prior_R2(), prior_heterogeneity = allocation,
+                     random = list(~ 1 | lab, ~ 1 | kind), sample = 1000L, seed = 1L, silent = TRUE, convergence_checks = NULL)
+  expect_equal(bf(average, "tau2 < .04"), bf(average, "tau < .2"), tolerance = 1e-4)
+  expect_equal(bf(average, "tau2 < .04"), bf(average, "tau_total < .2828427"), tolerance = 1e-4)
+
+  small <- .04 * diag(5)
+  dimnames(small) <- rep(list(as.character(1:5)), 2L)
+  known <- brma.mv(y, v, mods = ~ lat, data = bcg, measure = "RR", prior_effect = effect, prior_mods = prior_R2(), prior_heterogeneity = prior("uniform", list(0, .6)),
+                   random = ~ 1 | lab, R = list(lab = small), Rscale = "none", sample = 2000L, seed = 1L, silent = TRUE, convergence_checks = NULL)
+  expect_equal(bf(known, "tau = 1", density_method = "KDE"), bf(known, "tau2 = 1", density_method = "KDE"), tolerance = .02)
+  expect_no_error(plot(known, parameter = "tau", as_data = TRUE))
+
+  # An excluded random effect leaves a smaller total.
+  gated <- fitted_model(BMA.mv, mods = ~ lat, prior_mods = prior_R2(), random = list(~ 1 | lab, ~ 1 | kind), only_priors = TRUE)
+  mass <- function(name) sum(vapply(.prior_request(gated, name, "auto", TRUE, FALSE)[[1L]], function(part) if (part$law$distribution == "point") part$mass else 0, 0))
+  expect_equal(c(mass("tau"), mass("tau_total"), mass("tau_slab")), c(.25, .25, 0))
+})
+
+test_that("displays of parts of the total need no posterior draws", {
+  priors <- function(...) fitted_model(..., mods = ~ lat, prior_mods = prior_R2(), only_priors = TRUE)
+  cases <- list(
+    list(priors(brma.mv, random = ~ 1 + year | lab), c("tau", "tau2", "tau(year)")),
+    list(priors(brma.mv, random = ~ hcs(kind | lab)), c("tau2", "tau(kind[a])")),
+    list(priors(brma.mv, random = list(~ 1 | lab, ~ 1 | kind)), c("tau(lab)", "tau_total")),
+    list(priors(brma, scale = ~ year, cluster = quote(lab)), c("tau", "tau2", "log_tau_intercept", "tau(between)"))
+  )
+  for (case in cases) for (name in case[[2L]]) for (standardized in c(TRUE, FALSE)) {
+    expect_output(print_prior(case[[1L]], name, standardized_coefficients = standardized))
+    expect_no_error(plot_prior(case[[1L]], name, standardized_coefficients = standardized, as_data = TRUE))
+  }
+})
+
+test_that("alternatives of the total have their own model probabilities", {
+  fit <- BMA(y, v, mods = ~ lat, data = weak, measure = "RR", prior_effect = effect, prior_mods = prior_R2(),
+             prior_heterogeneity = list(total, prior("normal", list(0, .1), list(0, Inf))),
+             sample = 10000L, burnin = 500L, adapt = 500L, chains = 2L, seed = 1L, silent = TRUE, convergence_checks = NULL)
+  models <- as.data.frame(summary_models(fit, type = "individual"))
+  expect_equal(models$prior_prob, rep(c(1 / 6, 1 / 12), c(2, 8)))
+  # Integration over 400000 draws of the prior: no heterogeneity, then both alternatives by moderator and effect
+  exact <- c(.3595, .0859, .0654, .0158, .0646, .0157, .1582, .0382, .1583, .0385)
+  expect_lt(max(abs(models$post_prob - exact)), .02)
+  heterogeneity <- as.data.frame(summary_models(fit))
+  heterogeneity <- heterogeneity[grepl("eterogeneity", heterogeneity$component), ]
+  expect_equal(heterogeneity$prior_prob, rep(1 / 3, 3))
+  expect_lt(abs(logml(add_marglik(fit)) + 7.758), .03)
+
+  # A share is undefined without heterogeneity, and zero without a moderator.
+  draws <- unclass(posterior::as_draws_matrix(fit))
+  expect_identical(unname(is.na(draws[, "R2"])), unname(draws[, "tau"] == 0))
+  division <- summary_R2(fit)
+  expect_equal(mean(draws[, "R2"], na.rm = TRUE), as.data.frame(division)$Mean[4L])
+  given <- unclass(posterior::as_draws_matrix(fit, conditional = TRUE))
+  expect_equal(mean(!is.na(given[, "R2"])), mean(!is.na(given[, "mu_lat"])))
+  bf <- function(statement) as.data.frame(hypothesis(fit, statement, conditional = TRUE))$BF10
+  expect_equal(bf("R2 = 0"), bf("R2 = .00001"), tolerance = .01)
 })

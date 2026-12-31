@@ -780,17 +780,19 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
        code = c(if (!is.null(X)) sprintf("for(i in 1:%d){ relativeVariance[i] <- pow(relative[i], 2) }", n),
                 paste("unitVariance <-", paste(terms, collapse = " + "))),
        data = if (!is.null(X)) list(unitDiagonal = unname(diagonal) / n),
-       value = .unit_variance_value(str2expression(code), diagonal, X))
+       log_value = .log_unit_variance(str2expression(code), diagonal, X))
 }
 
-.unit_variance_value <- function(shares, diagonal, X) {
+.log_unit_variance <- function(shares, diagonal, X) {
   force(shares)
   function(draws) {
     scope <- as.list(as.data.frame(draws[, intersect(all.vars(shares), colnames(draws)), drop = FALSE], optional = TRUE))
     shares <- vapply(shares, function(share) rep_len(as.numeric(eval(share, scope, baseenv())), nrow(draws)), numeric(nrow(draws)))
     shares <- matrix(shares, nrow(draws))
-    if (is.null(X)) return(drop(shares %*% colMeans(diagonal)))
-    rowMeans(exp(2 * draws[, colnames(X), drop = FALSE] %*% t(X)) * tcrossprod(shares, diagonal))
+    if (is.null(X)) return(log(drop(shares %*% colMeans(diagonal))))
+    log_ratio <- 2 * draws[, colnames(X), drop = FALSE] %*% t(X)
+    largest <- log_ratio[cbind(seq_len(nrow(log_ratio)), max.col(log_ratio, "first"))]
+    largest + log(rowMeans(exp(log_ratio - largest) * tcrossprod(shares, diagonal)))
   }
 }
 
@@ -818,7 +820,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   tryCatch(
     {
       budget <- BayesTools::bt_total_budget(design, division, total, if (averaged) .5 else 1, if (is.null(null)) 1 else weight / (weight + null$weight),
-                                            unit_variance = unit[c("ids", "node", "value")])
+                                            unit_variance = unit[c("ids", "node", "log_value")])
       budget$likelihood <- unit[c("code", "data")]
       budget
     },

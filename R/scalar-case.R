@@ -99,26 +99,26 @@
 }
 
 # The same if the unit variance depends on other parameters, by their prior draws
-.divided_unit_part <- function(s, a, n = 40000L) {
+.divided_unit_part <- function(s, a) {
   ids <- a$budget$unit_variance$ids
   splits <- Filter(Negate(is.null), c(list(s$split, s$secondary), s$additional))
   if (any(setdiff(ids, names(s$scale_shift$weights)) %in% intersect(names(a$nulls), "rho"))) {
     .density_stop("The prior of a part of the total has no closed form if the allocation has a null.", kind = "method")
   }
-  parameters <- unique(c(ids, unlist(lapply(splits, function(split) split$id)), names(s$scale_shift$weights)))
-  factor <- BayesTools::bt_with_seed(1L, {
-    draws <- BayesTools::bt_prior_draws(a$model, n, parameters)$values
-    share <- rep(1, n)
+  weights <- s$scale_shift$weights
+  log_factor <- function(draws) {
+    n <- nrow(draws)
+    log_share <- numeric(n)
     for (split in splits) {
       value <- BayesTools::bt_quantile(if (isTRUE(split$reverse)) .complement_fraction(split$law) else split$law, stats::runif(n))
       draws <- .replace_share(draws, seq_len(n), split, value)
-      share <- share * value
+      log_share <- log_share + log(value)
     }
-    weights <- s$scale_shift$weights
-    if (length(weights)) share <- share * exp(2 * drop(draws[, names(weights), drop = FALSE] %*% weights))
-    share / a$budget$unit_variance$value(draws)
-  })
-  s$law <- BayesTools::bt_total_budget_fraction(a$budget$priors[[a$budget$id]], list(factor))
+    if (length(weights)) log_share <- log_share + 2 * drop(draws[, names(weights), drop = FALSE] %*% weights)
+    log_share / 2
+  }
+  parameters <- unique(c(unlist(lapply(splits, function(split) split$id)), names(weights)))
+  s$law <- BayesTools::bt_total_budget_part(a$model, log_factor, parameters)
   s$split <- s$secondary <- s$additional <- s$scale_shift <- NULL
   s
 }

@@ -164,8 +164,8 @@
     }
   } else {
     if (is.null(axis)) .unsupported("A nested or varying block scale")
-    if (key %in% c("tau", "tau2", "tau_common", "tau2_common") && .scale_shifted(a, standardized)) .stop_shifted_sd()
     alloc_tgt <- .allocation_cases(a, axis, paste0("tau(", block$key, ")"))
+    if (key %in% c("tau", "tau2", "tau_common", "tau2_common")) alloc_tgt <- .shift_cases(a, alloc_tgt, standardized)
     cases <- alloc_tgt$cases
     cond_text <- alloc_tgt$condition_text
   }

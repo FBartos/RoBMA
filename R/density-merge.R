@@ -196,7 +196,7 @@
     }
     tau_mat <- tau_all[idx, , drop = FALSE]
     if (has_sc) tau_mat <- tau_mat * exp(sc_log)
-    .conditional_loglik(a, rows[idx], eta_mat, tau_mat)
+    .share_loglik(a, rows[idx], eta_mat, tau_mat)
   }
   log_kernel <- function(i, q_vec) {
     u_vec <- stats::qbeta(pmin(1, pmax(0, q_vec)), A, B)
