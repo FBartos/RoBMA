@@ -394,3 +394,180 @@ test_that("marginal_means PI handles known R, logical R-parsed slopes, endpoint 
     expect_equal(mm_rs$PI_0.975, rep(stats::qnorm(0.975) * 0.2, 3L), tolerance = 1e-12)
   }
 })
+
+test_that("the mean and the heterogeneity of a row use the same predictor values", {
+  set.seed(1)
+  data <- data.frame(x = exp(rnorm(24, .5, .8)), z = rnorm(24), f = factor(rep(c("a", "b", "c"), 8)), g = rep(1:4, 6), low = rep(c(1, 3), each = 12), se = .2)
+  data$y <- rnorm(24, .3 * log(data$x), sqrt(.04 + (.1 * data$x)^2))
+  fit <- function(mods, scale) {
+    suppressWarnings(brma(yi = data$y, sei = data$se, mods = mods, scale = scale, data = data, measure = "SMD", chains = 1L, sample = 60L,
+                          burnin = 50L, adapt = 50L, seed = 1L, silent = TRUE, convergence_checks = NULL))
+  }
+  rows <- function(object, term) {
+    a <- .analysis(object)
+    grid <- .grid(a, term)
+    list(grid = grid$data, labels = grid$labels, mu = unname(a$draws[, a$design$ids, drop = FALSE] %*% t(grid$matrix[, a$design$ids, drop = FALSE])),
+         tau = vapply(seq_len(nrow(grid$data)), function(i) .marginal_scale(a, term, grid$data[i, , drop = FALSE]), numeric(60)))
+  }
+  cases <- list(list(~ log(x), ~ x, "log(x)"), list(~ x, ~ log(x), "x"), list(~ log(x), ~ log(x), "log(x)"), list(~ log(x) + z, ~ x + z, "z"),
+                list(~ x + z, ~ cut(x, c(0, 1, 3, 50)), "x"), list(~ cut(x, c(0, 1, 3, 50)), ~ poly(x, 2), "cut(x, c(0, 1, 3, 50))"),
+                list(~ x + cut(x, c(0, 1, 3, 50)), ~ cut(x, c(0, 1, 3, 50)), "x"), list(~ g + z, ~ factor(g), "g"),
+                list(~ g + factor(g), ~ g, "g"), list(~ f, ~ factor(f), "f"))
+  for (case in cases) {
+    object <- fit(case[[1L]], case[[2L]])
+    own <- rows(object, case[[3L]])
+    at_rows <- function(type) {
+      vapply(seq_len(nrow(own$grid)), function(i) as.numeric(as.matrix(predict(object, newdata = own$grid[i, , drop = FALSE], type = type))), numeric(60))
+    }
+    expect_equal(own$tau, at_rows("scale"), tolerance = 1e-10)
+    expect_equal(own$mu, at_rows("location"), tolerance = 1e-10)
+    if (identical(case[[2L]], ~ factor(g))) expect_equal(own$grid$g, 1:4)
+  }
+
+  # A function of the scale formula that exists only at positive values
+  skewed <- transform(data, x = rep(c(.2, .3, .4, .5, .5, .7, 1, 7), 3))
+  object <- suppressWarnings(brma(yi = y, sei = se, mods = ~ x, scale = ~ log(x), data = skewed, measure = "SMD", chains = 1L, sample = 60L,
+                                  burnin = 50L, adapt = 50L, seed = 1L, silent = TRUE, convergence_checks = NULL))
+  own <- rows(object, "x")
+  expect_equal(own$grid$x, c(.2, mean(skewed$x), mean(skewed$x) + sd(skewed$x)))
+  expect_identical(own$labels, c("x[0.2]", "x[0SD]", "x[1SD]"))
+  expect_true(all(is.finite(as.data.frame(summary(marginal_means(object, bf = FALSE)))$PI_0.975)))
+
+  # A function that has no level at the mean of the ages (39.9): one row for each level, in either formula
+  aged <- transform(data, age = rep(c(21, 25, 26, 28, 51, 54, 55, 59), 3))
+  for (formulas in list(list(~ age, ~ factor(floor(age / 10))), list(~ age + factor(floor(age / 10)), ~ 1))) {
+    object <- suppressWarnings(brma(yi = y, sei = se, mods = formulas[[1L]], scale = formulas[[2L]], data = aged, measure = "SMD", chains = 1L,
+                                    sample = 60L, burnin = 50L, adapt = 50L, seed = 1L, silent = TRUE, convergence_checks = NULL))
+    own <- rows(object, "age")
+    expect_identical(own$labels, c("age[21]", "age[51]"))
+    expect_equal(own$mu, unname(as.matrix(predict(object, newdata = own$grid, type = "location"))), tolerance = 1e-10, ignore_attr = TRUE)
+    expect_equal(own$tau, unname(as.matrix(predict(object, newdata = own$grid, type = "scale"))), tolerance = 1e-10, ignore_attr = TRUE)
+  }
+
+  # A logical predictor with a numeric coding has its mean in both formulas, also if a factor is made from it.
+  flagged <- transform(data, flag = seq_len(24) %% 4 == 0)
+  object <- suppressWarnings(brma(yi = y, sei = se, mods = ~ z + flag + z:factor(flag), scale = ~ flag, data = flagged, measure = "SMD",
+                                  formula_parsing = "R", chains = 1L, sample = 60L, burnin = 50L, adapt = 50L, seed = 1L, silent = TRUE, convergence_checks = NULL))
+  own <- rows(object, "z")
+  expect_equal(own$grid$flag, rep(.25, 3L))
+  expect_equal(own$tau[, 2L], .analysis(object)$draws[, "tau"], tolerance = 1e-10, ignore_attr = TRUE)
+
+  # The settings of the other predictors of an interaction stay as they are.
+  object <- suppressWarnings(brma(yi = y, sei = se, mods = ~ age * x, scale = ~ factor(floor(age / 10)) + factor(x > z), data = aged, measure = "SMD",
+                                  chains = 1L, sample = 60L, burnin = 50L, adapt = 50L, seed = 1L, silent = TRUE, convergence_checks = NULL))
+  own <- rows(object, "age:x")
+  expect_equal(own$grid$age, rep(c(21, 51), 3L))
+  expect_equal(own$grid$x, rep(rows(object, "x")$grid$x, each = 2L))
+
+  # Functions of a logical predictor at its mean: the same rows as for a predictor of 0 and 1
+  numbered <- transform(flagged, flag = as.double(flag))
+  for (formulas in list(list(~ z + flag + I(z * flag), ~ 1), list(~ z, ~ z + flag + I(z * flag)), list(~ z + factor(flag), ~ flag),
+                        list(~ z + flag + I(z * flag), ~ z + I(z * flag)), list(~ z + I(1 - flag), ~ 1))) {
+    both <- lapply(list(flagged, numbered), function(d) {
+      rows(suppressWarnings(brma(yi = y, sei = se, mods = formulas[[1L]], scale = formulas[[2L]], data = d, measure = "SMD", formula_parsing = "R",
+                                 chains = 1L, sample = 60L, burnin = 50L, adapt = 50L, seed = 1L, silent = TRUE, convergence_checks = NULL)), "z")
+    })
+    expect_equal(both[[1L]]$mu, both[[2L]]$mu, tolerance = 1e-10)
+    expect_equal(both[[1L]]$tau, both[[2L]]$tau, tolerance = 1e-10)
+  }
+
+  # The rows of the logical predictor itself, with a function of it in the scale formula
+  object <- suppressWarnings(brma(yi = y, sei = se, mods = ~ flag, scale = ~ z + flag + I(z * flag), data = flagged, measure = "SMD", formula_parsing = "R",
+                                  chains = 1L, sample = 60L, burnin = 50L, adapt = 50L, seed = 1L, silent = TRUE, convergence_checks = NULL))
+  a <- .analysis(object)
+  for (formulas in list(list(~ flag, ~ I(z * flag), NULL), list(~ factor(flag), ~ factor(flag), NULL), list(~ z * flag, ~ I(z * flag), NULL),
+                        list(~ flag, ~ I(1 - flag), NULL), list(~ flag, ~ I(1 - flag), "R"), list(~ z + flag, ~ z + flag + I(z * flag), "R"))) {
+    both <- do.call(brma, c(list(yi = quote(y), sei = quote(se), mods = formulas[[1L]], scale = formulas[[2L]], data = flagged, measure = "SMD", chains = 1L,
+                                 sample = 60L, burnin = 50L, adapt = 50L, seed = 1L, silent = TRUE, convergence_checks = NULL),
+                            if (!is.null(formulas[[3L]])) list(formula_parsing = formulas[[3L]]))) |> suppressWarnings()
+    expect_true(all(is.finite(as.data.frame(summary(marginal_means(both, bf = FALSE)))$PI_0.975)))
+    term <- if (identical(formulas[[1L]], ~ factor(flag))) "factor(flag)" else "flag"
+    own <- rows(both, term)
+    expect_type(own$grid$flag, "logical")
+    at <- transform(own$grid, z = mean(data$z))
+    expect_equal(unname(own$tau), unname(as.matrix(predict(both, newdata = at, type = "scale"))), tolerance = 1e-10, ignore_attr = TRUE)
+  }
+  for (value in c(FALSE, TRUE)) {
+    expect_equal(as.numeric(.marginal_scale(a, "flag", data.frame(flag = as.double(value)))),
+                 as.numeric(as.matrix(predict(object, newdata = data.frame(flag = value, z = mean(data$z)), type = "scale"))), tolerance = 1e-10)
+  }
+
+  # Interactions with a factor, and a factor made from two predictors that has no level at their means
+  for (formulas in list(list(~ age * f, ~ cut(age, c(0, 30, 65)) + f), list(~ age * f + factor(floor(age / 10)), ~ 1))) {
+    object <- suppressWarnings(brma(yi = y, sei = se, mods = formulas[[1L]], scale = formulas[[2L]], data = aged, measure = "SMD", chains = 1L,
+                                    sample = 60L, burnin = 50L, adapt = 50L, seed = 1L, silent = TRUE, convergence_checks = NULL))
+    own <- rows(object, "age:f")
+    expect_equal(own$mu, unname(as.matrix(predict(object, newdata = own$grid, type = "location"))), tolerance = 1e-10, ignore_attr = TRUE)
+    expect_equal(own$tau, unname(as.matrix(predict(object, newdata = own$grid, type = "scale"))), tolerance = 1e-10, ignore_attr = TRUE)
+  }
+  object <- suppressWarnings(brma(yi = y, sei = se, mods = ~ u * age, scale = ~ factor(floor((u + age) / 10)), data = transform(aged, u = rep(c(0, 1), 12)),
+                                  measure = "SMD", chains = 1L, sample = 60L, burnin = 50L, adapt = 50L, seed = 1L, silent = TRUE, convergence_checks = NULL))
+  expect_true(all(is.finite(rows(object, "u:age")$tau)))
+
+  # One label for rows of two terms at different values: the term decides, not the order.
+  close <- transform(data, x = rep(c(.001, .015, .0151, .011, .012, .02, .025, .003), 3))
+  object <- suppressWarnings(brma(yi = y, sei = se, mods = ~ factor(x > .015) + cut(x, c(0, .01, .03)), data = close, measure = "SMD", chains = 1L,
+                                  sample = 60L, burnin = 50L, adapt = 50L, seed = 1L, silent = TRUE, convergence_checks = NULL))
+  terms <- c("factor(x > 0.015)", "cut(x, c(0, 0.01, 0.03))")
+  expect_true(all(vapply(terms, function(term) "x[0.015]" %in% rows(object, term)$labels, NA)))
+  for (order in list(terms, rev(terms))) {
+    means <- marginal_means(object, parameter = order, bf = FALSE)
+    expect_error(hypothesis(means, "x[0.015] > 0"), "Select a term with 'parameter'", class = "RoBMA_input_error")
+    for (term in terms) {
+      own <- rows(object, term)
+      tested <- hypothesis(means, "x[0.015] > 0", parameter = term, include_probabilities = TRUE)
+      expect_equal(as.data.frame(tested)$posterior_prob_alt, mean(own$mu[, own$labels == "x[0.015]"] > 0))
+    }
+  }
+
+  # The term does not exclude contrasts with rows of the other terms.
+  data$h <- factor(rep(c("u", "v"), 12))
+  object <- fit(~ f + h, ~ 1)
+  tested <- hypothesis(marginal_means(object, bf = FALSE), "f[a] - h[u] > 0", parameter = "f", include_probabilities = TRUE)
+  first <- rows(object, "f")
+  other <- rows(object, "h")
+  expect_equal(as.data.frame(tested)$posterior_prob_alt, mean(first$mu[, first$labels == "f[a]"] > other$mu[, other$labels == "h[u]"]))
+
+  # Very small values have different labels, which select their rows.
+  small <- transform(data, x = x / 1000)
+  object <- suppressWarnings(brma(yi = y, sei = se, mods = ~ cut(x, c(0, .001, .003, .05)), data = small, measure = "SMD", chains = 1L,
+                                  sample = 60L, burnin = 50L, adapt = 50L, seed = 1L, silent = TRUE, convergence_checks = NULL))
+  term <- "cut(x, c(0, 0.001, 0.003, 0.05))"
+  own <- rows(object, term)
+  expect_false(anyDuplicated(own$labels) > 0L)
+  for (i in 1:3) {
+    one <- marginal_means(object, parameter = term, levels = i, bf = FALSE)
+    expect_equal(as.data.frame(summary(one))$Mean, mean(own$mu[, i]), tolerance = 1e-10)
+  }
+
+  # A factor of two columns takes them from the same observed row.
+  own <- rows(fit(~ cut(x + z, c(-10, 2, 5, 50)), ~ 1), "cut(x + z, c(-10, 2, 5, 50))")
+  value <- cut(data$x + data$z, c(-10, 2, 5, 50))
+  expect_equal(own$grid[c("x", "z")], data[match(levels(value), value), c("x", "z")], ignore_attr = "row.names")
+  expect_true(all(is.finite(own$mu)))
+  # So does its interaction with a factor of one of the columns.
+  crossed <- rows(fit(~ cut(g + low, c(0, 4, 9)) * factor(low), ~ 1), "cut(g + low, c(0, 4, 9)):factor(low)")
+  expect_identical(crossed$grid$low, c(1, 1, 3, 3))
+  expect_identical(crossed$grid$g + crossed$grid$low > 4, c(FALSE, TRUE, FALSE, TRUE))
+  expect_true(all(is.finite(crossed$mu)))
+
+  # Other factors are averaged, also those made from another column than the term reads, in both formulas.
+  object <- fit(~ x + z + cut(x, c(0, 1, 3, 50)), ~ x + cut(x, c(0, 1, 3, 50)))
+  own <- rows(object, "z")
+  a <- .analysis(object)
+  expect_equal(own$grid$x, rep(mean(data$x), 3L))
+  sds <- sapply(c(.5, 2, 5), function(x) {
+    row <- BayesTools::bt_design_at(a$scale, data.frame(x = x))[1L, ]
+    row[a$scale$terms == "x"] <- 0
+    a$draws[, "tau"] * exp(a$draws[, a$scale$ids[-1L]] %*% row[a$scale$ids[-1L]])
+  })
+  expect_equal(own$tau, matrix(rowMeans(sds), 60L, 3L), tolerance = 1e-10)
+
+  object <- fit(~ z, ~ z + cut(x, c(0, 1, 3, 50)) + f)
+  own <- rows(object, "z")
+  levels <- expand.grid(x = c(.5, 2, 5), f = c("a", "b", "c"))
+  expected <- vapply(own$grid$z, function(z) {
+    rowMeans(vapply(seq_len(nrow(levels)), function(i) as.numeric(as.matrix(predict(object, newdata = cbind(levels[i, ], z = z), type = "scale"))), numeric(60)))
+  }, numeric(60))
+  expect_equal(own$tau, expected, tolerance = 1e-10)
+})

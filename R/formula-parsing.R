@@ -50,7 +50,8 @@
   .flag(standardize, "standardize_continuous_predictors")
   terms <- attr(stats::terms(formula, data = data), "term.labels")
   categorical <- vapply(data, function(x) .categorical(x) && !(standardize && is.logical(x)), logical(1))
-  factors <- intersect(all.vars(formula), names(data)[categorical])
+  factors <- c(intersect(all.vars(formula), names(data)[categorical]), .derived_factors(formula, data))
+  factors <- intersect(factors, names(BayesTools::bt_formula_axes(formula, data)))
   if (!length(factors)) {
     return(bt_design(formula, data, prefix = prefix, scale = standardize,
                      contrast = "treatment", formula_parsing = "R"))

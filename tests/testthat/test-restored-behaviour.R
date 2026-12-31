@@ -1152,12 +1152,12 @@ test_that("a hypothesis can contain every name that the tables print", {
   # the rows of the model plot
   averaged <- mv(mods = ~ factor(k) + log(x), scale = list(study = ~ f), fun = BMA.mv)
   rows <- function(...) prepare_plot(averaged, "models", ...)$payload$labels
-  expect_identical(rows("factor(k)[4]"), "factor(k)[4]")
+  expect_identical(rows("factor(k)[4]"), "factor(k)[dif: 4]")
   expect_identical(rows("study: f[b]"), "Scale: study: f[dif: b]")
   expect_identical(rows("study: f[dif: b]"), "Scale: study: f[dif: b]")
   expect_true(all(c("four", "level b") %in% rows(labels = c("factor(k)[4]" = "four", "study: f[dif: b]" = "level b"))))
   expect_true("Scale: study: f" %in% rows(predictor_view = "terms"))
-  scales <- list("study: factor(k)[4]" = ~ factor(k), "study: f[dif: b]:poly(u, 2)1" = ~ f + f:poly(u, 2))
+  scales <- list("study: factor(k)[dif: 4]" = ~ factor(k), "study: f[dif: b]:poly(u, 2)1" = ~ f + f:poly(u, 2))
   for (name in names(scales)) {
     averaged <- mv(scale = list(study = scales[[name]]), fun = BMA.mv)
     expect_identical(anyDuplicated(rows()), 0L)

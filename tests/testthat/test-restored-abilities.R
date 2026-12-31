@@ -303,7 +303,8 @@ test_that("a moderator without an alternative keeps its null prior", {
   }
   fit <- average(prior_mods = list(x = NULL))
   expect_identical(print_prior(fit, "x", silent = TRUE), prior("point", list(0)))
-  expect_length(print_prior(fit, "factor(lab)", silent = TRUE), 3L)
+  # one difference from the grand mean for each lab
+  expect_length(print_prior(fit, "factor(lab)", silent = TRUE), 4L)
   narrow <- prior("normal", list(0, .1))
   fit <- average(prior_mods = list(x = FALSE), prior_mods_null = list(x = narrow), rescale_priors = 1)
   expect_identical(print_prior(fit, "x", silent = TRUE), narrow)

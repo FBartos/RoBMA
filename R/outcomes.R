@@ -647,7 +647,9 @@ NULL
 #' `tests/testthat/test-joint-priors.R` and `tests/testthat/test-model-resolution.R`
 #' @noRd
 .resolve_contrasts <- function(formula, data, coding, alternative, null) {
-  factors <- intersect(all.vars(formula), names(data)[vapply(data, .categorical, logical(1))])
+  factors <- c(intersect(all.vars(formula), names(data)[vapply(data, .categorical, logical(1))]), .derived_factors(formula, data))
+  # A column that is only read by a function, such as f in factor(f), has no coding.
+  factors <- intersect(factors, names(BayesTools::bt_formula_axes(formula, data)))
   if (!length(factors)) return("treatment")
   if (is.null(names(coding))) {
     if (length(coding) != 1L) .invalid("Use a single coding or name each categorical predictor.")
@@ -695,4 +697,11 @@ NULL
   }
   if (!all(factors %in% names(coding))) .invalid("Name each categorical predictor's coding.")
   coding[factors]
+}
+
+# Categorical predictors made by a function, such as factor(x) and cut(x, breaks)
+# Model and estimand in .resolve_contrasts().
+.derived_factors <- function(formula, data) {
+  axes <- BayesTools::bt_formula_axes(formula, data)
+  names(Filter(function(axis) isTRUE(axis$categorical), axes[setdiff(names(axes), names(data))]))
 }
