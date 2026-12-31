@@ -624,12 +624,10 @@
   if (length(kernels) == 1L) return(sd * sqrt(weights[, 1L]) * .gaussian_rows(nrow(sd), kernels[[1L]]))
   result <- 0 * sd
   for (rows in .dependency_blocks(Reduce("+", lapply(kernels, abs)))) {
-    basis <- lapply(kernels, function(K) K[rows, rows, drop = FALSE])
+    basis <- lapply(kernels, function(K) K[rows, rows, drop = FALSE] + 0)
     if (all(unlist(basis) == 0)) next
-    for (i in seq_len(nrow(sd))) {
-      M <- Reduce("+", Map("*", basis, weights[i, ]))
-      result[i, rows] <- sd[i, rows] * .gaussian_sample(M)
-    }
+    noise <- matrix(stats::rnorm(length(rows) * nrow(sd)), nrow(sd))
+    result[, rows] <- .Call(C_rm_reconstruct_retained, length(rows), basis, weights, sd[, rows, drop = FALSE], noise)
   }
   result
 }

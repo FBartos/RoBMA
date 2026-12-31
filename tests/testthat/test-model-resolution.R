@@ -161,7 +161,7 @@ test_that("conditional selection separates retained and integrated random source
     norm <- .3 + .7 * pnorm(mean - qnorm(.95) * .2, sd = sd)
     expected <- dnorm(d$y[1], mean, sd, log = TRUE) + log(.3 / norm)
     expect_equal(as.numeric(log_lik(f)[,1]), expected, tolerance = 1e-5)
-    expect_equal(as.numeric(blup(f)[,1]), mean + (d$y[1] - mean) * (1 - .04 / sd^2), tolerance = 1e-5)
+    expect_equal(as.numeric(conditional_blup(f)[,1]), mean + (d$y[1] - mean) * (1 - .04 / sd^2), tolerance = 1e-5)
     expect_equal(diag(.latent_cov(a, 1L)), rep(.2^2, 6L))
   }
 })

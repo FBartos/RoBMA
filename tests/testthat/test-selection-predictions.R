@@ -58,7 +58,7 @@ test_that("conditional selection separates retained errors and integrated covari
         rho <- a$draws[i, "rho"]
         G <- .04 * ((1 - rho)*outer(d$paper, d$paper, "==") + rho*diag(4L))
         expected <- .1 + drop(G %*% solve(G + V, d$y - .1))
-        expect_lt(max(abs(b[i, ] - expected)), 1e-5)
+        expect_lt(max(abs(conditional_blup(fit)[i, ] - expected)), 1e-5)
       }
     }
     for (type in c("estimate", "response")) {
@@ -215,7 +215,7 @@ test_that("a likelihood weight leaves the effects of one repetition unchanged", 
     gain <- within / (within + d$se^2)
     mean <- center + sweep(sweep(-center, 2L, d$y, "+"), 2L, gain, "*")
     moments <- .conditional_effect_moments(a)
-    expect_lt(max(abs(as.matrix(blup(fits[[name]])) - mean)), 1e-10)
+    expect_lt(max(abs(conditional_blup(fits[[name]]) - mean)), 1e-10)
     expect_lt(max(abs(moments$mean - mean)), 1e-10)
     expect_lt(max(abs(sweep(as.matrix(moments$variance), 2L, gain * d$se^2, "-"))), 1e-10)
     for (type in c("true", "response")) {

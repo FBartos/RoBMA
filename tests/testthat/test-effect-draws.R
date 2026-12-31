@@ -1,0 +1,135 @@
+effect_data <- function() {
+  data.frame(y = c(.31, -.27, .12, .45, -.05, .22, .38), se = c(.17, .18, .21, .25, .15, .2, .19), id = 1:7,
+             study = c(1, 1, 1, 2, 2, 3, 3), x = c(-1, .5, 1, -.5, 1, 0, 1.2))
+}
+
+effect_settings <- list(measure = "SMD", prior_effect = prior("point", list(.1)), sample = 4000L, burnin = 200L, adapt = 500L,
+                        chains = 2L, seed = 1L, silent = TRUE, convergence_checks = NULL)
+
+nested_heterogeneity <- function(study = 6e6, id = 4e6) {
+  prior_random(allocation = random_variance_allocation("total", terms = c("study", "id"), weights = c(study, id),
+                                                       sd = prior("point", list(.3))))
+}
+
+shared_errors <- function(d) {
+  V <- outer(d$se, d$se) * outer(d$study, d$study, "==") * .5
+  diag(V) <- d$se^2
+  V
+}
+
+# The moments of the effects of all blocks, given the estimates and fixed parameters
+expect_effect_moments <- function(fit, blocks, V, location = .1, tolerance = .012) {
+  y <- .analysis(fit)$y
+  parts <- ranef(fit, expand = TRUE, simplify = FALSE)
+  if (!is.null(names(blocks))) parts <- parts[names(blocks)]
+  draws <- do.call(cbind, lapply(parts, function(x) unname(as.matrix(x))))
+  precision <- solve(V + Reduce("+", blocks))
+  joint <- do.call(rbind, blocks)
+  prior <- matrix(0, nrow(joint), nrow(joint))
+  size <- length(y)
+  for (j in seq_along(blocks)) prior[(j - 1) * size + seq_len(size), (j - 1) * size + seq_len(size)] <- blocks[[j]]
+  expect_lt(max(abs(colMeans(draws) - drop(joint %*% precision %*% (y - location)))), tolerance)
+  expect_lt(max(abs(stats::cov(draws) - (prior - joint %*% precision %*% t(joint)))), tolerance / 2)
+  expect_equal(unname(as.matrix(blup(fit))), unname(location + Reduce("+", lapply(parts, as.matrix))), tolerance = 1e-8,
+               ignore_attr = TRUE)
+  expect_identical(ranef(fit), ranef(fit))
+}
+
+test_that("random effects of normal models have the uncertainty of their conditional law", {
+  d <- effect_data()
+  same <- outer(d$study, d$study, "==") * 1
+  single <- do.call(brma, c(list(yi = d$y, sei = d$se, prior_heterogeneity = prior("point", list(.3))), effect_settings))
+  expect_effect_moments(single, list(diag(.09, 7)), diag(d$se^2))
+  # Weights repeat the estimates, and all repetitions share the cluster effect.
+  w <- c(3, 1, 1, 2, 1, 1, 1)
+  weighted <- do.call(brma, c(list(yi = d$y, sei = d$se, cluster = d$study, weights = w,
+                                   prior_heterogeneity = prior("point", list(.3)),
+                                   prior_heterogeneity_allocation = prior("point", list(.6))), effect_settings))
+  repeated <- d[rep(1:7, w), ]
+  copies <- !duplicated(repeated$id)
+  G <- list(.054 * outer(repeated$study, repeated$study, "=="), diag(.036, nrow(repeated)))
+  precision <- solve(Reduce("+", G) + diag(repeated$se^2))
+  effects <- ranef(weighted, expand = TRUE)
+  for (j in 1:2) {
+    expect_lt(max(abs(colMeans(as.matrix(effects[[j]])) - drop(G[[j]] %*% precision %*% (repeated$y - .1))[copies])), .012)
+    expect_lt(max(abs(stats::var(as.matrix(effects[[j]])) - (G[[j]] - G[[j]] %*% precision %*% G[[j]])[copies, copies])), .006)
+  }
+  V <- shared_errors(d)
+  nested <- do.call(brma.mv, c(list(yi = d$y, V = V, random = list(~ 1 | study, ~ 1 | id), data = d,
+                                    prior_heterogeneity = nested_heterogeneity()), effect_settings))
+  expect_effect_moments(nested, list(study = .054 * same, id = diag(.036, 7)), V)
+  # One effect per estimate with a common sampling error
+  common <- diag(d$se^2 / 2) + tcrossprod(d$se) / 2
+  shared <- do.call(brma.mv, c(list(yi = d$y, V = common, random = ~ 1 | id, data = d,
+                                    prior_heterogeneity = prior("point", list(.3))), effect_settings))
+  expect_effect_moments(shared, list(diag(.09, 7)), common)
+  # Correlated intercepts and slopes
+  slopes <- do.call(brma.mv, c(list(yi = d$y, V = V, random = ~ us(1 + x | study), data = d,
+                                    prior_heterogeneity = prior("point", list(.3))), effect_settings))
+  a <- .analysis(slopes)
+  i <- 5L
+  weights <- .mv_weights(a, a$draws)
+  covariance <- function(i) .3^2 * Reduce("+", Map("*", a$mv$kernel, weights[i, ]))
+  each <- vapply(round(seq(1, nrow(a$draws), length.out = 400)), function(i) {
+    G <- covariance(i)
+    c(G %*% solve(G + V, d$y - .1), diag(G - G %*% solve(G + V, G)))
+  }, numeric(14L))
+  draws <- as.matrix(ranef(slopes, expand = TRUE))
+  means <- .blup_draws(a) - .1
+  expect_lt(max(abs(colMeans(draws) - colMeans(means))), .015)
+  expect_lt(max(abs(apply(draws, 2L, stats::var) - apply(means, 2L, stats::var) - rowMeans(each[8:14, ]))), .008)
+})
+
+test_that("random effects of selection models have the uncertainty of their conditional law", {
+  d <- effect_data()
+  same <- outer(d$study, d$study, "==") * 1
+  bias <- function(...) prior_weightfunction("one-sided", .025, wf_fixed(c(1, .2)), model = selection_model(...))
+  cluster <- function(...) {
+    do.call(bselmodel, c(list(yi = d$y, sei = d$se, cluster = d$study, prior_heterogeneity = prior("point", list(.3)),
+                              prior_heterogeneity_allocation = prior("point", list(.6)), prior_bias = bias(...),
+                              effect_direction = "positive"), effect_settings))
+  }
+  # Published together: the selection probabilities cancel given the estimates.
+  expect_effect_moments(cluster(other_random_effects = "integrate"), list(.054 * same, diag(.036, 7)), diag(d$se^2))
+  V <- shared_errors(d)
+  joint <- do.call(bselmodel.mv, c(list(yi = d$y, V = V, random = list(~ 1 | study, ~ 1 | id), data = d, effect_direction = "positive",
+                                        prior_heterogeneity = nested_heterogeneity(),
+                                        prior_bias = bias(other_random_effects = "integrate")), effect_settings))
+  expect_effect_moments(joint, list(study = .054 * same, id = diag(.036, 7)), V)
+  # Selected one by one: integrate numerically over the cluster effect.
+  default <- cluster()
+  grid <- seq(-6, 6, length.out = 2001) * sqrt(.054)
+  spread <- sqrt(.036 + d$se^2)
+  effects <- lapply(ranef(default, expand = TRUE), as.matrix)
+  for (rows in split(1:7, d$study)) {
+    log_density <- stats::dnorm(grid, 0, sqrt(.054), log = TRUE)
+    for (i in rows) {
+      below <- stats::pnorm(stats::qnorm(.975) * d$se[i], .1 + grid, spread[i])
+      log_density <- log_density + stats::dnorm(d$y[i], .1 + grid, spread[i], log = TRUE) - log(1 - .8 * below)
+    }
+    p <- exp(log_density - max(log_density))
+    p <- p / sum(p)
+    center <- sum(p * grid)
+    variance <- sum(p * (grid - center)^2)
+    for (i in rows) {
+      gain <- .036 / spread[i]^2
+      expect_lt(abs(mean(effects$cluster[, i]) - center), .015)
+      expect_lt(abs(stats::var(effects$cluster[, i]) - variance), .004)
+      expect_lt(abs(mean(effects$estimate[, i]) - gain * (d$y[i] - .1 - center)), .01)
+      expect_lt(abs(stats::var(effects$estimate[, i]) - gain * d$se[i]^2 - gain^2 * variance), .003)
+    }
+  }
+  # Given the sampling errors the true effects are known, but not their parts.
+  errors <- do.call(bselmodel.mv, c(list(yi = d$y, V = V, random = list(~ 1 | study, ~ 1 | id), data = d, effect_direction = "positive",
+                                         prior_heterogeneity = nested_heterogeneity(),
+                                         prior_bias = bias(other_random_effects = "integrate", known_sampling_variance = "condition")),
+                                    effect_settings))
+  a <- .analysis(errors)
+  total <- .effect_draws(a)$total
+  expect_equal(total, .blup_draws(a), tolerance = 1e-8, ignore_attr = TRUE)
+  parts <- lapply(ranef(errors, expand = TRUE), as.matrix)
+  G <- .054 * same
+  expected <- (total - .1) %*% solve(G + diag(.036, 7), G)
+  expect_lt(max(abs(colMeans(parts$study) - colMeans(expected))), .012)
+  expect_lt(max(abs(stats::var(parts$study - expected) - (G - G %*% solve(G + diag(.036, 7), G)))), .006)
+})
