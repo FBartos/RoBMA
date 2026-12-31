@@ -290,6 +290,8 @@
 #'    \deqn{(u-b^2-\delta q)^2\le C^2 q(1-q).}
 #'    Put `h` \eqn{=\sqrt{q(1-q)}} and \eqn{u=b^2+\delta q+|C|h(2x-1)}.
 #'    Then `density` integrates \eqn{2h f_U(u)f_R(r)/v} over \eqn{0<x<1}.
+#'    A bound of the share, or of the correlation (the roots of step 3),
+#'    inside this interval splits it, since the integrand jumps there.
 #' 2. For uniform priors on the share and correlation the integral is
 #'    \eqn{[\arcsin(2u-1)]_{u_-}^{u_+}/(2|C|)}. With
 #'    \eqn{\theta=\arccos |2q-1|} and \eqn{\phi=\arccos|\delta|},
@@ -364,13 +366,38 @@
     return(result)
   }
   nodes <- .prior_nodes(prior("uniform", list(0,1)), 96L)
-  u <- as.numeric(law$b^2 + delta*q + outer(abs(cross)*h, 2*nodes$x-1))
+  # Positions where the share or the correlation reaches a bound inside its range
+  breaks <- matrix(0, length(q), 0L)
+  add <- function(u, ok = TRUE) {
+    x <- ((u - law$b^2 - delta*q) / (abs(cross)*h) + 1) / 2
+    breaks <<- cbind(breaks, ifelse(ok & is.finite(x) & x > 0 & x < 1, x, 1))
+  }
+  for (bound in c(share$lower, share$upper)) if (bound > 0 && bound < 1) add(bound)
+  for (bound in c(cor$lower, cor$upper)) if (abs(bound) < 1) {
+    value <- 2*q - 1
+    norm <- delta^2 + (cross*bound)^2
+    root <- sqrt(pmax(0, norm - value^2))
+    for (sign in c(-1, 1)) {
+      z <- (delta*value + sign*cross*bound*root) / norm
+      add((z + 1) / 2, norm > value^2 & (value - delta*z) * cross*bound >= 0)
+    }
+  }
+  if (ncol(breaks)) {
+    breaks <- cbind(0, t(apply(breaks, 1L, sort)), 1)
+    width <- breaks[, -1L, drop = FALSE] - breaks[, -ncol(breaks), drop = FALSE]
+    x <- do.call(cbind, lapply(seq_len(ncol(width)), function(i) breaks[, i] + outer(width[, i], nodes$x)))
+    mass <- do.call(cbind, lapply(seq_len(ncol(width)), function(i) outer(width[, i], nodes$mass)))
+  } else {
+    x <- matrix(nodes$x, length(q), length(nodes$x), byrow = TRUE)
+    mass <- matrix(nodes$mass, length(q), length(nodes$x), byrow = TRUE)
+  }
+  u <- as.numeric(law$b^2 + delta*q + abs(cross)*h * (2*x-1))
   v <- sqrt(u * (1-u))
   if (any(!is.finite(v) | v <= 0)) .unsupported("A numerically unresolved rotation of random axes")
   # Expanded numerator eliminates subtraction of nearly coincident slopes.
-  r <- as.numeric(cross*(q-.5) - outer(sign(cross)*delta*h, 2*nodes$x-1)) / v
+  r <- as.numeric(cross*(q-.5) - sign(cross)*delta*h * (2*x-1)) / v
   density <- .prior_pdf(share, u) * .prior_pdf(cor, r) * (2*h/v)
-  result[inside] <- drop(matrix(density, nrow = length(q)) %*% nodes$mass)
+  result[inside] <- rowSums(density * mass)
   result
 }
 

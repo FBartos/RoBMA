@@ -140,3 +140,21 @@ test_that("a random log shift keeps the finite variance density at zero", {
   target$cases[[1L]]$law <- prior("gamma", list(3, 6))
   expect_equal(.scalar_prior(target, 0, FALSE)$density, 0)
 })
+
+test_that("beta-prime shares and shifted inverse-moment SDs keep their density at zero", {
+  # tau * sqrt(U) with U beta-prime(1/2, 1) up to one has the CDF sqrt(2) y / sqrt(tau^2 + y^2).
+  share <- prior("betaprime", list(1/2, 1, 1), list(0, 1))
+  y <- c(0, .001, .1)
+  exact <- sqrt(2) * .4^2 / (.4^2 + y^2)^1.5
+  expect_equal(exp(.split_log_density_combined(list(law = share), y, rep(.4, 3))), exact, tolerance = 1e-6)
+  zero <- .split_zero_asymptotic(list(law = share))
+  expect_equal(zero, list(order = 1/2, coeff = exact[1] * .4 / 2), tolerance = 1e-6)
+  other <- prior("betaprime", list(1.5, 2, .3), list(0, 1))
+  expect_equal(.split_log_density_combined(list(law = other), .2, .5, TRUE), BayesTools::bt_log_density(other, .4) - log(.5))
+
+  # The density of T sqrt(U) at zero is twice the one of T for a uniform U.
+  shifted <- prior("invmoment", list(location = .5, mode = .25, df = 3), list(0, Inf))
+  expect_identical(.law_zero_order(shifted), 1)
+  expect_identical(.law_zero_order(prior("invmoment", list(location = 0, mode = .25, df = 3), list(0, Inf))), Inf)
+  expect_identical(.law_variance_zero_density(shifted), Inf)
+})

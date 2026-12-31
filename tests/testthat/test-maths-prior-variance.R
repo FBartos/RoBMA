@@ -122,3 +122,20 @@ test_that("the displayed curve retains its continuous mass under exponentiation"
   q <- .prior_quantiles_of(smooth, "x", seq(-9, 9, by = .001))
   expect_equal(q$q75, stats::qnorm(.75, 0, 2), tolerance = 1e-6)
 })
+
+test_that("restricted shares and correlations keep the density of a projected variance", {
+  for (w in list(c(.6, .8), c(.6, -.8), c(1, 1) / sqrt(2))) for (correlation in list(c(-.3, .4), c(.2, 1), c(-1, 0))) for (share in list(c(0, 1), c(.1, .7))) {
+    law <- list(a = w[1], b = w[2], share = prior("beta", list(2, 3), as.list(share)),
+                correlation = prior("uniform", as.list(correlation)))
+    # Given the share, the variance is linear in the correlation.
+    below <- function(q) stats::integrate(function(u) {
+      slope <- 2 * w[1] * w[2] * sqrt(u * (1 - u))
+      r <- (q - w[1]^2 * u - w[2]^2 * (1 - u)) / slope
+      p <- stats::punif(r, correlation[1], correlation[2])
+      ifelse(slope > 0, p, 1 - p) * exp(BayesTools::bt_log_density(law$share, u))
+    }, share[1], share[2], rel.tol = 1e-10, subdivisions = 2000L)$value
+    q <- c(.2, .37, .55, .8)
+    exact <- vapply(q, function(x) (below(x + 1e-4) - below(x - 1e-4)) / 2e-4, 0)
+    expect_lt(max(abs(.direction_density(law, q) - exact)), .003)
+  }
+})
