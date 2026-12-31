@@ -324,13 +324,16 @@
 #'    Beyond the ends of that integral the likelihood is constant and multiplies
 #'    the prior mass.
 #'    Start from knots around the observed log ratio that become wider with the
-#'    distance, up to 60 from it or until \eqn{l} is \eqn{10^6} below its maximum.
+#'    distance, up to \eqn{10^5} from it or until \eqn{l} is \eqn{10^6} below its maximum.
 #' 2. A cubic spline through the knots gives values and slopes. Halve every
 #'    interval whose midpoint it misses by more than \eqn{10^{-5}}, relaxed in
 #'    proportion to the distance of \eqn{l} from its maximum.
-#' 3. Beyond the last knot the native factor continues \eqn{l} along its
-#'    slope, or as a constant if \eqn{l} still rises there. It rises to a finite
-#'    limit if one arm has only events and the other none.
+#' 3. Beyond the last knot the native factor continues \eqn{l} with the
+#'    logarithm of the distance, or as a constant if \eqn{l} still rises there. It
+#'    rises to a finite limit if one arm has only events and the other none. A prior
+#'    with polynomial tails gives \eqn{l(d)\approx A-k\log|d|}, and any other
+#'    decline is faster. For weights below one the factor therefore grows more slowly
+#'    than the likelihood of the sampled repetition falls.
 #'
 #' @section What must not change:
 #' The midpoint is averaged on the likelihood scale before the log.
@@ -353,14 +356,14 @@
     y <- if (is.null(parameters)) rep(NA_real_, length(d)) else
       as.numeric(.Call(C_rm_pair_scores, matrix(d), matrix(0, length(d)), matrix(row, 1L), parameters, .paired_rules))
     for (j in which(!is.finite(y))) y[j] <- .midpoint_integral(a$midpoint, bin, row, d[j])
-    if (any(!is.finite(y))) .midpoint_failure(bin, i, 1L, NULL, "adaptive_nonconvergence")
+    if (any(is.na(y) | y == Inf)) .midpoint_failure(bin, i, 1L, NULL, "adaptive_nonconvergence")
     y
   }
   x <- row[1:2] + .5
   other <- if (bin) row[3:4] - x + 1 else row[3:4]
   center <- log(x[1L] / other[1L]) - log(x[2L] / other[2L])
   step <- sqrt(sum(1 / x) + if (bin) sum(1 / other) else 0) / 2
-  offset <- step * sinh(seq(0, asinh(60 / step), length.out = 25L))
+  offset <- step * sinh(seq(0, asinh(1e5 / step), length.out = 45L))
   knot <- center + c(-rev(offset[-1L]), offset)
   y <- value(knot)
   near <- y > max(y) - 1e6
@@ -390,7 +393,8 @@
         row[1L] * stats::plogis(x + d/2, log.p = TRUE) + (row[3L] - row[1L]) * stats::plogis(-x - d/2, log.p = TRUE) +
         row[2L] * stats::plogis(x - d/2, log.p = TRUE) + (row[4L] - row[2L]) * stats::plogis(d/2 - x, log.p = TRUE)
     } else {
-      stats::dpois(row[1L], row[3L] * exp(x + d/2), log = TRUE) + stats::dpois(row[2L], row[4L] * exp(x - d/2), log = TRUE)
+      arm <- function(y, eta) y * eta - exp(eta) - lgamma(y + 1)
+      arm(row[1L], log(row[3L]) + x + d/2) + arm(row[2L], log(row[4L]) + x - d/2)
     }
   }
   # A beta density needs the logarithm of 1 - p, which rounds to zero near one.
@@ -411,7 +415,9 @@
   }
   limits <- if (bin) stats::qlogis(c(law$lower, law$upper)) else c(law$lower, law$upper)
   center <- if (bin) 0 else log(sum(row[1:2]) + 1) - log(sum(row[3:4]))
-  x <- center + sinh(seq(-7, 7, length.out = 281L)) / 5
+  # The likelihood of each arm changes around its observed log odds or log rate.
+  arms <- log(row[1:2] + .5) - log(if (bin) row[3:4] - row[1:2] + .5 else row[3:4]) + c(-d, d) / 2
+  x <- sort(unique(as.numeric(outer(sinh(seq(-7, 7, length.out = 281L)) / 5, c(center, arms), "+"))))
   # The likelihood is constant beyond these ends, so the prior mass there suffices.
   # It covers heavy tails and densities that are infinite at a bound.
   ends <- limits + c(1, -1) * 1e-10 * min(1, diff(limits))
@@ -421,13 +427,16 @@
   x <- c(ends[1L], x[x > ends[1L] & x < ends[2L]], ends[2L])
   h <- log_integrand(x)
   best <- which.max(h)
+  # A bounded prior can exclude every rate that the counts allow at this ratio.
+  if (h[best] == -Inf) return(-Inf)
   if (!is.finite(h[best])) return(NA_real_)
   mode <- stats::optimize(function(x) max(log_integrand(x), -1e300), x[c(max(1L, best - 1L), min(length(x), best + 1L))], maximum = TRUE, tol = 1e-8)
-  range <- range(x[h > h[best] - 45])
+  range <- range(x[h >= h[best] - 45])
   range <- c(max(c(x[x < range[1L]], x[1L])), min(c(x[x > range[2L]], x[length(x)])))
   best <- if (mode$objective > h[best]) list(x = mode$maximum, h = mode$objective) else list(x = x[best], h = h[best])
   # The mode can lie on a bound with any rate of decay, and the density can be infinite at a bound.
-  breaks <- outer(c(-10^(1:-13), 0, 10^(-13:1)), c(best$x, limits[is.finite(limits)]), "+")
+  breaks <- outer(c(-10^(5:-13), 0, 10^(-13:5)), c(best$x, limits[is.finite(limits)]), "+")
+  breaks <- c(breaks, outer(c(-10^(5:0), 0, 10^(0:5)), c(center, arms), "+"))
   breaks <- c(range[1L], sort(unique(breaks[breaks > range[1L] & breaks < range[2L]])), range[2L])
   # The smallest rule of `.midpoint_rules` on every part.
   rule <- .midpoint_rules[[1L]]
