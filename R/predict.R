@@ -34,7 +34,8 @@
         } else {
           lapply(cols, function(nm) as.character(.group_factor(data[[nm]], nm))[rows_lvl])
         }
-        fitted_tuples <- setNames(do.call(paste, c(raw_cols, list(sep = "\x1f"))), lvls)
+        # named by the row of the group in R
+        fitted_tuples <- setNames(do.call(paste, c(raw_cols, list(sep = "\x1f"))), .covariance_rows(g, rownames(R[[key]])))
       }
       groups[[key]] <- list(columns = cols,
                             R = R[[key]], scaling = scale, axis = axis, levels = levels, cells = cells,
@@ -67,11 +68,7 @@
     if (!is.null(spec$R)) .invalid(paste("Known R requires grouping identifiers", paste(missing, collapse = ", ")))
     return(factor(seq_len(nrow(newdata))))
   }
-  values <- lapply(spec$columns, function(name) {
-    value <- newdata[[name]]
-    if (!is.atomic(value) || !is.null(dim(value))) .invalid("Invalid grouping identifier.")
-    value
-  })
+  values <- lapply(spec$columns, function(name) .check_identifiers(newdata[[name]]))
   absent <- Reduce(`|`, lapply(values, is.na))
   if (any(absent)) {
     if (!is.null(spec$R)) .invalid("Known R requires complete grouping identifiers.")
@@ -87,9 +84,8 @@
       .invalid("Distinct nested grouping combinations collide under '.' labels for the group covariance.")
     }
     raw_tuples <- do.call(paste, c(lapply(factors, as.character), list(sep = "\x1f")))
-    dot_labels <- as.character(group)
-    matched <- dot_labels %in% names(spec$fitted_tuples)
-    if (any(matched) && any(raw_tuples[matched] != unname(spec$fitted_tuples[dot_labels[matched]]))) {
+    rows <- .covariance_rows(group, rownames(spec$R))[as.integer(group)]
+    if (any(raw_tuples != spec$fitted_tuples[match(rows, names(spec$fitted_tuples))], na.rm = TRUE)) {
       .invalid("New nested grouping tuple collides with a fitted '.' label for the group covariance.")
     }
   }

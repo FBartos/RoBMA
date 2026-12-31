@@ -15,11 +15,16 @@
   if (type == "location") .unsupported("A fitted location with 'newdata'", "Use type = \"estimate\" with conditioning_depth = \"declared\".")
   if (depth == "estimate" && !length(a$mv$blocks)) {
     .unsupported("Estimate depth with 'newdata'", c("The estimates of this model have no labels that 'newdata' could name.",
-                 if (a$multilevel) "Use conditioning_depth = \"cluster\"." else "Use conditioning_depth = \"marginal\", or omit 'newdata'."))
+                 sprintf("Use type = \"estimate\" or \"response\" with conditioning_depth = \"%s\", or omit 'newdata'.", .declared_depth(a))))
   }
 }
 
 .warn_marginal <- function(message) warning(warningCondition(message, class = "RoBMA_marginal_groups", call = NULL))
+
+.check_identifiers <- function(x) {
+  if (!is.atomic(x) || !is.null(dim(x))) .invalid("Invalid grouping identifier.")
+  x
+}
 
 # Does a label in the new rows name a fitted group?
 .names_fitted_groups <- function(a, data) {
@@ -29,7 +34,13 @@
   }
   any(vapply(a$mv$prediction_groups[names(a$mv$blocks)], function(spec) {
     if (!all(spec$columns %in% intersect(names(data), names(a$raw_data)))) return(FALSE)
-    keys <- lapply(list(data, a$raw_data), BayesTools::bt_group_key, columns = spec$columns)
+    keys <- lapply(list(data, a$raw_data), function(rows) {
+      for (name in spec$columns) {
+        .check_identifiers(rows[[name]])
+        if (!is.null(spec$R)) rows[[name]] <- .fitted_labels(rows[[name]], a$raw_data[[name]], name)
+      }
+      BayesTools::bt_group_key(rows, spec$columns)
+    })
     any(keys[[1L]] %in% keys[[2L]])
   }, NA))
 }
@@ -56,7 +67,7 @@
 # The labels `x` as the fitted rows write them: 60 seconds are "1" if the fitted
 # times are in minutes, and "1e+02" is the fitted "100".
 .fitted_labels <- function(x, fitted, name) {
-  if (!is.atomic(x) || !is.null(dim(x))) .invalid("Invalid grouping identifier.")
+  .check_identifiers(x)
   if (inherits(x, "difftime") && inherits(fitted, "difftime")) units(x) <- units(fitted)
   if (inherits(x, "POSIXct") && inherits(fitted, "POSIXct")) attr(x, "tzone") <- attr(fitted, "tzone")
   known <- levels(.group_factor(fitted, name))

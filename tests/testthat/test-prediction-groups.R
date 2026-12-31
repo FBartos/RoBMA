@@ -177,6 +177,7 @@ test_that("the depth decides before the labels of new rows", {
       }
       expect_silent(declared <- draw("declared"))
       expect_identical(declared, draw(depth))
+      if (!is.null(new)) expect_identical(attr(declared, "RoBMA_target")$mean_target, "labelled_group_effects")
       if (!is.null(new)) expect_warning(draw("marginal"), 'Use "declared"', class = "RoBMA_marginal_groups")
       expect_silent(draw("marginal", quiet = TRUE))
     }
@@ -197,6 +198,11 @@ test_that("the depth decides before the labels of new rows", {
     expect_identical(listed, plain)
     expect_silent(predict(fit, new, type = "estimate", new_groups = "Z", quiet = TRUE))
     expect_length(testthat::capture_warnings(predict(fit, rows, type = "estimate", new_groups = "Z")), 1L)
+    for (type in c("terms", "scale")) {
+      expect_identical(testthat::capture_warnings(predict(fit, rows, type = type, new_groups = "Z")),
+                       '\'new_groups\' is not used with conditioning_depth = "marginal".')
+      expect_silent(predict(fit, rows, type = type, new_groups = "Z", quiet = TRUE))
+    }
     expect_error(predict(fit, rows, type = "blup"), 'conditioning_depth = "declared"', class = "RoBMA_unavailable")
     expect_error(predict(fit, TRUE, type = "estimate", conditioning_depth = depth), "newdata = TRUE", class = "RoBMA_input_error")
   }
@@ -404,6 +410,9 @@ test_that("the grouping columns are read in the same way at every depth", {
     })
     expect_equal(draws[[1L]], draws[[2L]])
   }
+  for (time in list(as.difftime(1, units = "mins"), as.difftime(60, units = "secs"), 1)) {
+    expect_warning(predict(fit, data.frame(study = time), type = "estimate"), class = "RoBMA_marginal_groups")
+  }
   # paste() writes 1e+05 in the covariance names of nested groups, in either column
   for (nested in list(transform(groups_data, study = id * 1e5), transform(groups_data, est = est * 1e5), transform(groups_data, study = id * 1.2e7),
                       transform(groups_data, study = c("a.1", "a.2", "e.1", "1e")[id]), transform(groups_data, study = id * 1e5, est = est * 1e5))) {
@@ -428,6 +437,16 @@ test_that("the grouping columns are read in the same way at every depth", {
   }
   dimnames(R) <- rep(list(c("A.1e+05", "A.100000", paste(nested$study, nested$est, sep = ".")[3:8])), 2L)
   expect_error(related(nested, ~ 1 | study:est, list(est_study = R)), "name the same group", class = "RoBMA_input_error")
+  # a new group cannot take the covariance of a fitted group with the same name
+  twins <- transform(groups_data, est = ifelse(study == "A", est * 1.2e7, est))
+  dimnames(R) <- rep(list(paste(twins$study, as.character(twins$est), sep = ".")), 2L)
+  fit <- related(twins, ~ 1 | study:est, list(est_study = R))
+  for (depth in c("marginal", "estimate")) {
+    expect_error(predict(fit, data.frame(study = "A.1", est = 2e7), type = "estimate", conditioning_depth = depth, quiet = TRUE),
+                 "collides with a fitted", class = "RoBMA_input_error")
+  }
+  both <- .random_groups(quote(study:est), data.frame(study = c("A", "A.1"), est = c(1.2e7, 2e7)), globalenv())[[1L]]
+  expect_error(.group_kernel(both, matrix(1, dimnames = list("A.1.2e+07", "A.1.2e+07")), FALSE), "Two groups have the same row", class = "RoBMA_input_error")
   # text with digits is not a number
   sites <- factor(c("site.100", "site.1e+02"))
   expect_identical(.covariance_rows(sites, c("site.1e+02", "site.100")), 2:1)
@@ -441,7 +460,9 @@ test_that("the grouping columns are read in the same way at every depth", {
     expect_error(predict(fit, data.frame(study = "A"), type = "estimate", conditioning_depth = "estimate", new_groups = new_groups), "vector of labels",
                  class = "RoBMA_input_error")
   }
-  expect_error(predict(fit, data.frame(study = I(matrix("A", 2L, 2L))), type = "estimate", conditioning_depth = "estimate"), class = "RoBMA_input_error")
+  for (depth in c("marginal", "estimate")) for (quiet in c(TRUE, FALSE)) {
+    expect_error(predict(fit, data.frame(study = I(matrix("A", 2L, 2L))), type = "estimate", conditioning_depth = depth, quiet = quiet), class = "RoBMA_input_error")
+  }
 
   # the fitted column has precedence over another column named cluster
   data <- transform(groups_data, cluster = est)

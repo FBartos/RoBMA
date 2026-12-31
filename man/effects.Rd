@@ -147,7 +147,7 @@ fitted grouping column is missing. Use fitted levels of an indexed covariance.
 
 \code{type = "cluster"} returns posterior draws of the location of each fitted
 cluster and, like \code{type = "blup"}, requires fitted rows. With \code{newdata = TRUE}
-it is the location of a new cluster. Use \code{blup()} for conditional means.
+it is the location of a new cluster.
 \code{type = "blup"} returns
 the draws of the true effects from \code{blup()} with the same
 \code{bias_adjusted}. Without a transformation, \code{fitted()} with
