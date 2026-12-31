@@ -455,7 +455,8 @@ test_that("the mean and the heterogeneity of a row use the same predictor values
 
   # Functions of a logical predictor at its mean: the same rows as for a predictor of 0 and 1
   numbered <- transform(flagged, flag = as.double(flag))
-  for (formulas in list(list(~ z + flag + I(z * flag), ~ 1), list(~ z, ~ z + flag + I(z * flag)), list(~ z + factor(flag), ~ flag))) {
+  for (formulas in list(list(~ z + flag + I(z * flag), ~ 1), list(~ z, ~ z + flag + I(z * flag)), list(~ z + factor(flag), ~ flag),
+                        list(~ z + flag + I(z * flag), ~ z + I(z * flag)), list(~ z + I(1 - flag), ~ 1))) {
     both <- lapply(list(flagged, numbered), function(d) {
       rows(suppressWarnings(brma(yi = y, sei = se, mods = formulas[[1L]], scale = formulas[[2L]], data = d, measure = "SMD", formula_parsing = "R",
                                  chains = 1L, sample = 60L, burnin = 50L, adapt = 50L, seed = 1L, silent = TRUE, convergence_checks = NULL)), "z")
@@ -463,6 +464,27 @@ test_that("the mean and the heterogeneity of a row use the same predictor values
     expect_equal(both[[1L]]$mu, both[[2L]]$mu, tolerance = 1e-10)
     expect_equal(both[[1L]]$tau, both[[2L]]$tau, tolerance = 1e-10)
   }
+
+  # The rows of the logical predictor itself, with a function of it in the scale formula
+  object <- suppressWarnings(brma(yi = y, sei = se, mods = ~ flag, scale = ~ z + flag + I(z * flag), data = flagged, measure = "SMD", formula_parsing = "R",
+                                  chains = 1L, sample = 60L, burnin = 50L, adapt = 50L, seed = 1L, silent = TRUE, convergence_checks = NULL))
+  a <- .analysis(object)
+  for (value in c(FALSE, TRUE)) {
+    expect_equal(as.numeric(.marginal_scale(a, "flag", data.frame(flag = as.double(value)))),
+                 as.numeric(as.matrix(predict(object, newdata = data.frame(flag = value, z = mean(data$z)), type = "scale"))), tolerance = 1e-10)
+  }
+
+  # Interactions with a factor, and a factor made from two predictors that has no level at their means
+  for (formulas in list(list(~ age * f, ~ cut(age, c(0, 30, 65)) + f), list(~ age * f + factor(floor(age / 10)), ~ 1))) {
+    object <- suppressWarnings(brma(yi = y, sei = se, mods = formulas[[1L]], scale = formulas[[2L]], data = aged, measure = "SMD", chains = 1L,
+                                    sample = 60L, burnin = 50L, adapt = 50L, seed = 1L, silent = TRUE, convergence_checks = NULL))
+    own <- rows(object, "age:f")
+    expect_equal(own$mu, unname(as.matrix(predict(object, newdata = own$grid, type = "location"))), tolerance = 1e-10, ignore_attr = TRUE)
+    expect_equal(own$tau, unname(as.matrix(predict(object, newdata = own$grid, type = "scale"))), tolerance = 1e-10, ignore_attr = TRUE)
+  }
+  object <- suppressWarnings(brma(yi = y, sei = se, mods = ~ u * age, scale = ~ factor(floor((u + age) / 10)), data = transform(aged, u = rep(c(0, 1), 12)),
+                                  measure = "SMD", chains = 1L, sample = 60L, burnin = 50L, adapt = 50L, seed = 1L, silent = TRUE, convergence_checks = NULL))
+  expect_true(all(is.finite(rows(object, "u:age")$tau)))
 
   # One label for rows of two terms at different values: the term decides, not the order.
   close <- transform(data, x = rep(c(.001, .015, .0151, .011, .012, .02, .025, .003), 3))
@@ -479,6 +501,14 @@ test_that("the mean and the heterogeneity of a row use the same predictor values
       expect_equal(as.data.frame(tested)$posterior_prob_alt, mean(own$mu[, own$labels == "x[0.015]"] > 0))
     }
   }
+
+  # The term does not exclude contrasts with rows of the other terms.
+  data$h <- factor(rep(c("u", "v"), 12))
+  object <- fit(~ f + h, ~ 1)
+  tested <- hypothesis(marginal_means(object, bf = FALSE), "f[a] - h[u] > 0", parameter = "f", include_probabilities = TRUE)
+  first <- rows(object, "f")
+  other <- rows(object, "h")
+  expect_equal(as.data.frame(tested)$posterior_prob_alt, mean(first$mu[, first$labels == "f[a]"] > other$mu[, other$labels == "h[u]"]))
 
   # Very small values have different labels, which select their rows.
   small <- transform(data, x = x / 1000)

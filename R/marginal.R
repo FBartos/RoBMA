@@ -175,10 +175,11 @@
   }, names(design$levels)))
 }
 
-# The mean of a numeric data column, also of a logical one with a numeric coding
+# The mean of a numeric data column, also of a logical one that is not a factor
 # Model and estimand in .grid().
 .training_mean <- function(design, v) {
-  if (v %in% design$variables && is.null(design$levels[[v]])) design$means[[v]] else design$references[[v]]$mean
+  if (!is.null(design$levels[[v]])) return(NULL)
+  if (v %in% design$variables) design$means[[v]] else design$references[[v]]$mean
 }
 
 # The location design with reference settings of the columns of a term at which the
@@ -209,16 +210,19 @@
   data <- bt_grid(result, term)
   observed <- list()
   for (d in c(list(design), others)) for (label in setdiff(names(d$levels), .averaged_factors(d, columns))) {
-    v <- d$transforms[[label]]$sources
-    if (length(v) != 1L || !is.null(references[[v]]$values)) next
+    read <- d$transforms[[label]]$sources
+    if (!any(vapply(read, function(v) is.null(references[[v]]$values), NA))) next
     has_levels <- tryCatch({
-      for (x in unique(data[[v]])) {
-        row <- .marginal_design_spec(d, stats::setNames(data.frame(x), v), columns)
+      settings <- unique(data[read])
+      for (i in seq_len(nrow(settings))) {
+        row <- .marginal_design_spec(d, settings[i, , drop = FALSE], read)
         bt_design_at(row$design, row$data, average = setdiff(names(row$design$levels), label))
       }
       TRUE
     }, BayesTools_design_level = function(e) FALSE)
-    if (!has_levels) observed[[v]] <- sort(unique(c(observed[[v]], d$references[[v]]$examples[[label]])))
+    if (!has_levels) for (v in read) if (is.null(references[[v]]$values)) {
+      observed[[v]] <- sort(unique(c(observed[[v]], d$references[[v]]$examples[[label]])))
+    }
   }
   for (v in names(observed)) references[[v]]$values <- observed[[v]]
   with_references()
@@ -684,10 +688,10 @@ marginal_grid <- function(object, parameter) {
     values <- d$references[[v]]$values
     if (is.null(default)) default <- values[1L]
     value <- if (v %in% names(row_data) && v %in% columns) row_data[[v]][1L]
-    if (is.null(value) && is.numeric(default) && is.logical(values)) {
-      # I(z * flag) needs a logical flag, and the row its mean.
+    if (is.logical(values) && (is.null(value) || is.numeric(value))) {
+      # I(z * flag) needs a logical flag, and the row its mean or a number of the location.
       cols[[v]] <- FALSE
-      logical_values[[v]] <- default
+      logical_values[[v]] <- if (is.null(value)) default else as.double(value)
       next
     }
     if (is.numeric(default)) {

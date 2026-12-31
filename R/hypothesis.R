@@ -217,15 +217,17 @@
   printed <- .printed_coefficients(a, object)
   if (label %in% names(printed) && !label %in% c(a$design$terms, a$scale$terms)) {
     # Two functions of x can have rows at different values with one rounded label.
-    rows <- if (inherits(object, "marginal_means.brma")) printed[names(printed) == label]
-    if (length(rows) > 1L) {
+    rows <- printed[names(printed) == label]
+    own <- vapply(rows, function(row) identical(row$term, object$preferred), NA)
+    if (any(own)) rows <- rows[own]
+    if (inherits(object, "marginal_means.brma") && length(rows) > 1L) {
       weights <- lapply(rows, function(row) .printed_target(object, row$term, row$label, standardized, component)$weights)
       if (!all(vapply(weights[-1L], identical, NA, weights[[1L]]))) {
         .invalid(paste0("The terms ", paste0("'", vapply(rows, `[[`, "", "term"), "'", collapse = ", "), " have different rows with the label '",
                         label, "'. Select a term with 'parameter'."))
       }
     }
-    return(.printed_target(object, printed[[label]]$term, printed[[label]]$label, standardized, component))
+    return(.printed_target(object, rows[[1L]]$term, rows[[1L]]$label, standardized, component))
   }
   level <- FALSE
   level_name <- NULL
@@ -1171,10 +1173,10 @@ hypothesis.marginal_means.brma <- function(object, hypothesis, parameter = NULL,
     density_method <- object$test$density_method
     if (is.null(density_control)) density_control <- object$test$density_control
   }
-  # A label can belong to rows of several terms.
+  # A label can belong to rows of several terms. The other terms stay available for contrasts.
   if (is.character(parameter) && length(parameter) == 1L && parameter %in% object$terms) {
     fields <- as.list.environment(object)
-    fields$terms <- parameter
+    fields$preferred <- parameter
     object <- bt_record("marginal_means.brma", fields)
   }
   .hypothesis_table(object, hypothesis, FALSE, conditional, logBF, BF01, density_method,
