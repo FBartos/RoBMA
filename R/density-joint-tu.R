@@ -26,8 +26,9 @@
 #'    sum by the grand sum gives \eqn{U \sim \mathrm{Beta}(A,B)}, independent of
 #'    both normalized groups. With padded proportions `w1_mat` and `w0_mat`,
 #'    \deqn{P(u)=w_0+u(w_1-w_0), \qquad S(u)=c^\top P(u)=s_0+hu.}
-#'    For two distinct weights, \eqn{s_0=c_0, h=c_1-c_0}. For one sign at
-#'    zero, group all nonzero weights together, so \eqn{s_0=0,h=c^\top w_1}.
+#'    For a one-sign zero, group all nonzero weights together, giving
+#'    \eqn{s_0=0,h=c^\top w_1} even for negative weights. Otherwise use
+#'    the two sorted weights \eqn{c_0<c_1} and \eqn{s_0=c_0,h=c_1-c_0}.
 #' 2. Write \eqn{b_{A,B}(u)=u^{A-1}(1-u)^{B-1}/\mathrm{B}(A,B)}.
 #'    The joint posterior is \eqn{f_T(t)b_{A,B}(u)L(t,u)/Z}, where
 #'    \deqn{Z=\int f_T(t)\int_0^1 b_{A,B}(u)L(t,u)\,du\,dt.}
@@ -42,13 +43,16 @@
 #'    \deqn{N(y)=\int_{0<u_y<1} f_T(t)b_{A,B}(u_y)L(t,u_y)\frac{dt}{|th|}.}
 #' 4. At a mixed-sign zero use `u_eval` inside the interval. At a one-sign
 #'    boundary \eqn{A=1}, so \eqn{b_{1,B}(0)=B}. Keep only totals whose
-#'    \eqn{th} points to the requested side. For support on both sides, a
-#'    zero request takes half the sum of the limits. `.ordered_inv_t_nodes()`
+#'    \eqn{th} points to the requested side. With two sides, `.ordinate_result()`
+#'    reports their mean only if the limits are compatible. `.ordered_inv_t_nodes()`
 #'    integrates \eqn{f_T(t)/|t|} on each selected side. At a nonzero extreme
 #'    sum \eqn{\exp(\mathrm{log\_f\_end})L(t_e,u_e)} over matching corners
 #'    from `.ordered_2val_endpoint_corners()` to obtain the numerator.
-#' 5. For uniform shares and a Gaussian row, `.row_pure_gaussian_info()` gives
-#'    residuals at the base. Subtract `d_eta0` to get \eqn{r} at \eqn{(t,0)}.
+#' 5. Component-specific scales on this allocation are unsupported. A shared
+#'    log SD uses the full likelihood at the updated scale. Otherwise a row
+#'    accepted by `.row_pure_gaussian_info()` with uniform \eqn{U} admits a
+#'    closed inner integral. Subtract `d_eta0` from the base residuals to
+#'    get \eqn{r} at \eqn{(t,0)}.
 #'    With precision matrix \eqn{H} and slope `su_t` equal to \eqn{s}, set
 #'    \eqn{a=s^\top Hs,b=r^\top Hs}. Completing the square gives
 #'    \deqn{\int_0^1 L(t,u)\,du=L(t,0)e^{b^2/(2a)}\sqrt{2\pi/a}\Pr[0<N(b/a,1/a)<1].}
@@ -56,13 +60,14 @@
 #'    use the constant limit. The general rule pairs `.ordered_prior_t_nodes()`
 #'    with `BayesTools::bt_beta_quad_nodes()` for shapes `A`, `B`, using
 #'    posterior quantiles as extra knots.
-#' 6. Compare `log_N - log_Z` at orders (16,12) and (32,24) for total and
-#'    share. Combine absolute relative change with mass checks. At error
-#'    at least 0.025 or nonfinite, try (64,40) and keep an improvement.
+#' 6. Check the relative change in the density and the integrated masses
+#'    as the quadrature orders increase.
 #'
 #' @section What must not change:
 #' Use the same nuisance draw in both integrals. The inverse Jacobian occurs
 #' once in the numerator. Each side uses the full normalizer.
+#' Build a plan per residual or matched endpoint. The inverse reads
+#' `t_vec` only to select a side or the paired mean at a two-sided zero.
 #'
 #' @section Decisions:
 #' None recorded
