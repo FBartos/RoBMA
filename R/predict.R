@@ -161,7 +161,9 @@
     spec <- mv$prediction_groups[[key]]
     if (is.null(spec)) .invalid("A fitted grouping declaration is unavailable.")
     rows <- newdata
-    if (!is.null(spec$R)) for (name in intersect(spec$columns, names(rows))) rows[[name]] <- .fitted_units(rows[[name]], a$raw_data[[name]])
+    if (!is.null(spec$R)) for (name in Reduce(intersect, list(spec$columns, names(rows), names(a$raw_data)))) {
+      rows[[name]] <- .fitted_labels(rows[[name]], a$raw_data[[name]], name)
+    }
     group <- .prediction_group(spec, rows)
     groups[[key]] <- group
     R <- .group_kernel(group, spec$R, spec$scaling)
@@ -1496,8 +1498,8 @@
   has_blocks <- length(a$mv$blocks) > 0L
   list(type = type, conditioning_depth = depth, known_v = !is.null(a$V),
        random_formula = has_blocks, v_new = !is.null(V_new), new_rows = is.data.frame(context$data),
-       mean_target = switch(depth, marginal = "fixed_location", cluster = "cluster_location",
-                            estimate = "fitted_latent_effect"),
+       mean_target = if (is.data.frame(context$data) && depth != "marginal") "labelled_group_effects" else
+         switch(depth, marginal = "fixed_location", cluster = "cluster_location", estimate = "fitted_latent_effect"),
        covariance_target = if (type == "response") {
          if (a$family != "normal") a$family else if (!is.null(V_new)) "V_new" else
            if (!is.null(a$V)) "V" else "sampling_variance"
@@ -1632,10 +1634,15 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
       .invalid("'new_groups' is a vector of labels. Use NA in 'newdata' for a new group per row.")
     }
     if (!a$multilevel && !length(a$mv$blocks)) .invalid("The model has no grouping variable for 'new_groups'.")
-    if (!linked && !quiet) .warn_marginal("'new_groups' is not used with conditioning_depth = \"marginal\", which draws new effects for all groups.")
   }
   context <- .prediction_context(a, newdata, type, bias_adjusted, V_new, new_groups, fresh = !linked, quiet = quiet)
   newdata <- context$data
+  if (!linked && !quiet && is.data.frame(newdata)) {
+    if (type %in% c("estimate", "response") && .names_fitted_groups(a, newdata)) {
+      .warn_marginal(paste("Fitted groups in 'newdata' get new effects with conditioning_depth = \"marginal\".",
+                           "Use \"declared\" to keep their fitted effects."))
+    } else if (!is.null(new_groups)) .warn_marginal("'new_groups' is not used with conditioning_depth = \"marginal\".")
+  }
   keep <- .estimate_rows(a, conditional, if (type == "scale") "tau" else "intercept")
   if (!quiet && conditional) message("Conditional predictions are returned as one chain.")
   if (!quiet && isTRUE(newdata) && (a$has_mods || !is.null(a$scale))) {
@@ -1667,10 +1674,6 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
       # Only fitted rows have a depth here. New rows take their fitted effects from `context`.
       value <- .prediction_draws(a, context, mu, .prediction_scales(a, newdata), if (linked) "marginal" else conditioning_depth,
                                  type == "response", bias_adjusted, as_measure)
-      if (!quiet && !linked && is.data.frame(newdata) && .names_fitted_groups(a, newdata)) {
-        .warn_marginal(paste("Fitted groups in 'newdata' get new effects with conditioning_depth = \"marginal\".",
-                             "Use \"declared\" to keep their fitted effects."))
-      }
     }
     if (as_measure) value <- .effect_transform(value, a$measure, output_measure, transform)
   }

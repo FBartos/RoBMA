@@ -146,8 +146,8 @@ predicted from its relatives. A column named \code{cluster} is used only if the
 fitted grouping column is missing. Use fitted levels of an indexed covariance.
 
 \code{type = "cluster"} returns posterior draws of the location of each fitted
-cluster and, like \code{type = "blup"}, requires fitted rows. Use \code{blup()} for
-conditional means. Conditional inclusion filters posterior draws and
+cluster and, like \code{type = "blup"}, requires fitted rows. With \code{newdata = TRUE}
+it is the location of a new cluster. Use \code{blup()} for conditional means. Conditional inclusion filters posterior draws and
 flattens the retained draws to one chain.
 
 For explicit Gaussian response rows supply \code{sei} or \code{vi}.

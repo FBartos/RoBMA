@@ -53,21 +53,17 @@
            BayesTools_invalid_group = function(e) .invalid(conditionMessage(e)))
 }
 
-# Times as the fitted rows write them: 60 seconds are 1 if the fitted times are in minutes.
-.fitted_units <- function(x, fitted) {
-  if (inherits(x, "difftime") && inherits(fitted, "difftime")) units(x) <- units(fitted)
-  if (inherits(x, "POSIXct") && inherits(fitted, "POSIXct")) attr(x, "tzone") <- attr(fitted, "tzone")
-  x
-}
-
-# The labels `x` as the fitted rows write them. "1e+02" is the fitted "100".
+# The labels `x` as the fitted rows write them: 60 seconds are "1" if the fitted
+# times are in minutes, and "1e+02" is the fitted "100".
 .fitted_labels <- function(x, fitted, name) {
   if (!is.atomic(x) || !is.null(dim(x))) .invalid("Invalid grouping identifier.")
-  x <- .fitted_units(x, fitted)
+  if (inherits(x, "difftime") && inherits(fitted, "difftime")) units(x) <- units(fitted)
+  if (inherits(x, "POSIXct") && inherits(fitted, "POSIXct")) attr(x, "tzone") <- attr(fitted, "tzone")
   known <- levels(.group_factor(fitted, name))
   label <- if (is.double(x) && !is.object(x)) BayesTools::bt_group_text(x) else as.character(factor(x))
   same <- match(BayesTools::bt_group_text(label), BayesTools::bt_group_text(known))
-  ifelse(is.na(same), label, known[same])
+  label <- ifelse(is.na(same), label, known[same])
+  factor(label, levels = unique(c(known[known %in% label], label[!is.na(label)])))
 }
 
 # The groups of one block for the fitted rows followed by the new rows, and the
@@ -90,10 +86,10 @@
   } else {
     joint <- lapply(setNames(spec$columns, spec$columns), function(name) {
       if (is.null(data[[name]]) || anyNA(data[[name]])) .invalid(paste("Known R requires the grouping identifiers", name))
-      c(as.character(.group_factor(fitted[[name]], name)), .fitted_labels(data[[name]], fitted[[name]], name))
+      c(as.character(.group_factor(fitted[[name]], name)), as.character(.fitted_labels(data[[name]], fitted[[name]], name)))
     })
     group <- .prediction_group(spec, as.data.frame(joint, optional = TRUE))
-    outside <- setdiff(.covariance_labels(levels(group)), .covariance_labels(rownames(spec$R)))
+    outside <- levels(group)[is.na(.covariance_rows(group, rownames(spec$R)))]
     if (length(outside)) .invalid(sprintf("The group covariance has no row for \"%s\".", outside[1L]))
     kernel <- .group_kernel(group, spec$R, spec$scaling)
     group <- as.integer(group)

@@ -5,11 +5,13 @@
   key <- do.call(paste, c(codes, list(sep = "\x1f")))
   uniq_keys <- unique(key[ord])
   first_rows <- match(uniq_keys, key)
-  dot_labels <- do.call(paste, c(lapply(factors, function(f) as.character(f)[first_rows]), list(sep = ".")))
+  parts <- unname(lapply(factors, function(f) as.character(f)[first_rows]))
+  dot_labels <- do.call(paste, c(parts, list(sep = ".")))
   ambiguous <- anyDuplicated(dot_labels) > 0L
   use_labels <- if (ambiguous) make.unique(dot_labels, sep = "#") else dot_labels
   out <- factor(match(key, uniq_keys), levels = seq_along(uniq_keys), labels = use_labels)
   if (ambiguous) attr(out, "ambiguous_dot_labels") <- TRUE
+  attr(out, "level_parts") <- parts
   out
 }
 
@@ -30,13 +32,31 @@
                              labels[match(text[same], text)], labels[same], name))
 }
 
-# Group labels as names of a covariance. as.character(1e5) is the label "100000", also
-# within the label "1e+05.1" of a nested group.
-.covariance_labels <- function(x) {
-  x <- BayesTools::bt_group_text(x)
-  number <- gregexpr("(?<=^|[.])-?[0-9]+e[+-][0-9]+(?=$|[.])", x, perl = TRUE)
-  regmatches(x, number) <- lapply(regmatches(x, number), BayesTools::bt_group_text)
-  x
+# The row of a group covariance for each level of `group`. paste() writes the number 1e5
+# as "1e+05". In the names of nested groups, each grouping column can have either form.
+.covariance_rows <- function(group, names) {
+  parts <- attr(group, "level_parts", exact = TRUE)
+  if (is.null(parts)) {
+    .check_labels(names, "R")
+    return(match(BayesTools::bt_group_text(levels(group)), BayesTools::bt_group_text(names)))
+  }
+  old <- options(scipen = 0, OutDec = ".")
+  on.exit(options(old))
+  forms <- lapply(parts, function(x) {
+    text <- BayesTools::bt_group_text(x)
+    number <- suppressWarnings(as.numeric(text))
+    is_number <- !is.na(number) & BayesTools::bt_group_text(number) == text
+    list(x, text, ifelse(is_number, as.character(number), text))
+  })
+  rows <- rep(NA_integer_, nlevels(group))
+  choices <- expand.grid(rep(list(1:3), length(parts)))
+  for (i in seq_len(nrow(choices))) {
+    label <- do.call(paste, c(Map(`[[`, forms, choices[i, ]), list(sep = ".")))
+    found <- match(label, names)
+    if (any(rows != found, na.rm = TRUE)) .invalid("Two rows of the group covariance name the same group.")
+    rows <- ifelse(is.na(rows), found, rows)
+  }
+  rows
 }
 
 # Resolve random grouping once. The same row covariance expressions are
@@ -101,12 +121,12 @@
   if (isTRUE(attr(group, "ambiguous_dot_labels", exact = TRUE))) {
     .invalid("Distinct nested grouping combinations collide under '.' labels for the group covariance.")
   }
-  if (is.matrix(K) && !is.null(rownames(K)) && !is.null(colnames(K))) dimnames(K) <- lapply(dimnames(K), .covariance_labels)
-  levels(group) <- .covariance_labels(levels(group))
   if (!is.matrix(K) || !is.numeric(K) || any(!is.finite(K)) || nrow(K) != ncol(K) ||
       is.null(rownames(K)) || is.null(colnames(K)) || anyDuplicated(rownames(K)) ||
-      anyDuplicated(colnames(K)) || !setequal(rownames(K), colnames(K)) ||
-      !all(levels(group) %in% rownames(K))) .invalid("Use matching row and column names for the group covariance.")
+      anyDuplicated(colnames(K)) || !setequal(rownames(K), colnames(K))) .invalid("Use matching row and column names for the group covariance.")
+  rows <- .covariance_rows(group, rownames(K))
+  if (anyNA(rows)) .invalid("Use matching row and column names for the group covariance.")
+  if (anyDuplicated(rows)) .invalid("Two groups have the same row of the group covariance.")
   K <- K[, rownames(K), drop = FALSE]
   if (!isSymmetric(K) || any(diag(K) <= 0)) .invalid("Supply a symmetric group covariance with positive diagonal.")
   if (length(Rscale) != 1L || anyNA(Rscale)) .invalid("Supply one scaling convention per known R.")
@@ -122,7 +142,8 @@
   if (Rscale == "cov0") K <- K - min(K)
   ev <- eigen(K,symmetric=TRUE,only.values=TRUE)$values
   if (min(ev) < -max(ev)*length(ev)*1e-12 || any(diag(K)<=0)) .invalid("Invalid scaled random group covariance.")
-  unname(K[as.character(group), as.character(group), drop=FALSE])
+  rows <- rows[as.integer(group)]
+  unname(K[rows, rows, drop = FALSE])
 }
 
 # Resolve the same cell labels at fit and prediction time. CS works on

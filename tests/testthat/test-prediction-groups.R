@@ -169,12 +169,16 @@ test_that("the depth decides before the labels of new rows", {
     expect_warning(default <- predict(fit, rows, type = "estimate"), 'Use "declared"', class = "RoBMA_marginal_groups")
     expect_identical(default, marginal)
     # only the labels decide
-    for (new in list(NULL, rows, data.frame(study = c("A", NA), est = NA))) {
-      draw <- function(depth) {
+    for (new in list(NULL, rows, data.frame(study = c("A", NA), est = NA, sei = .2))) for (type in c("estimate", "response")) {
+      V_new <- if (type == "response" && depth == "estimate" && !is.null(new)) new$sei^2
+      draw <- function(depth, ...) {
         set.seed(1)
-        predict(fit, new, type = "estimate", conditioning_depth = depth)
+        predict(fit, new, type = type, conditioning_depth = depth, V_new = V_new, ...)
       }
-      expect_identical(draw("declared"), draw(depth))
+      expect_silent(declared <- draw("declared"))
+      expect_identical(declared, draw(depth))
+      if (!is.null(new)) expect_warning(draw("marginal"), 'Use "declared"', class = "RoBMA_marginal_groups")
+      expect_silent(draw("marginal", quiet = TRUE))
     }
     expect_error(predict(fit, data.frame(study = "Z", est = 1), type = "estimate", conditioning_depth = "declared"), "Use NA for a new group",
                  class = "RoBMA_input_error")
@@ -191,6 +195,8 @@ test_that("the depth decides before the labels of new rows", {
     set.seed(1)
     expect_warning(listed <- predict(fit, new, type = "estimate", new_groups = "Z"), "'new_groups' is not used", class = "RoBMA_marginal_groups")
     expect_identical(listed, plain)
+    expect_silent(predict(fit, new, type = "estimate", new_groups = "Z", quiet = TRUE))
+    expect_length(testthat::capture_warnings(predict(fit, rows, type = "estimate", new_groups = "Z")), 1L)
     expect_error(predict(fit, rows, type = "blup"), 'conditioning_depth = "declared"', class = "RoBMA_unavailable")
     expect_error(predict(fit, TRUE, type = "estimate", conditioning_depth = depth), "newdata = TRUE", class = "RoBMA_input_error")
   }
@@ -398,13 +404,34 @@ test_that("the grouping columns are read in the same way at every depth", {
     })
     expect_equal(draws[[1L]], draws[[2L]])
   }
-  # paste() writes the covariance name of a nested group with 1e+05
-  nested <- transform(groups_data, study = id * 1e5)
-  R <- diag(8L)
+  # paste() writes 1e+05 in the covariance names of nested groups, in either column
+  for (nested in list(transform(groups_data, study = id * 1e5), transform(groups_data, est = est * 1e5), transform(groups_data, study = id * 1.2e7),
+                      transform(groups_data, study = c("a.1", "a.2", "e.1", "1e")[id]), transform(groups_data, study = id * 1e5, est = est * 1e5))) {
+    pasted <- paste(nested$study, nested$est, sep = ".")
+    digits <- paste(BayesTools::bt_group_text(nested$study), BayesTools::bt_group_text(nested$est), sep = ".")
+    group <- .random_groups(quote(study:est), nested, globalenv())[[1L]]
+    for (names in list(pasted, digits)) expect_identical(names[.covariance_rows(group, names)[as.integer(group)]], names)
+  }
+  nested <- transform(groups_data, est = est * 1e5)
+  R <- diag(as.numeric(1:8)^2)
   dimnames(R) <- rep(list(paste(nested$study, nested$est, sep = ".")), 2L)
-  expect_match(rownames(R)[1L], "1e+05.1", fixed = TRUE)
+  expect_match(rownames(R)[1L], "A.1e+05", fixed = TRUE)
   fit <- related(nested, ~ 1 | study:est, list(est_study = R))
-  expect_identical(dim(as.matrix(predict(fit, nested, type = "estimate", conditioning_depth = "estimate"))), c(1000L, 8L))
+  expect_equal(diag(.analysis(fit)$mv$kernel[[1L]]), as.numeric(1:8)^2)
+  text <- transform(nested, est = as.character(est))
+  for (depth in c("marginal", "estimate")) {
+    draws <- lapply(list(nested, text), function(new) {
+      set.seed(1)
+      as.matrix(predict(fit, new, type = "estimate", conditioning_depth = depth, quiet = TRUE))
+    })
+    expect_equal(draws[[1L]], draws[[2L]])
+  }
+  dimnames(R) <- rep(list(c("A.1e+05", "A.100000", paste(nested$study, nested$est, sep = ".")[3:8])), 2L)
+  expect_error(related(nested, ~ 1 | study:est, list(est_study = R)), "name the same group", class = "RoBMA_input_error")
+  # text with digits is not a number
+  sites <- factor(c("site.100", "site.1e+02"))
+  expect_identical(.covariance_rows(sites, c("site.1e+02", "site.100")), 2:1)
+  expect_error(.group_kernel(sites, matrix(1, dimnames = list("site.100", "site.100")), FALSE), "matching row and column names", class = "RoBMA_input_error")
 
   # invalid labels of related groups
   R <- diag(4L)
@@ -436,4 +463,24 @@ test_that("the grouping columns are read in the same way at every depth", {
     })
     expect_equal(draws[[1L]], draws[[2L]])
   }
+})
+
+test_that("a response of a selection model selects on the effects of fitted and new groups", {
+  fit <- groups_fit(random = ~ 1 | study, fun = bselmodel.mv, effect_direction = "positive",
+                    prior_bias = prior_weightfunction("one-sided", .025, wf_fixed(c(1, .3)), model = selection_model(other_random_effects = "integrate")))
+  set.seed(1)
+  draws <- predict(fit, data.frame(study = c("A", "Z")), type = "response", conditioning_depth = "declared", new_groups = "Z",
+                   V_new = c(.04, .04), bias_adjusted = FALSE)
+  expect_match(attr(draws, "title"), "Observations Posterior Prediction", fixed = TRUE)
+  draws <- as.matrix(draws)
+  # the fitted effect of A is fixed in the new publication, the effect of Z is a part of it
+  A <- groups_data$study == "A"
+  variance <- 1 / (1 / .25 + sum(1 / groups_data$v[A]))
+  mean <- variance * (.2 / .25 + sum(groups_data$y[A] / groups_data$v[A]))
+  selected <- function(center, sd) {
+    z <- (.2 * stats::qnorm(.975) - center) / sd
+    center + sd * .7 * stats::dnorm(z) / (.3 + .7 * stats::pnorm(z, lower.tail = FALSE))
+  }
+  expected <- c(stats::integrate(function(z) selected(mean + sqrt(variance) * z, .2) * stats::dnorm(z), -10, 10)$value, selected(.2, sqrt(.29)))
+  expect_lt(max(abs(colMeans(draws) - expected) / apply(draws, 2L, stats::sd)), 4.5 / sqrt(nrow(draws)))
 })
