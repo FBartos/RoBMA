@@ -7,7 +7,7 @@ Combine the resolved mean, variance and publication models.
 | --- | --- |
 | Function | `.compile()` in [R/fit.R](../../R/fit.R) |
 | Refers to | [`.count_graph()`](dot-count_graph.md), [`.jeffreys_code()`](dot-jeffreys_code.md), [`.multivariate_graph()`](dot-multivariate_graph.md), [`.normal_log_rows()`](dot-normal_log_rows.md), [`.observation_code()`](dot-observation_code.md), [`.random_graph()`](dot-random_graph.md), [`.selection_graph()`](dot-selection_graph.md) |
-| Referred to by | [`.fit_request()`](dot-fit_request.md), [`.gaussian_intercept_monitors()`](dot-gaussian_intercept_monitors.md), [`.jeffreys_code()`](dot-jeffreys_code.md), [`.latent_plan()`](dot-latent_plan.md) |
+| Referred to by | [`.count_graph()`](dot-count_graph.md), [`.fit_request()`](dot-fit_request.md), [`.gaussian_intercept_monitors()`](dot-gaussian_intercept_monitors.md), [`.jeffreys_code()`](dot-jeffreys_code.md), [`.latent_plan()`](dot-latent_plan.md) |
 | Name also occurs in | `.fit_request()` |
 
 ## Model and estimand of the fitted outcome distribution

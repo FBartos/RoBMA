@@ -33,14 +33,16 @@ Gaussian cluster LOO target, observation-law distinction, and recomputation poli
 Do not reuse one target's covariance or likelihood merely because dimensions
 match.
 
-An integer likelihood weight `w` repeats the estimate `w` times. In normal models
-each repetition has its own estimate-level effect and sampling error, and all
+An integer likelihood weight `w` repeats the estimate `w` times. Each
+repetition has its own estimate-level effect and sampling error, and all
 repetitions share the cluster effect: the power applies to the density with the
 estimate-level effect integrated out. Without selection, cluster effects therefore
 use the precision `1 + sum(w b^2 / (h + s^2))`. Selection models keep the sampled
 cluster effects. The estimate-level effect of the row
-uses `s^2`, never `s^2/w`. Effects that the fit samples per row (count models,
-selection with a conditioned estimate-level effect) are shared by the repetitions.
+uses `s^2`, never `s^2/w`. In count models each repetition also has its own
+midpoint. The graph samples the effect and midpoint of one repetition, and
+`drmpairs` adds `(w - 1)` times the marginal log likelihood of the pair.
+Selection with a conditioned estimate-level effect shares it among the repetitions.
 Decision: 2026-12-31-weights-repeat-estimate-effects. Positive fractional likelihood powers remain supported. Each original retained
 row remains one observation for estimate-level diagnostics; do not expand it into
 copies or multiply its residual or Q-Q contribution by its likelihood weight.

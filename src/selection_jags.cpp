@@ -3,6 +3,8 @@
 #include "thread_cache.h"
 #include "tiled_matrix.h"
 #include "jeffreys.h"
+#include "hermite.h"
+#include "pair_profile.h"
 #include <array>
 #include <unordered_map>
 
@@ -1903,6 +1905,64 @@ public:
   }
 };
 
+class PairRepetitions final: public jags::VectorDist {
+public:
+  PairRepetitions(): VectorDist("drmpairs", 4) {}
+  bool isSupportFixed(std::vector<bool> const&) const override { return true; }
+  bool checkParameterLength(const Index& len) const override {
+    return len[0] == 1 && len[1] == 1 && len[2] == 1 && len[3] >= 6 && len[3] % 3 == 0;
+  }
+  bool checkParameterValue(const Args& p, const Index&) const override {
+    return std::isfinite(p[0][0]) && std::isfinite(p[1][0]) && p[1][0] >= 0 && std::isfinite(p[2][0]);
+  }
+  unsigned long length(const Index&) const override { return 1; }
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Additional repetitions of a pair of counts
+  //'
+  //' `.count_graph()` adds this `drmpairs` factor for each pair with a weight other than one.
+  //'
+  //' @section Model and estimand of the additional repetitions:
+  //' Let \eqn{f_1f_2} be the two arm masses given the midpoint \eqn{M} and the
+  //' log ratio \eqn{D}, as in `.pair_log_rows()`. Each repetition has its own
+  //' \eqn{M} and its own \eqn{D\sim N(c,u^2)}, and all share the mean `p[0]`,
+  //' which includes the cluster effect, and the within SD `p[1]`. With
+  //' \eqn{e=w-1} additional repetitions (`p[2]`) return
+  //' \deqn{e\log E_{M,D}[f_1f_2].}
+  //'
+  //' @section Derivation:
+  //' 1. The graph keeps one repetition with sampled \eqn{(M,D)}. Integrating
+  //'    it gives \eqn{E[f_1f_2]}, so with this factor the row contributes
+  //'    \eqn{E[f_1f_2]^w} to the posterior of the shared parameters. Given
+  //'    these, the sampled pair has the posterior of one repetition.
+  //' 2. \eqn{l(d)=\log E_M[f_1f_2\mid D=d]} depends on the data and the
+  //'    midpoint prior only. `p[3]` holds its knots, values and slopes from
+  //'    `.pair_profile()`, so each update needs
+  //'    \deqn{\log\int\exp[l(d)]\,N(d;c,u^2)\,dd.}
+  //'    `pair_profile_integral()` returns it.
+  //'
+  //' @section What must not change:
+  //' The exponent applies after both integrals. It is negative for weights
+  //' below one, where the total exponent \eqn{w} is still positive.
+  //'
+  //' @section Decisions:
+  //' `2026-12-31-weights-repeat-estimate-effects`
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-count-weights.R`
+  //' @noRd
+  double logDensity(const double*, jags::PDFType, const Args& p, const Index& len) const override {
+    return p[2][0] * rm::pair_profile_integral(rm::PairProfile{p[3], static_cast<int>(len[3] / 3)}, p[0][0], p[1][0]);
+  }
+  void randomSample(double*, const Args&, const Index&, jags::RNG*) const override {
+    throw std::logic_error("drmpairs requires observed outcomes");
+  }
+  void support(double* lo, double* hi, const Args&, const Index&) const override {
+    lo[0] = -infinity;
+    hi[0] = infinity;
+  }
+};
+
 class Module final: public jags::Module {
 public:
   Module(): jags::Module("RoBMA") {
@@ -1920,6 +1980,7 @@ public:
     insert(new ApplyChol);
     insert(new JeffreysClustered);
     insert(new JeffreysCov);
+    insert(new PairRepetitions);
   }
   ~Module() override {
     unload();

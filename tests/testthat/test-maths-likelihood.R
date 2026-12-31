@@ -18,7 +18,7 @@ test_that("a signed sampling factor gives dense joint and deletion laws", {
   }
 })
 
-test_that("adaptive pair scores integrate the original powered binomial masses", {
+test_that("adaptive pair scores integrate the original binomial masses of a weighted pair", {
   a <- list(family = "binomial", midpoint = prior("beta", list(2, 3)),
             counts = data.frame(x1 = 3, x2 = 2, n1 = 7, n2 = 9), weights = .7)
   integrand <- function(p) {
@@ -26,13 +26,13 @@ test_that("adaptive pair scores integrate the original powered binomial masses",
       half <- (.34 + .29 * z) / 2
       p1 <- plogis(qlogis(p) + half)
       p2 <- plogis(qlogis(p) - half)
-      dnorm(z) * (dbinom(3, 7, p1) * dbinom(2, 9, p2))^.7
+      dnorm(z) * dbinom(3, 7, p1) * dbinom(2, 9, p2)
     }
     dbeta(p, 2, 3) * integrate(conditional, -10, 10, abs.tol = 1e-12)$value
   }
   exact <- integrate(function(x) vapply(x, integrand, 0), 0, 1, abs.tol = 1e-11)$value
   score <- .pair_marginal(a, matrix(.34), matrix(.29))
-  expect_lt(abs(score[1, 1] - log(exact)), 3e-6)
+  expect_lt(abs(score[1, 1] - .7 * log(exact)), 3e-6)
   rule <- .hermite_rule(9L)
   expect_equal(sum(exp(rule[, 2]) * dnorm(rule[, 1]) * rule[, 1]^6), 15, tolerance = 1e-12)
 })
