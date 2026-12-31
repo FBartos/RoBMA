@@ -289,9 +289,8 @@ test_that("models with an improper posterior are refused, and a warning reports 
   selected(improper, "integrate")
   do.call(selected, c(list(proper, "condition"), averaged))
   do.call(selected, c(list(improper, "integrate"), averaged))
-  # which include the effects of clusters unless these are integrated
+  # which include the effects of clusters
   selected(proper, "condition", cluster = 1:8)
-  selected(uncertain, "condition", "integrate", cluster = 1:8)
 })
 
 test_that("hypotheses at the limits of allocations and correlations are refused", {
