@@ -524,10 +524,15 @@ struct Projection {
   //'    and applies the query weight.
   //' 6. Refine Hermite rules, checking integrated weight against \eqn{A(c)},
   //'    resolution relative to residual SD and changes relative to each row's
-  //'    peak. Sum the resolved rows. Otherwise request general conditioning.
+  //'    peak. Product projection skips context nodes whose probability mass
+  //'    is below \eqn{10^{-6}} times the working tolerance. The table method
+  //'    also omits small deposits and Gaussian tail terms. Sum the resolved
+  //'    rows. Otherwise request general conditioning.
   //'
   //' @section What must not change:
-  //' Normalize at each retained context. Keep the queried row in the denominator and all eligible competitors in the numerator. The refinement diagnostic does not bound interpolation error.
+  //' Normalize at each retained context. Keep the queried row in the denominator
+  //' and all eligible competitors in the numerator. Refinement bounds neither
+  //' interpolation error nor the total omitted contribution.
   //'
   //' @section Decisions:
   //' None recorded
@@ -537,7 +542,6 @@ struct Projection {
   //'
   //' @param out Destination for the summed density on the supplied grid.
   //' @return True on success, false to request the general projection.
-  //' @name Projection::run
   //' @noRd
   bool run(double* out) const {
     const double rel_opt = event.opt_val(rm::sel::SelectionOpt::kRelTol);
