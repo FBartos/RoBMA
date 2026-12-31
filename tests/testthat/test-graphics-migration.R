@@ -10,7 +10,7 @@
 
 test_that("a marginal prior overlay and all mixed spikes use the displayed probability axis", {
   fit <- .graphics_case(BMA, mods = ~g)
-  m <- marginal_means(fit, bf = FALSE, density_method = "KDE")
+  m <- marginal_means(fit, bf = FALSE)
   for (obj in list(fit, m)) {
     kind <- if (inherits(obj, "marginal_means.brma")) "marginal_means" else "posterior"
     panel <- prepare_plot(obj, kind, "g", prior = TRUE)

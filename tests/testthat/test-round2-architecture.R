@@ -520,7 +520,7 @@ test_that("Round 2 re-review regressions: component-scale selectors, single-term
   txt_ex1 <- paste(capture.output(print(BayesTools::bt_table_subset(h_ex, i = 1L))), collapse = "\n")
   txt_ex2 <- paste(capture.output(print(BayesTools::bt_table_subset(h_ex, i = 2L))), collapse = "\n")
   expect_false(grepl("mu = 0.7", txt_ex2, fixed = TRUE))
-  expect_false(grepl("Increase 'samples' in 'density_control'", txt_ex1, fixed = TRUE))
+  expect_false(grepl("Increase 'samples'", txt_ex1, fixed = TRUE))
 })
 
 test_that("A2 + B2 proportion conditioning is unified across summary, hypothesis, plots, and footnotes", {

@@ -46,7 +46,8 @@ BF_hypothesis(object, ...)
 \item{type}{Averaged or conditional marginal summaries.}
 \item{probs}{Quantile probabilities for the marginal draws.}
 \item{logBF, BF01}{Use logarithms or reverse the Bayes factor.}
-\item{bf}{Show Bayes factors. In model-averaged analyses they condition on the inclusion of a contributing term. For a single
+\item{bf}{Show Bayes factors. In model-averaged analyses they condition on the inclusion of a contributing term,
+unless \code{hypothesis_control} of \code{\link{marginal_means}} has \code{conditional = FALSE}. For a single
 model with a spike-and-slab prior they average over the spike.}
 \item{output_measure, transform}{Override the display conversion stored with the result. The hypothesis and marginal null values remain on the fitted scale.}
 }
@@ -161,7 +162,9 @@ The density ratio is not valid for an independently chosen nuisance prior.
 \code{density_control} accepts \code{samples} (an integer at least 20 or
 \code{Inf}), \code{n_points}, \code{normalization_points},
 \code{normalization_prob}, \code{target_relative_mcse} and
-\code{display_grid} (adaptive or uniform). Numerical rows integrate over
+\code{display_grid} (adaptive or uniform). A Bayes factor of a model with
+normal conditional densities uses all draws if \code{samples} draws include
+too few of a component of the priors. Numerical rows integrate over
 the full declared support. \code{normalization_prob} raises the minimum
 resolution as it approaches one.
 }

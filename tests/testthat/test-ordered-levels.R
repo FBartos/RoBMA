@@ -25,12 +25,12 @@ test_that("random-share ordered level hypotheses, marginal means, and prior disp
                class = "BayesTools_infinite_ordinate")
   expect_true(is.finite(hypothesis(fit_flat, "g[mid] > 0")$BF))
 
-  mm_g <- marginal_means(fit_flat, parameter = "g", bf = TRUE, density_method = "qCMDE",
-                         density_control = list(samples = Inf))
+  mm_g <- marginal_means(fit_flat, parameter = "g", bf = TRUE,
+                         hypothesis_control = list(density_method = "qCMDE", density_control = list(samples = Inf)))
   smm <- suppressWarnings(summary(mm_g))
   expect_true(all(is.finite(smm$BF10)))
-  mm_int <- marginal_means(fit_flat, parameter = "intercept", bf = TRUE, density_method = "qCMDE",
-                           density_control = list(samples = Inf))
+  mm_int <- marginal_means(fit_flat, parameter = "intercept", bf = TRUE,
+                           hypothesis_control = list(density_method = "qCMDE", density_control = list(samples = Inf)))
   expect_true(is.finite(suppressWarnings(summary(mm_int))$BF10))
 
   pp_mid <- plot_prior(fit_flat, "g[mid]", as_data = TRUE)
@@ -178,7 +178,7 @@ test_that("ordered posterior ordinates handle gated point offsets, two-sided Reg
     expect_equal(hf$prior_density, 2, tolerance = 1e-10)
     expect_true(is.finite(hf$posterior_density) && hf$posterior_density > 0)
     mm_fix <- suppressWarnings(summary(marginal_means(fit_fix, parameter = "g", bf = TRUE,
-                                                      density_method = meth)))
+                                                      hypothesis_control = list(density_method = meth))))
     expect_true(length(mm_fix$BF10) == 3L && all(is.finite(mm_fix$BF10)))
   }
 
@@ -231,11 +231,11 @@ test_that("ordered posterior ordinates handle gated point offsets, two-sided Reg
                    seed = 12, chains = 1, sample = 400, adapt = 400, burnin = 100,
                    silent = TRUE, convergence_checks = NULL))
   mm_bf_q <- suppressWarnings(summary(marginal_means(fit_bma_fix, parameter = "g", levels = "b",
-                                                     null_hypothesis = 0.25, bf = TRUE,
-                                                     density_method = "qCMDE")))
+                                                     bf = TRUE,
+                                                     hypothesis_control = list(hypothesis = ". = 0.25", density_method = "qCMDE"))))
   mm_bf_i <- suppressWarnings(summary(marginal_means(fit_bma_fix, parameter = "g", levels = "b",
-                                                     null_hypothesis = 0.25, bf = TRUE,
-                                                     density_method = "IWMDE")))
+                                                     bf = TRUE,
+                                                     hypothesis_control = list(hypothesis = ". = 0.25", density_method = "IWMDE"))))
   expect_true(length(mm_bf_q$BF10) == 1L && is.finite(mm_bf_q$BF10) &&
               length(mm_bf_i$BF10) == 1L && is.finite(mm_bf_i$BF10))
   expect_equal(log(mm_bf_q$BF10), log(mm_bf_i$BF10), tolerance = 0.15)
