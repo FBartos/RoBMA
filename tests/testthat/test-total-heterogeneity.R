@@ -515,6 +515,11 @@ test_that("a share of zero has its Bayes factor with several moderators", {
   test <- suppressWarnings(as.data.frame(hypothesis(fit, "R2 = .8", conditional = TRUE, density_method = "IWMDE", density_control = list(samples = Inf))))
   # 1.034 by integration, and 1.129 with the shares of the sets among these draws
   expect_equal(test$BF10, 1.129, tolerance = .08)
+  # A sample of the draws includes the rare sets: 1.235 by integration with their shares among all draws.
+  fit <- fitted_model(BMA, mods = ~ lat + year, prior_mods = prior_R2(concentration = c(lat = .25, year = 1), inclusion = list(lat = .9, year = .01)),
+                      data = weak, sample = 3000L, seed = 2L)
+  test <- suppressWarnings(as.data.frame(hypothesis(fit, "R2 = .95", conditional = TRUE)))
+  expect_equal(test$BF10, 1.235, tolerance = .06)
   # So do draws with and without a moderator for the remaining SD.
   small <- transform(weak, y = y / 5, v = v / 25)
   fit <- BMA(y, v, mods = ~ lat, data = small, measure = "RR", prior_effect = prior("normal", list(0, .2)), prior_mods = prior_R2(inclusion = .01),
