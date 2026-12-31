@@ -2013,7 +2013,7 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
     hidden <- vapply(layout, function(row) isTRUE(row$auxiliary), logical(1))
     layout <- layout[!hidden & !names(layout) %in% names(a$latent$laws)]
   }
-  states <- if (length(a$fit$model$gates) || length(a$fit$model$mixtures)) .model_states(a)
+  states <- if (any(vapply(layout, function(row) isTRUE(row$gate), NA))) .model_states(a)
   draws <- do.call(cbind, lapply(layout, function(row) {
     if (row$gate) {
       if (row$key %in% names(a$mv$gate_labels)) return(as.numeric(a$events[, row$key]))
@@ -2046,6 +2046,9 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
   }))
   if (!is.null(scaled$intercept)) {
     draws <- cbind(given(scaled$intercept, if (conditional) .induced_intercept_event(a)), draws)
+  }
+  if (!is.null(a$budget)) {
+    draws <- cbind(draws, if (conditional) .conditional_total_draws(a) else .total_draws(a))
   }
   if (length(a$mv$blocks)) {
     measures <- .public_random_draws(a, include_auxiliary, standardized)

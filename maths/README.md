@@ -262,7 +262,6 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 
 | Name | Computes |
 | --- | --- |
-| [`.tail_index()`](functions/dot-tail_index.md) | Tail orders for the propriety checks |
 | [`.check_improper()`](functions/dot-check_improper.md) | Flat coefficients and powers of a normal likelihood |
 | [`.check_informed()`](functions/dot-check_informed.md) | Scale regressions with flat effects |
 | [`.selection_propriety()`](functions/dot-selection_propriety.md) | Propriety under publication selection |
@@ -446,7 +445,8 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`.random_constraints()`](functions/dot-random_constraints.md) | Random variation in sampling constraints |
 | [`.improper_state()`](functions/dot-improper_state.md) | Constraints remaining after integration over effects |
 | [`.check_redundant()`](functions/dot-check_redundant.md) | Support with singular sampling covariance |
-| [`.zero_order()`](functions/dot-zero_order.md) | Order of prior mass near zero |
+| [`.unit_variance()`](functions/dot-unit_variance.md) | Mean marginal variance of the random effects for a unit SD |
+| [`.total_division()`](functions/dot-total_division.md) | Division of the total heterogeneity by `prior_R2()` |
 | [`.take_spikes()`](functions/dot-take_spikes.md) | Term inclusion from a spike prior |
 | [`.nonnegative_law()`](functions/dot-nonnegative_law.md) | Restriction of an SD prior |
 | [`.scalar_mixture()`](functions/dot-scalar_mixture.md) | Scalar prior alternatives |
@@ -469,6 +469,7 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 
 | Name | Computes |
 | --- | --- |
+| [`.divided_part()`](functions/dot-divided_part.md) | Prior of an allocated part of a divided total |
 | [`.scalar_prior_cases()`](functions/dot-scalar_prior_cases.md) | Prior mixture for a scalar hypothesis |
 | [`.allocation_share()`](functions/dot-allocation_share.md) | A share within a retained set of components |
 
@@ -483,11 +484,13 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 
 | Name | Computes |
 | --- | --- |
+| [`.division_target()`](functions/dot-division_target.md) | Tests of the total heterogeneity and of the share of the moderators |
+| [`.share_loglik()`](functions/dot-share_loglik.md) | Conditional density of a share that changes the scale regression |
 | [`.scalar_target()`](functions/dot-scalar_target.md) | Scalar test branches and their inclusion events |
 | [`.split_values()`](functions/dot-split_values.md) | Realized fraction of retained variance |
-| [`.law_zero_order()`](functions/dot-law_zero_order.md) | Power of a prior density near zero |
 | [`.law_inv_moment()`](functions/dot-law_inv_moment.md) | Inverse moment of a positive root |
 | [`.law_variance_zero_density()`](functions/dot-law_variance_zero_density.md) | Right limit of a variance density |
+| [`.split_zero_asymptotic()`](functions/dot-split_zero_asymptotic.md) | Leading power and coefficient of a share near zero |
 | [`.split_zero_density()`](functions/dot-split_zero_density.md) | Density at zero after a variance split |
 | [`.multi_split_zero_density()`](functions/dot-multi_split_zero_density.md) | Zero limit along a nested variance path |
 | [`.scalar_probability()`](functions/dot-scalar_probability.md) | Prior density and strict tails within a scalar branch |
@@ -548,6 +551,12 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | --- | --- |
 | [`.project_event()`](functions/dot-project_event.md) | Projecting a complete publication event onto one z score |
 | [`.selection_z_density()`](functions/dot-selection_z_density.md) | Selected predictive z curves at three conditioning depths |
+
+## R/summary-R2.R
+
+| Name | Computes |
+| --- | --- |
+| [`.heterogeneity_split()`](functions/dot-heterogeneity_split.md) | Variance of the true effects explained by moderators and random effects |
 
 ## R/summary.R
 

@@ -27,6 +27,15 @@
   NULL
 }
 
+# The independent factors of a share
+# Model and estimand in .allocated_sd().
+.fraction_factors <- function(share) {
+  if (share$distribution == "product") return(c(.fraction_factors(share$left), .fraction_factors(share$right)))
+  shapes <- .product_beta_shapes(share)
+  if (is.null(shapes)) return(list(share))
+  Map(function(alpha, beta) prior("beta", list(alpha, beta)), shapes$alpha, shapes$beta)
+}
+
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Prior of an SD allocated along a path
@@ -96,6 +105,9 @@
     if (total$distribution == "point") {
       if (total$lower == 0) return(part)
       return(.prior_component(.mapped_prior(share, "sqrt", multiplier * total$lower), part$mass))
+    }
+    if (inherits(total, "budget_law")) {
+      return(.prior_component(BayesTools::bt_total_budget_fraction(total, .fraction_factors(share)), part$mass, multiplier))
     }
     shapes <- .product_beta_shapes(share)
     root_law <- total
@@ -306,6 +318,7 @@
 #' 2. Otherwise form the root \eqn{b+aR} from `shift` and `slope`, keeping
 #'    a pure scale outside the law. Complement reversed shares and combine
 #'    the remaining beta splits with `.allocated_sd()`.
+#'    `BayesTools::bt_total_budget_fraction()` combines the splits of a divided total.
 #' 3. Apply `.square_sd()` for `power` two. `.weight_parts()` multiplies all
 #'    masses by the enclosing probability when combining component lists.
 #'
@@ -324,8 +337,8 @@
 #' @param standardized Whether to retain fitted units.
 #' @return Normalized list of prior components.
 #' @noRd
-.allocation_prior_cases <- function(a, label, conditional, standardized = FALSE) {
-  target <- .scalar_target(a, label, standardized, "random")
+.allocation_prior_cases <- function(a, label, conditional, standardized = FALSE, component = "random") {
+  target <- .scalar_target(a, label, standardized, component)
   if (is.null(target)) .unsupported(paste("A marginal prior for", label))
   cases <- .scalar_prior_cases(target, conditional)
   denominator <- sum(vapply(cases, function(s) s$probability, 0))
@@ -809,6 +822,15 @@
 #' @return Projected prior components or NULL for a different selector.
 #' @noRd
 .random_prior <- function(a, label, standardized, conditional) {
+  if (!is.null(a$budget) && label == "total_heterogeneity") return(if (conditional) list(.prior_component(a$budget$total)) else .total_prior(a))
+  if (!is.null(a$budget) && label == "R2") {
+    share <- BayesTools::bt_total_budget_share(a$budget)
+    p <- if (conditional) 1 else share$weight
+    return(c(if (p < 1) list(.prior_component(prior("point", list(0)), 1 - p)), list(.prior_component(share, p))))
+  }
+  if (!is.null(a$budget$unit_variance) && label != "tau" && grepl("^tau2?($|\\(|_total$|_common$)", label)) {
+    return(.allocation_prior_cases(a, label, conditional, standardized))
+  }
   plan <- a$mv$structure
   keys <- names(a$mv$blocks)
   if (!is.null(a$component_scale)) {

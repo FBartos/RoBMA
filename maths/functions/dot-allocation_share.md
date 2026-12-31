@@ -8,7 +8,7 @@ Provides the beta prior and the replacement map for allocation tests and density
 | Function | `.allocation_share()` in [R/scalar-case.R](../../R/scalar-case.R) |
 | Refers to | [`.independent_share()`](dot-independent_share.md) |
 | Referred to by | [`.allocation_cases()`](dot-allocation_cases.md), [`.block_target()`](dot-block_target.md), [`.component_scale_local_target()`](dot-component_scale_local_target.md), [`.independent_share()`](dot-independent_share.md), [`.random_prior()`](dot-random_prior.md), [`.split_values()`](dot-split_values.md) |
-| Name also occurs in | `.allocation_cases()`, `.block_target()`, `.component_scale_local_target()`, `.scalar_target()` |
+| Name also occurs in | `.allocation_cases()`, `.block_target()`, `.component_scale_local_target()`, `.scalar_quantity()` |
 
 ## Model and estimand of a grouped variance share
 

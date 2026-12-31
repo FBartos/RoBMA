@@ -133,6 +133,8 @@
   if (is.logical(Rscale)) Rscale <- as.integer(Rscale)
   if (is.numeric(Rscale) && Rscale %in% 0:3) Rscale <- c("none","cor","cor0","cov0")[Rscale+1L]
   if (!Rscale %in% c("none","cor","cor0","cov0")) .invalid("Unknown group covariance scaling.")
+  # The likelihood in C++ reads doubles.
+  storage.mode(K) <- "double"
   if (Rscale %in% c("cor","cor0")) K <- stats::cov2cor(K)
   if (Rscale == "cor0") {
     lower <- min(K)

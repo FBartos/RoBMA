@@ -5,6 +5,13 @@
   list(law = law, mass = unname(mass), multiplier = unname(multiplier))
 }
 
+# The prior of the total heterogeneity that the moderators divide
+# Model and estimand in .division_target().
+.total_prior <- function(a) {
+  p <- a$budget$total_inclusion
+  c(if (p < 1) list(.prior_component(prior("point", list(0)), mass = 1 - p)), list(.prior_component(a$budget$total, mass = p)))
+}
+
 # Model and estimand in .linear_prior().
 .coordinate_prior <- function(a, key, conditional = FALSE, multiplier = 1) {
   alt <- a$priors[[key]]
@@ -14,8 +21,13 @@
     lapply(BayesTools::bt_components(list(law)),function(part)
       .prior_component(part$laws[[1L]], mass * part$probability, multiplier))
   }
+  if (is.null(null) && inherits(alt, "budget_law") && a$budget$total_inclusion < 1 && !conditional) {
+    # A moderator without a gate is excluded with the total heterogeneity.
+    p <- a$budget$total_inclusion
+    return(c(list(.prior_component(prior("point", list(0)), 1 - p)), expand(alt, p)))
+  }
   if (is.null(null) || conditional) return(expand(alt,1))
-  probability <- a$model$inclusion[[a$model$groups[[key]]]]
+  probability <- BayesTools::bt_model_inclusion(a$model)[[a$model$groups[[key]]]]
   c(expand(null,1-probability), expand(alt,probability))
 }
 
@@ -767,7 +779,7 @@
   }
   p_cont <- part$continuous[1L]
   if (p_cont > 0) {
-    supp <- BayesTools::bt_continuous_support(model, active, conditional, event)
+    supp <- BayesTools::bt_continuous_support(model, active, conditional, event, connected = FALSE)
     singular <- FALSE
     if (supp[1L] <= 0 && supp[2L] >= 0) {
       p0 <- tryCatch(BayesTools::bt_linear_probability(model, active, 0,
@@ -787,7 +799,7 @@
       lower = supp[1L],
       upper = supp[2L],
       singular = singular,
-      label = "ordered linear projection"
+      label = if (any(names(active) %in% model$structured$budget$ids)) "part of the total heterogeneity" else "ordered linear projection"
     )
     out[[length(out) + 1L]] <- .prior_component(law, mass = p_cont)
   }
@@ -1000,6 +1012,7 @@
 #'    `BayesTools::bt_continuous_support()`, `BayesTools::bt_linear_probability()`
 #'    at zero to detect a pole and `BayesTools::bt_linear_density()` at each
 #'    evaluation point divided by \eqn{p_c}. Restore this weight in the plot.
+#'    Coordinates of a divided total (`.total_division()`) use the same calls.
 #' 5. Where a coefficient contribution has a random multiplier use
 #'    `.dynamic_prior()` with the original contribution weights.
 #'
@@ -1031,6 +1044,7 @@
     if (any(ids %in% names(dynamic))) {
       return(list(.prior_component(.dynamic_prior(a, weights, dynamic))))
     }
+    if (any(ids %in% a$budget$ids)) return(.bt_linear_prior_parts(a$model, active, event, conditional))
     joint <- function(laws) vapply(laws[ids], inherits, logical(1), "structured_law")
     structured <- joint(a$priors) | (!conditional & joint(a$nulls))
     if (any(structured)) {
@@ -1088,23 +1102,10 @@
 
 # Model and estimand in .mapped_density().
 .square_singular_zero <- function(law) {
-  if (identical(law$distribution, "beta_product_scale")) {
-    return(isTRUE(is.infinite(law$zero_d2)))
-  }
-  if (!is.null(law$split)) {
-    zero <- .allocated_zero_density(law, 2L)
-    if (!is.na(zero)) return(is.infinite(zero))
-  }
+  zero <- .square_zero_density(law)
+  if (length(zero) == 1L && !is.na(zero)) return(is.infinite(zero))
   if (isTRUE(law$singular)) return(TRUE)
   if (is.null(law$lower) || is.null(law$upper) || law$lower > 0 || law$upper <= 0) return(FALSE)
-  if (inherits(law, "bt_law")) {
-    dist <- law$distribution
-    if (dist %in% c("gamma", "weibull")) return(isTRUE(law$parameters$shape < 2))
-    if (identical(dist, "beta")) return(law$lower == 0 && isTRUE(law$parameters$alpha < 2))
-    if (dist %in% c("invgamma", "lognormal", "moment")) return(FALSE)
-    ld0 <- tryCatch(BayesTools::bt_log_density(law, 0), error = function(e) -Inf)
-    return(is.finite(ld0) || (is.infinite(ld0) && ld0 > 0))
-  }
   y0 <- tryCatch(.prior_pdf(law, 0), error = function(e) NA_real_)
   length(y0) == 1L && !is.na(y0) && (y0 > 0)
 }
@@ -1217,7 +1218,7 @@
   switch(law$distribution,
          bt_linear = BayesTools::bt_linear_density(law$model, law$weights, x,
                                                    conditional = law$conditional,
-                                                   event = law$event)$density / law$cont_mass,
+                                                   event = law$event, tails = FALSE)$density / law$cont_mass,
          integrated = if (is.null(law$split)) .integrated_values(law, x, TRUE) else .allocated_density(law, x),
          beta_product_scale = .beta_product_scale_density(law, x),
          scale_shift = vapply(x, function(at) {
@@ -1277,9 +1278,11 @@
   d <- if (is.null(root)) a$scale else root$design
   if (logged && is.null(d)) .invalid("A log-scale intercept needs a scale regression.")
   id <- if (is.null(root)) "tau" else root$id
-  terms <- .coordinate_prior(a, id, conditional)
   slopes <- data.frame(probability = 1, mean = 0, sd = 0)
-  if (!standardized && !is.null(d) && length(d$ids) > 1L) {
+  # The slopes and tau are not independent if they share the total heterogeneity.
+  unit <- is.null(root) && !is.null(a$budget$unit_variance) && .scale_shifted(a, standardized)
+  terms <- if (unit) .allocation_prior_cases(a, "tau", conditional, standardized, "auto") else .coordinate_prior(a, id, conditional)
+  if (!unit && !standardized && !is.null(d) && length(d$ids) > 1L) {
     weights <- .contrast_row(.scale_origin(d), 1L)
     if (any(weights != 0)) slopes <- BayesTools::bt_linear_law(a$model, weights, conditional = FALSE)
   }

@@ -8,7 +8,7 @@ Selects a total or share for scalar tests and prior plots when several blocks us
 | Function | `.component_scale_local_target()` in [R/hypothesis-allocation.R](../../R/hypothesis-allocation.R) |
 | Refers to | [`.allocation_share()`](dot-allocation_share.md), [`.scale_target()`](dot-scale_target.md) |
 | Referred to by | none |
-| Name also occurs in | `.random_prior()`, `.scalar_target()` |
+| Name also occurs in | `.random_prior()`, `.scalar_quantity()` |
 
 ## Model and estimand of a component root share
 

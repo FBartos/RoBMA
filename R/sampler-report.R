@@ -163,6 +163,7 @@ selection_sampler_info <- function(clear = FALSE, fit = NULL) {
   if (key=="bias") return(seq_along(a$bias$kind))
   id <- names(a$model$groups)[match(key, a$model$groups)]
   n <- function(law) if (is.null(law)) 0L else max(1L,length(law$laws))
-  if (key %in% .mixture_terms(a)) return(seq_len(n(a$priors[[id]])+n(a$nulls[[id]])))
+  law <- if (identical(id, a$budget$id)) a$budget$total else a$priors[[id]]
+  if (key %in% .mixture_terms(a)) return(seq_len(n(law)+n(a$nulls[[id]])))
   1:2
 }

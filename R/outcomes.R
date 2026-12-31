@@ -213,6 +213,13 @@ known_v_factor <- function(diagonal, loading) {
   structure(list(diagonal = diagonal, loading = loading), class = "known_v_factor")
 }
 
+# A prior of one term or of a scale regression cannot divide the heterogeneity.
+.refuse_r2 <- function(input) {
+  if (inherits(input, "bt_r2") || is.list(input) && any(vapply(input, inherits, NA, "bt_r2"))) {
+    .invalid("prior_R2() is the prior of all moderators together, supplied as 'prior_mods = prior_R2()'.")
+  }
+}
+
 #' @name prior_informed
 #' @aliases NULL prior_informed
 #' @title Informed Prior
@@ -293,6 +300,7 @@ NULL
 #' @noRd
 .group_priors <- function(design, input) {
   if (is.null(input)) return(NULL)
+  .refuse_r2(input)
   terms <- setdiff(unique(design$terms), "intercept")
   scalar <- inherits(input, "bt_law")
   if (scalar) {
@@ -472,6 +480,7 @@ NULL
     warning("Intercept cannot be omitted from the scale regression. Adding the scale intercept.", call. = FALSE)
     formula <- stats::update.formula(formula, ~ . + 1)
   }
+  .refuse_r2(get_arg("prior_scale"))
   supplied <- .mark_spikes(get_arg("prior_scale"))
   excluded <- get_arg("prior_scale_null")
   conflict <- function(key) {
@@ -524,6 +533,43 @@ NULL
 }
 
 .categorical <- function(x) is.factor(x) || is.character(x) || is.logical(x)
+
+#' @name prior_R2
+#' @aliases NULL prior_R2
+#' @title Moderators That Divide the Total Heterogeneity
+#'
+#' @description With `prior_mods = prior_R2()` the moderators and the random effects
+#' divide the total heterogeneity, whose prior is `prior_heterogeneity`. The first prior of
+#' `prior_R2()` is that of the share of the moderators. See the details of [brma()].
+#'
+#' @param total Prior of the share of the moderators.
+#' @param concentration Dirichlet concentration of the division between the moderators, one
+#' number or one for each moderator by name.
+#' @param inclusion Inclusion probabilities of the moderators in the model-averaged functions,
+#' one half by default: a named list, or a prior of their common inclusion rate.
+#' @param gate_action With `"remove"` the share of an excluded moderator belongs to
+#' the random effects, and with `"redistribute"` to the other moderators.
+#' @param dilution Exponent of the penalty for overlapping moderators in the prior of the
+#' models. Zero applies none.
+#' @param share,total_inclusion,kernel,weights Settings of other models in
+#' [BayesTools::prior_R2()]. Leave them at their defaults.
+#'
+#' @return A declaration for `prior_mods`.
+#'
+#' @seealso [BayesTools::prior_R2()], [summary_R2()]
+#' @usage
+#' prior_R2(
+#'   total = prior("beta", list(1, 1)),
+#'   concentration = 1,
+#'   share = prior("beta", list(1, 1)),
+#'   inclusion = NULL,
+#'   gate_action = c("remove", "redistribute"),
+#'   total_inclusion = NULL,
+#'   kernel = "exact",
+#'   dilution = 0,
+#'   weights = NULL
+#' )
+NULL
 
 #' @name prior_ordered
 #' @aliases NULL prior_ordered

@@ -8,7 +8,7 @@ Combines the block SD and coefficient allocation for [`.scalar_target()`](dot-sc
 | Function | `.block_target()` in [R/scalar-blocks.R](../../R/scalar-blocks.R) |
 | Refers to | [`.allocation_cases()`](dot-allocation_cases.md), [`.allocation_share()`](dot-allocation_share.md), [`.scalar_target()`](dot-scalar_target.md), [`.scale_target()`](dot-scale_target.md) |
 | Referred to by | [`.block_correlation()`](dot-block_correlation.md), [`.scalar_target()`](dot-scalar_target.md) |
-| Name also occurs in | `.scalar_target()` |
+| Name also occurs in | `.scalar_quantity()` |
 
 ## Model and estimand of a coefficient SD, variance, share or multiplier
 

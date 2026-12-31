@@ -58,17 +58,19 @@
 #' @param log_link Use logistic integration for log-link rows.
 #' @param display Target draws for curve checks before outer transformations.
 #' @param two_sided_zero Request separate limits and their paired average.
+#' @param proposal Mask of rows for which IWMDE fits a proposal.
 #' @return A validated ordinate plan with display and boundary information.
 #' @noRd
 .robma_ordinate_plan <- function(x, log_kernel = NULL, gaussian = NULL, nuisance = NULL,
                                  lower = -Inf, upper = Inf, inverse = NULL,
                                  direct = FALSE, stratum = NULL, log_link = FALSE,
-                                 display = NULL, two_sided_zero = FALSE) {
+                                 display = NULL, two_sided_zero = FALSE, proposal = TRUE) {
   plan <- BayesTools::bt_ordinate_plan(
     x = x, log_kernel = log_kernel, gaussian = gaussian, nuisance = nuisance,
     lower = lower, upper = upper, inverse = inverse,
     direct = direct, stratum = stratum,
-    normalization_chart = if (isTRUE(log_link)) "logistic" else "tangent"
+    normalization_chart = if (isTRUE(log_link)) "logistic" else "tangent",
+    proposal = proposal
   )
   plan$display <- display
   plan$two_sided_zero <- isTRUE(two_sided_zero)

@@ -252,8 +252,8 @@
     }
   } else {
     if (is.null(axis)) .unsupported("A nested or varying block scale")
-    if (key %in% c("tau", "tau2", "tau_common", "tau2_common") && .scale_shifted(a, standardized)) .stop_shifted_sd()
     alloc_tgt <- .allocation_cases(a, axis, paste0("tau(", block$key, ")"))
+    if (key %in% c("tau", "tau2", "tau_common", "tau2_common")) alloc_tgt <- .shift_cases(a, alloc_tgt, standardized)
     cases <- alloc_tgt$cases
     cond_text <- alloc_tgt$condition_text
   }
@@ -434,7 +434,7 @@
     return(unique(c(labels, cs_loc, .axis_fields(a, plan), c(names(.cpc_labels(plan)), .exchangeable_labels(plan)), .rotation_labels(a),
                     .block_catalog(a), intersect(c("PET","PEESE"), a$bias$kind))))
   }
-  labels <- "tau2"
+  labels <- c("tau2", if (!is.null(a$budget)) c("total_heterogeneity", "R2"))
   if (length(blocks) == 1L && is.null(plan) && is.null(a$mv$component_plan)) {
     labels <- c(labels, paste0(c("tau(", "tau2("), blocks, ")"))
   }

@@ -243,7 +243,7 @@ A random-only factor defaults to treatment coding. Set
 \code{random_block(contrasts = ...)} to change that block explicitly.
 The wrappers \code{random()} and \code{re()} accept a block name.
 Compound symmetry can index observed cells of multiple columns with
-\code{cs(outcome + arm | study)} or \code{hcs(outcome + arm | study)}. In averaging, two separate intercept formulas are switched independently after allocation. Nested terms share one switch. In a model with two separate switches, tau_slab denotes the common SD before switching and tau_total the realized SD. Regional hypotheses about tau use tau_total. A requested point comparison on the gated total requires an explicit alternative model.}
+\code{cs(outcome + arm | study)} or \code{hcs(outcome + arm | study)}. In averaging, two separate intercept formulas are switched independently after allocation. Nested terms share one switch. In a model with two separate switches, tau_slab denotes the common SD before switching and tau_total the realized SD. Hypotheses, plots and displays of priors of tau and tau2 use the realized SD. With a scale regression, tau and tau2 are the heterogeneity at the scale intercept before switching. A requested point comparison on the gated total requires an explicit alternative model.}
 \item{R, Rscale}{Known group covariances by block and whether to standardize them to correlations.}
 \item{known_v_parameterization}{Sampling representation. For centered and mean-centered random effects, directly sampled SDs without an inclusion gate start at their prior median. Use auto for a marginal Gaussian calculation, block_mvn for independent covariance blocks, or latent for an explicit sampling factor.
 For correlated sampling errors without scale regression, whitened applies an orthogonal rotation or, for an eligible single kernel, Cholesky whitening followed by rotation. Densities on the original scale account for the change of variables.}
@@ -265,7 +265,8 @@ additive predictor table as for \code{mods},
 slope laws and optional null laws. The intercept uses the heterogeneity
 SD prior. A named \code{intercept} in \code{prior_scale} supplies that
 positive SD law directly. For a common scale, omit the global
-heterogeneity declarations when supplying the intercept this way.
+heterogeneity declarations when supplying the intercept this way. With
+\code{prior_mods = prior_R2()} both are the prior of the total heterogeneity.
 
 For multivariate models, a named list of formulas or tables assigns separate SDs
 to random components, for example
@@ -317,9 +318,12 @@ Model-averaged scalar effects and heterogeneity accept lists of alternative
 laws with relative prior weights. The indicator records the selected law,
 while the inclusion probability sums the mass over all alternatives.
 In model averaging, \code{NULL} or \code{FALSE} as the prior of a moderator leaves only its null law.
-They refuse mixture and spike-and-slab priors, because their inclusion Bayes factors
+
+With \code{prior_mods = prior_R2()}, \code{prior_heterogeneity} is the prior of the total heterogeneity, and the moderators and the random effects divide its variance. By default the share of the moderators has a uniform prior, and so does its division between them. \code{tau} is the remaining heterogeneity, and \code{\link{summary_R2}()} shows the division. In model averaging every moderator is included with probability one half given heterogeneity, or as stated by \code{prior_R2(inclusion = list(x = 0.3))}. A single prior such as \code{prior_R2(inclusion = prior("beta", list(1, 1)))} is the inclusion rate of all moderators. Zero total heterogeneity leaves no effects of moderators. The share of an excluded moderator belongs to the random effects, or to the other moderators with \code{gate_action = "redistribute"}. The variance of the random effects is their marginal variance, averaged over the estimates. It is \eqn{\tau^2}{tau^2} unless it differs between the estimates, as with a scale regression, random slopes or separate SDs of levels. Then \code{tau} keeps its meaning, and its prior follows from those of the total and of the other parameters. Random effects with inclusion probabilities count as included. Separate priors of random-effect SDs do not support this division. With a scale regression, \code{prior_scale = list(intercept = )} is the prior of the total as well. The total needs a continuous prior or a mixture of them, and the share a single continuous prior. A value of zero of a coefficient or of \code{tau} has no point test, because a zero can come from the total, from the share of this part or from the direction of several coefficients. Use the inclusion Bayes factors of the model-averaged functions. The total and the share have tests at zero if their prior density there is finite and positive and zero is not a point mass of the tested prior. The prior density of the share can be infinite at zero if moderators can be excluded. \code{\link{hypothesis}()} and the plots know them as \code{total_heterogeneity} and \code{R2}.
+
+Model-averaged functions refuse mixture and spike-and-slab priors, because their inclusion Bayes factors
 and conditional estimates need separate alternative and null priors.
-The other functions accept \code{\link[BayesTools]{prior_mixture}} and
+The remaining functions accept \code{\link[BayesTools]{prior_mixture}} and
 \code{\link[BayesTools]{prior_spike_and_slab}} as a single prior. If it has a point at zero,
 \code{summary()} shows the inclusion of the parameter next to its estimate, which
 averages over the point, as all other results do. A moderator term has one inclusion for all its coefficients.

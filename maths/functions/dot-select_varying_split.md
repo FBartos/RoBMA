@@ -6,7 +6,7 @@ Identifies a share that determines a finite nonzero limit.
 | | |
 | --- | --- |
 | Function | `.select_varying_split()` in [R/density-scalar.R](../../R/density-scalar.R) |
-| Refers to | [`.law_zero_order()`](dot-law_zero_order.md), [`.multi_split_zero_density()`](dot-multi_split_zero_density.md) |
+| Refers to | [`.multi_split_zero_density()`](dot-multi_split_zero_density.md), [`.split_zero_asymptotic()`](dot-split_zero_asymptotic.md) |
 | Referred to by | [`.ordinate_result()`](dot-ordinate_result.md), [`.scalar_plan()`](dot-scalar_plan.md) |
 | Name also occurs in | `.ordinate_result()`, `.scalar_plan()` |
 
@@ -21,8 +21,8 @@ coordinate whose density represents the right limit of the marginal.
 
 1. If a positive variable has density proportional near zero to
    $`x^{a-1}`$, raising it to power $`b>0`$ changes its order
-   to $`a/b`$ by the inverse derivative. [`.law_zero_order()`](dot-law_zero_order.md) and
-   `.split_zero_asymptotic()` give the initial orders. Hence compare
+   to $`a/b`$ by the inverse derivative. `BayesTools::bt_zero_order()` and
+   [`.split_zero_asymptotic()`](dot-split_zero_asymptotic.md) give the initial orders. Hence compare
    root order $`a_T/p`$ and share orders $`2a_j/p`$.
 2. As in [`.multi_split_zero_density()`](dot-multi_split_zero_density.md), a unique order one with
    all others larger gives the finite nonzero product limit.

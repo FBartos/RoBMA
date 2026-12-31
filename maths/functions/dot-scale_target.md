@@ -6,9 +6,9 @@ Builds scalar hypotheses for the scale intercept, its logarithm and its variance
 | | |
 | --- | --- |
 | Function | `.scale_target()` in [R/scalar-scale.R](../../R/scalar-scale.R) |
-| Refers to | none |
+| Refers to | [`.divided_part()`](dot-divided_part.md), [`.total_division()`](dot-total_division.md) |
 | Referred to by | [`.block_target()`](dot-block_target.md), [`.component_scale_local_target()`](dot-component_scale_local_target.md), [`.scalar_target()`](dot-scalar_target.md) |
-| Name also occurs in | `.block_target()`, `.component_scale_local_target()`, `.scalar_target()`, `.scale_total_target()` |
+| Name also occurs in | `.block_target()`, `.component_scale_local_target()`, `.scalar_quantity()`, `.scale_total_target()` |
 
 ## Model and estimand of the scale intercept
 
@@ -28,6 +28,8 @@ $`\log T+w^\top\beta`$ only where $`T>0`$.
    without conditioning on slope inclusion. `BayesTools::bt_project()`
    takes the fit and same weights to give sampled shifts and atom flags.
    Exponentiate each sampled shift for the posterior `multiplier`.
+   With [`.total_division()`](dot-total_division.md) the slopes and the SD are dependent in the prior,
+   and [`.divided_part()`](dot-divided_part.md) averages over both.
 3. For each root gate, multiply its probability by the weights returned
    by `BayesTools::bt_components()` for the corresponding law. Match
    `selected` rows by event and mixture choice. Omit a zero SD only for
