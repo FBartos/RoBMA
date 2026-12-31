@@ -6,9 +6,9 @@ Samples new random contributions and supplies Gaussian noise to prediction.
 | | |
 | --- | --- |
 | Function | `.prediction_random()` in [R/predict.R](../../R/predict.R) |
-| Refers to | [`.prediction_geometry()`](dot-prediction_geometry.md) |
-| Referred to by | [`.prediction_geometry()`](dot-prediction_geometry.md), [`predict.brma()`](predict.brma.md) |
-| Name also occurs in | `.prediction_draws()` |
+| Refers to | [`.linked_effects()`](dot-linked_effects.md), [`.prediction_geometry()`](dot-prediction_geometry.md) |
+| Referred to by | [`.linked_effects()`](dot-linked_effects.md), [`.prediction_geometry()`](dot-prediction_geometry.md), [`predict.brma()`](predict.brma.md) |
+| Name also occurs in | `.conditional_effect_moments()`, `.known_block_effects()`, `.linked_effects()`, `.prediction_draws()` |
 
 ## Model and estimand of fresh Gaussian rows
 
@@ -20,7 +20,10 @@ The marginal contribution is their joint rowwise sum.
 ## Derivation
 
 1. For a single kernel take $`\sqrt h`$ outside the draw. Otherwise
-   assemble `M` for each draw in each independent set of rows.
+   take an orthonormal basis $`Q`$ of the column space of all rescaled
+   $`K_{jl}`$ in each independent set of rows. Then
+   $`M_j=Q(\sum_l h_{jl}Q^TK_{jl}Q)Q^T`$, and `.weighted_rows()` factors the
+   inner matrix for all draws.
 2. For `root` $`L`$ with $`L^TL=M`$, a row $`z`$ of independent standard
    normals gives $`\mathrm{Cov}((zL)^T)=L^TL`$. Use diagonal SDs,
    Cholesky or $`L=\Lambda_+^{1/2}Q_+^T`$ on the positive eigenspace.
@@ -33,7 +36,7 @@ The marginal contribution is their joint rowwise sum.
 ## What must not change
 
 Preserve singular directions, repeated labels and cross-row dependence.
-New draws never reuse fitted effects at matching labels.
+These draws never use the fitted effects. [`.linked_effects()`](dot-linked_effects.md) does.
 
 ## Decisions
 

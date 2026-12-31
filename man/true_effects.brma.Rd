@@ -48,12 +48,13 @@ model, the shrinkage factor is \eqn{\tau^2/(\tau^2+s^2)}, with sampling SE
 weighted estimate has its own effect. They do change the cluster effects.
 A known sampling covariance requires
 joint conditioning. For count models the results use the sampled latent
-effects. For Gaussian fits the columns contain conditional means at each
-posterior draw, so intervals describe variation in those means. Bias
+effects. For Gaussian fits each posterior draw of the parameters gives one
+draw of the effects from their conditional law, so the intervals include the
+full uncertainty about the effects, as in \code{metafor::blup()}. Repeated
+calls return the same draws. Bias
 adjustment removes the PET or PEESE shift from the reported location. The
 residual used for Gaussian shrinkage still refers to the observed-data
-location. Conversion and transformation follow conditioning. Use
-\code{\link[=predict.brma]{predict.brma()}} for conditional simulations.
+location. Conversion and transformation apply to the draws.
 }
 \examples{
 \dontrun{

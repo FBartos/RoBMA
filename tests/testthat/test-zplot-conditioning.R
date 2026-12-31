@@ -34,7 +34,7 @@ test_that("conditional z curves integrate the full fitted cluster covariance", {
   P <- solve(B + diag((within + d$se^2) / d$weight))
   cluster <- drop(B %*% P %*% (d$y - .2))
   gain <- within / (within + d$se^2)
-  expect_lt(max(abs(as.matrix(ranef(fit, expand = TRUE)$cluster)[1L, ] - cluster)), 1e-5)
+  expect_lt(max(abs(conditional_ranef(fit)$cluster[1L, ] - cluster)), 1e-5)
   for (depth in c("cluster", "estimate")) {
     center <- .2 + cluster + if (depth == "cluster") 0 else gain * (d$y - .2 - cluster)
     latent <- if (depth == "cluster") within else gain * d$se^2 + (1 - gain)^2 * diag(B - B %*% P %*% B)

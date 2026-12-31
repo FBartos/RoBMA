@@ -32,9 +32,10 @@
         raw_cols <- if (!is.null(g_facs) && length(g_facs) == length(cols)) {
           lapply(g_facs, function(f) as.character(f)[rows_lvl])
         } else {
-          lapply(cols, function(nm) as.character(data[[nm]])[rows_lvl])
+          lapply(cols, function(nm) as.character(.group_factor(data[[nm]], nm))[rows_lvl])
         }
-        fitted_tuples <- setNames(do.call(paste, c(raw_cols, list(sep = "\x1f"))), lvls)
+        # named by the row of the group in R
+        fitted_tuples <- setNames(do.call(paste, c(raw_cols, list(sep = "\x1f"))), .covariance_rows(g, rownames(R[[key]])))
       }
       groups[[key]] <- list(columns = cols,
                             R = R[[key]], scaling = scale, axis = axis, levels = levels, cells = cells,
@@ -67,20 +68,24 @@
     if (!is.null(spec$R)) .invalid(paste("Known R requires grouping identifiers", paste(missing, collapse = ", ")))
     return(factor(seq_len(nrow(newdata))))
   }
-  factors <- lapply(spec$columns, function(name) {
-    value <- newdata[[name]]
-    if (!is.atomic(value) || !is.null(dim(value)) || anyNA(value)) .invalid("Invalid grouping identifier.")
-    factor(value)
-  })
+  values <- lapply(spec$columns, function(name) .check_identifiers(newdata[[name]]))
+  absent <- Reduce(`|`, lapply(values, is.na))
+  if (any(absent)) {
+    if (!is.null(spec$R)) .invalid("Known R requires complete grouping identifiers.")
+    group <- integer(nrow(newdata))
+    group[absent] <- -seq_len(sum(absent))
+    group[!absent] <- as.integer(.nested_group_factor(Map(function(value, name) .group_factor(value[!absent], name), values, spec$columns)))
+    return(factor(group))
+  }
+  factors <- Map(.group_factor, values, spec$columns)
   group <- .nested_group_factor(factors)
   if (!is.null(spec$R) && !is.null(spec$fitted_tuples) && length(spec$columns) > 1L) {
     if (isTRUE(attr(group, "ambiguous_dot_labels", exact = TRUE))) {
       .invalid("Distinct nested grouping combinations collide under '.' labels for the group covariance.")
     }
     raw_tuples <- do.call(paste, c(lapply(factors, as.character), list(sep = "\x1f")))
-    dot_labels <- as.character(group)
-    matched <- dot_labels %in% names(spec$fitted_tuples)
-    if (any(matched) && any(raw_tuples[matched] != unname(spec$fitted_tuples[dot_labels[matched]]))) {
+    rows <- .covariance_rows(group, rownames(spec$R))[as.integer(group)]
+    if (any(raw_tuples != spec$fitted_tuples[match(rows, names(spec$fitted_tuples))], na.rm = TRUE)) {
       .invalid("New nested grouping tuple collides with a fitted '.' label for the group covariance.")
     }
   }
@@ -151,22 +156,15 @@
     key <- names(mv$blocks)[j]
     spec <- mv$prediction_groups[[key]]
     if (is.null(spec)) .invalid("A fitted grouping declaration is unavailable.")
-    group <- .prediction_group(spec, newdata)
+    rows <- newdata
+    if (!is.null(spec$R)) for (name in Reduce(intersect, list(spec$columns, names(rows), names(a$raw_data)))) {
+      rows[[name]] <- .fitted_labels(rows[[name]], a$raw_data[[name]], name)
+    }
+    group <- .prediction_group(spec, rows)
     groups[[key]] <- group
     R <- .group_kernel(group, spec$R, spec$scaling)
     plan <- .effect_plan(a, j)
-    if (is.null(plan)) {
-      kernels[[length(kernels) + 1L]] <- R
-    } else {
-      Z <- .prediction_design(plan, spec, newdata)
-      for (m in seq_len(nrow(plan$pairs))) {
-        left <- plan$pairs[m, 1L]
-        right <- plan$pairs[m, 2L]
-        term <- tcrossprod(Z[, left], Z[, right])
-        if (left != right) term <- term + t(term)
-        kernels[[length(kernels) + 1L]] <- R * term
-      }
-    }
+    kernels <- c(kernels, .design_kernels(R, plan, if (!is.null(plan)) .prediction_design(plan, spec, newdata)))
   }
   owner <- .block_owner(a)
   if (length(kernels) != length(owner)) .invalid("The fitted covariance basis is incomplete.")
@@ -583,7 +581,10 @@
 #'
 #' @section Derivation:
 #' 1. For a single kernel take \eqn{\sqrt h} outside the draw. Otherwise
-#'    assemble `M` for each draw in each independent set of rows.
+#'    take an orthonormal basis \eqn{Q} of the column space of all rescaled
+#'    \eqn{K_{jl}} in each independent set of rows. Then
+#'    \eqn{M_j=Q(\sum_l h_{jl}Q^TK_{jl}Q)Q^T}, and `.weighted_rows()` factors the
+#'    inner matrix for all draws.
 #' 2. For `root` \eqn{L} with \eqn{L^TL=M}, a row \eqn{z} of independent standard
 #'    normals gives \eqn{\mathrm{Cov}((zL)^T)=L^TL}. Use diagonal SDs,
 #'    Cholesky or \eqn{L=\Lambda_+^{1/2}Q_+^T} on the positive eigenspace.
@@ -595,7 +596,7 @@
 #'
 #' @section What must not change:
 #' Preserve singular directions, repeated labels and cross-row dependence.
-#' New draws never reuse fitted effects at matching labels.
+#' These draws never use the fitted effects. `.linked_effects()` does.
 #'
 #' @section Decisions:
 #' None recorded
@@ -606,28 +607,68 @@
 #' @param a Prepared analysis.
 #' @param geometry Group kernels and owners.
 #' @param tau Shared or component scales.
+#' @param sources Blocks to draw.
 #' @return A draw by prediction matrix.
 #' @noRd
-.prediction_random <- function(a, geometry, tau) {
+.prediction_random <- function(a, geometry, tau, sources = seq_along(geometry$groups)) {
   weights <- .mv_weights(a, a$draws)
   result <- 0 * .block_sd(tau, 1L)
-  for (j in seq_along(geometry$groups)) {
-    sd <- .block_sd(tau, j)
+  for (j in sources) {
     index <- which(geometry$owner == j)
-    kernels <- geometry$kernel[index]
-    if (length(index) == 1L) {
-      noise <- .gaussian_rows(nrow(sd), kernels[[1L]])
-      result <- result + sd * sqrt(weights[, index]) * noise
+    result <- result + .block_innovation(geometry$kernel[index], weights[, index, drop = FALSE], .block_sd(tau, j))
+  }
+  result
+}
+
+# One draw of the contribution of a block for each posterior draw.
+# Model and estimand in `.prediction_random()`.
+.block_innovation <- function(kernels, weights, sd) {
+  result <- 0 * sd
+  pattern <- Reduce("+", lapply(kernels, abs))
+  diagonal <- length(kernels) == 1L && all(pattern[row(pattern) != col(pattern)] == 0)
+  for (rows in if (diagonal) list(seq_len(ncol(sd))) else .dependency_blocks(pattern)) {
+    basis <- lapply(kernels, function(K) K[rows, rows, drop = FALSE])
+    if (all(unlist(basis) == 0)) next
+    if (length(kernels) == 1L) {
+      shape <- sqrt(weights[, 1L]) * .gaussian_rows(nrow(sd), basis[[1L]])
     } else {
-      blocks <- .dependency_blocks(Reduce("+", lapply(kernels, abs)))
-      for (rows in blocks) {
-        basis <- lapply(kernels, function(K) K[rows, rows, drop = FALSE])
-        for (i in seq_len(nrow(sd))) {
-          M <- Reduce("+", Map("*", basis, weights[i, index]))
-          result[i, rows] <- result[i, rows] + sd[i, rows] * .gaussian_sample(M)
-        }
-      }
+      # The kernels of a random slope have two dimensions for any number of rows.
+      # The units of the predictors must not decide which dimensions count.
+      space <- svd(do.call(cbind, lapply(basis, function(K) K / max(abs(K), .Machine$double.xmin))), nv = 0L)
+      axes <- space$u[, space$d > 1e-12 * space$d[1L], drop = FALSE]
+      shape <- tcrossprod(.weighted_rows(lapply(basis, function(K) crossprod(axes, K %*% axes)), weights), axes)
     }
+    result[, rows] <- sd[, rows, drop = FALSE] * shape
+  }
+  result
+}
+
+# One Gaussian row per draw with covariance sum_j weights[draw, j] * kernels[[j]].
+# Runs the Cholesky factorization for all draws at once. Each draw starts with the coordinate
+# that has the largest remaining variance, which keeps singular covariances accurate.
+# Model and estimand in `.prediction_random()`.
+.weighted_rows <- function(kernels, weights) {
+  size <- ncol(kernels[[1L]])
+  n <- nrow(weights)
+  # Bound the memory of the covariances.
+  batch <- max(1, floor(2e7 / size^2))
+  if (n > batch) {
+    sets <- split(seq_len(n), ceiling(seq_len(n) / batch))
+    return(do.call(rbind, lapply(sets, function(i) .weighted_rows(kernels, weights[i, , drop = FALSE]))))
+  }
+  # Rounding error of the entries of the sum
+  limit <- 1e-12 * drop(abs(weights) %*% vapply(kernels, function(K) max(abs(K)), numeric(1L)))
+  rest <- array(tcrossprod(weights, matrix(unlist(kernels), size^2)), c(n, size, size))
+  result <- matrix(0, n, size)
+  for (step in seq_len(size)) {
+    variance <- matrix(vapply(seq_len(size), function(j) rest[, j, j], numeric(n)), n)
+    if (any(variance < -100 * limit)) .invalid("Prediction covariance must be positive semidefinite.")
+    pivot <- max.col(variance, ties.method = "first")
+    largest <- variance[cbind(seq_len(n), pivot)]
+    column <- matrix(rest[cbind(rep(seq_len(n), size), rep(seq_len(size), each = n), rep(pivot, size))], n)
+    column <- column * ifelse(largest > limit, 1 / sqrt(abs(largest)), 0)
+    result <- result + column * stats::rnorm(n)
+    for (j in seq_len(size)) rest[, , j] <- rest[, , j] - column * column[, j]
   }
   result
 }
@@ -775,8 +816,9 @@
 #'    \deqn{-\frac{h_i+s_i^2}{2h_i s_i^2}\left[u_i-\frac{h_i(y_i-c_i)}{h_i+s_i^2}\right]^2.}
 #'    Thus `gain` is \eqn{h_i/(h_i+s_i^2)} and remaining variance is
 #'    `gain` times \eqn{s_i^2}, also valid at \eqn{h_i=0} by continuity.
-#' 3. For known covariance use `.gaussian_update()` blockwise, its
-#'    scalar or shared-error form, or `C_rm_mv_cond_moments` for moments.
+#' 3. For known covariance use the innovation of `.gaussian_update()` for all
+#'    draws at once through `.covariance_shift()`, its scalar or
+#'    shared-error form, or `C_rm_mv_cond_moments` for moments.
 #'    Selection uses `.reconstruct_selection()` or `.selection_cluster()`.
 #'    `.true_draws()` adds independent noise only for remaining variances.
 #'
@@ -851,15 +893,24 @@
       variance[, multi_rows] <- res_cpp$variance[, multi_rows, drop = FALSE]
       return(list(mean = result, variance = variance))
     }
-    for (rows in a$mv$partition[!singleton]) {
+    if (any(!singleton)) {
+      parts <- a$mv$partition[!singleton]
+      rows <- unlist(parts, use.names = FALSE)
+      geometry <- .prediction_geometry(a, NULL)
+      geometry$kernel <- lapply(geometry$kernel, function(K) K[rows, rows, drop = FALSE])
+      scales <- if (is.list(tau)) lapply(tau, function(sd) sd[, rows, drop = FALSE]) else tau[, rows, drop = FALSE]
+      sds <- lapply(seq_along(geometry$groups), function(j) .block_sd(scales, j))
       V <- a$V[rows, rows, drop = FALSE]
-      error <- if (simulate) .gaussian_rows(nrow(base), V)
-      for (i in seq_len(nrow(base))) {
-        G <- .mv_covariance(a, .mv_row_scales(tau, i), weights[i, ], rows, sampling = FALSE)
-        update <- .gaussian_update(G, V, delta[i, rows], i, simulate, if (simulate) error[i, ])
-        result[i, rows] <- base[i, rows] + update$shift
-        variance[i, rows] <- update$variance
+      effect <- .prediction_random(a, geometry, scales)
+      residual <- delta[, rows, drop = FALSE] - effect - .gaussian_rows(nrow(base), V)
+      active <- which(Reduce("|", lapply(seq_along(geometry$owner), function(l) weights[, l] != 0 & rowSums(sds[[geometry$owner[l]]]) > 0)))
+      if (length(active)) {
+        effect[active, ] <- effect[active, , drop = FALSE] + .covariance_shift(
+          residual[active, , drop = FALSE], V, geometry$kernel, weights[active, , drop = FALSE],
+          lapply(sds, function(sd) sd[active, , drop = FALSE]), geometry$owner,
+          split(seq_along(rows), rep(seq_along(parts), lengths(parts))), active, seq_along(rows))
       }
+      result[, rows] <- base[, rows, drop = FALSE] + effect
     }
     return(list(mean = result, variance = variance))
   }
@@ -902,9 +953,9 @@
     location = if (cluster) {
       if (pooled) "Cluster-Level Posterior Prediction" else "Cluster-Level Fitted Location"
     } else if (depth != "estimate") "Location Term Posterior Prediction" else
-      if (a$family == "normal") "True Effects (BLUP Means)" else "True Effect Posterior Draws",
+      "True Effects (BLUPs)",
     estimate = "True Effect Posterior Prediction",
-    response = if (!is.null(a$selection) && depth == "estimate") {
+    response = if (!is.null(a$selection) && depth == "estimate" && !target$new_rows) {
       "Fitted True-Effect Replication Posterior Prediction"
     } else if (a$family == "normal") "Observations Posterior Prediction" else
       if (as_measure) "Observed Effect-Size Estimator Posterior Prediction" else "Observed Counts Posterior Prediction"
@@ -986,7 +1037,7 @@
 }
 
 # Model and estimand in `predict.brma()`.
-.prediction_context <- function(a, data, type, adjusted, V_new) {
+.prediction_context <- function(a, data, type, adjusted, V_new, new_groups = NULL, fresh = TRUE, quiet = FALSE) {
   explicit <- is.data.frame(data)
   gaussian <- a$family == "normal"
   response <- gaussian && type == "response"
@@ -1027,7 +1078,8 @@
   }
   if (explicit && selected && all(bias$exempt)) selected <- FALSE
   joint <- selected && (!is.null(a$selection) || (explicit && !is.null(a$V)))
-  list(data = data, bias = bias, se = se, V = V, selected = selected, joint = joint, shift = shift)
+  list(data = data, bias = bias, se = se, V = V, selected = selected, joint = joint, shift = shift,
+       new_groups = new_groups, fresh = fresh, quiet = quiet)
 }
 
 # Model and estimand in `predict.brma()`.
@@ -1037,17 +1089,19 @@
     key <- names(a$mv$blocks)[a$mv$between]
     return(as.integer(.prediction_group(a$mv$prediction_groups[[key]], data)))
   }
-  ids <- data[["cluster"]]
-  variable <- a$cluster_variable
-  if (!is.null(variable) && !is.null(data[[variable]])) {
-    if (!is.null(ids) && !identical(as.character(ids), as.character(data[[variable]]))) {
-      .invalid("New cluster identifiers disagree.")
-    }
-    ids <- data[[variable]]
-  }
+  ids <- .cluster_identifiers(a, data)
   if (is.null(ids)) return(seq_len(nrow(data)))
-  if (!is.atomic(ids) || !is.null(dim(ids)) || anyNA(ids)) .invalid("Use complete cluster identifiers.")
-  match(ids, unique(ids))
+  group <- .prediction_group(list(columns = "cluster"), data.frame(cluster = ids))
+  match(group, unique(group))
+}
+
+# The fitted column, or the column `cluster` without it.
+# Model and estimand in `predict.brma()`.
+.cluster_identifiers <- function(a, data) {
+  ids <- if (!is.null(a$cluster_variable)) data[[a$cluster_variable]]
+  if (is.null(ids)) ids <- data[["cluster"]]
+  if (!is.null(ids) && (!is.atomic(ids) || !is.null(dim(ids)))) .invalid("Invalid cluster identifiers.")
+  ids
 }
 
 # Model and estimand in `.count_response()`.
@@ -1080,7 +1134,7 @@
 # The publication identifier only links rows when a best-result rule is
 # active. An ordinary product rule needs no extra grouping column.
 # Model and estimand in `.selection_predict()`.
-.selection_for_prediction <- function(a, context) {
+.selection_for_prediction <- function(a, context, geometry = NULL) {
   data <- context$data
   if (is.null(data)) return(a)
   n <- nrow(data)
@@ -1100,15 +1154,17 @@
   if (is.null(a$mv)) {
     event$kernels <- list(diag(n))
     if (a$multilevel) {
-      target$cluster <- .prediction_cluster(a, data)
+      target$cluster <- if (is.null(geometry)) .prediction_cluster(a, data) else geometry$cluster
       event$kernels[[2L]] <- outer(target$cluster, target$cluster, "==") * 1
+      if (!is.null(geometry)) event$kernels[[2L]] <- event$kernels[[2L]] * outer(!geometry$linked, !geometry$linked)
+      target$cluster_kernel <- event$kernels[[2L]]
     }
   } else {
     target$V <- context$V
-    geometry <- .prediction_geometry(a, data)
+    if (is.null(geometry)) geometry <- .prediction_geometry(a, data)
     target$mv$terms <- geometry$groups
     target$mv$kernel <- geometry$kernel
-    target$mv$blocks <- lapply(names(geometry$groups), function(key) {
+    target$mv$blocks <- if (!is.null(geometry$blocks)) geometry$blocks else lapply(names(geometry$groups), function(key) {
       spec <- a$mv$prediction_groups[[key]]
       .group_kernel(geometry$groups[[key]], spec$R, spec$scaling)
     })
@@ -1130,12 +1186,7 @@
         .invalid(paste("Supply the publication grouping variable", key, "in newdata."))
       }
       groups <- match(ids, unique(ids))
-    } else if (a$multilevel) {
-      if (!any(c("cluster", a$cluster_variable) %in% names(data))) {
-        .invalid("Best selection requires cluster labels in newdata.")
-      }
-      groups <- target$cluster
-    }
+    } else if (a$multilevel) groups <- target$cluster
     if (any(network[outer(groups, groups, "!=")] != 0)) {
       .invalid("A covariance dependency crosses the new publication groups.")
     }
@@ -1168,12 +1219,15 @@
 #' 1. At fixed \eqn{y} both weight and normalizer cancel from the conditional
 #'    ratio. Form `residual` \eqn{r=y-c} using `frame`'s observed location.
 #'    A retained sampling error is already in \eqn{c}, so the missing total
-#'    is exactly \eqn{r}. Likelihood weights leave the law unchanged, as in
+#'    is exactly \eqn{r}, and \eqn{G^+} replaces \eqn{(G+V)^{-1}} in the blocks. Likelihood weights leave the law unchanged, as in
 #'    `.conditional_effect_moments()`.
 #' 2. For \eqn{G=\sum G_j}, the mean contribution of integrated block \eqn{j} is
 #'    \eqn{G_j(G+V)^{-1}r}. Add retained parts unchanged. The compiled scores
 #'    and moments use this same system on active rows. For the total
 #'    use `.gaussian_update()` with `base` set to the requested bias scale.
+#'    To sample the separate blocks, draw \eqn{u'_j\sim N(0,G_j)} and
+#'    \eqn{e'\sim N(0,V)} and use \eqn{u'_j+G_j(G+V)^{-1}(r-\sum_k u'_k-e')} as in
+#'    `.mv_random_shifts()`.
 #' 3. For cluster prediction retain a sampled cluster or project only its
 #'    covariance `C` against `N`, the remaining sampling and integrated
 #'    estimate covariance. When `N` vanishes the residual fixes the cluster.
@@ -1194,7 +1248,7 @@
 #' @param y Realized outcomes.
 #' @param adjusted Remove regression bias.
 #' @param simulate Sample latent uncertainty.
-#' @param decompose Return separate block means.
+#' @param decompose Return separate block contributions.
 #' @return Conditional moments or contributions.
 #' @noRd
 .reconstruct_selection <- function(a, frame, y, adjusted, simulate = FALSE,
@@ -1216,7 +1270,21 @@
   }
   V <- frame$V
   if (!is.null(sampled_error)) V <- matrix(0, ncol(base), ncol(base))
-  if (is.null(sampled_error) && !simulate && inherits(frame$G, "selection_covariances") &&
+  if (decompose && simulate) {
+    # Shift one draw from the prior to the observed residual.
+    for (key in names(parts)) {
+      block <- frame$G_blocks[[key]]
+      if (is.null(block) || !length(block$kernels)) next
+      effect <- Reduce("+", lapply(unique(block$index), function(j) {
+        columns <- block$index == j
+        .block_innovation(block$kernels[columns], block$weights[, columns, drop = FALSE], block$roots[[j]])
+      }))
+      parts[[key]] <- effect
+      residual <- residual - effect
+    }
+    if (any(V != 0)) residual <- residual - .gaussian_rows(nrow(residual), V)
+  }
+  if (is.null(sampled_error) && (decompose || !simulate) && inherits(frame$G, "selection_covariances") &&
       !is.null(a$selection$partition) && all(frame$G$fixed == 0)) {
     g_sc <- frame$G
     n_rows <- nrow(base)
@@ -1282,16 +1350,20 @@
     variance[active_i, ] <- res_cpp$variance
     return(list(mean = output, variance = variance))
   }
+  if (decompose && !is.null(sampled_error)) {
+    sets <- .dependency_blocks(Reduce("+", lapply(frame$G$kernels, abs), matrix(0, ncol(base), ncol(base))))
+  }
   for (i in seq_len(nrow(base))) {
     G <- frame$G[[i]]
     if (!any(G != 0)) next
     if (decompose && !is.null(sampled_error) && sum(a$selection$source_roles == "integrate") == 1L) {
       index <- which(a$selection$source_roles == "integrate")
-      parts[[index]][i, ] <- residual[i, ]
+      parts[[index]][i, ] <- parts[[index]][i, ] + residual[i, ]
       next
     }
     if (decompose) {
-      score <- .precision(G + V, i) %*% residual[i, ]
+      # Retained sampling errors give a residual in the column space of G.
+      score <- if (is.null(sampled_error)) .precision(G + V, i) %*% residual[i, ] else .support_solve(G, residual[i, ], sets)
       for (key in names(parts)) {
         block <- frame$G_blocks[[key]][[i]]
         if (!is.null(block)) parts[[key]][i, ] <- parts[[key]][i, ] + drop(block %*% score)
@@ -1392,7 +1464,8 @@
 #'    dependencies must respect best-result groups.
 #' 2. Marginal prediction uses fresh sources. At estimate depth draw
 #'    fitted truth and hold it fixed for replication. Cluster depth retains
-#'    only the fitted cluster, with a new within-cluster source.
+#'    only the fitted cluster, with a new within-cluster source. New rows of
+#'    fitted groups hold the draws of `.linked_effects()` fixed in the same way.
 #' 3. Add a conditioned sampling error to `center` or include `V` in
 #'    the covariance. Pass this law to `.selected_joint_rng()`. If all
 #'    sources are fixed the positive weight cancels. Return the response
@@ -1403,7 +1476,7 @@
 #' sources can link groups. Do not copy fitted sampling errors into replications.
 #'
 #' @section Decisions:
-#' None recorded
+#' * `2026-12-31-groups-in-new-data`
 #'
 #' @section Checks:
 #' * `tests/testthat/test-selection-predictions.R`
@@ -1418,7 +1491,18 @@
 #' @noRd
 .selection_predict <- function(a, context, mu, tau, depth, response) {
   if (depth != "marginal") return(.selection_replication(a, depth, response))
-  target <- .selection_for_prediction(a, context)
+  geometry <- NULL
+  if (!context$fresh && length(a$mv$blocks)) {
+    geometry <- .linked_geometry(a, context$data, context$new_groups)
+    mu <- mu + .linked_effects(a, geometry, tau)
+    geometry <- geometry$fresh
+  } else if (!context$fresh && a$multilevel) {
+    cluster <- .matched_clusters(a, context$data, context$new_groups, context$quiet)
+    geometry <- list(cluster = cluster, linked = cluster <= max(a$cluster))
+    effect <- cbind(.fitted_cluster_effects(a), 0)[, pmin(cluster, max(a$cluster) + 1L), drop = FALSE]
+    mu <- mu + sqrt(.between_share(a, a$draws)) * tau * effect
+  }
+  target <- .selection_for_prediction(a, context, geometry)
   frame <- .selection_frame(target, a$draws, mu, tau, observed = FALSE)
   y <- .selected_joint_rng(target, frame$location, frame$cov, a$draws)
   if (response) return(y)
@@ -1441,14 +1525,21 @@
   } else if (isTRUE(data)) {
     value <- mu + .pooled_scale(a) * stats::rnorm(S)
   } else if (length(a$mv$blocks) && !context$selected) {
-    value <- mu + .prediction_random(a, .prediction_geometry(a, data), tau)
+    geometry <- if (!context$fresh) .linked_geometry(a, data, context$new_groups)
+    fresh <- if (is.null(geometry)) .prediction_geometry(a, data) else geometry$fresh
+    value <- mu + .prediction_random(a, fresh, tau)
+    if (!is.null(geometry)) value <- value + .linked_effects(a, geometry, tau)
   } else {
     center <- mu
     if (a$multilevel) {
-      group <- .prediction_cluster(a, data)
+      group <- if (context$fresh) .prediction_cluster(a, data) else .matched_clusters(a, data, context$new_groups, context$quiet)
       effect <- if (depth == "cluster") {
         a$draws[, .auxiliary_names(a, "gamma"), drop = FALSE]
       } else matrix(stats::rnorm(S * max(group)), S)
+      if (!context$fresh) {
+        linked <- unique(group[group <= max(a$cluster)])
+        if (length(linked)) effect[, linked] <- .fitted_cluster_effects(a)[, linked]
+      }
       center <- center + sqrt(.between_share(a, a$draws)) * tau * effect[, group, drop = FALSE]
       tau <- .within(a, a$draws, tau)
     }
@@ -1464,13 +1555,13 @@
 .prediction_target <- function(a, context, type, depth, V_new) {
   has_blocks <- length(a$mv$blocks) > 0L
   list(type = type, conditioning_depth = depth, known_v = !is.null(a$V),
-       random_formula = has_blocks, v_new = !is.null(V_new),
-       mean_target = switch(depth, marginal = "fixed_location", cluster = "cluster_location",
-                            estimate = "fitted_latent_effect"),
+       random_formula = has_blocks, v_new = !is.null(V_new), new_rows = is.data.frame(context$data),
+       mean_target = if (is.data.frame(context$data) && depth != "marginal") "labelled_group_effects" else
+         switch(depth, marginal = "fixed_location", cluster = "cluster_location", estimate = "fitted_latent_effect"),
        covariance_target = if (type == "response") {
          if (a$family != "normal") a$family else if (!is.null(V_new)) "V_new" else
            if (!is.null(a$V)) "V" else "sampling_variance"
-       } else if (type == "estimate") "latent" else "none")
+       } else if (type == "estimate" || type == "location" && depth == "estimate") "latent" else "none")
 }
 
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
@@ -1493,10 +1584,15 @@
 #' 1. Evaluate `BayesTools::bt_formula_at()` on the fit and target design.
 #'    Unadjusted prediction includes applicable offsets using the target SE.
 #'    `location` gives the fixed part, fitted cluster draws or fitted
-#'    effects (Gaussian BLUPs or sampled count-model effects) by depth.
-#' 2. Explicit rows require marginal depth. Draw fresh random effects,
-#'    sharing them for repeated labels. Missing grouping columns give
-#'    independent levels unless a known group covariance requires labels.
+#'    effects of `.effect_draws()` by depth.
+#' 2. The depth decides first. Marginal depth, the default, draws new
+#'    random effects for all rows, shared by equal labels, with and without
+#'    `newdata`. Cluster depth can keep the cluster effects and estimate depth
+#'    all effects of a random formula. Declared depth is the deepest one with
+#'    labels, from `.declared_depth()`. In `newdata` the labels then decide: a
+#'    fitted group keeps its effect, drawn by `.linked_effects()` or from the
+#'    fitted clusters. `NA` or a missing grouping column gives an independent
+#'    new group per row and a label in `new_groups` one new group for its rows.
 #'    For a cluster model the contribution is
 #'    \deqn{u_i=\tau_i[\sqrt{\rho}\gamma_{g_i}+\sqrt{1-\rho}\epsilon_i],}
 #'    with independent standard normals. Cluster depth keeps the fitted
@@ -1513,13 +1609,15 @@
 #'    or component events for separate SDs.
 #'
 #' @section What must not change:
-#' Design identity, conditioning depth and model inclusion are separate.
+#' Design identity, conditioning depth and model inclusion are separate. The
+#' fitted rows as `newdata` have the law of `newdata = NULL` at every depth.
 #' Preserve full sampling dependence and original response variance.
 #'
 #' @section Decisions:
-#' None recorded
+#' 2026-12-31-groups-in-new-data, 2026-12-31-conditioning-depth-before-labels
 #'
 #' @section Checks:
+#' * `tests/testthat/test-prediction-groups.R`
 #' * `tests/testthat/test-prediction-parity.R`
 #' * `tests/testthat/test-selection-predictions.R`
 #'
@@ -1534,13 +1632,15 @@
 #' @param conditional Restrict to inclusion.
 #' @param V_new New sampling covariance.
 #' @param conditioning_depth Retained fitted sources.
+#' @param new_groups Labels of new groups shared by rows.
 #' @param ... Extra arguments.
 #' @return Posterior samples or component samples.
 #' @noRd
 predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TRUE,
                          output_measure = NULL, transform = NULL, probs = c(.025, .5, .975),
                          bias_adjusted = TRUE, quiet = FALSE, conditional = FALSE, V_new = NULL,
-                         conditioning_depth = "marginal", ...) {
+                         conditioning_depth = "marginal", new_groups = NULL, ...) {
+  specified <- !missing(conditioning_depth)
   a <- .analysis(object)
   if (...length()) {
     warning(warningCondition("Additional prediction arguments are ignored.",
@@ -1556,21 +1656,21 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
                "outcome", "location", "blup", "cluster", "true")
   type <- choices[pmatch(type, choices)]
   if (is.na(type)) .invalid("Select a unique prediction type.")
-  specified <- !missing(conditioning_depth)
-  conditioning_depth <- .postfit_choice(conditioning_depth, c("marginal", "cluster", "estimate"), "conditioning_depth")
   newdata <- .prediction_data(newdata)
+  requested <- .postfit_choice(conditioning_depth, c("marginal", "cluster", "estimate", "declared"), "conditioning_depth")
+  conditioning_depth <- if (requested == "declared") .declared_depth(a) else requested
   components <- type == "terms.scale" && (length(a$mv$blocks) > 0L || (isTRUE(newdata) && !is.null(a$V)))
   pooled_cluster <- type == "cluster" && isTRUE(newdata)
   if (type %in% c("blup", "cluster", "true")) {
     depth <- if (type != "cluster") "estimate" else if (pooled_cluster) "marginal" else "cluster"
-    if (specified && conditioning_depth != depth) {
+    if (specified && requested != depth) {
       .invalid(sprintf("type = '%s' fixes conditioning_depth = '%s'.", type, depth))
     }
     conditioning_depth <- depth
   }
   type <- switch(type, marginal = "terms", effect = "estimate", outcome = "response",
                  terms.scale = "scale", blup = "location", cluster = "location", true = "estimate", type)
-  if (type %in% c("terms", "scale") && conditioning_depth != "marginal") {
+  if (type %in% c("terms", "scale") && requested != "marginal") {
     .invalid("Terms are marginal predictors. Select a location or estimate for fitted effects.")
   }
   transformed <- !is.null(output_measure) || .normalize_effect_transform(transform) != "IDENTITY"
@@ -1583,11 +1683,24 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
   if ((conditioning_depth == "cluster" || pooled_cluster) && (!a$multilevel || !is.null(a$mv))) {
     .invalid("Cluster depth requires a model fitted with cluster.")
   }
-  if (conditioning_depth != "marginal" && !is.null(newdata)) {
-    .unsupported("Conditional predictions without fitted row identities")
+  # The depth decides which effects can stay fitted, then the labels in `newdata` decide which rows have them.
+  linked <- conditioning_depth != "marginal" && !is.null(newdata)
+  if (linked) .check_linked(a, newdata, type, conditioning_depth)
+  if (!is.null(new_groups)) {
+    if (!is.data.frame(newdata)) .invalid("'new_groups' needs a data frame 'newdata'.")
+    if (!is.atomic(new_groups) || !is.null(dim(new_groups)) || anyNA(new_groups)) {
+      .invalid("'new_groups' is a vector of labels. Use NA in 'newdata' for a new group per row.")
+    }
+    if (!a$multilevel && !length(a$mv$blocks)) .invalid("The model has no grouping variable for 'new_groups'.")
   }
-  context <- .prediction_context(a, newdata, type, bias_adjusted, V_new)
+  context <- .prediction_context(a, newdata, type, bias_adjusted, V_new, new_groups, fresh = !linked, quiet = quiet)
   newdata <- context$data
+  if (!linked && !quiet && is.data.frame(newdata)) {
+    if (type %in% c("estimate", "response") && .names_fitted_groups(a, newdata)) {
+      .warn_marginal(paste("Fitted groups in 'newdata' get new effects with conditioning_depth = \"marginal\".",
+                           "Use \"declared\" to keep their fitted effects."))
+    } else if (!is.null(new_groups)) .warn_marginal("'new_groups' is not used with conditioning_depth = \"marginal\".")
+  }
   keep <- .estimate_rows(a, conditional, if (type == "scale") "tau" else "intercept")
   if (!quiet && conditional) message("Conditional predictions are returned as one chain.")
   if (!quiet && isTRUE(newdata) && (a$has_mods || !is.null(a$scale))) {
@@ -1608,15 +1721,16 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
     if (pooled_cluster) {
       value <- mu + sqrt(.between_share(a, a$draws)) * .pooled_scale(a) * stats::rnorm(nrow(mu))
     } else if (type == "location" && conditioning_depth == "cluster") {
-      # Draws of the cluster locations. Their conditional means are in blup().
+      # Draws of the cluster locations.
       center <- .location(a)
       value <- if (!is.null(a$selection)) .selection_cluster(a, bias_adjusted, TRUE)$mean else
         .cluster_location(a, a$draws, if (bias_adjusted) center else .observed_location(a, center), .tau_draws(a))
     } else if (type == "location" && conditioning_depth != "marginal") {
-      value <- .blup_draws(a, bias_adjusted, "all")
+      value <- .effect_draws(a, bias_adjusted)$total
     } else if (type %in% c("terms", "location")) value <- mu
     else {
-      value <- .prediction_draws(a, context, mu, .prediction_scales(a, newdata), conditioning_depth,
+      # Only fitted rows have a depth here. New rows take their fitted effects from `context`.
+      value <- .prediction_draws(a, context, mu, .prediction_scales(a, newdata), if (linked) "marginal" else conditioning_depth,
                                  type == "response", bias_adjusted, as_measure)
     }
     if (as_measure) value <- .effect_transform(value, a$measure, output_measure, transform)

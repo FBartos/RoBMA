@@ -6,7 +6,7 @@ Generates a new publication event for unadjusted latent and response prediction.
 | | |
 | --- | --- |
 | Function | `.selection_predict()` in [R/predict.R](../../R/predict.R) |
-| Refers to | [`.reconstruct_selection()`](dot-reconstruct_selection.md), [`.selected_joint_rng()`](dot-selected_joint_rng.md) |
+| Refers to | [`.linked_effects()`](dot-linked_effects.md), [`.reconstruct_selection()`](dot-reconstruct_selection.md), [`.selected_joint_rng()`](dot-selected_joint_rng.md) |
 | Referred to by | [`.selected_joint_rng()`](dot-selected_joint_rng.md), [`predict.brma()`](predict.brma.md) |
 | Name also occurs in | `.prediction_draws()` |
 
@@ -29,7 +29,8 @@ eligible results within declared publication groups.
    dependencies must respect best-result groups.
 2. Marginal prediction uses fresh sources. At estimate depth draw
    fitted truth and hold it fixed for replication. Cluster depth retains
-   only the fitted cluster, with a new within-cluster source.
+   only the fitted cluster, with a new within-cluster source. New rows of
+   fitted groups hold the draws of [`.linked_effects()`](dot-linked_effects.md) fixed in the same way.
 3. Add a conditioned sampling error to `center` or include `V` in
    the covariance. Pass this law to [`.selected_joint_rng()`](dot-selected_joint_rng.md). If all
    sources are fixed the positive weight cancels. Return the response
@@ -42,7 +43,7 @@ sources can link groups. Do not copy fitted sampling errors into replications.
 
 ## Decisions
 
-None recorded
+* `2026-12-31-groups-in-new-data`
 
 ## Checks
 

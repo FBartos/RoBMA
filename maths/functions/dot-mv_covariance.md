@@ -8,7 +8,7 @@ Assemble either the true-effect covariance or the response covariance.
 | Function | `.mv_covariance()` in [R/fit.R](../../R/fit.R) |
 | Refers to | none |
 | Referred to by | [`.covariance_graph()`](dot-covariance_graph.md), [`.kernel_plan()`](dot-kernel_plan.md), [`.latent_cov()`](dot-latent_cov.md), [`.mv_terms()`](dot-mv_terms.md) |
-| Name also occurs in | `.conditional_effect_moments()`, `.latent_cov()` |
+| Name also occurs in | `.latent_cov()` |
 
 ## Model and estimand of the marginal covariance matrix
 

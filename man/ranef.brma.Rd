@@ -58,8 +58,10 @@ For a fitted random formula, omitting \code{expand} selects grouped
 output. Use \code{expand = TRUE} when contributions vary within a group or to sum
 multiple blocks. Without a random formula, the default is observation order.
 Contributions are on the fitted analysis scale. The total is the
-estimate-depth location less the fixed location, evaluated draw by draw,
-\eqn{u_i = \hat{\theta}_i - \hat{\mu}_i}. Removing the same PET or PEESE
+true effect of \code{\link[=blup]{blup()}} less the fixed location, evaluated draw by draw,
+\eqn{u_i = \theta_i - \mu_i}. The draws come from the posterior of the
+effects, so the intervals include the full uncertainty about them. Repeated
+calls return the same draws. Removing the same PET or PEESE
 shift from both leaves the deviation unchanged.
 
 For a dedicated cluster fit, \code{"cluster"} selects the common contribution and

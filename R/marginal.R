@@ -912,7 +912,7 @@ marginal_grid <- function(object, parameter) {
     return(1)
   }
   group <- .prediction_group(spec, row_data)
-  if (as.character(group)[1L] %in% rownames(spec$R)) {
+  if (!is.na(.covariance_rows(group, rownames(spec$R))[as.integer(group)[1L]])) {
     return(as.numeric(.group_kernel(group, spec$R, spec$scaling)[1L, 1L]))
   }
   sc <- spec$scaling

@@ -8,6 +8,8 @@
 - Request standalone prior and overlay data with as_data = TRUE.
 - Inspect fitted JAGS sampler assignments, corrections and indicator probabilities with selection_sampler_info().
 - Estimate marginal likelihoods and compare models using BayesTools' built-in bridge methods, including product-space bridge sampling for gated and multi-branch models.
+- Use `conditioning_depth = "declared"`, `"cluster"` and `"estimate"` with `predict(newdata = )`. Fitted groups keep their effects, `NA` or a label in the new argument `new_groups` is a new group, and other labels are an error. By default all groups are new, as without `newdata`.
+- `random_new_levels()` is removed.
 - Include prediction intervals (`PI_*`) in `summary()` output for `marginal_means()` on fitted `brma` models.
 - Support point hypotheses and prior overlays for random-share ordered-level contrasts.
 - Support point hypothesis tests and prior overlays for nested heterogeneity allocations with more than two shares.
@@ -40,6 +42,7 @@
 - Report heterogeneity with a scale formula at the scale intercept in plots, tests and `as_draws()`, as in `summary_heterogeneity()`.
 - Accept every coefficient name that `summary()` prints, such as `log(x)`, `poly(x, 2)1`, `factor(k)[6]` and `study: x`, in `hypothesis()` and plots.
 - Return `as_draws()` coefficients in the original units of the predictors, as `summary()` does. `standardized_coefficients = TRUE` returns the standardized ones, and `conditional = TRUE` sets draws without the term to `NA`.
+- Include the full uncertainty about the effects in the intervals of `ranef()`, `blup()` and `true_effects()`, as `metafor::blup()` does.
 - Choose what the random effects of `ranef()` condition on with `conditional = list(effect = TRUE, heterogeneity = TRUE)`. `TRUE` and `FALSE` are errors.
 - `hypothesis()` needs a fitted model or the result of `marginal_means()` and does not accept posterior draws anymore.
 - Refuse the psychology priors "van Erp" and "Oosterwijk" as subfields of medicine.

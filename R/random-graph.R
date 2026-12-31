@@ -11,11 +11,8 @@
       .invalid("Choose auto, noncentered, centered, or mean_centered random sampling.")
     }
     monitor <- inherit("monitor")
-    levels <- inherit("new_levels")
-    if (!inherits(monitor, "bt_monitor") || !inherits(levels, "bt_new_levels")) {
-      .invalid("Use random_monitor and random_new_levels for random block policies.")
-    }
-    list(mode = mode, monitor = monitor, levels = levels)
+    if (!inherits(monitor, "bt_monitor")) .invalid("Use random_monitor() for the monitors of a random block.")
+    list(mode = mode, monitor = monitor)
   })
   setNames(controls, keys)
 }
