@@ -16,7 +16,7 @@ test_that("Gaussian BLUP, fitted and pooled views use the same draws", {
               prior_heterogeneity = prior("point", list(.2)), sample = 200L, chains = 2L,
               adapt = 500L, burnin = 150L, seed = 41L, convergence_checks = NULL, silent = TRUE)
   mu <- as.matrix(predict(fit, quiet = TRUE))
-  gain <- .2^2 / (.2^2 + d$se^2 / d$w)
+  gain <- .2^2 / (.2^2 + d$se^2)
   deviation <- sweep(sweep(-mu, 2L, d$y, "+"), 2L, gain, "*")
   expect_equal(names(stats::fitted(fit)), d$study)
   expect_lt(max(abs(stats::fitted(fit) - colMeans(mu))), 1e-5)
@@ -309,4 +309,34 @@ test_that("nested random groups preserve parent-first order, avoid separator col
   expect_equal(g_new$kernel[[2L]], g_fit$kernel[[2L]], tolerance = 1e-12)
   re_mix <- ranef(f_mix)
   expect_identical(colnames(re_mix$study), c("u_study[1]", "u_study[2]"))
+})
+
+test_that("a likelihood weight repeats an estimate with its own estimate-level effect", {
+  d <- data.frame(y = c(.31, -.27, .1, .22, -.05), se = c(.17, .18, .21, .25, .15), g = c(1, 1, 2, 2, 2), w = c(3, 1, 1, 2, 1))
+  fit <- function(data, ...) {
+    brma(yi = y, sei = se, cluster = g, data = data, measure = "SMD", prior_effect = prior("point", list(.2)),
+         prior_heterogeneity = prior("point", list(.3)), prior_heterogeneity_allocation = prior("point", list(.6)),
+         chains = 1L, sample = 10L, burnin = 0L, adapt = 0L, silent = TRUE, seed = 1L, convergence_checks = NULL, ...)
+  }
+  copies <- rep(1:5, d$w)
+  weighted <- fit(d, weights = d$w)
+  repeated <- fit(d[copies, ])
+  expect_equal(unname(as.matrix(blup(weighted))[1L, copies]), unname(as.matrix(blup(repeated))[1L, ]), tolerance = 1e-6)
+  cluster <- function(x) unname(as.matrix(ranef(x, expand = TRUE)$cluster)[1L, ])
+  expect_equal(cluster(weighted)[copies], cluster(repeated), tolerance = 1e-6)
+  expect_equal(unname(residuals(weighted, conditioning_depth = "cluster"))[copies],
+               unname(residuals(repeated, conditioning_depth = "cluster")), tolerance = 1e-6)
+})
+
+test_that("weighted selection fits shrink an estimate with its original sampling variance", {
+  d <- data.frame(y = c(.31, -.27, .1, .42), se = c(.17, .18, .21, .15), g = c(1, 1, 2, 2), w = c(3, .5, 1, 2))
+  fit <- bselmodel(yi = y, sei = se, cluster = g, weights = w, data = d, measure = "SMD", effect_direction = "positive",
+                   prior_bias = prior_weightfunction("one-sided", .05, wf_fixed(c(1, .6))),
+                   prior_effect = prior("point", list(.2)), prior_heterogeneity = prior("point", list(.3)),
+                   prior_heterogeneity_allocation = prior("point", list(.6)), chains = 1L, sample = 25L, burnin = 50L,
+                   adapt = 500L, silent = TRUE, seed = 1L, convergence_checks = NULL)
+  cluster <- .blup_draws(.analysis(fit), component = "cluster")
+  within <- .4 * .3^2
+  expected <- sweep(sweep(-cluster, 2L, d$y, "+"), 2L, within / (within + d$se^2), "*")
+  expect_lt(max(abs(as.matrix(blup(fit)) - cluster - expected)), 1e-6)
 })

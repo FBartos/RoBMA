@@ -16,8 +16,8 @@ For residual $`r=y-m`$ and fixed outcome covariance $`M`$ return
 the score $`\nabla_m\log N(y;m,M)=M^{-1}r`$ or the same linear map
 on the supplied right side for conditional prediction. For fitted
 selection components [`.reconstruct_selection()`](dot-reconstruct_selection.md) multiplies this result by
-each component covariance, using the same powered sampling variance
-as [`rm_mv_cond_moments()`](rm_mv_cond_moments.md).
+each component covariance, using the same original sampling
+covariance as [`rm_mv_cond_moments()`](rm_mv_cond_moments.md).
 
 ## Derivation
 
