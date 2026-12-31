@@ -64,10 +64,13 @@ and the correlations of the fitted structure. For indicator levels with no
 observed rows, the SD calculation uses the mean squared scale over all
 retained rows. With several components, the first table summarizes total
 variance and its allocation. It adds the mean squared SDs of the components,
-without the values of random slope predictors. With \code{component =
-"total"}, a structured model without scale predictors gives the mean row
-variance at the observed designs instead, and \code{\link[=pooled_heterogeneity]{pooled_heterogeneity()}}
-uses the average design. With random slopes these totals can differ. The summaries include all
+without the values of random slope predictors, and calls the result
+\code{tau_total}, like the prior, \code{\link[=summary.brma]{summary.brma()}} and \code{\link[=hypothesis]{hypothesis()}}. With \code{component =
+"total"}, a structured model without scale predictors gives the average
+variance of the random effects over the estimates. With random slopes, and with levels that have
+different SDs, this variance depends on the predictors of the random effects. If it differs from the sum, its
+rows are \code{tau_average} and \code{tau2_average}. \code{\link[=summary_R2]{summary_R2()}} reports it as \code{random}. \code{\link[=pooled_heterogeneity]{pooled_heterogeneity()}}
+uses the average design. The summaries include all
 sampled models. Where a measure is undefined at zero variance, the table
 notes how many draws were omitted for that measure.
 

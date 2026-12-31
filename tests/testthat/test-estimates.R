@@ -187,6 +187,22 @@ test_that("summary transforms a random slope and its covariance to raw predictor
   expect_equal(raw_het["rho(intercept,x)", "Mean"], mean(rho), tolerance = 1e-5)
   expect_equal(unname(z_cf["tau(x)"]), mean(slope) / x_sd, tolerance = 1e-5)
   expect_equal(mean(.random_quantities(.analysis(f), standardized = TRUE)[, "tau(x)"]), mean(slope), tolerance = 1e-5)
+
+  # The average variance over the estimates has its own name, next to the sum of the squared SDs.
+  z <- (d$x - mean(d$x)) / x_sd
+  average <- intercept^2 + slope^2 * mean(z^2) + 2 * cov * mean(z)
+  total <- summary_heterogeneity(f, component = "total")
+  expect_identical(rownames(total$estimates)[1:2], c("tau_average", "tau2_average"))
+  expect_equal(total$estimates[1:2, "Mean"], c(mean(sqrt(average)), mean(average)), tolerance = 1e-5)
+  expect_output(print(total), "average variance of the random effects over the estimates")
+  two <- brma.mv(yi = y, V = diag(.25^2, 9L), random = list(~1 + x | g, ~1 | id), data = transform(d, id = rep(1:3, 3)), measure = "SMD",
+                 chains = 1L, sample = 300L, burnin = 100L, adapt = 500L, silent = TRUE, seed = 35L, convergence_checks = NULL)
+  expect_output(print(summary_heterogeneity(two)), "'tau_total' adds the squared SDs")
+  parameters <- function(...) as.data.frame(summary_heterogeneity(two, ...))$parameter
+  expect_true("tau2_total" %in% parameters() && !"tau2_average" %in% parameters())
+  expect_identical(parameters(component = "total"), c("tau_average", "tau2_average"))
+  expect_equal(as.data.frame(summary_heterogeneity(two, component = "total"))$Mean[1L],
+               mean(sqrt(rowSums(.heterogeneity_split(.analysis(two))$random))), tolerance = 1e-8)
 })
 
 test_that("correlations are reported only on their declared positive-variance branches", {

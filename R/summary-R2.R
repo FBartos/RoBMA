@@ -19,8 +19,9 @@
 #' 3. `.prediction_variances()` gives \eqn{\sigma_i^2} of each block of random effects. Blocks
 #'    are independent, so that they add up to \eqn{W}. Slopes of one block are correlated and
 #'    have one row. For clusters split \eqn{\tau_i^2} by `rho`.
-#' 4. The prior total of `.total_division()` differs in two ways. It adds the variances of
-#'    the moderators without their covariances, and counts excluded random effects as included.
+#' 4. The prior total of `.total_division()` differs in three ways. It adds the variances of
+#'    the moderators without their covariances, counts the levels of factors with meandif or
+#'    orthonormal contrasts equally, and counts excluded random effects as included.
 #'    Report both if they differ.
 #'
 #' @section What must not change:
@@ -28,7 +29,8 @@
 #' not to its true effect. Variances of single moderators do not add up to \eqn{M}.
 #'
 #' @section Decisions:
-#' `2026-12-31-heterogeneity-prior-is-the-total`
+#' * `2026-12-31-heterogeneity-prior-is-the-total`
+#' * `2026-12-31-factor-share-of-r2-priors`
 #'
 #' @section Checks:
 #' `tests/testthat/test-total-heterogeneity.R`
@@ -73,8 +75,12 @@ summary_R2.brma <- function(object, probs = c(.025, .5, .975), conditional = FAL
     if (any(abs(prior$total - measures$total) > 1e-8 * prior$total)) {
       measures[["total (prior)"]] <- prior$total
       measures[["R2 (prior)"]] <- prior$R2
-      notes <- c(notes, paste0("'total (prior)' and 'R2 (prior)' are the quantities of the prior. They add the variances of the moderators without their correlations",
-                               if (length(a$mv$switches)) " and include the random effects that the model excludes", "."))
+      differences <- c("add the variances of the moderators without their correlations",
+                       if (any(unlist(a$design$term_contrast) %in% c("meandif", "orthonormal"))) "count the levels of factors equally",
+                       if (length(a$mv$switches)) "include the random effects that the model excludes")
+      last <- length(differences)
+      notes <- c(notes, paste0("'total (prior)' and 'R2 (prior)' are the quantities of the prior. They ",
+                               paste(c(if (last > 1L) paste(differences[-last], collapse = ", "), differences[last]), collapse = " and "), "."))
     }
   }
   tables <- list(total = .heterogeneity_table(measures, probs, "total", notes, "Division of the Heterogeneity"))
