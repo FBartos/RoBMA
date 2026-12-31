@@ -157,7 +157,7 @@ known_v_factor <- function(diagonal, loading) {
 #' @return A BayesTools prior with a `provenance` attribute recording the
 #' calibration.
 #'
-#' @seealso [BayesTools::prior_informed()]
+#' @seealso \code{\link[BayesTools:prior_informed]{BayesTools::prior_informed()}}
 #'
 #' @references
 #' \insertAllCited{}

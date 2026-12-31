@@ -43,5 +43,5 @@ Further details can be found in
 \insertAllCited{}
 }
 \seealso{
-\code{\link[BayesTools:informed]{BayesTools::prior_informed()}}
+\code{\link[BayesTools:prior_informed]{BayesTools::prior_informed()}}
 }
