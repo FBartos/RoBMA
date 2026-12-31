@@ -309,6 +309,7 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`.hermite_rule()`](functions/dot-hermite_rule.md) | Standard normal integration nodes and log offsets |
 | [`.midpoint_rule()`](functions/dot-midpoint_rule.md) | Integration over the midpoint prior |
 | [`.pair_marginal()`](functions/dot-pair_marginal.md) | Deletion score for a pair of counts |
+| [`.pair_profile()`](functions/dot-pair_profile.md) | Likelihood of a pair of counts as a function of the log ratio |
 
 ## R/plot-selectors.R
 
@@ -631,12 +632,18 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`rm_mv_vif()`](functions/rm_mv_vif.md) | Draw-specific generalized variance inflation |
 | [`rm_jeffreys_cov()`](functions/rm_jeffreys_cov.md) | The multivariate Jeffreys replay factor |
 
+## src/pair_profile.h
+
+| Name | Computes |
+| --- | --- |
+| [`rm::pair_profile_integral()`](functions/rm__pair_profile_integral.md) | Normal average of a pair likelihood profile |
+
 ## src/paired.cpp
 
 | Name | Computes |
 | --- | --- |
 | [`Pair::evaluate()`](functions/Pair__evaluate.md) | Log integrand for a pair of arms |
-| [`Pair::integrate()`](functions/Pair__integrate.md) | Adaptive integration of the powered pair |
+| [`Pair::integrate()`](functions/Pair__integrate.md) | Adaptive integration of the pair |
 | [`rm_pair_scores()`](functions/rm_pair_scores.md) | Draw by estimate matrix of paired scores |
 
 ## src/projection.h
@@ -696,6 +703,7 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`BlockCov::evaluate()`](functions/BlockCov__evaluate.md) | The candidate covariance matrix |
 | [`JeffreysClustered::logDensity()`](functions/JeffreysClustered__logDensity.md) | The clustered Jeffreys prior |
 | [`JeffreysCov::logDensity()`](functions/JeffreysCov__logDensity.md) | The block Jeffreys prior |
+| [`PairRepetitions::logDensity()`](functions/PairRepetitions__logDensity.md) | Additional repetitions of a pair of counts |
 | [`rm_jeffreys()`](functions/rm_jeffreys.md) | The clustered Jeffreys replay factor |
 | [`rm_eval_selection_proposal()`](functions/rm_eval_selection_proposal.md) | The selection proposal score |
 

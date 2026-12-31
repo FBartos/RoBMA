@@ -1,5 +1,5 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
-# Adaptive integration of the powered pair
+# Adaptive integration of the pair
 
 Average over the free coordinates in [`Pair::evaluate()`](Pair__evaluate.md).
 
@@ -37,7 +37,7 @@ contributes $`\log P_j-\log\varphi(t_j)`$ per free axis.
 ```
 
 **Step 4.** In the Poisson sum factor $`e^x`$ out of both rates, leaving
-`rate_coef` $`=w\sum_j n_j e^{c_j d}`$ with arm signs $`c_j=\pm1/2`$.
+`rate_coef` $`=\sum_j n_j e^{c_j d}`$ with arm signs $`c_j=\pm1/2`$.
 Accept successive log results differing by less than $`2\,10^{-6}`$,
 or signal nonconvergence with a missing value.
 

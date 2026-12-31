@@ -25,7 +25,7 @@ to $`\exp(-\ell_D)`$ by cancellation in Bayes' formula.
 uses [`.cluster_terms()`](dot-cluster_terms.md). Known covariance uses the conditional normal
 density from [`.loo_predictive_normal()`](dot-loo_predictive_normal.md) for each estimate.
 
-**Step 2.** For counts let $`A_i(g)`$ integrate the powered pair over its own
+**Step 2.** For counts let $`A_i(g)`$ be the weighted pair, integrated over its own
 midpoint and deviation at cluster effect $`g`$. `.count_scores()`
 gives $`\log A_i(g)`$ at the fitted effect. [`.new_cluster_scores()`](dot-new_cluster_scores.md) gives
 

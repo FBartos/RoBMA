@@ -117,12 +117,17 @@
     code <- c(code, "for(i in 1:N){ linear[i] <- eta[i]; within[i] <- spread[i] }")
   }
   if (spec$family != "normal") {
-    if (!is.null(spec$weights)) {
-      data$power <- spec$weights
-      data$zeros <- numeric(length(spec$y))
-    }
     data <- c(data, as.list(spec$counts))
-    code <- c(code, .count_graph(spec$family, !is.null(spec$weights)))
+    code <- c(code, .count_graph(spec$family))
+    weighted <- which(spec$weights != 1)
+    if (length(weighted)) {
+      profiles <- spec$profiles
+      end <- cumsum(lengths(profiles))
+      data <- c(data, list(repeats = array(spec$weights[weighted] - 1), repeated = array(numeric(length(weighted))),
+                           profile = unlist(profiles)))
+      code <- c(code, sprintf("repeated[%1$d] ~ drmpairs(linear[%2$d], within[%2$d], repeats[%1$d], profile[%3$d:%4$d])",
+                              seq_along(weighted), weighted, end - lengths(profiles) + 1L, end))
+    }
   } else if (!.selected(spec) && !is.null(spec$V) && (length(spec$mv$blocks) || any(spec$V[row(spec$V) != col(spec$V)] != 0))) {
     graph <- if (!is.null(spec$random_backend)) {
       if (!is.null(spec$.cached_random_graph)) spec$.cached_random_graph else .random_graph(spec)
@@ -198,40 +203,43 @@
 #'
 #' @section Model and estimand of the count fitting graph:
 #' Given cluster-adjusted `linear` \eqn{c_i} and within SD \eqn{u_i},
-#' let \eqn{d_i=c_i+u_i\theta_i} with \eqn{\theta_i\sim N(0,1)}.
-#' The conditional target is \eqn{(f_1 f_2)^{w_i}} with one shared midpoint.
+#' let \eqn{d_i=c_i+u_i\theta_i} with \eqn{\theta_i\sim N(0,1)}, and let
+#' \eqn{f_1f_2} be the two arm masses at \eqn{d_i} and the midpoint \eqn{M_i}.
+#' A likelihood weight \eqn{w_i} counts the pair as \eqn{w_i} repetitions, each
+#' with its own \eqn{(M_i,\theta_i)}. With both integrated out the target is
+#' \eqn{E[f_1f_2]^{w_i}}.
 #'
 #' @section Derivation:
 #' 1. `half` is \eqn{d_i/2}. Binomial probabilities are
 #'    \eqn{\mathrm{logit}^{-1}(\mathrm{logit}(\pi_i)\pm d_i/2)}.
 #'    Poisson means are \eqn{n_{ji}\exp(\phi_i\pm d_i/2)}.
 #'    Arm one takes the plus sign. Thus the log contrast is \eqn{d_i}.
-#' 2. Use the actual count nodes without weights. Otherwise the probability
-#'    of a Poisson zero at mean \eqn{-w_i(\log f_1+\log f_2)} is exactly
-#'    the required factor, including the factorials.
+#' 2. These count nodes contribute \eqn{f_1f_2} for one repetition with
+#'    sampled \eqn{(M_i,\theta_i)}. For \eqn{w_i\ne1} `.compile()` adds the
+#'    `drmpairs` factor \eqn{E[f_1f_2]^{w_i-1}}, which depends on
+#'    \eqn{c_i} and \eqn{u_i} only. Integrating the sampled repetition gives
+#'    the target, and given \eqn{(c_i,u_i)} it has the posterior of one repetition.
 #'
 #' @section What must not change:
-#' The power applies to neither `theta` nor the midpoint prior.
+#' The weight never applies to the likelihood given `theta` and the midpoint.
+#' The repetitions would then share both.
 #'
 #' @section Decisions:
-#' None recorded
+#' `2026-12-31-weights-repeat-estimate-effects`
 #'
 #' @section Checks:
-#' `tests/testthat/test-target-kernels.R` and `tests/testthat/test-cluster.R`
+#' `tests/testthat/test-count-weights.R`, `tests/testthat/test-target-kernels.R`
+#' and `tests/testthat/test-cluster.R`
 #' @noRd
-.count_graph <- function(family, weighted) {
+.count_graph <- function(family) {
   bin <- family == "binomial"
   code <- c("for(i in 1:N){", "half[i] <- (linear[i] + within[i] * theta[i]) / 2")
-  terms <- character()
   for (j in 1:2) {
     location <- paste(if (bin) "logit(pi[i])" else "phi[i]", if (j == 1) "+" else "-", "half[i]")
     parameter <- if (bin) sprintf("ilogit(%s)", location) else sprintf("n%d[i] * exp(%s)", j, location)
     parameters <- if (bin) sprintf("%s, n%d[i]", parameter, j) else parameter
-    family_name <- if (bin) "bin" else "pois"
-    if (!weighted) code <- c(code, sprintf("x%d[i] ~ d%s(%s)", j, family_name, parameters))
-    else terms <- c(terms, sprintf("logdensity.%s(x%d[i], %s)", family_name, j, parameters))
+    code <- c(code, sprintf("x%d[i] ~ d%s(%s)", j, if (bin) "bin" else "pois", parameters))
   }
-  if (weighted) code <- c(code, sprintf("zeros[i] ~ dpois(-power[i] * (%s))", paste(terms, collapse = " + ")))
   c(code, "}")
 }
 

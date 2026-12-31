@@ -12,7 +12,7 @@ Builds the grid used by `.midpoint_grid()` for [`.pair_marginal()`](dot-pair_mar
 
 ## Model and estimand of the midpoint average
 
-For a shared midpoint $`M`$ with normalized prior CDF $`F`$ and powered pair
+For a shared midpoint $`M`$ with normalized prior CDF $`F`$ and pair
 likelihood $`L`$ integrated over its normal deviation, the score is
 $`\log E_F[L(M)]`$. The probability transform gives
 

@@ -64,13 +64,13 @@ test_that("descriptive corrections leave both arms of the Poisson score raw", {
     inner <- function(z) {
       ratio <- exp(.27 + .34 * z)
       p <- dpois(0, 7 * rate * sqrt(ratio)) * dpois(3, 5 * rate / sqrt(ratio))
-      dnorm(z) * p^.65
+      dnorm(z) * p
     }
     dlnorm(rate, -1.3, .45) * integrate(inner, -10, 10, abs.tol = 1e-11)$value
   }
   direct <- integrate(function(x) vapply(x, at_rate, 0), 0, Inf, abs.tol = 1e-10)$value
   score <- .pair_marginal(a, matrix(.27), matrix(.34))
-  expect_lt(abs(score[1, 1] - log(direct)), 3e-6)
+  expect_lt(abs(score[1, 1] - .65 * log(direct)), 3e-6)
 })
 
 test_that("the joint binomial factor uses one sampled midpoint and the raw cells", {
@@ -84,8 +84,11 @@ test_that("the joint binomial factor uses one sampled midpoint and the raw cells
   draws <- cbind(z = -.4, p = .25)
   odds <- (.25 / .75) * exp(c(1, -1) * (.5 - .3 * .4) / 2)
   mass <- choose(6, 2) * odds[1]^2 / ((1 + odds[1])^6 * (1 + odds[2])^8)
+  a$midpoint <- prior("beta", list(2, 3))
+  # One repetition is sampled. The other .3 repetitions are integrated.
+  other <- .pair_marginal(replace(a, "weights", list(NULL)), matrix(.5), matrix(.3))
   ll <- .pair_log_rows(a, draws, matrix(.5), matrix(.3))
-  expect_equal(as.numeric(ll), 1.3 * log(mass), tolerance = 1e-11)
+  expect_lt(abs(as.numeric(ll) - log(mass) - .3 * as.numeric(other)), 1e-6)
 })
 
 test_that("a whitened random intercept recovers the original joint density", {
