@@ -395,6 +395,8 @@
 #'    `.cluster_sampling_score()` retains the declared random context.
 #' 3. Independence makes joint log scores additive. Multiply each event
 #'    contribution by its case power where admitted (independent singletons).
+#'    If the draws contain the estimate-level effects, this power is one, and
+#'    `.selection_repetitions()` adds \eqn{(w_i-1)\log L_i} for each estimate of the cluster.
 #'
 #' @section What must not change:
 #' Delete the whole cluster jointly. Preserve the outside publication event,

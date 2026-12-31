@@ -7,7 +7,7 @@ Added to the scores given the sampled effects in [`.selection_joint()`](dot-sele
 | --- | --- |
 | Function | `.selection_repetitions()` in [R/selection-evaluate.R](../../R/selection-evaluate.R) |
 | Refers to | [`.selection_cluster_score()`](dot-selection_cluster_score.md), [`.selection_frame()`](dot-selection_frame.md), [`.selection_graph()`](dot-selection_graph.md), [`.selection_joint()`](dot-selection_joint.md), [`.within()`](dot-within.md), [`log_lik.brma()`](log_lik.brma.md), [`rm::selected_repetition()`](rm__selected_repetition.md) |
-| Referred to by | [`rm::selected_repetition()`](rm__selected_repetition.md) |
+| Referred to by | [`.selection_cluster_score()`](dot-selection_cluster_score.md), [`.selection_deletion()`](dot-selection_deletion.md), [`.selection_joint()`](dot-selection_joint.md), [`log_lik.brma()`](log_lik.brma.md), [`rm::selected_repetition()`](rm__selected_repetition.md) |
 | Name also occurs in | `.selection_cluster_score()`, `.selection_joint()`, `log_lik.brma()` |
 
 ## Model and estimand of the repetition scores

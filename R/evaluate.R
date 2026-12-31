@@ -662,7 +662,8 @@
 #' 4. With sampling integrated, `.selection_deletion()` gives the conditional
 #'    Gaussian and remaining step weights. For best selection cap the candidate
 #'    rank at the best eligible retained rank in its publication. Apply any
-#'    permitted power to the normalized factor. Simple row selection uses
+#'    permitted power to the normalized factor. For a retained estimate-level effect this is one
+#'    repetition, and `.selection_repetitions()` adds the others with the effect integrated out. Simple row selection uses
 #'    `.normal_log_rows()` given fitted effects. For clusters,
 #'    `.selection_cluster_score()` preserves outside competitors.
 #'

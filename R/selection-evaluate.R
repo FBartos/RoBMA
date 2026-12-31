@@ -398,7 +398,9 @@
 #'    \eqn{\log A} at the supplied candidate law. `.selection_log_norm()`
 #'    leaves inactive draws at zero. Sum block log densities over `parts`,
 #'    applying the observation power to the entire normalized log density
-#'    for an independently weighted singleton.
+#'    for an independently weighted singleton. If the draws contain its estimate-level
+#'    effect, the power is one, and `.selection_repetitions()` adds
+#'    \eqn{(w_i-1)\log L_i} for the repetitions with this effect integrated out.
 #'
 #' @section What must not change:
 #' Keep the marginal Gaussian density with covariance \eqn{G+V} even
