@@ -23,6 +23,8 @@ gain = v . Inverse[v + g];
 comp = IdentityMatrix[2] - gain;
 conditional = Inverse[Inverse[v] + Inverse[g]];
 results = {
+  "z normalization" -> zero[Integrate[projected, {z, -Infinity, Infinity},
+      Assumptions -> positive] - normal[t, a]],
   "Gaussian convolution" -> zero[Integrate[joint, {t, -Infinity, Infinity},
       Assumptions -> positive] - se normal[delta, a + b]],
   "joint and conditional densities" -> zero[joint - projected],
