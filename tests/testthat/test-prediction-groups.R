@@ -319,6 +319,13 @@ test_that("fitted effects are known when the sampling errors are", {
   expect_lt(max(abs(again[, 1L] - again[, 2L])), 1e-6)
 })
 
+# numbers are written with all digits
+with_digits <- function(code) {
+  old <- options(scipen = 20)
+  on.exit(options(old))
+  code
+}
+
 test_that("new rows find the fitted groups by any form of their labels", {
   fit <- function(cluster, data = groups_data) eval(bquote(suppressWarnings(brma(yi = y, vi = v, data = data, cluster = .(cluster), measure = "SMD",
     prior_effect = prior("point", list(.2)), prior_heterogeneity = prior("point", list(.5)), sample = 100L, chains = 1L,
@@ -339,7 +346,7 @@ test_that("new rows find the fitted groups by any form of their labels", {
                  as.difftime(id, units = "mins"), id * 1e5, 1234567890123450 + id)
   for (label in labels) {
     data <- transform(groups_data, study = label)
-    one <- withr::with_options(list(scipen = 20), fit(quote(study), data))
+    one <- with_digits(fit(quote(study), data))
     expect_identical(match(one, data), id)
     expect_identical(match(one, rbind(data["study"], data.frame(study = label[1L] + 1000)), label[1L] + 1000), c(id, 5L))
   }
@@ -349,7 +356,7 @@ test_that("new rows find the fitted groups by any form of their labels", {
   dimnames(R) <- rep(list(as.character(1:4 * 1e5)), 2L)
   related <- suppressWarnings(brma.mv(yi = y, V = diag(v), random = ~ 1 | study, R = list(study = R), data = data, measure = "SMD",
     sample = 50L, chains = 1L, adapt = 50L, burnin = 50L, seed = 1L, silent = TRUE, convergence_checks = NULL))
-  withr::with_options(list(scipen = 20), expect_identical(dim(as.matrix(predict(related, data, type = "estimate", conditioning_depth = "estimate"))), c(50L, 8L)))
+  with_digits(expect_identical(dim(as.matrix(predict(related, data, type = "estimate", conditioning_depth = "estimate"))), c(50L, 8L)))
   # Another form of a fitted label, also if its digits are those of another group
   time <- as.POSIXct("2024-01-14 10:00", tz = "UTC")
   forms <- list(list(as.difftime(c(1, 60, 2, 3), units = "mins"), as.difftime(60, units = "secs")),
