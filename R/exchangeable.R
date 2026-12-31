@@ -216,14 +216,17 @@
 #'    `.unit_probability()` passes `law`, threshold, slope and shift to
 #'    `BayesTools::bt_law_probability()` for affine density, tails and atom.
 #'    For a square root it passes \eqn{t^2} and multiplies only the density
-#'    by \eqn{2t}, using the limit above. Negative thresholds lie below support.
-#' 4. Without LKJ use the scalar law with the cell sign. For the absolute
-#'    value, a point moves to its magnitude and a uniform on \eqn{[-1,1]}
-#'    becomes uniform on \eqn{[0,1]}.
+#'    by \eqn{2t}, using the limit above. Negative thresholds lie below
+#'    the support of \eqn{T} but can lie inside a signed projection's support.
+#' 4. Without LKJ use the scalar law with the cell sign. The absolute
+#'    value map accepts only a point, moved to its magnitude, or a uniform
+#'    on \eqn{[-1,1]}, which becomes uniform on \eqn{[0,1]}.
 #'
 #' @section What must not change:
 #' Use coefficient dimension `p` for the LKJ law and unit dimension `k`
 #' for the radial Jacobian. Preserve atoms and exclude undefined correlations.
+#' In the original basis reject prior calculations that mix axes or form
+#' a signed contrast from coefficients with incompatible units.
 #'
 #' @section Decisions:
 #' None recorded
@@ -232,6 +235,7 @@
 #' * `tests/testthat/test-exchangeable.R`
 #' * `tests/testthat/test-maths-m1.R`
 #' * `maths/checks/shared-factor.wl`
+#' * `maths/checks/projected-correlation.wl`
 #'
 #' @param plan Covariance specification.
 #' @param label Projected quantity.

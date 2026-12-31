@@ -253,9 +253,11 @@
 #' @section Model and estimand of explicit SD priors:
 #' A homogeneous block has a single SD. For a heterogeneous block with
 #' \eqn{p} independent SD units draw \eqn{s_j\sim F_j} independently, except
-#' where a declared allocation supplies the scales instead. Conditional
-#' on scales and coefficient correlation \eqn{R}, group coefficients are
-#' normal with covariance \eqn{G_{ij}=s_{h(i)}s_{h(j)}R_{ij}} for unit map \eqn{h}.
+#' where an allocation supplies the scales. For unit map \eqn{h} and
+#' coefficient correlation \eqn{R}, set \eqn{G_{ij}=s_{h(i)}s_{h(j)}R_{ij}}.
+#' Given these parameters, coefficients stacked by group are jointly
+#' normal with covariance \eqn{K\otimes G}, where \eqn{K} is the group
+#' covariance after scaling (identity for independent groups).
 #'
 #' @section Derivation:
 #' 1. `.explicit_sd_laws()` resolves a local block or covariance SD
@@ -430,7 +432,7 @@
 # MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
 # BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
 # same quantities.
-#' Row SDs of multivariate random blocks
+#' Scale multipliers of multivariate random blocks
 #'
 #' Used by likelihood, prediction and diagnostic covariance calculations.
 #'
@@ -439,7 +441,9 @@
 #' the log-SD slopes and \eqn{x_{ir}} the nonintercept design for row \eqn{i}.
 #' The root SD is \eqn{d_{ir}=t_r\exp(x_{ir}^\top\gamma_r)}.
 #' For block \eqn{b} with root \eqn{r(b)} and realized variance share \eqn{q_b},
-#' the target row SD is \eqn{s_{ib}=\sqrt{q_b}d_{i,r(b)}}.
+#' the multiplier is \eqn{s_{ib}=\sqrt{q_b}d_{i,r(b)}}. The row variance
+#' from this block is \eqn{s_{ib}^2\sum_{h:\,\mathrm{owner}(h)=b}a_h K_{h,ii}},
+#' using the weights and kernel diagonals in `.prediction_variances()`.
 #'
 #' @section Derivation:
 #' 1. `.component_scale_plan()` assigns named components or individual
@@ -450,13 +454,13 @@
 #'    `BayesTools::bt_component_scales()` for `roots`. Independent axes
 #'    use the RMS base of `.explicit_scale_plan()`.
 #' 3. Select by `block_root` and multiply by the square root of `shares`.
-#'    With `newdata = TRUE` take the arithmetic mean of fitted row SDs
-#'    within each draw and block.
+#'    With `newdata = TRUE` average the fitted multipliers within draw
+#'    and block before evaluating the pooled design.
 #' 4. Conditional Gaussian deviations with base kernel \eqn{K_h} and
 #'    coefficient \eqn{a_h} contribute
 #'    \deqn{a_h s_{ib}s_{jb}K_{h,ij}=a_h q_b d_{i,r(b)}d_{j,r(b)}K_{h,ij}.}
 #'    `.component_scale_kernels()` puts the share in the graph coefficient
-#'    on the right. R uses the unshared coefficient with the SDs on the left.
+#'    on the right. R uses the unshared weight with the multipliers on the left.
 #'
 #' @section What must not change:
 #' Apply each variance share once. The SD intercept is on the natural
@@ -472,7 +476,7 @@
 #' @param a Prepared analysis.
 #' @param draws Posterior or evaluation rows.
 #' @param newdata Optional predictors or TRUE to average over fitted rows.
-#' @return Named list of draw by row SD matrices.
+#' @return Named list of draw by row multiplier matrices.
 #' @noRd
 .component_scales <- function(a, draws, newdata = NULL) {
   roots <- BayesTools::bt_component_scales(a$model, draws, if (!isTRUE(newdata)) newdata)
@@ -621,14 +625,16 @@
 #' Prepares the scale columns for summaries and influence diagnostics.
 #'
 #' @section Model and estimand of the SD at the reference design:
-#' In `.component_scales()` the reported intercept is the SD at zero
-#' nonintercept predictors in the chosen design. Slopes describe changes
-#' in log SD.
+#' The intercept is the root SD before allocation at zero nonintercept
+#' predictors in the reporting basis. Slopes describe changes in log SD.
+#' Explicit plans return no display blocks.
 #'
 #' @section Derivation:
 #' 1. Retain the SD `sd` separately. Transform \eqn{(0,\gamma^\top)^\top}
 #'    by the coefficient map from `BayesTools::bt_basis()` for design
-#'    `d` when returning to original predictors. Otherwise keep fitted coordinates.
+#'    `d` when returning to original predictors. If centering makes this
+#'    map nonunique, `.report_standardized()` selects the fitted basis
+#'    and the display records the root label.
 #' 2. If the transformed vector is \eqn{a}, the transformed linear predictor
 #'    has constant \eqn{a_1}. Thus `Z` has first entry \eqn{t\exp(a_1)}
 #'    and remaining entries \eqn{a_{-1}}. Map each term to its displayed

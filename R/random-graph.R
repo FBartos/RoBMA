@@ -200,7 +200,9 @@
 #'    \eqn{t^2(K\otimes C)} using the inverse as precision. Then
 #'    `Unit` is \eqn{(B-a)/t}. For \eqn{q} coordinates the density of `B` is
 #'    \eqn{t^{-q}p_U((B-a)/t)}, already normalized by the Gaussian node.
-#'    This requires positive scale and nonsingular covariance.
+#'    This requires positive scale and nonsingular covariance. For independent
+#'    SDs `.random_backend()` checks only the first, so a later zero can
+#'    cause the covariance inversion to fail in JAGS.
 #'    `.centered_starts()` requests `BayesTools::bt_quantile()` at
 #'    probability \eqn{1/2} for directly sampled ungated SD laws.
 #' 4. Ordinary centering uses \eqn{a=0}. Mean centering can move a fixed
@@ -214,7 +216,9 @@
 #' 5. Where direct absorption is unavailable, including varying SDs,
 #'    keep the original predictor and use `spread` times `Unit`,
 #'    subtracting the translated mean before scaling. `sampledMean`
-#'    adds the bias shift once. Monitors use \eqn{tU} regardless of chart.
+#'    adds the bias shift once. Coefficient monitors return \eqn{tU} in
+#'    either chart. Latent monitors return `B` for centered blocks and
+#'    `Raw` for noncentered blocks.
 #'
 #' @section What must not change:
 #' The group covariance and coefficient covariance act on different axes.
@@ -773,7 +777,8 @@
 #' For a retained membership source \eqn{j}, the selection likelihood
 #' conditions on one innovation \eqn{Z_g\sim N(0,1)} per group. With root
 #' SD \eqn{t} and kernel weight \eqn{q}, the monitored intercept deviation is
-#' \eqn{sZ_g} where `contextSD` is \eqn{s=t\sqrt q}.
+#' \eqn{sZ_g} where `contextSD` is \eqn{s=t\sqrt q}. At row \eqn{i} the
+#' contribution is \eqn{d_i\sqrt q Z_g} for root SD predictor \eqn{d_i}.
 #'
 #' @section Derivation:
 #' 1. `.selection_backend()` chooses a translation \eqn{a} of zero or the

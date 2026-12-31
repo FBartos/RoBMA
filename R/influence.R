@@ -117,9 +117,9 @@ vif.default <- function(object, ...) {
 #'
 #' @section Model and estimand of posterior projection diagnostics:
 #' For each draw, \eqn{Y\sim N(B\beta,M)} with design basis \eqn{B} of the
-#' current model including applicable bias slopes. For known sampling
+#' fitted moderators and applicable bias slopes. For known sampling
 #' covariance \eqn{V}, \eqn{M=V+\sum_h a_h D_h K_h D_h} where `weights` \eqn{a_h}
-#' combine kernels and `owner` selects diagonal row SD matrices \eqn{D_h}.
+#' combine kernels and `owner` selects diagonal scale multipliers \eqn{D_h}.
 #' Otherwise write \eqn{C_{ij}=\rho\tau_i\tau_j 1[g_i=g_j]} and
 #' \eqn{d_i=se_i^2+(1-\rho)\tau_i^2}, taking \eqn{\rho=0} without clusters.
 #' Then \eqn{M=C+\mathrm{diag}(d)}. Fitting uses precision
@@ -146,6 +146,9 @@ vif.default <- function(object, ...) {
 #'    \eqn{VPV-(V\,PX)(V\,PX)^\top}. These identities also apply in the native route.
 #' 4. Accumulate `totals` including each ratio \eqn{(Ay)_i/\sqrt{v_i}},
 #'    undefined for exact zero variance. Divide by the selected draw count.
+#'    If the columns of \eqn{V} lie in the fitted span, \eqn{B^\top P(I-H)=0}
+#'    implies \eqn{VP(I-H)=0} at estimate depth. The rank-one path can
+#'    miss this zero and return a finite ratio or reject the variance.
 #'
 #' @section What must not change:
 #' Keep the observation covariance in the sandwich even with fitting powers.
@@ -500,6 +503,10 @@ rstandard.brma <- function(model, unit = "estimate", conditioning_depth = "margi
 #' @section Derivation:
 #' 1. Keep fixed terms at marginal depth, add fitted cluster effects at
 #'    cluster depth, or retain all fitted effects at estimate depth.
+#'    For ordinary Gaussian clusters with powers \eqn{w_i}, the shared
+#'    effect update in `.blup_draws()` uses \eqn{se_i^2/w_i+u_i^2}
+#'    although the powered likelihood gives \eqn{(se_i^2+u_i^2)/w_i},
+#'    where \eqn{u_i^2=(1-\rho)\tau_i^2}.
 #' 2. Start `variance` at \eqn{V_{ii}}. Independent sampling and fresh random
 #'    deviations add variances. Add total row variance \eqn{\tau_{si}^2}
 #'    (the diagonal random variance for known V), \eqn{(1-\rho_s)\tau_{si}^2}
@@ -664,9 +671,12 @@ residuals.brma <- function(object, type = "outcome", unit = "estimate",
 #' Used in selected prediction and joint simulation.
 #'
 #' @section Model and estimand of a normal interval:
-#' For \eqn{Z\sim N(0,1)} return \eqn{\log P(l<Z<h)}. Subtract the CDFs in
-#' log space as \eqn{b+\log[-\mathrm{expm1}(a-b)]} for larger and smaller
-#' log CDFs `bigger` \eqn{b} and `smaller` \eqn{a}. Reflect to \eqn{(-h,-l)} when \eqn{l>0}.
+#' For \eqn{Z\sim N(0,1)} return \eqn{\log P(l<Z<h)}.
+#'
+#' @section Derivation:
+#' Reflect to \eqn{(-h,-l)} when \eqn{l>0}, then factor the larger CDF out
+#' of the difference to obtain \eqn{b+\log[-\mathrm{expm1}(a-b)]} for
+#' larger and smaller log CDFs \eqn{b} and \eqn{a}.
 #'
 #' @section What must not change:
 #' Empty intervals have log mass \eqn{-\infty}.
@@ -1115,6 +1125,9 @@ dffits.brma <- function(model, ...) {
 #'    supplies the design's coefficient map \eqn{B}. In the unexpanded original
 #'    basis set \eqn{a=B(0,\gamma^\top)^\top} and return
 #'    \eqn{(t\exp a_1,a_2,\ldots)}. Zero SD remains zero.
+#'    For explicit plans, the unexpanded scale block keeps only the
+#'    first SD per multi-SD root and the empty expanded block causes
+#'    default scale DFBETAS to fail.
 #' 3. For random effects take `.random_quantities()` in the requested basis.
 #'    Require a defined column for every draw. Unrequested incomplete shares
 #'    can be omitted from the collection with a note.
@@ -1400,12 +1413,14 @@ covratio.brma <- function(model, type = "mods", component = NULL, parameter = NU
 #' @section Model and estimand of deleted heterogeneity:
 #' For fits without known V, `tau.del` estimates the deleted posterior
 #' mean of the RMS total SD on the remaining design \eqn{A_i}.
+#'
+#' @section Derivation:
 #' Take the root within each draw and average with its deletion weights,
 #' \deqn{\sum_s w_{si}\sqrt{|A_i|^{-1}\sum_{j\in A_i}\tau_{sj}^2}.}
 #'
 #' @section What must not change:
-#' Not stated for an empty remaining design. The single-row branch uses
-#' the original row's SD.
+#' Not stated for an empty design. After deletion of the sole row the
+#' RMS is undefined and the code averages its original SD with deletion weights.
 #'
 #' @section Decisions:
 #' `decision-rationale.md`
@@ -1547,13 +1562,15 @@ influence.brma <- function(model, ...) {
 #' For orthogonal projector \eqn{\Pi_A} define \eqn{G_A=T^\top(1-\Pi_A)T},
 #' where \eqn{1} denotes the identity. Report the posterior means of
 #' \eqn{|G_I|/|G_N|} and its \eqn{1/(2d)} power separately for a term of \eqn{d}
-#' columns, over draws containing the term.
+#' columns. `.design_classes()` retains all fitted moderators even when
+#' their inclusion gates are closed. PET and PEESE enter only their own
+#' classes, so their averages condition on class membership.
 #'
 #' @section Derivation:
 #' 1. `.vif_plan()` finds independent nuisance columns before whitening.
-#'    A fixed-zero intercept is omitted. Rank loss within the term given
-#'    the intercept makes the diagnostic unavailable. Shared directions
-#'    with the other terms give infinite inflation.
+#'    Omit an intercept fixed at zero with no null prior. Rank loss within
+#'    the term given the intercept makes the diagnostic unavailable.
+#'    Shared directions with other terms give infinite inflation.
 #' 2. Eliminating nuisance coefficients from the GLS normal equations
 #'    leaves information \eqn{G_N}, so the determinant of coefficient covariance
 #'    grows by \eqn{|G_I|/|G_N|}. `rm_mv_vif()` uses the selected, intercept
@@ -1563,8 +1580,8 @@ influence.brma <- function(model, ...) {
 #'    location draws uses the full posterior separately.
 #'
 #' @section What must not change:
-#' Keep infinite draws and exclude absent terms. PET and PEESE enter only
-#' their own design classes.
+#' Keep infinite values. Exclude draws without the relevant bias column
+#' only from summaries of that column.
 #'
 #' @section Decisions:
 #' `decision-rationale.md`

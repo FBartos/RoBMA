@@ -22,8 +22,12 @@
 #' and \eqn{h_i} for its reporting weight (one for exempt or unselected
 #' rows). Normalizing before raising to the power gives
 #' \deqn{l_i(z)=w_i[\log f_i(y_i)+\log h_i(y_i)-\log E_{f_i}h_i(Y_i)].}
-#' This integral averages the normalized laws over a fresh context.
-#' Public selection scores instead follow the declared source roles.
+#' The integral averages products of powered factors over a fresh effect.
+#' Public selection scores use `.selection_cluster_score()`. The default
+#' product rule holds the fitted cluster effect fixed and sums the powered
+#' row log scores. Other plans condition on or integrate random sources
+#' as declared. Crossing best-rule events retain outside ranks, and
+#' sampling-conditioned deletion integrates the deleted sampling errors.
 #'
 #' @section Derivation:
 #' 1. To choose nodes, approximate the effect summaries `y` by independent
