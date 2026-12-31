@@ -134,11 +134,8 @@ struct Workspace {
   std::vector<Pair> linear, product;
 };
 
-// Mean weight of the paths of the uniforms 'u' (paths by row), or a negative
-// value if a path needs the general code.
-// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-// same quantities.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Batched Gaussian importance contributions
 //'
 //' Vectorized product paths for `Event::dense()` and `Event::proposal_dense()`.
@@ -183,7 +180,6 @@ struct Workspace {
 //' @param u Uniforms by innovation and path.
 //' @param w Reusable workspace.
 //' @return Sum of path contributions, or a negative fallback signal.
-//' @name paths::sum
 //' @noRd
 inline double sum(const Problem& p, const double* u, Workspace& w) {
   const int n = p.n, K = p.cuts, components = static_cast<int>(p.centers.size());
