@@ -41,8 +41,8 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `maths/checks/allocation.wl`, `tests/testthat/test-maths-m8.R` and
-#' `tests/testthat/test-maths-m8-allocation.R`.
+#' `maths/checks/allocation.wl` and `maths/checks/allocation-marginals.wl`.
+#' `tests/testthat/test-maths-m8.R` and `tests/testthat/test-maths-m8-allocation.R`.
 #' @noRd
 .split_variance <- function(labels, weights, prefix) {
   alpha <- .allocation_alpha(weights, labels)
