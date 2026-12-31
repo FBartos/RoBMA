@@ -60,14 +60,14 @@ test_that("random effects of normal models have the uncertainty of their conditi
   expect_effect_moments(nested, list(study = .054 * same, id = diag(.036, 7)), V)
   # One effect per estimate with a common sampling error
   common <- diag(d$se^2 / 2) + tcrossprod(d$se) / 2
-  shared <- do.call(brma.mv, c(list(yi = d$y, V = common, random = ~ 1 | id, data = d,
+  shared <- do.call(brma.mv, c(list(yi = d$y, V = known_v_factor(d$se^2 / 2, matrix(d$se / sqrt(2))), random = ~ 1 | id, data = d,
                                     prior_heterogeneity = prior("point", list(.3))), effect_settings))
+  expect_false(is.null(.analysis(shared)$mv$rank_one))
   expect_effect_moments(shared, list(diag(.09, 7)), common)
   # Correlated intercepts and slopes
   slopes <- do.call(brma.mv, c(list(yi = d$y, V = V, random = ~ us(1 + x | study), data = d,
                                     prior_heterogeneity = prior("point", list(.3))), effect_settings))
   a <- .analysis(slopes)
-  i <- 5L
   weights <- .mv_weights(a, a$draws)
   covariance <- function(i) .3^2 * Reduce("+", Map("*", a$mv$kernel, weights[i, ]))
   each <- vapply(round(seq(1, nrow(a$draws), length.out = 400)), function(i) {
@@ -132,4 +132,70 @@ test_that("random effects of selection models have the uncertainty of their cond
   expected <- (total - .1) %*% solve(G + diag(.036, 7), G)
   expect_lt(max(abs(colMeans(parts$study) - colMeans(expected))), .012)
   expect_lt(max(abs(stats::var(parts$study - expected) - (G - G %*% solve(G + diag(.036, 7), G)))), .006)
+})
+
+test_that("unevenly spaced random slopes keep their singular covariance", {
+  z <- cbind(1, c(1, 2, 7, 30))
+  product <- function(a, b) (tcrossprod(z[, a], z[, b]) + tcrossprod(z[, b], z[, a])) / 2
+  kernels <- list(product(1, 1), product(1, 2), product(2, 2))
+  # An ordinary covariance, perfect correlation and an absent slope
+  for (w in list(c(1.4, .05, .01), c(1, -.1, .01), c(1, 0, 0))) {
+    covariance <- Reduce("+", Map("*", kernels, w))
+    set.seed(1)
+    x <- .block_innovation(kernels, matrix(w, 20000L, 3L, byrow = TRUE), matrix(.5, 20000L, 4L))
+    expect_lt(max(abs(stats::cov(x) / .25 - covariance)), .04 * max(covariance))
+    expect_lt(max(abs(x - x[, c(1, 4)] %*% solve(t(z[c(1, 4), ]), t(z)))), 1e-6)
+  }
+  d <- data.frame(y = c(.2, .1, .3, .6, -.1, 0, .1, -.3, .1, .2, .1, .4), day = rep(c(1, 2, 7, 30), 3), study = rep(1:3, each = 4))
+  fit <- brma.mv(yi = y, V = diag(.04, 12L), random = ~ us(1 + day | study), data = d, measure = "SMD", sample = 500L, burnin = 200L,
+                 adapt = 500L, chains = 1L, seed = 1L, silent = TRUE, convergence_checks = NULL)
+  expect_lt(max(abs(as.matrix(blup(fit)) - as.matrix(predict(fit)) - as.matrix(ranef(fit, expand = TRUE)))), 1e-8)
+  expect_true(all(is.finite(predict(fit, type = "estimate"))))
+})
+
+test_that("random effects without estimate-level variance are drawn given the sampling errors", {
+  d <- effect_data()
+  settings <- utils::modifyList(effect_settings, list(sample = 300L, chains = 1L))
+  bias <- prior_weightfunction("one-sided", .025, wf_fixed(c(1, .7)),
+                               model = selection_model(other_random_effects = "integrate", known_sampling_variance = "condition"))
+  cluster <- do.call(bselmodel, c(list(yi = d$y, sei = d$se, cluster = d$study, prior_heterogeneity = prior("point", list(.3)),
+                                       prior_heterogeneity_allocation = prior("point", list(1)), prior_bias = bias,
+                                       effect_direction = "positive"), settings))
+  average <- do.call(RoBMA.mv, c(list(yi = d$y, V = d$se^2, random = list(~ 1 | study, ~ 1 | id), data = d, prior_bias = bias,
+                                      effect_direction = "positive"), settings[names(settings) != "prior_effect"]))
+  a <- .analysis(average)
+  expect_true(any(.block_active(a, "study") & !.block_active(a, "id")))
+  for (fit in list(cluster, average)) {
+    effects <- .effect_draws(.analysis(fit))
+    expect_lt(max(abs(effects$total - .blup_draws(.analysis(fit)))), 1e-6)
+    expect_equal(unname(as.matrix(blup(fit))), unname(effects$total), tolerance = 1e-12)
+  }
+  expect_lt(max(abs(.effect_draws(.analysis(cluster))$parts$estimate)), 1e-6)
+  parts <- lapply(ranef(average, expand = TRUE), as.matrix)
+  for (key in c("study", "id")) expect_true(all(parts[[key]][!.block_active(a, key), ] == 0))
+})
+
+test_that("selection models without random effects return zero deviations", {
+  d <- effect_data()
+  fit <- do.call(bselmodel.mv, c(list(yi = d$y, V = shared_errors(d), effect_direction = "positive",
+                                      prior_bias = prior_weightfunction("one-sided", .025, wf_fixed(c(1, .7)))),
+                                 utils::modifyList(effect_settings, list(sample = 50L, chains = 1L))))
+  expect_true(all(as.matrix(ranef(fit)) == 0))
+  expect_true(all(as.matrix(ranef(fit, component = "total")) == 0))
+  expect_true(all(as.matrix(blup(fit)) == .1))
+})
+
+test_that("random effects leave the random number stream of the user unchanged", {
+  d <- effect_data()
+  fit <- do.call(brma, c(list(yi = d$y, sei = d$se), utils::modifyList(effect_settings, list(sample = 100L, chains = 1L))))
+  set.seed(2)
+  before <- .Random.seed
+  first <- blup(fit)
+  expect_identical(.Random.seed, before)
+  set.seed(1)
+  expect_identical(blup(fit), first)
+  # The draws are independent of those of a user who sets a common seed.
+  fresh <- predict(fit, type = "estimate")
+  effect <- as.matrix(ranef(fit))
+  expect_lt(max(abs(diag(stats::cor(as.matrix(fresh) - .1, effect)))), .5)
 })

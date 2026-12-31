@@ -22,7 +22,7 @@ $`W(y)/E[W(Y)]`$. The target is the law of the truth given $`y`$.
 1. At fixed $`y`$ both weight and normalizer cancel from the conditional
    ratio. Form `residual` $`r=y-c`$ using `frame`'s observed location.
    A retained sampling error is already in $`c`$, so the missing total
-   is exactly $`r`$. Likelihood weights leave the law unchanged, as in
+   is exactly $`r`$, and $`G^+`$ replaces $`(G+V)^{-1}`$ in the blocks. Likelihood weights leave the law unchanged, as in
    [`.conditional_effect_moments()`](dot-conditional_effect_moments.md).
 2. For $`G=\sum G_j`$, the mean contribution of integrated block $`j`$ is
    $`G_j(G+V)^{-1}r`$. Add retained parts unchanged. The compiled scores

@@ -583,7 +583,10 @@
 #'
 #' @section Derivation:
 #' 1. For a single kernel take \eqn{\sqrt h} outside the draw. Otherwise
-#'    assemble `M` for each draw in each independent set of rows.
+#'    take an orthonormal basis \eqn{Q} of the column space of all
+#'    \eqn{K_{jl}} in each independent set of rows. Then
+#'    \eqn{M_j=Q(\sum_l h_{jl}Q^TK_{jl}Q)Q^T}, and `.weighted_rows()` factors the
+#'    inner matrix for all draws.
 #' 2. For `root` \eqn{L} with \eqn{L^TL=M}, a row \eqn{z} of independent standard
 #'    normals gives \eqn{\mathrm{Cov}((zL)^T)=L^TL}. Use diagonal SDs,
 #'    Cholesky or \eqn{L=\Lambda_+^{1/2}Q_+^T} on the positive eigenspace.
@@ -621,13 +624,45 @@
 # One draw of the contribution of a block for each posterior draw.
 # Model and estimand in `.prediction_random()`.
 .block_innovation <- function(kernels, weights, sd) {
-  if (length(kernels) == 1L) return(sd * sqrt(weights[, 1L]) * .gaussian_rows(nrow(sd), kernels[[1L]]))
   result <- 0 * sd
-  for (rows in .dependency_blocks(Reduce("+", lapply(kernels, abs)))) {
-    basis <- lapply(kernels, function(K) K[rows, rows, drop = FALSE] + 0)
+  pattern <- Reduce("+", lapply(kernels, abs))
+  diagonal <- length(kernels) == 1L && all(pattern[row(pattern) != col(pattern)] == 0)
+  for (rows in if (diagonal) list(seq_len(ncol(sd))) else .dependency_blocks(pattern)) {
+    basis <- lapply(kernels, function(K) K[rows, rows, drop = FALSE])
     if (all(unlist(basis) == 0)) next
-    noise <- matrix(stats::rnorm(length(rows) * nrow(sd)), nrow(sd))
-    result[, rows] <- .Call(C_rm_reconstruct_retained, length(rows), basis, weights, sd[, rows, drop = FALSE], noise)
+    if (length(kernels) == 1L) {
+      shape <- sqrt(weights[, 1L]) * .gaussian_rows(nrow(sd), basis[[1L]])
+    } else {
+      # The kernels of a random slope have two dimensions for any number of rows.
+      space <- svd(do.call(cbind, basis), nv = 0L)
+      axes <- space$u[, space$d > 1e-10 * space$d[1L], drop = FALSE]
+      shape <- tcrossprod(.weighted_rows(lapply(basis, function(K) crossprod(axes, K %*% axes)), weights), axes)
+    }
+    result[, rows] <- sd[, rows, drop = FALSE] * shape
+  }
+  result
+}
+
+# One Gaussian row per draw with covariance sum_j weights[draw, j] * kernels[[j]].
+# Runs the Cholesky factorization for all draws at once. A coordinate without
+# variance beyond the earlier ones adds nothing.
+# Model and estimand in `.prediction_random()`.
+.weighted_rows <- function(kernels, weights) {
+  size <- ncol(kernels[[1L]])
+  entry <- function(i, j) drop(weights %*% vapply(kernels, function(K) K[i, j], numeric(1L)))
+  root <- array(0, c(nrow(weights), size, size))
+  result <- matrix(0, nrow(weights), size)
+  for (j in seq_len(size)) {
+    before <- seq_len(j - 1L)
+    total <- entry(j, j)
+    pivot <- total - rowSums(root[, j, before, drop = FALSE]^2)
+    if (any(pivot < -1e-8 * abs(total))) .invalid("Prediction covariance must be positive semidefinite.")
+    scale <- ifelse(pivot > 1e-10 * total, 1 / sqrt(abs(pivot)), 0)
+    noise <- stats::rnorm(nrow(weights))
+    for (i in j:size) {
+      root[, i, j] <- scale * (entry(i, j) - rowSums(root[, i, before, drop = FALSE] * root[, j, before, drop = FALSE]))
+      result[, i] <- result[, i] + root[, i, j] * noise
+    }
   }
   result
 }
@@ -1168,7 +1203,7 @@
 #' 1. At fixed \eqn{y} both weight and normalizer cancel from the conditional
 #'    ratio. Form `residual` \eqn{r=y-c} using `frame`'s observed location.
 #'    A retained sampling error is already in \eqn{c}, so the missing total
-#'    is exactly \eqn{r}. Likelihood weights leave the law unchanged, as in
+#'    is exactly \eqn{r}, and \eqn{G^+} replaces \eqn{(G+V)^{-1}} in the blocks. Likelihood weights leave the law unchanged, as in
 #'    `.conditional_effect_moments()`.
 #' 2. For \eqn{G=\sum G_j}, the mean contribution of integrated block \eqn{j} is
 #'    \eqn{G_j(G+V)^{-1}r}. Add retained parts unchanged. The compiled scores
@@ -1308,7 +1343,8 @@
       next
     }
     if (decompose) {
-      score <- .precision(G + V, i) %*% residual[i, ]
+      # Retained sampling errors give a residual in the column space of G.
+      score <- if (is.null(sampled_error)) .precision(G + V, i) %*% residual[i, ] else .support_solve(G, residual[i, ])
       for (key in names(parts)) {
         block <- frame$G_blocks[[key]][[i]]
         if (!is.null(block)) parts[[key]][i, ] <- parts[[key]][i, ] + drop(block %*% score)
@@ -1487,7 +1523,7 @@
        covariance_target = if (type == "response") {
          if (a$family != "normal") a$family else if (!is.null(V_new)) "V_new" else
            if (!is.null(a$V)) "V" else "sampling_variance"
-       } else if (type == "estimate") "latent" else "none")
+       } else if (type == "estimate" || type == "location" && depth == "estimate") "latent" else "none")
 }
 
 # MODEL AND ESTIMAND: ask the maintainer before changing them.

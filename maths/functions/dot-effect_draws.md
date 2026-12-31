@@ -32,8 +32,8 @@ the conditional variance.
 
 ## What must not change
 
-Draw the blocks jointly. Their errors are negatively correlated, so separate
-draws would overstate the uncertainty of the total.
+Draw the blocks jointly. Their errors are correlated given the estimates, so
+the sum of separate draws would have the wrong variance.
 
 ## Decisions
 

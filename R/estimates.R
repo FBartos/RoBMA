@@ -717,6 +717,15 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
   tryCatch(chol2inv(chol(M)), error = function(e) .precision_unavailable(i, rc))
 }
 
+# Solve M x = r for r in the column space of a covariance matrix.
+# Model and estimand in `.reconstruct_selection()`.
+.support_solve <- function(M, r) {
+  spectrum <- eigen(M, symmetric = TRUE)
+  keep <- spectrum$values > 1e-10 * spectrum$values[1L]
+  axes <- spectrum$vectors[, keep, drop = FALSE]
+  axes %*% (crossprod(axes, r) / spectrum$values[keep])
+}
+
 # Model and estimand in `.covariance_frame()`.
 .case_power <- function(a) {
   if (is.null(a$weights)) rep(1, length(a$se)) else a$weights
@@ -887,7 +896,7 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
 #' enters the numerator.
 #'
 #' @section Decisions:
-#' None recorded
+#' 2026-12-31-full-uncertainty-of-random-effects
 #'
 #' @section Checks:
 #' * `tests/testthat/test-maths-prediction.R`
@@ -1027,14 +1036,12 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
 # Evaluate `code` with a fixed random number stream and leave the user's stream as it was.
 # Model and estimand in `.effect_draws()`.
 .fixed_stream <- function(code) {
-  had_seed <- exists(".Random.seed", .GlobalEnv, inherits = FALSE)
-  if (had_seed) before <- get(".Random.seed", .GlobalEnv, inherits = FALSE)
-  kinds <- RNGkind()
-  on.exit({
-    do.call(RNGkind, as.list(kinds))
-    if (had_seed) assign(".Random.seed", before, .GlobalEnv) else rm(".Random.seed", envir = .GlobalEnv)
-  })
-  set.seed(1L, kind = "Mersenne-Twister", normal.kind = "Inversion", sample.kind = "Rejection")
+  # The state records the kinds of the generators too.
+  if (!exists(".Random.seed", .GlobalEnv, inherits = FALSE)) stats::runif(1L)
+  before <- get(".Random.seed", .GlobalEnv, inherits = FALSE)
+  on.exit(assign(".Random.seed", before, .GlobalEnv))
+  # A seed that users are unlikely to set, so that their draws stay independent.
+  set.seed(1828459045L, kind = "Mersenne-Twister", normal.kind = "Inversion", sample.kind = "Rejection")
   code
 }
 
@@ -1063,8 +1070,8 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
 #'    `blup()` is the fixed location plus the sum of `ranef()` in each draw.
 #'
 #' @section What must not change:
-#' Draw the blocks jointly. Their errors are negatively correlated, so separate
-#' draws would overstate the uncertainty of the total.
+#' Draw the blocks jointly. Their errors are correlated given the estimates, so
+#' the sum of separate draws would have the wrong variance.
 #'
 #' @section Decisions:
 #' 2026-12-31-full-uncertainty-of-random-effects
@@ -1080,7 +1087,9 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
 .effect_draws <- function(a, bias_adjusted = FALSE) {
   fixed <- .blup_draws(a, bias_adjusted, "fixed")
   blocks <- names(a$mv$blocks)
-  parts <- .fixed_stream(if (!is.null(a$selection)) {
+  parts <- .fixed_stream(if (!is.null(a$selection) && !length(a$selection$keys)) {
+    list(estimate = 0 * fixed)
+  } else if (!is.null(a$selection)) {
     .fitted_selection(a, bias_adjusted, simulate = TRUE, decompose = TRUE)
   } else if (length(blocks) && !.selected(a)) {
     delta <- sweep(-.observed_location(a, .location(a)), 2L, a$y, "+")
@@ -1091,7 +1100,8 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
     within <- if (length(blocks)) setdiff(blocks, between) else "estimate"
     if (is.null(between)) stats::setNames(list(total), within) else {
       effect <- .cluster_location(a, a$draws, 0 * fixed, .tau_draws(a))
-      stats::setNames(list(effect, total - effect), c(between, within))
+      if (!length(within)) stats::setNames(list(effect), between) else
+        stats::setNames(list(effect, total - effect), c(between, within))
     }
   })
   list(fixed = fixed, parts = parts, total = Reduce("+", parts, fixed))
@@ -1145,7 +1155,8 @@ NULL
 #' loadings and the diagonal of any supplied group covariance. Transformations
 #' apply to location draws before averaging. At estimate depth the location is
 #' the posterior mean of the conditional means of the true effects. Without a
-#' transformation the columns of [blup.brma()] have the same means. Scale results are
+#' transformation the columns of [blup.brma()] have the same means up to Monte
+#' Carlo error. Scale results are
 #' posterior means of marginal SDs on the analysis scale at every depth. With
 #' `component = "all"`, depth and effect transformations apply only to
 #' location.
@@ -1469,7 +1480,7 @@ true_effects.brma <- function(object, bias_adjusted = FALSE, output_measure = NU
 #' Sum aligned rows. The fixed bias adjustment cancels from the difference.
 #'
 #' @section Decisions:
-#' None recorded
+#' 2026-12-31-full-uncertainty-of-random-effects
 #'
 #' @section Checks:
 #' * `tests/testthat/test-estimates.R`

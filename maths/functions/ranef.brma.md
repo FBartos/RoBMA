@@ -34,7 +34,7 @@ Sum aligned rows. The fixed bias adjustment cancels from the difference.
 
 ## Decisions
 
-None recorded
+2026-12-31-full-uncertainty-of-random-effects
 
 ## Checks
 

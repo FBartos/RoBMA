@@ -59,7 +59,8 @@ marginal depth for a scale-only request. Scales include the row-specific
 loadings and the diagonal of any supplied group covariance. Transformations
 apply to location draws before averaging. At estimate depth the location is
 the posterior mean of the conditional means of the true effects. Without a
-transformation the columns of \code{\link[=blup.brma]{blup.brma()}} have the same means. Scale results are
+transformation the columns of \code{\link[=blup.brma]{blup.brma()}} have the same means up to Monte
+Carlo error. Scale results are
 posterior means of marginal SDs on the analysis scale at every depth. With
 \code{component = "all"}, depth and effect transformations apply only to
 location.
