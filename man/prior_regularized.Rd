@@ -14,13 +14,13 @@ prior_regularized(
 )
 }
 \arguments{
+\item{family}{One of \code{"ridge"}, \code{"lasso"}, and \code{"horseshoe"}.}
+
 \item{scale}{A positive number fixing the global scale, or a proper scalar
 continuous prior with positive support from which to learn it. The scale is in
 fitted coefficient units. For a single lasso coefficient it is the Laplace
 scale. For a centered factor it scales the Euclidean norm in the group-lasso
 density.}
-
-\item{family}{One of \code{"ridge"}, \code{"lasso"}, and \code{"horseshoe"}.}
 
 \item{terms}{Optional character vector of fixed-effect term labels. Place a
 group under its own name in the formula prior list. Omitting \code{terms}
