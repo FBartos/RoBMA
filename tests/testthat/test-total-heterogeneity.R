@@ -694,6 +694,11 @@ test_that("the prior of the remaining variance does not start at a false zero", 
   curve <- plot_prior(steep, "tau2", standardized_coefficients = FALSE, prior_range = c(0, .25), as_data = TRUE)$curves
   expect_gt(min(curve$x), 0)
   expect_lt(max(curve$y), 1000)
+  # Doubles do not resolve it for a scale at year zero far from recent years.
+  recent <- brma(y, v, mods = ~ lat, scale = ~ year, data = transform(bcg, year = 2015 + (0:12) %/% 2), measure = "RR", prior_effect = effect, prior_mods = prior_R2(),
+                 prior_heterogeneity = prior("invgamma", list(1, .15)), only_priors = TRUE)
+  expect_true(all(is.finite(plot_prior(recent, "tau2", standardized_coefficients = FALSE, prior_range = c(0, .25), as_data = TRUE)$curves$y)))
+  expect_no_error(utils::capture.output(print_prior(recent, "tau2", standardized_coefficients = FALSE)))
   # A share of the moderators whose prior vanishes at one gives a zero.
   bounded <- brma(y, v, mods = ~ lat, scale = ~ year, data = bcg, measure = "RR", prior_effect = effect, prior_mods = prior_R2(prior("beta", list(3, 3))), prior_heterogeneity = prior("uniform", list(.1, .6)), only_priors = TRUE)
   expect_equal(plot_prior(bounded, "tau2", prior_range = c(0, .25), as_data = TRUE)$curves$y[1L], 0)

@@ -663,9 +663,10 @@
 #' for upper bound \eqn{h}, using `BayesTools::bt_log_density()`. The density of a
 #' coordinate of a divided total averages over simulated multiples, which do not
 #' resolve this \eqn{\epsilon}. Use its 1\% quantile there, also if the order of a
-#' simulated multiple is not known. The slope of \eqn{\log f(t)} in \eqn{\log t} from
-#' there to the 5\% quantile gives the order within the range of a plot. An order
-#' below 1.25 counts as a pole and an order above 2.75 as a limit of zero. Two factors of
+#' simulated multiple is not known. One plus the slope of \eqn{\log f(t)} in
+#' \eqn{\log t} from there to the 5\% quantile gives the order within the range of a
+#' plot. An order below 1.25, or one that doubles do not resolve, counts as a pole and an
+#' order above 2.75 as a limit of zero. Two factors of
 #' order two give a density that grows with \eqn{\log(1/v)}, for which the value is finite
 #' too. It is for displays only, since tests refuse a coordinate of a divided total at zero.
 #'
@@ -686,13 +687,13 @@
   known <- !divided || all(vapply(law$fractions, inherits, NA, "bt_law"))
   if (law$lower > 0 || order > 2 && known) return(0)
   eps <- if (divided) c(BayesTools::bt_quantile(law, .01), BayesTools::bt_quantile(law, .05)) else min(1e-8, 1e-4 * law$upper)
-  slope <- exp(BayesTools::bt_log_density(law, eps) - log(eps))
+  slope <- BayesTools::bt_log_density(law, eps) - log(eps)
   if (divided) {
-    local <- 2 + diff(log(slope)) / diff(log(eps))
-    if (local < 1.25) return(Inf)
+    local <- 2 + diff(slope) / diff(log(eps))
+    if (!is.finite(local) || local < 1.25) return(Inf)
     if (local > 2.75) return(0)
   }
-  slope[1L] / (2 * scale^2)
+  exp(slope[1L]) / (2 * scale^2)
 }
 
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
