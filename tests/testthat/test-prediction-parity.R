@@ -93,6 +93,7 @@ test_that("three blocks retain their coefficient and grouping correlations", {
   shifts <- ranef(m, expand = TRUE)
   fixed <- as.matrix(predict(m))
   expect_lt(max(abs(as.matrix(blup(m)) - fixed - Reduce("+", lapply(shifts, as.matrix)))), 1e-5)
+  shifts <- conditional_ranef(m)
   observed_scale <- predict(m, type = "terms.scale")
   new_scale <- predict(m, newdata = d, type = "terms.scale")
   expect_named(observed_scale, names(shifts))
@@ -238,7 +239,7 @@ test_that("component scales drive prediction, pooling, projection and influence 
     leverage[i, ] <- rowSums(P)/sum(P)
     expected[i, ] <- drop(K %*% P %*% (d$y - fixed[i, ]))
   }
-  expect_lt(max(abs(shifts$study - expected)), 1e-5)
+  expect_lt(max(abs(conditional_ranef(fit)$study - expected)), 1e-5)
   expect_lt(max(abs(stats::hatvalues(fit) - colMeans(leverage))), 1e-5)
   expect_lt(max(abs(blup(fit) - fixed - shifts$study - shifts$obs)), 1e-5)
 })
