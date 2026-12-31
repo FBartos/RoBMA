@@ -41,7 +41,8 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `maths/checks/allocation.wl` and `tests/testthat/test-maths-m8.R`.
+#' `maths/checks/allocation.wl`, `tests/testthat/test-maths-m8.R` and
+#' `tests/testthat/test-maths-m8-allocation.R`.
 #' @noRd
 .split_variance <- function(labels, weights, prefix) {
   alpha <- .allocation_alpha(weights, labels)
@@ -317,20 +318,24 @@
 #' Block and kernel weights at each draw
 #'
 #' @section Model and estimand of the evaluated allocation:
-#' Given one draw of the allocation and covariance parameters, return
-#' \eqn{m_j} by block, or \eqn{m_j c_{jk}} by kernel when `expanded`,
-#' as defined by `.kernel_plan()`, including the applicable switches.
+#' For one draw, return the block variance multiplier \eqn{m_j} or,
+#' when `expanded`, the coefficient of each kernel given the row SDs.
+#' Write \eqn{c_{jk}} for the within-block coefficient of kernel \eqn{k}.
 #'
 #' @section Derivation:
-#' Evaluate `shares` or `expressions` in the columns of `draws` and
-#' multiply by the owner's formula switch only when allocation gates
-#' are absent, since `.allocation_tree()` embeds those gates already.
+#' 1. Evaluate `shares` by block or `expressions` by kernel. With a
+#'    common SD, `.kernel_plan()` gives \eqn{m_j c_{jk}}. With component
+#'    scales, `.component_scale_kernels()` gives R just \eqn{c_{jk}}
+#'    because `.component_scales()` multiplies both SDs by \eqn{\sqrt{m_j}}.
+#'    The graph uses root SDs and \eqn{m_j c_{jk}}.
+#' 2. Multiply by the owner's formula switch only when allocation gates
+#'    are absent, since `.allocation_tree()` embeds those gates already.
 #'
 #' @section Decisions:
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-maths-m8.R`.
+#' `tests/testthat/test-maths-m8.R` and `tests/testthat/test-maths-m8-allocation.R`.
 #' @noRd
 .evaluate_components <- function(mv, draws, expanded) {
   plan <- mv$component_plan
