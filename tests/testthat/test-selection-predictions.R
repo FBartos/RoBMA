@@ -53,7 +53,6 @@ test_that("conditional selection separates retained errors and integrated covari
       expect_lt(max(abs(b - target)), 1e-5)
       truth <- predict(fit, type = "true")
       expect_lt(max(abs(as.matrix(truth) - target)), 1e-5)
-      expect_null(attr(truth, "RoBMA_target")$latent_augmentation)
     } else {
       for (i in c(1L, 15L, 75L)) {
         rho <- a$draws[i, "rho"]

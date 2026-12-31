@@ -11,6 +11,7 @@
 - Include prediction intervals (`PI_*`) in `summary()` output for `marginal_means()` on fitted `brma` models.
 - Support point hypotheses and prior overlays for random-share ordered-level contrasts.
 - Support point hypothesis tests and prior overlays for nested heterogeneity allocations with more than two shares.
+- Give each repetition of an estimate with a likelihood weight its own estimate-level effect in the random effects, residuals and predictions of normal models, as in the fitted model.
 - Enable `conditioning_depth = "cluster"` and `"estimate"` z-curves for weight-function selection models, displaying the fitted selected density by default.
 - Sample the coefficients, the heterogeneity and the PET or PEESE slope of normal models jointly, also with clusters.
 - Move between models of publication bias together with all their parameters in `RoBMA()`.

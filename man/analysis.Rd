@@ -247,7 +247,14 @@ Compound symmetry can index observed cells of multiple columns with
 \item{R, Rscale}{Known group covariances by block and whether to standardize them to correlations.}
 \item{known_v_parameterization}{Sampling representation. For centered and mean-centered random effects, directly sampled SDs without an inclusion gate start at their prior median. Use auto for a marginal Gaussian calculation, block_mvn for independent covariance blocks, or latent for an explicit sampling factor.
 For correlated sampling errors without scale regression, whitened applies an orthogonal rotation or, for an eligible single kernel, Cholesky whitening followed by rotation. Densities on the original scale account for the change of variables.}
-\item{weights}{Positive likelihood powers per estimate. With a weight function, they need estimates
+\item{weights}{Positive likelihood weights per estimate. A weight of 3 counts an estimate as three estimates
+with the same value and standard error in the same cluster. In normal models, each repetition has its own
+estimate-level random effect and its own sampling error, and all repetitions share the cluster effect. The weight
+therefore multiplies the log-likelihood of the estimate with its estimate-level effect integrated out, and any
+positive number is allowed. Random effects, residuals, predictions and plots show the estimate once, with its original
+standard error, and the weight enters them through the fitted parameters and the cluster effects. In binomial and
+Poisson models, and in weight functions with \code{estimate_random_effects = "condition"}, all repetitions
+share one estimate-level effect. With a weight function, the weights need estimates
 that are selected independently given the random effects conditioned on, so they are unavailable with
 \code{known_sampling_variance = "condition"}, \code{weight_rule = "best"} and integrated random effects
 or sampling covariances shared by several estimates.}
