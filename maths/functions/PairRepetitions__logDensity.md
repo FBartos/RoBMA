@@ -1,12 +1,12 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Additional repetitions of a pair of counts
 
-[`.count_graph()`](dot-count_graph.md) adds this `drmpairs` factor for each pair with a weight other than one.
+[`.compile()`](dot-compile.md) adds this `drmpairs` factor for each pair with a weight other than one.
 
 | | |
 | --- | --- |
 | Function | `PairRepetitions::logDensity()` in [src/selection_jags.cpp](../../src/selection_jags.cpp) |
-| Refers to | [`.count_graph()`](dot-count_graph.md), [`.pair_log_rows()`](dot-pair_log_rows.md), [`.pair_profile()`](dot-pair_profile.md), [`rm::pair_profile_integral()`](rm__pair_profile_integral.md) |
+| Refers to | [`.compile()`](dot-compile.md), [`.pair_log_rows()`](dot-pair_log_rows.md), [`.pair_profile()`](dot-pair_profile.md), [`rm::pair_profile_integral()`](rm__pair_profile_integral.md) |
 | Referred to by | none |
 | Name also occurs in | `src/mv_postfit.cpp`, `src/selection_jags.cpp` |
 

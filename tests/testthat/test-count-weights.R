@@ -59,6 +59,58 @@ test_that("the likelihood profile matches direct integration for any midpoint pr
   }
 })
 
+test_that("the likelihood profile covers heavy tails and densities that are infinite at a bound", {
+  mass <- function(law, bin, y, d) {
+    likelihood <- function(u) {
+      m <- BayesTools::bt_quantile(law, u)
+      if (bin) stats::dbinom(y[1L], y[3L], stats::plogis(stats::qlogis(m) + d/2)) * stats::dbinom(y[2L], y[4L], stats::plogis(stats::qlogis(m) - d/2)) else
+        stats::dpois(y[1L], y[3L] * exp(m + d/2)) * stats::dpois(y[2L], y[4L] * exp(m - d/2))
+    }
+    at <- c(0, 10^(-10:-2), seq(.05, .95, .05), 1 - 10^(-2:-10), 1)
+    log(sum(vapply(seq_along(at)[-1L], function(i) stats::integrate(likelihood, at[i - 1L], at[i], rel.tol = 1e-8, abs.tol = 1e-300, stop.on.error = FALSE)$value, 0)))
+  }
+  cases <- list(
+    list(prior("cauchy", list(-2, 1)), c(0, 0, 50, 50)),
+    list(prior("gamma", list(.5, 2)), c(12, 9, 10, 8)),
+    list(prior("beta", list(.5, .5)), c(10, 8, 10, 10)),
+    list(prior("beta", list(.5, .5)), c(0, 2, 10, 10)),
+    list(prior("beta", list(.5, .5)), c(0, 0, 10, 10)),
+    list(prior("beta", list(.5, .5), list(.1, 1)), c(10, 8, 10, 12)))
+  for (case in cases) {
+    law <- case[[1L]]
+    bin <- law$distribution == "beta"
+    y <- case[[2L]]
+    a <- list(family = if (bin) "binomial" else "poisson", midpoint = law, counts = data.frame(x1 = y[1L], x2 = y[2L], n1 = y[3L], n2 = y[4L]))
+    profile <- matrix(.pair_profile(a, 1L), ncol = 3L)
+    d <- c(-1, 0, .8)
+    exact <- vapply(d, function(d) mass(law, bin, y, d), 0)
+    expect_lt(max(abs(stats::splinefunH(profile[, 1L], profile[, 2L], profile[, 3L])(d) - exact)), 3e-5)
+    expect_lt(max(abs(.pair_marginal(a, matrix(d), matrix(0, 3L)) - exact)), 3e-5)
+  }
+})
+
+test_that("the repetitions of a weighted pair share the cluster effect", {
+  # Given the other parameters, integrate each cluster effect on a grid.
+  point <- function(x) prior("point", list(x))
+  w <- c(3, .4, 2.5)
+  g <- seq(-6, 6, length.out = 241L)
+  for (kind in c("OR", "IRR")) {
+    fit <- .count_weight_fit(kind, .weighted_counts, w, cluster = .weighted_counts$g, prior_effect = point(.2),
+      prior_heterogeneity = point(.6), prior_heterogeneity_allocation = point(.45), chains = 2L, sample = 4000L, burnin = 500L, adapt = 500L, seed = 7L)
+    a <- .analysis(fit)
+    unit <- list(family = a$family, midpoint = a$midpoint, counts = a$counts)
+    ll <- .pair_marginal(unit, matrix(.2 + .6 * sqrt(.45) * g, 241L, 3L), matrix(.6 * sqrt(.55), 241L, 3L))
+    for (cluster in 1:2) {
+      rows <- .weighted_counts$g == cluster
+      density <- drop(ll[, rows, drop = FALSE] %*% w[rows]) + stats::dnorm(g, log = TRUE)
+      density <- exp(density - max(density)) / sum(exp(density - max(density)))
+      mean <- sum(g * density)
+      draws <- a$draws[, sprintf("gamma[%d]", cluster)]
+      expect_lt(abs(mean(draws) - mean), 4 * stats::sd(draws) / sqrt(coda::effectiveSize(coda::mcmc(draws))))
+    }
+  }
+})
+
 test_that("weighted count fits sample the posterior of repeated pairs", {
   # With a fixed heterogeneity the effect is the only shared parameter, and a
   # grid gives its posterior. The weights include values below one.
@@ -85,11 +137,11 @@ test_that("weighted count fits sample the posterior of repeated pairs", {
 })
 
 test_that("a hypothesis test of weighted counts agrees with the evidence", {
-  # The density of qCMDE is evaluated far from the posterior.
+  # The null is far enough from the posterior mean to detect a shared estimate-level effect.
   fit <- function(effect) .count_weight_fit("OR", .weighted_counts, .weighted_counts$w, prior_effect = effect,
     prior_heterogeneity = prior("normal", list(0, .5), list(0, Inf)), chains = 2L, sample = 4000L, burnin = 500L, adapt = 500L, seed = 5L)
   free <- fit(prior("normal", list(0, 1)))
-  null <- logml(add_marglik(fit(prior("point", list(0)))))
-  test <- hypothesis(free, "mu = 0", density_method = "qCMDE")
+  null <- logml(add_marglik(fit(prior("point", list(.45)))))
+  test <- hypothesis(free, "mu = 0.45", density_method = "qCMDE")
   expect_lt(abs(log(as.data.frame(test)$BF10[1L]) - logml(add_marglik(free)) + null), .15)
 })

@@ -252,7 +252,8 @@ with the same value and standard error in the same cluster. Each repetition has 
 estimate-level random effect and its own sampling error, and all repetitions share the cluster effect. In binomial
 and Poisson models, each repetition also has its own arm midpoint. The weight
 therefore multiplies the log-likelihood of the estimate with these effects integrated out, and does not
-need to be an integer. Random effects, residuals, predictions and plots show the estimate once, with its original
+need to be an integer. Repeating the rows of the data gives the same result only with the same priors: the default
+\code{prior_lograte} depends on all rows. Random effects, residuals, predictions and plots show the estimate once, with its original
 standard error, and the weight enters them through the fitted parameters and the cluster effects. Internally
 standardized residuals also use the weights in the projection on the fitted model. In
 weight functions with \code{estimate_random_effects = "condition"}, all repetitions

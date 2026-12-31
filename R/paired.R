@@ -248,7 +248,7 @@
 #'    log of the sum of exponentials and subtract \eqn{\log|\det R|} for the
 #'    change of variables. Require successive adaptive log scores to differ
 #'    by less than \eqn{2\times10^{-6}}. With no free coordinates return the
-#'    log mass.
+#'    log mass. An estimate at which this fails uses `.pair_profile()`.
 #' 4. `.weight_rows()` multiplies the log score of each row by \eqn{w}.
 #'
 #' @section What must not change:
@@ -277,6 +277,10 @@
   parameters <- .midpoint_parameters(law, bin)
   if (is.null(parameters)) return(.weight_rows(a, .midpoint_grid(law, bin, location, within, input)))
   scores <- .Call(C_rm_pair_scores, location, within, input, parameters, .paired_rules)
+  # The integrand has no mode if both arms have only events or none and the prior is infinite there.
+  for (j in which(colSums(!is.finite(scores)) > 0)) {
+    scores[, j] <- .Call(C_rm_pair_profile_scores, location[, j, drop = FALSE], within[, j, drop = FALSE], list(.pair_profile(a, j)))
+  }
   if (any(!is.finite(scores))) {
     index <- which(!is.finite(scores),arr.ind=TRUE)[1L,]
     .midpoint_failure(bin, index[2L], index[1L], NULL, "adaptive_nonconvergence")
@@ -303,7 +307,7 @@
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Likelihood of a pair of counts as a function of the log ratio
 #'
-#' Supplies the `drmpairs` factor of `.count_graph()` with the pair's likelihood
+#' Supplies the `drmpairs` factor of `.compile()` with the pair's likelihood
 #' at a fixed log ratio, averaged over the midpoint prior.
 #'
 #' @section Model and estimand of the likelihood profile:
@@ -316,13 +320,15 @@
 #'    midpoint, a beta prior of the probability and a normal prior of the log
 #'    rate. `.midpoint_integral()` integrates the other priors, and the few ratios
 #'    at which that rule does not converge, over \eqn{x} of `.pair_marginal()`.
+#'    Beyond the ends of that integral the likelihood is constant and multiplies
+#'    the prior mass.
 #'    Start from knots around the observed log ratio that become wider with the
 #'    distance, up to 60 from it or until \eqn{l} is \eqn{10^6} below its maximum.
 #' 2. A cubic spline through the knots gives values and slopes. Halve every
 #'    interval whose midpoint it misses by more than \eqn{10^{-5}}, relaxed in
 #'    proportion to the distance of \eqn{l} from its maximum.
 #' 3. Beyond the last knot the native factor continues \eqn{l} along its
-#'    slope. The likelihood of a proper pair falls at least linearly there.
+#'    slope. These ratios have no material posterior mass.
 #'
 #' @section What must not change:
 #' The midpoint is averaged on the likelihood scale before the log.
@@ -376,36 +382,56 @@
 # The likelihood of one pair at log ratio d, averaged over any proper midpoint
 # prior on the logit or log-rate scale. See `.pair_profile()`.
 .midpoint_integral <- function(law, bin, row, d) {
-  log_integrand <- function(x) {
+  log_likelihood <- function(x) {
     if (bin) {
-      ll <- stats::dbinom(row[1L], row[3L], stats::plogis(x + d/2), log = TRUE) +
-        stats::dbinom(row[2L], row[4L], stats::plogis(x - d/2), log = TRUE)
-      out <- ll + BayesTools::bt_log_density(law, stats::plogis(x)) +
-        stats::plogis(x, log.p = TRUE) + stats::plogis(-x, log.p = TRUE)
+      sum(lchoose(row[3:4], row[1:2])) +
+        row[1L] * stats::plogis(x + d/2, log.p = TRUE) + (row[3L] - row[1L]) * stats::plogis(-x - d/2, log.p = TRUE) +
+        row[2L] * stats::plogis(x - d/2, log.p = TRUE) + (row[4L] - row[2L]) * stats::plogis(d/2 - x, log.p = TRUE)
     } else {
-      out <- stats::dpois(row[1L], row[3L] * exp(x + d/2), log = TRUE) +
-        stats::dpois(row[2L], row[4L] * exp(x - d/2), log = TRUE) + BayesTools::bt_log_density(law, x)
+      stats::dpois(row[1L], row[3L] * exp(x + d/2), log = TRUE) + stats::dpois(row[2L], row[4L] * exp(x - d/2), log = TRUE)
     }
+  }
+  # A beta density needs the logarithm of 1 - p, which rounds to zero near one.
+  beta <- bin && law$distribution == "beta"
+  if (beta) {
+    a <- law$parameters$alpha
+    b <- law$parameters$beta
+    median <- BayesTools::bt_quantile(law, .5)
+    truncation <- BayesTools::bt_log_density(law, median) - stats::dbeta(median, a, b, log = TRUE)
+  }
+  log_integrand <- function(x) {
+    out <- log_likelihood(x) + if (beta) {
+      truncation - lbeta(a, b) + a * stats::plogis(x, log.p = TRUE) + b * stats::plogis(-x, log.p = TRUE)
+    } else if (bin) {
+      BayesTools::bt_log_density(law, stats::plogis(x)) + stats::plogis(x, log.p = TRUE) + stats::plogis(-x, log.p = TRUE)
+    } else BayesTools::bt_log_density(law, x)
     out[is.nan(out)] <- -Inf
     out
   }
   limits <- if (bin) stats::qlogis(c(law$lower, law$upper)) else c(law$lower, law$upper)
   center <- if (bin) 0 else log(sum(row[1:2]) + 1) - log(sum(row[3:4]))
   x <- center + sinh(seq(-7, 7, length.out = 281L)) / 5
-  x <- sort(unique(c(x[x > limits[1L] & x < limits[2L]], limits[is.finite(limits)])))
+  # The likelihood is constant beyond these ends, so the prior mass there suffices.
+  # It covers heavy tails and densities that are infinite at a bound.
+  ends <- limits + c(1, -1) * 1e-10 * min(1, diff(limits))
+  ends <- ifelse(is.finite(limits), ends, range(x, ends[is.finite(ends)] + c(-1, 1)))
+  outside <- BayesTools::bt_cdf(law, if (bin) stats::plogis(ends) else ends)
+  outside[2L] <- if (beta && law$upper == 1) exp(truncation) * stats::pbeta(stats::plogis(-ends[2L]), b, a) else 1 - outside[2L]
+  x <- c(ends[1L], x[x > ends[1L] & x < ends[2L]], ends[2L])
   h <- log_integrand(x)
   best <- which.max(h)
   if (!is.finite(h[best])) return(NA_real_)
   mode <- stats::optimize(function(x) max(log_integrand(x), -1e300), x[c(max(1L, best - 1L), min(length(x), best + 1L))], maximum = TRUE, tol = 1e-8)
-  if (mode$objective > h[best]) best <- list(x = mode$maximum, h = mode$objective) else best <- list(x = x[best], h = h[best])
-  range <- range(x[h > best$h - 45], best$x)
+  range <- range(x[h > h[best] - 45])
   range <- c(max(c(x[x < range[1L]], x[1L])), min(c(x[x > range[2L]], x[length(x)])))
-  # A truncated prior can put the mode on a bound with any rate of decay.
-  breaks <- best$x + c(-10^(1:-13), 0, 10^(-13:1))
-  breaks <- c(range[1L], breaks[breaks > range[1L] & breaks < range[2L]], range[2L])
+  best <- if (mode$objective > h[best]) list(x = mode$maximum, h = mode$objective) else list(x = x[best], h = h[best])
+  # The mode can lie on a bound with any rate of decay, and the density can be infinite at a bound.
+  breaks <- outer(c(-10^(1:-13), 0, 10^(-13:1)), c(best$x, limits[is.finite(limits)]), "+")
+  breaks <- c(range[1L], sort(unique(breaks[breaks > range[1L] & breaks < range[2L]])), range[2L])
   # The smallest rule of `.midpoint_rules` on every part.
   rule <- .midpoint_rules[[1L]]
   width <- diff(breaks)
   x <- outer(rule$probability, width) + rep(breaks[-length(breaks)], each = length(rule$weight))
-  best$h + log(sum(outer(rule$weight, width) * exp(log_integrand(as.numeric(x)) - best$h)))
+  best$h + log(sum(outer(rule$weight, width) * exp(log_integrand(as.numeric(x)) - best$h)) +
+                 sum(outside * exp(log_likelihood(ends) - best$h)))
 }

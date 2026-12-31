@@ -7,7 +7,7 @@
 | | |
 | --- | --- |
 | Function | `.pair_marginal()` in [R/paired.R](../../R/paired.R) |
-| Refers to | [`.hermite_rule()`](dot-hermite_rule.md), [`.new_cluster_scores()`](dot-new_cluster_scores.md), [`rm_pair_scores()`](rm_pair_scores.md) |
+| Refers to | [`.hermite_rule()`](dot-hermite_rule.md), [`.new_cluster_scores()`](dot-new_cluster_scores.md), [`.pair_profile()`](dot-pair_profile.md), [`rm_pair_scores()`](rm_pair_scores.md) |
 | Referred to by | [`.hermite_rule()`](dot-hermite_rule.md), [`.midpoint_rule()`](dot-midpoint_rule.md), [`.new_cluster_scores()`](dot-new_cluster_scores.md), [`.pair_log_rows()`](dot-pair_log_rows.md), [`.pair_profile()`](dot-pair_profile.md), [`rm_pair_scores()`](rm_pair_scores.md) |
 | Name also occurs in | `.count_scores()`, `.new_cluster_scores()` |
 
@@ -54,7 +54,7 @@ Add the [`.hermite_rule()`](dot-hermite_rule.md) offsets for each free coordinat
 log of the sum of exponentials and subtract $`\log|\det R|`$ for the
 change of variables. Require successive adaptive log scores to differ
 by less than $`2\times10^{-6}`$. With no free coordinates return the
-log mass.
+log mass. An estimate at which this fails uses [`.pair_profile()`](dot-pair_profile.md).
 
 **Step 4.** `.weight_rows()` multiplies the log score of each row by $`w`$.
 

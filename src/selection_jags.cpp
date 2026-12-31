@@ -1920,7 +1920,7 @@ public:
   // Record the decision in BayesToolsVerse (.agents/decisions/).
   //' Additional repetitions of a pair of counts
   //'
-  //' `.count_graph()` adds this `drmpairs` factor for each pair with a weight other than one.
+  //' `.compile()` adds this `drmpairs` factor for each pair with a weight other than one.
   //'
   //' @section Model and estimand of the additional repetitions:
   //' Let \eqn{f_1f_2} be the two arm masses given the midpoint \eqn{M} and the

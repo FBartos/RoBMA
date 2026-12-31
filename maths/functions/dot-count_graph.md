@@ -7,7 +7,7 @@ Generate the two arm factors of [`.pair_log_rows()`](dot-pair_log_rows.md).
 | --- | --- |
 | Function | `.count_graph()` in [R/fit.R](../../R/fit.R) |
 | Refers to | [`.compile()`](dot-compile.md), [`.pair_log_rows()`](dot-pair_log_rows.md) |
-| Referred to by | [`.compile()`](dot-compile.md), [`.count_data()`](dot-count_data.md), [`.pair_log_rows()`](dot-pair_log_rows.md), [`.pair_profile()`](dot-pair_profile.md), [`PairRepetitions::logDensity()`](PairRepetitions__logDensity.md) |
+| Referred to by | [`.compile()`](dot-compile.md), [`.count_data()`](dot-count_data.md), [`.pair_log_rows()`](dot-pair_log_rows.md) |
 | Name also occurs in | `.compile()` |
 
 ## Model and estimand of the count fitting graph
