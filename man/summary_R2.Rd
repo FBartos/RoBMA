@@ -40,8 +40,9 @@ random effects between their formulas. The variance of a formula with slopes inc
 correlations of its intercept and slopes, so that these shares add up to one.
 
 \code{\link[=brma]{prior_mods = prior_R2()}} adds the variances of the moderators in
-this way, and all random effects of the model, included or not. With correlated
-moderators or inclusion probabilities of random effects, the quantities of its prior therefore
+this way, and all random effects of the model, included or not. It counts the levels of factors
+with \code{"meandif"} or \code{"orthonormal"} contrasts equally, whatever their numbers of estimates. With correlated
+moderators, unequal numbers of estimates or inclusion probabilities of random effects, the quantities of its prior therefore
 differ from \code{total} and \code{R2} and have the rows \code{total (prior)} and
 \code{R2 (prior)}. These are the \code{total_heterogeneity} and \code{R2} of
 \code{\link{hypothesis}()}.

@@ -25,9 +25,10 @@ At each posterior draw report
 ## Derivation
 
 1. Add independent variances for a total. The first of several tables adds
-   the mean squared block scales, before the random designs apply. For
-   `component = "total"` of a structured model without scale predictors use
-   the row projections from `.row_scale()`, so the two totals can differ.
+   the mean squared block scales, before the random designs apply. If the predictors
+   or the known covariance matrices of the random effects give them another average
+   variance over the estimates (`.design_changes_total()`), `component = "total"` of a model
+   without scale predictors is this average, `tau_average`, from the row projections of `.row_scale()`.
    [`.random_measures()`](dot-random_measures.md) supplies coefficient summaries.
 2. Divide each heterogeneity variance by its total with sampling
    variance for `I2`. Averaging total divided by sampling variance gives

@@ -41,6 +41,8 @@ A declaration for \code{prior_mods}.
 With \code{prior_mods = prior_R2()} the moderators and the random effects
 divide the total heterogeneity, whose prior is \code{prior_heterogeneity}. The first prior of
 \code{prior_R2()} is that of the share of the moderators. See the details of \code{\link[=brma]{brma()}}.
+A factor with \code{"meandif"} or \code{"orthonormal"} contrasts has one share, and all its levels have the same prior,
+whatever their numbers of estimates. The variance of its effects counts every level equally.
 }
 \seealso{
 \code{\link[BayesTools:prior_R2]{BayesTools::prior_R2()}}, \code{\link[=summary_R2]{summary_R2()}}

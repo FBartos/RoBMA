@@ -329,6 +329,21 @@ test_that("the mean variance of unequal random effects divides the total", {
   }
 })
 
+test_that("the share of a factor counts its levels equally", {
+  few <- transform(bcg, kind = rep(c("a", "b", "c"), c(2, 4, 7)))
+  fit <- fitted_model(brma, mods = ~ kind, prior_mods = prior_R2(), set_contrast_factor_predictors = "meandif", data = few, sample = 500L)
+  a <- fit$analysis
+  own <- BayesTools::bt_total_budget_draws(a$budget, a$draws)
+  levels <- a$draws[, a$design$ids[a$design$terms == "kind"]] %*% t(unique(a$design$matrix[, a$design$terms == "kind"]))
+  expect_equal(rowMeans(levels^2), as.numeric(own$total^2 * own$R2), tolerance = 1e-8)
+  expect_output(print(summary_R2(fit)), "count the levels of factors equally")
+  # The number of estimates per level does not change the prior.
+  even <- fitted_model(brma, mods = ~ kind, prior_mods = prior_R2(), set_contrast_factor_predictors = "meandif", only_priors = TRUE)
+  uneven <- fitted_model(brma, mods = ~ kind, prior_mods = prior_R2(), set_contrast_factor_predictors = "meandif", data = few, only_priors = TRUE)
+  curve <- function(fit) plot_prior(fit, "kind[a]", prior_range = c(-1, 1), as_data = TRUE)$curves$y
+  expect_equal(curve(uneven), curve(even), tolerance = 1e-6)
+})
+
 test_that("a moderator that cannot be near zero has displays and tests", {
   fit <- suppressWarnings(brma(y, v, mods = ~ lat, data = bcg, measure = "RR", prior_effect = effect, prior_heterogeneity = prior("uniform", list(.5, .6)),
                                prior_mods = prior_R2(prior("beta", list(1, 1), list(.4, .8))), silent = TRUE, sample = 1500, seed = 1))
