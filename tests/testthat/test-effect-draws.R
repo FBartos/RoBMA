@@ -175,8 +175,7 @@ test_that("random slopes do not depend on the units of the predictor", {
   }
   days <- c(0, 30, 180, 365, 730)
   designs <- list(centred = cbind(1, -2:2), two = cbind(1, c(-1, 1)), arm = cbind(1, c(0, 0, 1, 1)), years = cbind(1, 2001:2006),
-                  days = cbind(1, days, days^2), interval = cbind(1, c(1, 2, 7, 30)), nearly = cbind(1, c(-365, 0, 365) - .06),
-                  scaled = cbind(1, (c(-365, 0, 365) - .06) / 307))
+                  days = cbind(1, days, days^2), interval = cbind(1, c(1, 2, 7, 30)), hours = cbind(1, 24 * days, (24 * days)^2))
   for (Z in designs) {
     size <- ncol(Z)
     unit <- .2 / apply(abs(Z), 2L, max)
@@ -193,6 +192,13 @@ test_that("random slopes do not depend on the units of the predictor", {
       expect_lt(max(abs(factor_of(kernel, sd^2) - Z %*% diag(sd^2) %*% t(Z))), 1e-9)
     }
   }
+  # Rounding decides which nearly centred predictors need pivoting.
+  day <- replace(rep(c(0, 365, 730), 6L), 18L, 731)
+  offsets <- lapply(10^seq(-6, -1, length.out = 60L), function(offset) c(-1, 0, 1) - offset)
+  for (x in c(list(as.numeric(scale(day))[1:3]), offsets)) {
+    slope <- .0225 * tcrossprod(x)
+    expect_lt(max(abs(factor_of(list(matrix(1, 3L, 3L), tcrossprod(x)), c(0, .0225)) - slope)), 1e-9)
+  }
 })
 
 test_that("the draws of a batch keep their weights", {
@@ -204,7 +210,7 @@ test_that("the draws of a batch keep their weights", {
 })
 
 test_that("the parts of nearly dependent effects do not depend on other studies", {
-  size <- c(1, .9999, 1.4, 9)
+  size <- c(1, .9999, 1.4, 100)
   study <- c(1, 1, 2, 2)
   same <- .0225 * outer(study, study, "==")
   level <- c(.1, .3)[study]
