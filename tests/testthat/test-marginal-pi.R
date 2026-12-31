@@ -427,6 +427,37 @@ test_that("the mean and the heterogeneity of a row use the same predictor values
   expect_identical(own$labels, c("x[0.2]", "x[0SD]", "x[1SD]"))
   expect_true(all(is.finite(as.data.frame(summary(marginal_means(object, bf = FALSE)))$PI_0.975)))
 
+  # A function that has no level at the mean of the ages (39.9): one row for each level, in either formula
+  aged <- transform(data, age = rep(c(21, 25, 26, 28, 51, 54, 55, 59), 3))
+  for (formulas in list(list(~ age, ~ factor(floor(age / 10))), list(~ age + factor(floor(age / 10)), ~ 1))) {
+    object <- suppressWarnings(brma(yi = y, sei = se, mods = formulas[[1L]], scale = formulas[[2L]], data = aged, measure = "SMD", chains = 1L,
+                                    sample = 60L, burnin = 50L, adapt = 50L, seed = 1L, silent = TRUE, convergence_checks = NULL))
+    own <- rows(object, "age")
+    expect_identical(own$labels, c("age[21]", "age[51]"))
+    expect_equal(own$mu, unname(as.matrix(predict(object, newdata = own$grid, type = "location"))), tolerance = 1e-10, ignore_attr = TRUE)
+    expect_equal(own$tau, unname(as.matrix(predict(object, newdata = own$grid, type = "scale"))), tolerance = 1e-10, ignore_attr = TRUE)
+  }
+
+  # A logical predictor with a numeric coding has its mean in both formulas, also if a factor is made from it.
+  flagged <- transform(data, flag = seq_len(24) %% 4 == 0)
+  object <- suppressWarnings(brma(yi = y, sei = se, mods = ~ z + flag + z:factor(flag), scale = ~ flag, data = flagged, measure = "SMD",
+                                  formula_parsing = "R", chains = 1L, sample = 60L, burnin = 50L, adapt = 50L, seed = 1L, silent = TRUE, convergence_checks = NULL))
+  own <- rows(object, "z")
+  expect_equal(own$grid$flag, rep(.25, 3L))
+  expect_equal(own$tau[, 2L], .analysis(object)$draws[, "tau"], tolerance = 1e-10, ignore_attr = TRUE)
+
+  # Very small values have different labels, which select their rows.
+  small <- transform(data, x = x / 1000)
+  object <- suppressWarnings(brma(yi = y, sei = se, mods = ~ cut(x, c(0, .001, .003, .05)), data = small, measure = "SMD", chains = 1L,
+                                  sample = 60L, burnin = 50L, adapt = 50L, seed = 1L, silent = TRUE, convergence_checks = NULL))
+  term <- "cut(x, c(0, 0.001, 0.003, 0.05))"
+  own <- rows(object, term)
+  expect_false(anyDuplicated(own$labels) > 0L)
+  for (i in 1:3) {
+    one <- marginal_means(object, parameter = term, levels = i, bf = FALSE)
+    expect_equal(as.data.frame(summary(one))$Mean, mean(own$mu[, i]), tolerance = 1e-10)
+  }
+
   # Other factors are averaged, also those made from another column than the term reads, in both formulas.
   object <- fit(~ x + z + cut(x, c(0, 1, 3, 50)), ~ x + cut(x, c(0, 1, 3, 50)))
   own <- rows(object, "z")

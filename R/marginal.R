@@ -119,7 +119,8 @@
 #' 1. `BayesTools::bt_grid()` takes the design of `.reference_design()` and `term` and returns the
 #'    settings in input units. Ordinary numeric settings are the training
 #'    mean and one SD either side. For a column that a function in the location, scale or
-#'    random formula reads, they are within the training range, or at the values that have a level.
+#'    random formula reads, they are within the training range, or
+#'    at one value for each level if a factor has no level at one of these settings.
 #' 2. Pass `data` and the factors of `.averaged_factors()` to `BayesTools::bt_design_at()`.
 #'    Linearity lets each draw use the same averaged design `X` even with
 #'    interactions. `BayesTools::bt_grid_cells()` identifies the resulting rows.
@@ -146,7 +147,8 @@
   data <- bt_grid(design, term)
   for (v in setdiff(design$inputs, design$sources[[term]])) {
     # The factors of such a column are averaged, so that it can have its mean.
-    if (!is.null(design$references[[v]]$mean)) data[[v]] <- design$references[[v]]$mean
+    center <- .training_mean(design, v)
+    if (!is.null(center)) data[[v]] <- center
   }
   X <- bt_design_at(design, data, average = .averaged_factors(design, design$sources[[term]]))
   gc <- BayesTools::bt_grid_cells(design, term, data)
@@ -170,25 +172,53 @@
   }, names(design$levels)))
 }
 
+# The mean of a numeric data column, also of a logical one with a numeric coding
+# Model and estimand in .grid().
+.training_mean <- function(design, v) {
+  if (v %in% design$variables && is.null(design$levels[[v]])) design$means[[v]] else design$references[[v]]$mean
+}
+
 # The location design with reference settings of the columns of a term at which the
 # scale and random designs can be evaluated as well
 # Model and estimand in .grid().
 .reference_design <- function(a, term) {
   design <- a$design
-  others <- c(list(a$scale), lapply(a$component_scale$roots, `[[`, "design"),
-              lapply(seq_along(a$mv$blocks), function(j) .effect_plan(a, j)$design))
+  columns <- design$sources[[term]]
+  others <- Filter(Negate(is.null), c(list(a$scale), lapply(a$component_scale$roots, `[[`, "design"),
+                                      lapply(seq_along(a$mv$blocks), function(j) .effect_plan(a, j)$design)))
   references <- design$references
-  for (v in design$sources[[term]]) {
+  with_references <- function() {
+    if (identical(references, design$references)) return(design)
+    fields <- as.list.environment(design)
+    fields$references <- references
+    bt_record("bt_design", fields)
+  }
+  for (v in columns) {
     needed <- Filter(Negate(is.null), lapply(others, function(d) d$references[[v]]))
     if (!length(needed)) next
     if (is.null(references[[v]])) references[[v]] <- needed[[1L]][setdiff(names(needed[[1L]]), "examples")]
     values <- Filter(Negate(is.null), lapply(needed, `[[`, "values"))
     if (is.null(references[[v]]$values) && length(values)) references[[v]]$values <- values[[1L]]
   }
-  if (identical(references, design$references)) return(design)
-  fields <- as.list.environment(design)
-  fields$references <- references
-  bt_record("bt_design", fields)
+  result <- with_references()
+  # A function such as factor(floor(x / 10)) can lack a level at the mean or one SD from it.
+  # The settings are then one value for each of its levels.
+  examples <- lapply(stats::setNames(nm = columns), function(v) {
+    sort(unique(unlist(lapply(c(list(design), others), function(d) d$references[[v]]$examples), use.names = FALSE)))
+  })
+  examples <- examples[lengths(examples) > 0L & vapply(columns, function(v) is.null(references[[v]]$values), NA)]
+  if (!length(examples)) return(result)
+  data <- bt_grid(result, term)
+  has_levels <- tryCatch({
+    for (d in c(list(design), others)) for (i in seq_len(nrow(data))) {
+      row <- .marginal_design_spec(d, data[i, , drop = FALSE], columns)
+      bt_design_at(row$design, row$data, average = row$average)
+    }
+    TRUE
+  }, BayesTools_design_level = function(e) FALSE)
+  if (has_levels) return(result)
+  for (v in names(examples)) references[[v]]$values <- examples[[v]]
+  with_references()
 }
 
 # One cell declaration drives coefficient, prior, plot and point-density
@@ -648,7 +678,8 @@ marginal_grid <- function(object, parameter) {
   }
   for (v in setdiff(d$inputs, names(cols))) {
     reference <- d$references[[v]]
-    default <- if (is.null(reference)) d$means[[v]] else if (is.null(reference$mean)) reference$values[1L] else reference$mean
+    default <- .training_mean(d, v)
+    if (is.null(default)) default <- reference$values[1L]
     value <- if (v %in% names(row_data) && (v %in% columns || is.numeric(default))) row_data[[v]][1L]
     if (is.numeric(default)) {
       # A logical predictor of the location can be numeric here.

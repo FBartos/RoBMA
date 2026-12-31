@@ -32,7 +32,8 @@ There is no random deviation or sampling error in this location.
 1. `BayesTools::bt_grid()` takes the design of `.reference_design()` and `term` and returns the
    settings in input units. Ordinary numeric settings are the training
    mean and one SD either side. For a column that a function in the location, scale or
-   random formula reads, they are within the training range, or at the values that have a level.
+   random formula reads, they are within the training range, or
+   at one value for each level if a factor has no level at one of these settings.
 2. Pass `data` and the factors of `.averaged_factors()` to `BayesTools::bt_design_at()`.
    Linearity lets each draw use the same averaged design `X` even with
    interactions. `BayesTools::bt_grid_cells()` identifies the resulting rows.
