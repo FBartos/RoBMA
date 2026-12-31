@@ -7,8 +7,8 @@ Used by [`Event::conditional_ac()`](rm__sel__Event__conditional_ac.md) and the f
 | --- | --- |
 | Function | `rm::sel::eval_active_row()` in [src/selection_types.h](../../src/selection_types.h) |
 | Refers to | [`rm::sel::Event::conditional_ac()`](rm__sel__Event__conditional_ac.md) |
-| Referred to by | [`rm::sel::Event::conditional_ac()`](rm__sel__Event__conditional_ac.md), [`rm::sel::Event::factor_integral_ptr()`](rm__sel__Event__factor_integral_ptr.md), [`rm::sel::Event::nested()`](rm__sel__Event__nested.md) |
-| Name also occurs in | `src/projection.h`, `src/selection_integrals.cpp`, `src/selection_types.h` |
+| Referred to by | [`rm::sel::Event::conditional_ac()`](rm__sel__Event__conditional_ac.md), [`rm::sel::Event::factor_integral_ptr()`](rm__sel__Event__factor_integral_ptr.md), [`rm::sel::Event::nested()`](rm__sel__Event__nested.md), [`rm::selected_repetition()`](rm__selected_repetition.md) |
+| Name also occurs in | `src/projection.h`, `src/selection_integrals.cpp`, `src/selection_repeat.h`, `src/selection_types.h` |
 
 ## Model and estimand of a Gaussian step weight
 

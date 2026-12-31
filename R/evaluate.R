@@ -692,7 +692,11 @@ log_lik.brma <- function(object, unit = "estimate", ...) {
       sd <- sqrt(frame$variance)
       ll <- matrix(stats::dnorm(rep(a$y, each=nrow(a$draws)), frame$mean, sd, log=TRUE),nrow(a$draws))
       ll <- ll + .selection_parts(a,a$draws,frame$mean,sd,conditional_weights = frame$conditional_weights)
-      if (!is.null(a$weights)) ll <- sweep(ll, 2L, a$weights, "*")
+      if (!is.null(a$weights)) ll <- sweep(ll, 2L, .selection_power(a), "*")
+      if (length(.selection_repeated(a))) {
+        tau <- .tau_draws(a)
+        ll <- ll + .selection_repetitions(a, a$draws, .selection_frame(a, a$draws, .location(a), tau), tau)
+      }
     }
   } else if (unit == "cluster" && (a$family != "normal" || .selected(a))) {
     ll <- .new_cluster_scores(a)

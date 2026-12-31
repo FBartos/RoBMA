@@ -5,6 +5,7 @@
 #include "jeffreys.h"
 #include "hermite.h"
 #include "pair_profile.h"
+#include "selection_repeat.h"
 #include <array>
 #include <unordered_map>
 
@@ -1963,6 +1964,66 @@ public:
   }
 };
 
+class SelectedRepetitions final: public jags::VectorDist {
+public:
+  SelectedRepetitions(): VectorDist("drmselrepeat", 8) {}
+  bool isSupportFixed(std::vector<bool> const&) const override { return true; }
+  bool checkParameterLength(const Index& len) const override {
+    for (int j = 0; j < 8; ++j) if (j != 4 && j != 5 && len[j] != 1) return false;
+    return len[4] >= 1 && len[5] == len[4] + 1;
+  }
+  bool checkParameterValue(const Args& p, const Index& len) const override {
+    bool any = false;
+    for (unsigned long b = 0; b < len[5]; ++b) {
+      if (!std::isfinite(p[5][b]) || p[5][b] < 0.0) return false;
+      any = any || p[5][b] > 0.0;
+    }
+    return any && std::isfinite(p[0][0]) && std::isfinite(p[1][0]) && p[1][0] >= 0.0 && std::isfinite(p[2][0]) && p[2][0] > 0.0 &&
+           std::isfinite(p[3][0]) && p[3][0] > 0.0 && p[6][0] >= 0.0 && p[6][0] <= static_cast<double>(len[5]) && std::isfinite(p[7][0]);
+  }
+  unsigned long length(const Index&) const override { return 1; }
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Additional repetitions of a selected estimate
+  //'
+  //' `.selection_graph()` adds this `drmselrepeat` factor for each weighted estimate if publication conditions on its estimate-level effect.
+  //'
+  //' @section Model and estimand of the additional selected repetitions:
+  //' A weight \eqn{w} counts the estimate as \eqn{w} repetitions with their own estimate-level effects. Let \eqn{L} be the density
+  //' of one of them with this effect integrated out, as in `selected_repetition()`. At the signed mean `p[0]`, which includes the
+  //' other retained effects and the bias shift, effect SD `p[1]`, sampling precision `p[2]` and SE `p[3]` return
+  //' \deqn{(w-1)\log L.}
+  //'
+  //' @section Derivation:
+  //' The graph samples the effect of one repetition, whose `drmunisel` factor integrates to \eqn{L} over that effect. With this factor the
+  //' estimate contributes \eqn{L^w} to the posterior of the shared parameters, and the sampled effect has the posterior of one repetition.
+  //' `p[6]` is the bin of the outcome or zero for an exempt estimate, `p[7]` is \eqn{w-1}.
+  //'
+  //' @section What must not change:
+  //' The exponent applies after the integral. It is negative for weights below one, where the total exponent \eqn{w} is still positive.
+  //'
+  //' @section Decisions:
+  //' `2026-12-31-weights-repeat-estimate-effects`
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-selection-weights.R`
+  //' @noRd
+  double logDensity(const double* x, jags::PDFType, const Args& p, const Index& len) const override {
+    ActiveCuts ac;
+    ac.build(p[4], p[5], static_cast<int>(len[5]));
+    const int bin = static_cast<int>(p[6][0]);
+    const double value = rm::selected_repetition(x[0], p[0][0], p[1][0] * p[1][0], 1.0 / p[2][0], p[3][0], bin > 0 ? p[5][bin - 1] : 1.0, ac, bin > 0);
+    return value == -infinity ? value : p[7][0] * value;
+  }
+  void randomSample(double*, const Args&, const Index&, jags::RNG*) const override {
+    throw std::logic_error("drmselrepeat requires observed outcomes");
+  }
+  void support(double* lo, double* hi, const Args&, const Index&) const override {
+    lo[0] = -infinity;
+    hi[0] = infinity;
+  }
+};
+
 class Module final: public jags::Module {
 public:
   Module(): jags::Module("RoBMA") {
@@ -1981,6 +2042,7 @@ public:
     insert(new JeffreysClustered);
     insert(new JeffreysCov);
     insert(new PairRepetitions);
+    insert(new SelectedRepetitions);
   }
   ~Module() override {
     unload();

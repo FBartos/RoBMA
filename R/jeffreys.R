@@ -161,10 +161,7 @@
     .improper_prior("The posterior is improper. The publication weights can explain the estimates for any size of the effect or the heterogeneity. Use wf_cumulative() or weights with a normal, bounded or beta prior.")
   }
   if (any(selection == "uncertain")) uncertain <- c(uncertain, "the prior of the publication weights has heavy tails or allows a weight of zero")
-  # With all deviations retained, powers change the sampling variance
-  # of the Gaussian factor. Selection is screened separately above.
-  retained <- !is.null(spec$selection) && identical(spec$selection$roles[["estimate"]], "condition") && !length(spec$selection$integrated)
-  if (length(effects) && !is.null(spec$weights) && !retained) {
+  if (length(effects) && !is.null(spec$weights)) {
     if (sum(spec$weights) <= length(effects) - tau_tail) {
       if (is.null(spec$V) && !isTRUE(spec$multilevel)) {
         .improper_prior("The posterior is improper. The likelihood weights are too small for the number of flat effects and the prior of the heterogeneity. Use proper priors of the effects.")

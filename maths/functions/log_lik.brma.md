@@ -7,7 +7,7 @@ Each column supplies a draw-wise log score for one deletion.
 | --- | --- |
 | Function | `log_lik.brma()` in [R/evaluate.R](../../R/evaluate.R) |
 | Refers to | [`.cluster_terms()`](dot-cluster_terms.md), [`.loo_predictive_normal()`](dot-loo_predictive_normal.md), [`.new_cluster_scores()`](dot-new_cluster_scores.md), [`.normal_log_rows()`](dot-normal_log_rows.md), [`.sampling_deletion()`](dot-sampling_deletion.md), [`.selection_cluster_score()`](dot-selection_cluster_score.md), [`.selection_deletion()`](dot-selection_deletion.md) |
-| Referred to by | [`.new_cluster_scores()`](dot-new_cluster_scores.md), [`.refresh_evidence()`](dot-refresh_evidence.md), [`.selection_cluster_score()`](dot-selection_cluster_score.md), [`.selection_deletion()`](dot-selection_deletion.md) |
+| Referred to by | [`.new_cluster_scores()`](dot-new_cluster_scores.md), [`.refresh_evidence()`](dot-refresh_evidence.md), [`.selection_cluster_score()`](dot-selection_cluster_score.md), [`.selection_deletion()`](dot-selection_deletion.md), [`.selection_repetitions()`](dot-selection_repetitions.md) |
 | Name also occurs in | none |
 
 ## Model and estimand of the deletion matrix
