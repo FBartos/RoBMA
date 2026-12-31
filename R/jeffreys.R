@@ -40,12 +40,12 @@
 #'
 #' @section Derivation:
 #' 1. A finite mixture moment sums nonnegative component moments, so
-#'    take the minimum index. A bounded side or absent law gives infinity.
-#' 2. Pass other ordinary laws to `BayesTools::bt_tail_index()`.
-#'    An improper law receives zero as a tail flag.
-#' 3. For structured laws use infinity only for the light cases recognized
+#'    take the minimum index. An absent law gives infinity.
+#' 2. For structured laws use infinity only for the light cases recognized
 #'    by `.light_tails()` (fixed-scale ridge or ordered light parts).
 #'    Otherwise use zero as a conservative flag.
+#' 3. For ordinary laws a bounded requested side gives infinity before
+#'    `BayesTools::bt_tail_index()` assigns zero to improper laws.
 #'
 #' @section What must not change:
 #' The light-tail screen is stricter than finiteness of polynomial moments.
@@ -106,8 +106,13 @@
 #'    below `tau_tail` from `.tail_index()`. If all deviations are
 #'    conditioned on, powering the sampling density first gives
 #'    a normal density with variance \eqn{v_i/w_i} multiplied by
-#'    \eqn{(2\pi v_i)^{(1-w_i)/2}/\sqrt{w_i}}. Integration then adds
-#'    the random variance with no power.
+#'    \eqn{(2\pi v_i)^{(1-w_i)/2}/\sqrt{w_i}}. Adding the random
+#'    variance on integration applies to this Gaussian factor alone.
+#'    For independent product rows, power the entire selected density
+#'    \eqn{f(y_i\mid u)\omega_{k(y_i)}/Z_i(u)} before integrating
+#'    retained effects \eqn{u}. Here \eqn{Z_i(u)} is the conditional
+#'    mean publication weight. Dependent candidates need a joint
+#'    normalizer. Exempt rows retain their base density.
 #' 4. Check selection branches with `.selection_propriety()`. For a
 #'    Jeffreys SD require one always-present scale, no likelihood powers,
 #'    and the residual variation checked by `.check_informed()`.
@@ -156,11 +161,8 @@
     .improper_prior("The posterior is improper. The publication weights can explain the estimates for any size of the effect or the heterogeneity. Use wf_cumulative() or weights with a normal, bounded or beta prior.")
   }
   if (any(selection == "uncertain")) uncertain <- c(uncertain, "the prior of the publication weights has heavy tails or allows a weight of zero")
-  # The weights are powers of the likelihood given the random effects in the
-  # condition of a selection model, which are the same in all of its branches. If
-  # these are all random effects, the likelihood of an estimate after integrating
-  # them has a variance of tau^2 + se^2 / weight and the tail in tau does not
-  # depend on the weights.
+  # With all deviations retained, powers change the sampling variance
+  # of the Gaussian factor. Selection is screened separately above.
   retained <- !is.null(spec$selection) && identical(spec$selection$roles[["estimate"]], "condition") && !length(spec$selection$integrated)
   if (length(effects) && !is.null(spec$weights) && !retained) {
     if (sum(spec$weights) <= length(effects) - tau_tail) {
@@ -232,7 +234,9 @@
 #'    `.informs_tau()` with only `largest` rows of the loadings kept.
 #'
 #' @section What must not change:
-#' A representative slope is a rank probe. It does not carry prior mass.
+#' A generic continuous slope is a rank probe. Because `.jeffreys_loadings()`
+#' normalizes over all rows, a zero-loading row can suppress all informative
+#' entries below the threshold and cause a false refusal.
 #'
 #' @section Decisions:
 #' None recorded
@@ -298,26 +302,37 @@
 #' uses the model before selection.
 #'
 #' @section Derivation:
-#' 1. For one-sided selection, exempt rows and observations in the last
+#' 1. Skip nonselection and cumulative branches. Also return `proper`
+#'    for product weights with diagonal sampling errors integrated,
+#'    all random effects retained and no one-sided cutoff hit.
+#' 2. For one-sided selection, exempt rows and observations in the last
 #'    bin constrain the flat effects. Subtract the rank of their design
 #'    from `p` to get `free`. A mean of order \eqn{t^2} can make the
 #'    observed tail probability exponentially small in \eqn{t^2}.
 #'    A zero last weight or a negative log weight of order \eqn{t^2}
-#'    can cancel that loss. Compare volume \eqn{t^{2\,\mathrm{free}}}
-#'    with tail orders \eqn{2\,\mathrm{small}+\mathrm{tau\_tail}},
-#'    where `small` is zero for a zero atom. Check that the design
-#'    permits a common shift before declaring this direction improper.
-#' 2. For means of order \eqn{t}, a bounded interval has probability
+#'    can cancel that loss. Use `small` zero for a zero atom unless
+#'    the last bin is occupied, which skips this test. For log weights
+#'    use the left tail index and otherwise use infinity.
+#'    For positive `free` compare growing volume with prior cost.
+#' \deqn{2\,\mathrm{free}\ge 2\,\mathrm{small}+\mathrm{tau\_tail}.}
+#' Refusal requires this inequality, the default product model with
+#' integrated estimate effects, no correlated estimate kernel, no pinned
+#' rows and a common shift in the flat design. Fixed weights stop here.
+#' 3. For means of order \eqn{t}, a bounded interval has probability
 #'    of order \eqn{1/t}. For a weight of order \eqn{t} the selected
 #'    density inside can stay of constant order. For total likelihood
 #'    power \eqn{W_k} in that bin, compare the cost of a large weight
 #'    (index `large`) with the ordinary decay \eqn{t^{-W_k}}.
-#' 3. Sum powers outside these bins into \eqn{W_0}. The remaining
-#'    exponent `volume` in the simple independent case is
+#'    Set `large` to the upper tail index of the weight. On the log
+#'    scale a finite index gives zero, light or upper-bounded laws
+#'    give infinity and other cases are unknown. Infinity ends the screen.
+#' 4. Sum powers outside these bins into \eqn{W_0}. With zero as a
+#'    lower bound for an unknown index, compute `volume` as
 #' \deqn{p-W_0-\sum_k\min(W_k,\mathrm{large})-\mathrm{tau\_tail}.}
-#' A negative exponent gives decay on this path. At equality the
-#' screen distinguishes a positive weight index from an unknown
-#' or zero one.
+#' A negative exponent leaves the earlier decision unchanged. Otherwise
+#' refuse only for the simple default model (no `V`, clustering or scale
+#' regression) with a known index and either positive volume or positive
+#' index. Other nonnegative cases are uncertain.
 #'
 #' @section What must not change:
 #' Keep the observed bin, exemptions, direction and conditioning rule.
@@ -500,7 +515,9 @@
 #' @section Model and estimand of the random covariance rank:
 #' For each supported state use \eqn{r=\mathrm{rank}(T)} at positive
 #' SD, with separate ranks at zero, interior and unit shares of two
-#' intercepts. The rank fixes the constant in `jeffreys::log_density()`.
+#' intercepts. The constant in `jeffreys::log_density()` requires
+#' \eqn{r>0}. If every kernel vanishes, the empty loading list causes
+#' a generic error before the prior can be evaluated.
 #'
 #' @section Derivation:
 #' 1. For positive weights on positive semidefinite covariances the
@@ -702,20 +719,23 @@
 #' can use the same improper prior convention as the fitted model.
 #'
 #' @section Derivation:
-#' 1. For singular sampling errors include the restriction in
-#'    `.improper_redundancy()`. For a scale restriction set fixed
-#'    coordinates of `weights` to zero to form `free`, denoted \eqn{f}.
-#'    Move each state along the free normal to the plane.
+#' 1. For singular `V`, call `.improper_redundancy()` for bias targets
+#'    or those without `cases`. Only branches containing all restricted
+#'    IDs contribute. Stop here unless the SD has a Jeffreys prior.
+#' 2. For a restriction on scale slopes, zero entries of \eqn{w} whose
+#'    main prior is a point to obtain \eqn{f}. For \eqn{f^\top f>0},
+#'    project each slope state onto the plane.
 #' \deqn{b_0=b+f(c-w^\top b)/(f^\top f).}
 #' Since \eqn{w^\top f=f^\top f}, the restriction holds. Repeat
 #' `.informs_tau()` at these slopes.
-#' 2. Undo the affine share transformation by subtracting `shift` and
-#'    dividing by `slope`. Compare the endpoint rank to the interior
-#'    rank. A pure cluster effect has one direction per cluster.
+#' 3. For `rho` undo any affine share transformation by subtracting
+#'    `shift` and dividing by `slope`. Compare endpoint and interior
+#'    ranks. For other random targets check prior or projected bounds,
+#'    allowing zero for fields `rho`, `rho_total` and `correlation`.
 #'
 #' @section What must not change:
 #' Refuse rank-changing endpoints and unsupported boundary tests.
-#' A zero correlation is allowed. No posterior sample determines rank.
+#' No posterior sample determines rank.
 #'
 #' @section Decisions:
 #' None recorded
