@@ -20,7 +20,7 @@ For the profile $`l`$ of [`.pair_profile()`](dot-pair_profile.md), mean $`c`$ an
 
 ## Derivation
 
-**Step 1.** The integrand is log concave if the midpoint prior is. Find its mode $`m`$ by Newton steps inside
+**Step 1.** If $`l`$ is log concave, so is the integrand. Find its mode $`m`$ by Newton steps inside
 a bracket of the root of the derivative and set $`v^{-2}=u^{-2}-l''(m)`$.
 
 **Step 2.** Substitute $`d=m+vt`$. With normal probabilities $`P_k`$ at the
@@ -31,6 +31,12 @@ nodes $`t_k`$ the integral is
 ```
 
 **Step 3.** Larger rules follow while successive values differ. At $`u=0`$ return $`l(c)`$.
+
+**Step 4.** A midpoint prior with polynomial tails makes $`l`$ not log concave, and the
+integrand can have one mode near $`c`$ and one near the maximum of $`l`$. Then, and if the rules
+of step 3 still differ, `pair_profile_panels()` integrates between the knots. In each panel, no wider than
+$`(u^{-2}+|l''|)^{-1/2}`$, it uses eight Gauss-Legendre nodes. It covers $`c`$ and the
+maximum of $`l`$ with $`10u`$ on both sides, outside of which both factors decline.
 
 ## What must not change
 

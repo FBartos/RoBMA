@@ -43,6 +43,7 @@ An untruncated normal prior on the Poisson log rate contributes
 $`-(x-a)^2/(2b^2)-\log b-\log(2\pi)/2`$ for mean $`a`$ and SD $`b`$.
 Other laws, including truncated beta and normal priors, use normalized
 prior quantiles in `.midpoint_grid()` with the midpoint fixed at each node.
+Draws at which that grid does not converge use [`.pair_profile()`](dot-pair_profile.md).
 
 **Step 2.** Add $`-(Z^2+\log(2\pi))/2`$ if $`s>0`$. Omit fixed dimensions.
 For the resulting log integrand $`h`$, center at its numerical mode $`c`$.
