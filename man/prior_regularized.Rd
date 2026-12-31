@@ -70,5 +70,5 @@ design_priors <- list(
 )
 }
 \seealso{
-\code{\link[BayesTools:structured-laws]{BayesTools::prior_regularized()}}
+\code{\link[BayesTools:prior_regularized]{BayesTools::prior_regularized()}}
 }

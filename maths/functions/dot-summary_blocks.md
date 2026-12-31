@@ -32,8 +32,9 @@ are the coordinates of [`.random_measures()`](dot-random_measures.md).
    appropriate. Correlations require defined variances. Keep local
    and global denominators separate.
 3. For PET, PEESE or selection weights use the event that the sampled
-   branch has that mechanism. A single two-sided law reports each
-   symmetric interval once. Mixtures use the common one-sided grid.
+   branch has that mechanism. A single two-sided law of a fit without
+   model averaging reports each symmetric interval once. Model-averaged
+   fits use the common one-sided grid, even with one weight function.
 
 ## What must not change
 

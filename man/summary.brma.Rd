@@ -92,9 +92,10 @@ inclusion.
 Each inclusion probability is the fraction of retained draws in the
 corresponding state. A factor's level coefficients share one term event.
 Conditional regression estimates use just that event. Conditional PET, PEESE
-and selection-weight estimates use their respective mechanisms. A single
-two-sided weight function reports its two-sided p-value intervals once each.
-Model-averaged weights use the common one-sided p-value grid. Empty events
+and selection-weight estimates use their respective mechanisms. In a
+fit without model averaging, a single two-sided weight function reports its
+two-sided p-value intervals once each. Model-averaged fits use the common
+one-sided p-value grid, even with one weight function. Empty events
 give missing estimates. The default estimates average over sampled models,
 including any point mass under exclusion. Undefined variance quantities use
 only draws where they are defined. A conditional table can therefore use a
@@ -106,11 +107,11 @@ The inclusion Bayes factor divides posterior odds by prior odds. When all
 draws agree on the state and at least two draws are available, the table
 reports a bound using one draw in the opposite state. For example, with
 equal prior odds and all N draws in favor, the displayed inclusion Bayes
-factor exceeds N - 1. Bounds and exact rational provenance are stored in
-sparse \code{cells} metadata on the returned \code{bt_table} (accessible via
-\code{\link[BayesTools]{bt_table_cells}} and exported as companion
-\code{*_bound_operator} columns by \code{as.data.frame()}). Reported
-posterior probabilities remain the actual frequencies. The model tables of
+factor exceeds N - 1. For a bound,
+\code{\link[BayesTools]{bt_table_cells}} gives its operator, numerator and
+denominator, and \code{as.data.frame()} exports the operator in a companion
+\code{*_bound_operator} column. Reported posterior probabilities remain the
+actual frequencies. The tables of \code{summary()} and
 \code{summary_models()} use the same bounds. Odds comparisons are undefined
 for components fixed a priori.
 

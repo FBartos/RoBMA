@@ -33,9 +33,10 @@ FDR, and the conventional missing-count diagnostic when applicable.
 \details{
 The expected discovery rate (EDR) is the normalized reference
 probability beyond the two-sided threshold. For two-sided null probability
-\code{alpha}, the Soric false discovery rate is \code{(1 - EDR) / EDR * alpha / (1 - alpha)}. Zero EDR prevents this calculation. Where available, Missing N
-multiplies the observed count by the excess extrapolated mass above one. It
-depends on the assumed reference-bin reporting probability. The calculation
+\code{alpha}, the Soric false discovery rate \code{(1 - EDR) / EDR * alpha / (1 - alpha)} is the upper bound that attributes all nondiscoveries to null
+effects. Zero EDR prevents this calculation. Where available, Missing N
+multiplies the observed count by the mean extrapolated mass minus one. It is
+negative if relative weights above one bring this mass below one. It depends on the assumed reference-bin reporting probability. The calculation
 uses the number of retained estimates, including multiple estimates from a
 single study. With unit extrapolation weights, Missing N is zero. All three
 statistics are calculated within draws before summarizing across draws.

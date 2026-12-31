@@ -68,11 +68,11 @@ The inclusion Bayes factor divides posterior odds by prior odds. When all
 draws agree on the state and at least two draws are available, the table
 reports a bound using one draw in the opposite state. For example, with
 equal prior odds and all N draws in favor, the displayed inclusion Bayes
-factor exceeds N - 1. Bounds and exact rational provenance are stored in
-sparse \code{cells} metadata on the returned \code{bt_table} (accessible via
-\code{\link[BayesTools]{bt_table_cells}} and exported as companion
-\code{*_bound_operator} columns by \code{as.data.frame()}). Reported
-posterior probabilities remain the actual frequencies. The model tables of
+factor exceeds N - 1. For a bound,
+\code{\link[BayesTools]{bt_table_cells}} gives its operator, numerator and
+denominator, and \code{as.data.frame()} exports the operator in a companion
+\code{*_bound_operator} column. Reported posterior probabilities remain the
+actual frequencies. The tables of \code{summary()} and
 \code{summary_models()} use the same bounds. Odds comparisons are undefined
 for components fixed a priori.
 }

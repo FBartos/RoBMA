@@ -482,6 +482,11 @@
 #'    \eqn{x^{2k}}, hence order \eqn{2k+1}. Lognormal and inverse
 #'    exponential tails vanish faster than powers. The fallback uses
 #'    the finite log density test from `BayesTools::bt_log_density()`.
+#'    An inverse-moment prior vanishes at its location. The code gives
+#'    every inverse-moment prior with lower bound zero infinite order,
+#'    which is right for location zero only. With another location the
+#'    density at zero is positive and the order is one, so the returned
+#'    ordinate of a split SD or a variance at zero is wrong.
 #' 2. For reversed shares expand \eqn{f(1-u)} at zero, using the
 #'    second Beta shape or a moment zero at one. With original Beta
 #'    shapes \eqn{a,b}, or forward Gamma shape and rate \eqn{a,r},

@@ -66,20 +66,24 @@ adds the original sampling variance. Selection-adjusted predictions retain
 the reporting event. For product weights, only outcomes connected by
 integrated covariance enter a given marginal normalizer. For best-result
 selection, all eligible siblings in the same publication compete to
-determine the weight. An outcome in a zero-weight interval therefore has
-zero fitted density under product selection, but a sibling may still win
-under the best rule. Where the Gaussian event has one integrated factor and
-up to two retained Gaussian coordinates, the projection reuses its
-normalizer across displayed outcomes and grid points during Gauss-Hermite
-refinement. Remaining cases use direct Gaussian conditioning and numerical
-integration. For ordinary marginal product selection, including the
+determine the weight. Under product selection, an eligible outcome has zero
+fitted density in a zero-weight interval of that weight function. Exempt
+outcomes and other publication bias models can still contribute to the
+displayed curve. Under the best rule, a sibling may win. Where the Gaussian
+event has a supported single-factor or nested structure, the projection
+reuses its normalizer across displayed outcomes and grid points during
+Gauss-Hermite refinement. Remaining cases use direct Gaussian conditioning
+and numerical integration. For ordinary marginal product selection, including the
 specialized cluster model, the extrapolated density omits the numerator
 weight and need not integrate to one. Conditional cluster selection at
 marginal depth averages the normalized law over a fresh Gaussian context.
 For multivariate selection, grouped best-result selection, other vector
 events, and conditional (\code{"cluster"} or \code{"estimate"}) selection
 targets, the reference is the normalized pre-selection Gaussian predictive
-law at the requested depth, and no missing count is reported. The expected
+law at the requested depth, and no missing count is reported. This also
+holds for a univariate product model fitted with \code{other_random_effects =
+"integrate"}, even without other random effects. The element
+\code{target$reference} of the result names the reference used. The expected
 discovery rate normalizes this reference. The missing-count statistic
 depends on an assumed reference-bin reporting probability and does not
 identify a literal number of missing studies. Plot limits do not truncate
