@@ -1,8 +1,7 @@
 # A tail sum of Dirichlet probabilities has a beta marginal. The coefficient
 # panel and the pointwise weight band use the same local-to-common bin map.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Marginal prior of a publication weight
 #'
 #' Supplies coefficient panels and `.prior_weights()`.
@@ -71,9 +70,8 @@
   rows
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Mean of a prior weight component
 #'
 #' Computes one contribution to `.prior_weights()`.
@@ -95,7 +93,9 @@
 #'    \eqn{dw=e^x dx} because \eqn{w=e^x}.
 #'
 #' @section What must not change:
-#' A finite mean is required. Preserve truncation and the scale of integration.
+#' Preserve truncation and the scale of integration. A single integral
+#' over the full support can miss a narrow peak and return a finite
+#' value near zero even when the mean is appreciable.
 #'
 #' @section Decisions:
 #' None recorded
@@ -125,9 +125,8 @@
            error = function(e) .unsupported("A selection prior without a numerically finite mean"))
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Pointwise prior band for the weight function
 #'
 #' Summarizes `.prior_weight_components()` for prior displays.
@@ -135,7 +134,7 @@
 #' @section Model and estimand of pointwise weight summaries:
 #' For each interval let \eqn{F=\sum_j a_j F_j} be the marginal prior
 #' CDF after any branch conditioning. Return its mean and central
-#' 95\% interval with endpoints \eqn{Q(.025),Q(.975)}, where
+#' 95% interval with endpoints \eqn{Q(.025),Q(.975)}, where
 #' \eqn{Q(p)=\inf\{w\ge0:F(w)\ge p\}}.
 #'
 #' @section Derivation:
