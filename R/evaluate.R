@@ -1,5 +1,5 @@
-# All paths below start on the physical coefficient scale. Likelihood
-# weights apply to the observed factor, never to the predictive variance.
+# Retained powers affect cluster uncertainty. The held-out power does
+# not divide the variance of a fresh observation.
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Location on the fitted scale
@@ -11,14 +11,15 @@
 #' \eqn{s}, the target is \eqn{\mu_{si}=x_i^\top\beta_s}.
 #'
 #' @section Derivation:
-#' `BayesTools::bt_contributions()` takes the model and draws, applying gates
-#' and multipliers. Multiply its rows by the transpose of `matrix`.
+#' Each draw already contains the coefficients selected by the gates.
+#' `BayesTools::bt_contributions()` applies the model's multipliers to these
+#' columns. Multiply the resulting rows by the transposed design.
 #'
 #' @section Decisions:
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-maths-m7.R`
+#' `tests/testthat/test-prediction-parity.R`
 #' @noRd
 .location <- function(a, matrix = a$design$matrix) {
   BayesTools::bt_contributions(a$model, a$draws) %*% t(matrix)
@@ -67,11 +68,13 @@
 #' @section Model and estimand of the two-level predictor:
 #' Given the standard normal cluster effect \eqn{\gamma_g}, a true contrast
 #' has mean \eqn{\mu_i+b_i\gamma_g} and residual SD \eqn{u_i}.
-#' Between and within shares \eqn{B,W} partition variance on scale \eqn{\tau_i}.
+#' Let \eqn{B,W} be the between and within shares of \eqn{\tau_i^2} after
+#' switching. Disabled variance is not redistributed.
 #'
 #' @section Derivation:
-#' Independent standard normal innovations have variances equal to their squared
-#' loadings. Thus `.within()` returns \eqn{u_i=\tau_i\sqrt W} and
+#' Each innovation has unit variance. Their independent contributions have
+#' variances \eqn{\tau_i^2 B} and \eqn{\tau_i^2 W}. Thus `.within()` returns
+#' \eqn{u_i=\tau_i\sqrt W} and
 #' `.cluster_location()` adds \eqn{b_i\gamma_g=\tau_i\sqrt B\,\gamma_g}
 #' using the membership index. Without clusters \eqn{(B,W)=(0,1)}.
 #'
@@ -218,7 +221,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-selection-replication.R`
+#' `tests/testthat/test-model-resolution.R`
 #' @noRd
 .normal_log_rows <- function(a, draws, mu, tau) {
   location <- .bias_shift(a, draws, .cluster_location(a, draws, mu, tau))
@@ -331,7 +334,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-gaussian-joint.R`
+#' `tests/testthat/test-component-scale.R`
 #' @noRd
 .mv_terms <- function(a, draws, location, tau, target) {
   location <- .bias_shift(a,draws,location)
@@ -411,7 +414,8 @@
 #' Evaluate `.target_log_lik()` at the proposal. For a full finite evaluation
 #' with this prior add \eqn{\log h_{\rm new}-\log h_{\rm old}} via
 #' `.jeffreys_change()`. Subtracting the reference likelihood then gives the
-#' required difference. A block request returns just its likelihood.
+#' required difference. Supplying non-`NULL` `blocks` suppresses the adjustment.
+#' Only a selection plan restricts the likelihood to those blocks.
 #'
 #' @section Decisions:
 #' None recorded
@@ -560,8 +564,8 @@
 #' 3. For step selection, `.selection_deletion()` supplies base Gaussian
 #'    parameters and conditional weights, or the row uses fitted weights.
 #'    Apply `.selection_parts()` to the density or CDF. Selected moments
-#'    require `.selected_moments()`. For conditioned sampling errors the
-#'    integrated result already contains the log density and CDF at the query.
+#'    require `.selected_moments()`. With sampling conditioned, `.sampling_deletion()`
+#'    retains the other errors and returns the log density and CDF at the query.
 #'
 #' @section What must not change:
 #' Keep the fitted conditioning data fixed when changing the query.
@@ -638,12 +642,16 @@
 #'    midpoint and deviation at cluster effect \eqn{g}. `.count_scores()`
 #'    gives \eqn{\log A_i(g)} at the fitted effect. `.new_cluster_scores()` gives
 #' \deqn{\log\int\varphi(g)\prod_{i\in D}A_i(g)\,dg.}
-#' 3. For selection, `.selection_deletion()` supplies integrated scores or
-#'    conditional normal parameters. In the latter case add the log publication
-#'    adjustment then apply any permitted power. With simple row selection use
-#'    `.normal_log_rows()` given fitted effects. `.selection_cluster_score()`
-#'    retains declared conditions, integrates deleted sampling errors when
-#'    required and preserves competitors outside the cluster.
+#' 3. For selected estimates retain the random effects declared as conditioned.
+#'    With sampling conditioned, `.sampling_deletion()` integrates the deleted
+#'    error given the other errors. Condition the Gaussian errors and integrated
+#'    effects separately even when the selection tilt cancels.
+#' 4. With sampling integrated, `.selection_deletion()` gives the conditional
+#'    Gaussian and remaining step weights. For best selection cap the candidate
+#'    rank at the best eligible retained rank in its publication. Apply any
+#'    permitted power to the normalized factor. Simple row selection uses
+#'    `.normal_log_rows()` given fitted effects. For clusters,
+#'    `.selection_cluster_score()` preserves outside competitors.
 #'
 #' @section What must not change:
 #' The `retained_context` and deletion partition matter for comparisons.
@@ -653,11 +661,9 @@
 #' `2026-10-26-weighted-cluster-loo`
 #'
 #' @section Checks:
-#' `tests/testthat/test-cluster.R` and `tests/testthat/test-maths-m7.R`
-#' @name log_lik.brma
+#' `tests/testthat/test-cluster.R`, `tests/testthat/test-parity-review.R`
+#' and `tests/testthat/test-maths-m7.R`
 #' @noRd
-NULL
-
 log_lik.brma <- function(object, unit = "estimate", ...) {
   a <- .analysis(object)
   .postfit_dots(list(...), "log_lik()", character())
