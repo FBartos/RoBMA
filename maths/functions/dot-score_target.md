@@ -6,7 +6,7 @@
 | | |
 | --- | --- |
 | Function | `.score_target()` in [R/comparison.R](../../R/comparison.R) |
-| Refers to | [`.psis_result()`](dot-psis_result.md) |
+| Refers to | [`.cluster_terms()`](dot-cluster_terms.md), [`.psis_result()`](dot-psis_result.md) |
 | Referred to by | [`.psis_result()`](dot-psis_result.md) |
 | Name also occurs in | `.score()`, `log_lik.brma()` |
 
@@ -20,7 +20,7 @@ removing each deleted power entirely. This ratio need not integrate to
 one over the deleted observations. An estimate is one row, including
 both arms of a count pair. A cluster deletion removes all its rows.
 
-For an ordinary Gaussian cluster `.cluster_terms()` uses
+For an ordinary Gaussian cluster [`.cluster_terms()`](dot-cluster_terms.md) uses
 $`f_i(z)=N(y_i;m_i+b_i z,v_i)`$ with $`b_i=\tau_i\sqrt{\rho}`$,
 $`v_i=se_i^2+(1-\rho)\tau_i^2`$ and shared $`Z\sim N(0,1)`$.
 Define $`L(A)=E_Z[\prod_{i\in A}f_i(Z)^{w_i}]`$. The cluster

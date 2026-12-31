@@ -5,7 +5,7 @@
 | --- | --- |
 | Function | `.between_share()` in [R/variance.R](../../R/variance.R) |
 | Refers to | none |
-| Referred to by | [`.context_distances()`](dot-context_distances.md), [`.latent_cov()`](dot-latent_cov.md) |
+| Referred to by | [`.cluster_terms()`](dot-cluster_terms.md), [`.context_distances()`](dot-context_distances.md), [`.latent_cov()`](dot-latent_cov.md) |
 | Name also occurs in | `.chart_funnel_bands()`, `.chart_regplot()`, `.cluster_location()`, `.cluster_terms()`, `.context_draws()`, `.jeffreys_factor()`, `.latent_cov()`, `.new_cluster_scores()`, `.prediction_draws()`, `.z_cluster()`, `.z_cluster_variance()`, `predict.brma()` |
 
 ## Model and estimand of the cluster multipliers

@@ -1,13 +1,13 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Joint deletion of a selected cluster
 
-Provides cluster columns of `log_lik.brma()` for the specialized cluster model.
+Provides cluster columns of [`log_lik.brma()`](log_lik.brma.md) for the specialized cluster model.
 
 | | |
 | --- | --- |
 | Function | `.selection_cluster_score()` in [R/selection-cluster.R](../../R/selection-cluster.R) |
-| Refers to | [`.cluster_sampling_score()`](dot-cluster_sampling_score.md) |
-| Referred to by | [`.cluster_sampling_score()`](dot-cluster_sampling_score.md), [`.new_cluster_scores()`](dot-new_cluster_scores.md) |
+| Refers to | [`.cluster_sampling_score()`](dot-cluster_sampling_score.md), [`.cluster_terms()`](dot-cluster_terms.md), [`.normal_log_rows()`](dot-normal_log_rows.md), [`log_lik.brma()`](log_lik.brma.md) |
+| Referred to by | [`.cluster_sampling_score()`](dot-cluster_sampling_score.md), [`.new_cluster_scores()`](dot-new_cluster_scores.md), [`log_lik.brma()`](log_lik.brma.md) |
 | Name also occurs in | `log_lik.brma()` |
 
 ## Model and estimand of selected cluster scores
@@ -41,11 +41,11 @@ best eligible observed rank outside. For resulting weight $`w`$,
 
 where $`S`$ is diagonal with the deleted SEs and the expectation
 uses the deleted Gaussian base. Independent scalar scores from
-`.normal_log_rows()` can be summed directly.
+[`.normal_log_rows()`](dot-normal_log_rows.md) can be summed directly.
 
 **Step 2.** With sampling conditioned, classify each draw before splitting events.
 If selection is inactive, all bin weights agree or all eligible
-integrated variances vanish, `.cluster_terms()` integrates both random
+integrated variances vanish, [`.cluster_terms()`](dot-cluster_terms.md) integrates both random
 effects, including those the help says to hold fixed. Otherwise
 [`.cluster_sampling_score()`](dot-cluster_sampling_score.md) retains the declared random context.
 

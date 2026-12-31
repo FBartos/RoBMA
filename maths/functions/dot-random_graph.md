@@ -8,7 +8,7 @@ fits with explicit sampling or monitoring requests.
 | --- | --- |
 | Function | `.random_graph()` in [R/random-graph.R](../../R/random-graph.R) |
 | Refers to | none |
-| Referred to by | none |
+| Referred to by | [`.compile()`](dot-compile.md) |
 | Name also occurs in | `.compile()`, `.fit_request()` |
 
 ## Model and estimand of random coefficients and their contribution

@@ -6,7 +6,7 @@ The joint ordered plans reuse this quadratic when only location changes.
 | | |
 | --- | --- |
 | Function | `.row_pure_gaussian_info()` in [R/density-ordered-support.R](../../R/density-ordered-support.R) |
-| Refers to | none |
+| Refers to | [`.conditional_loglik()`](dot-conditional_loglik.md) |
 | Referred to by | [`.ordered_joint_tu_plan()`](dot-ordered_joint_tu_plan.md), [`.ordered_joint_uv_zero_plan()`](dot-ordered_joint_uv_zero_plan.md), [`.ordered_joint_wu_zero_eval()`](dot-ordered_joint_wu_zero_eval.md) |
 | Name also occurs in | `.ordered_joint_tu_plan()`, `.ordered_joint_uv_zero_plan()`, `.ordered_joint_wu_zero_eval()` |
 
@@ -23,7 +23,7 @@ $`w_i`$, the target at location displacement $`d`$ is
 
 ## Derivation
 
-**Step 1.** `.conditional_loglik()` gives `ll0` at zero. Set `resid0` to
+**Step 1.** [`.conditional_loglik()`](dot-conditional_loglik.md) gives `ll0` at zero. Set `resid0` to
 $`r=y-m`$ and `inv_var` to the diagonal of $`H`$ with entries
 $`w_i/v_i`$. Expansion gives
 

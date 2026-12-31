@@ -6,7 +6,7 @@ Computes the fitted curve for [`.z_slices()`](dot-z_slices.md) in joint selectio
 | | |
 | --- | --- |
 | Function | `.selection_z_density()` in [R/selection-projection.R](../../R/selection-projection.R) |
-| Refers to | [`.project_event()`](dot-project_event.md), [`.selection_frame()`](dot-selection_frame.md), [`.z_slices()`](dot-z_slices.md) |
+| Refers to | [`.bias_shift()`](dot-bias_shift.md), [`.project_event()`](dot-project_event.md), [`.selection_frame()`](dot-selection_frame.md), [`.z_slices()`](dot-z_slices.md) |
 | Referred to by | [`.project_event()`](dot-project_event.md), [`.z_slices()`](dot-z_slices.md) |
 | Name also occurs in | `.z_slices()` |
 
@@ -29,7 +29,7 @@ $`I`$ as in [`.project_event()`](dot-project_event.md) before averaging contexts
 ## Derivation
 
 **Step 1.** Multiply `BayesTools::bt_contributions()` for `a$model` and `draws`
-by the transposed design and apply `.bias_shift()`. At marginal
+by the transposed design and apply [`.bias_shift()`](dot-bias_shift.md). At marginal
 depth [`.selection_frame()`](dot-selection_frame.md) supplies retained random covariance for
 `H` and integrated covariance for `I`. Add $`V`$ to `H` if sampling
 is conditioned. Otherwise `I` already includes it.

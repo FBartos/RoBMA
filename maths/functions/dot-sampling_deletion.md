@@ -7,7 +7,7 @@ Computes the density, tails and moments used by [`.selection_deletion()`](dot-se
 | --- | --- |
 | Function | `.sampling_deletion()` in [R/selection-delete.R](../../R/selection-delete.R) |
 | Refers to | [`.selection_deletion()`](dot-selection_deletion.md), [`.selection_frame()`](dot-selection_frame.md), [`.selection_step()`](dot-selection_step.md) |
-| Referred to by | [`.selection_deletion()`](dot-selection_deletion.md), [`.selection_step()`](dot-selection_step.md) |
+| Referred to by | [`.loo_predictive_normal()`](dot-loo_predictive_normal.md), [`.selection_deletion()`](dot-selection_deletion.md), [`.selection_step()`](dot-selection_step.md), [`log_lik.brma()`](log_lik.brma.md) |
 | Name also occurs in | `.selection_deletion()` |
 
 ## Model and estimand of sampling-conditioned deletion

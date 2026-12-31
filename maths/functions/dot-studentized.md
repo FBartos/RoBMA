@@ -6,7 +6,7 @@
 | | |
 | --- | --- |
 | Function | `.studentized()` in [R/influence.R](../../R/influence.R) |
-| Refers to | [`.selection_step()`](dot-selection_step.md), [`influence.brma()`](influence.brma.md) |
+| Refers to | [`.loo_predictive_normal()`](dot-loo_predictive_normal.md), [`.selection_step()`](dot-selection_step.md), [`influence.brma()`](influence.brma.md) |
 | Referred to by | [`influence.brma()`](influence.brma.md), [`residuals.brma()`](residuals.brma.md) |
 | Name also occurs in | `influence.brma()`, `rstudent.brma()` |
 
@@ -20,7 +20,7 @@ and $`z=\Phi^{-1}(F(y_i))`$.
 
 ## Derivation
 
-**Step 1.** `.loo_predictive_normal()` supplies Gaussian deletion moments or
+**Step 1.** [`.loo_predictive_normal()`](dot-loo_predictive_normal.md) supplies Gaussian deletion moments or
 integrated tails. For counts use the descriptive normal approximation
 with fitted cluster shift and variance $`se_i^2+\tau_{si,\mathrm{within}}^2`$.
 

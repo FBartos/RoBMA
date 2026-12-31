@@ -148,12 +148,67 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`.baseline_scale_draw()`](functions/dot-baseline_scale_draw.md) | Scale at the reported intercept |
 | [`summary_heterogeneity.brma()`](functions/summary_heterogeneity.brma.md) | Absolute and relative heterogeneity |
 
+## R/evaluate.R
+
+| Name | Computes |
+| --- | --- |
+| [`.location()`](functions/dot-location.md) | Location on the fitted scale |
+| [`.bias_shift()`](functions/dot-bias_shift.md) | Location with the PET or PEESE term |
+| [`.within()`](functions/dot-within.md) | Conditional heterogeneity and cluster location |
+| [`.selection_parts()`](functions/dot-selection_parts.md) | Publication correction and conditional CDF |
+| [`.normal_log_rows()`](functions/dot-normal_log_rows.md) | Gaussian likelihood given retained effects |
+| [`.pair_log_rows()`](functions/dot-pair_log_rows.md) | Paired likelihood at sampled local effects |
+| [`.mv_terms()`](functions/dot-mv_terms.md) | Joint density and conditional moments with known sampling covariance |
+| [`.target_log_lik()`](functions/dot-target_log_lik.md) | Joint likelihood in the fitted coordinates |
+| [`.conditional_loglik()`](functions/dot-conditional_loglik.md) | Proposal-dependent part of the conditional target |
+| [`.cluster_terms()`](functions/dot-cluster_terms.md) | Deletion scores of a clustered Gaussian model |
+| [`.loo_predictive_normal()`](functions/dot-loo_predictive_normal.md) | Observation law for deletion diagnostics |
+| [`log_lik.brma()`](functions/log_lik.brma.md) | Deletion factors for estimates and clusters |
+
+## R/evidence.R
+
+| Name | Computes |
+| --- | --- |
+| [`.gaussian_evidence()`](functions/dot-gaussian_evidence.md) | Gaussian evidence conditional on heterogeneity |
+| [`.integrate_heterogeneity()`](functions/dot-integrate_heterogeneity.md) | Evidence averaged over the heterogeneity SD |
+| [`.gaussian_state_log_evidence()`](functions/dot-gaussian_state_log_evidence.md) | Evidence at specified gates and mixture choices |
+| [`.log_evidence()`](functions/dot-log_evidence.md) | Evidence across Gaussian inclusion states |
+| [`.bias_branch_spec()`](functions/dot-bias_branch_spec.md) | Prior coordinates for a publication branch |
+| [`.bias_bridge_coordinates()`](functions/dot-bias_bridge_coordinates.md) | Recover prior-scale publication draws |
+| [`.bridge_likelihood()`](functions/dot-bridge_likelihood.md) | Joint factor at a bridge proposal |
+| [`.bridge_estimate()`](functions/dot-bridge_estimate.md) | Bind the fitted model to joint evidence estimation |
+| [`logml.brma()`](functions/logml.brma.md) | Reported log evidence |
+| [`add_marglik.brma()`](functions/add_marglik.brma.md) | Store fitted-model evidence |
+| [`.refresh_evidence()`](functions/dot-refresh_evidence.md) | Recompute saved results after chain extension |
+
 ## R/exchangeable.R
 
 | Name | Computes |
 | --- | --- |
 | [`.unit_correlation()`](functions/dot-unit_correlation.md) | Level and multiple correlations of random coefficients |
 | [`.unit_law()`](functions/dot-unit_law.md) | Prior of a projected random correlation |
+
+## R/fit.R
+
+| Name | Computes |
+| --- | --- |
+| [`.compile()`](functions/dot-compile.md) | Observation graph for the fitted posterior |
+| [`.count_graph()`](functions/dot-count_graph.md) | Conditional observation nodes for the count models |
+| [`.dependency_blocks()`](functions/dot-dependency_blocks.md) | Independent Gaussian blocks |
+| [`.mv_kernel()`](functions/dot-mv_kernel.md) | Covariance basis and its coefficients |
+| [`.mv_covariance()`](functions/dot-mv_covariance.md) | Covariance on a subset of rows |
+| [`.multivariate_graph()`](functions/dot-multivariate_graph.md) | Gaussian likelihood with correlated sampling errors |
+| [`.grouped_graph()`](functions/dot-grouped_graph.md) | Gaussian blocks with crossed group memberships |
+| [`.covariance_tree()`](functions/dot-covariance_tree.md) | Shared branch representation of a group covariance |
+| [`.eig2_fixed_graph()`](functions/dot-eig2_fixed_graph.md) | Blocks without random covariance |
+| [`.eig2_graph()`](functions/dot-eig2_graph.md) | Diagonal plus shared-intercept likelihood after rotation |
+| [`.covariance_graph()`](functions/dot-covariance_graph.md) | Cholesky likelihood for general Gaussian blocks |
+| [`.new_analysis()`](functions/dot-new_analysis.md) | Inclusion events in the posterior sample |
+| [`.fit_request()`](functions/dot-fit_request.md) | Posterior population of the resolved analysis |
+| [`update.brma()`](functions/update.brma.md) | Extension of a fitted analysis |
+| [`.rotated_graph()`](functions/dot-rotated_graph.md) | Gaussian likelihood in transformed coordinates |
+| [`.sampling_factor()`](functions/dot-sampling_factor.md) | Latent representation of known sampling error |
+| [`.gaussian_intercept_monitors()`](functions/dot-gaussian_intercept_monitors.md) | Conditional draws of a monitored random intercept |
 
 ## R/hypothesis-allocation.R
 
@@ -235,6 +290,17 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | Name | Computes |
 | --- | --- |
 | [`.nested_graph()`](functions/dot-nested_graph.md) | Shared coordinates for two cumulative weight priors |
+
+## R/outcomes.R
+
+| Name | Computes |
+| --- | --- |
+| [`.count_data()`](functions/dot-count_data.md) | Raw arm data and descriptive effect sizes |
+| [`.midpoint()`](functions/dot-midpoint.md) | Priors for arm midpoints |
+| [`known_v_factor()`](functions/known_v_factor.md) | Sampling error from independent and shared sources |
+| [`.group_priors()`](functions/dot-group_priors.md) | One prior declaration per formula term |
+| [`.scale_plan()`](functions/dot-scale_plan.md) | Heterogeneity regression and prior groups |
+| [`.resolve_contrasts()`](functions/dot-resolve_contrasts.md) | Factor contrasts under declared formula parsing |
 
 ## R/paired.R
 
@@ -529,6 +595,14 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`jeffreys::clustered()`](functions/jeffreys__clustered.md) | Information from independent clusters |
 | [`jeffreys::dense()`](functions/jeffreys__dense.md) | Information from a correlated block |
 | [`jeffreys::log_density()`](functions/jeffreys__log_density.md) | Conditional Jeffreys prior for the heterogeneity SD |
+
+## src/paired.cpp
+
+| Name | Computes |
+| --- | --- |
+| [`Pair::evaluate()`](functions/Pair__evaluate.md) | Log integrand for a pair of arms |
+| [`Pair::integrate()`](functions/Pair__integrate.md) | Adaptive integration of the powered pair |
+| [`rm_pair_scores()`](functions/rm_pair_scores.md) | Draw by estimate matrix of paired scores |
 
 ## src/projection.h
 

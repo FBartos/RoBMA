@@ -7,8 +7,8 @@
 | | |
 | --- | --- |
 | Function | `.pair_marginal()` in [R/paired.R](../../R/paired.R) |
-| Refers to | [`.hermite_rule()`](dot-hermite_rule.md), [`.new_cluster_scores()`](dot-new_cluster_scores.md) |
-| Referred to by | [`.hermite_rule()`](dot-hermite_rule.md), [`.midpoint_rule()`](dot-midpoint_rule.md), [`.new_cluster_scores()`](dot-new_cluster_scores.md) |
+| Refers to | [`.hermite_rule()`](dot-hermite_rule.md), [`.new_cluster_scores()`](dot-new_cluster_scores.md), [`rm_pair_scores()`](rm_pair_scores.md) |
+| Referred to by | [`.hermite_rule()`](dot-hermite_rule.md), [`.midpoint_rule()`](dot-midpoint_rule.md), [`.new_cluster_scores()`](dot-new_cluster_scores.md), [`.pair_log_rows()`](dot-pair_log_rows.md), [`rm_pair_scores()`](rm_pair_scores.md) |
 | Name also occurs in | `.count_scores()`, `.new_cluster_scores()` |
 
 ## Model and estimand of the powered pair
@@ -29,7 +29,7 @@ The row contributes $`\log E_{M,Z}[(f_1 f_2)^w]`$ with likelihood power $`w`$.
 ## Derivation
 
 **Step 1.** `input` passes counts, totals or exposures and `weight` to
-`rm_pair_scores()`. Add $`w\sum_j\log f_j`$ including the factorials
+[`rm_pair_scores()`](rm_pair_scores.md). Add $`w\sum_j\log f_j`$ including the factorials
 to the log prior. A point prior fixes the midpoint. For an untruncated
 binomial beta prior with shapes $`a,b`$, the Jacobian
 $`dM/dx=M(1-M)`$ gives the log density

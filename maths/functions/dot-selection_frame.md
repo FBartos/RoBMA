@@ -6,7 +6,7 @@ Builds the candidate distribution for scoring, prediction and projection.
 | | |
 | --- | --- |
 | Function | `.selection_frame()` in [R/selection-evaluate.R](../../R/selection-evaluate.R) |
-| Refers to | [`rm::reconstruct_retained_block_batch()`](rm__reconstruct_retained_block_batch.md), [`rm::reconstruct_sampling_block_batch()`](rm__reconstruct_sampling_block_batch.md) |
+| Refers to | [`.bias_shift()`](dot-bias_shift.md), [`rm::reconstruct_retained_block_batch()`](rm__reconstruct_retained_block_batch.md), [`rm::reconstruct_sampling_block_batch()`](rm__reconstruct_sampling_block_batch.md) |
 | Referred to by | [`.sampling_deletion()`](dot-sampling_deletion.md), [`.selection_joint()`](dot-selection_joint.md), [`.selection_z_density()`](dot-selection_z_density.md), [`rm::reconstruct_retained_block_batch()`](rm__reconstruct_retained_block_batch.md), [`rm::reconstruct_sampling_block_batch()`](rm__reconstruct_sampling_block_batch.md) |
 | Name also occurs in | `.fitted_selection()`, `.grouped_context()`, `.selection_cluster()`, `.selection_cluster_score()`, `.selection_deletion()`, `.selection_joint()`, `.selection_predict()`, `.selection_z_density()` |
 
@@ -46,7 +46,7 @@ kernel supplies its own SD. [`reconstruct_retained_block_batch()`](rm__reconstru
 applies the triangular root for general blocks or coefficient vectors.
 
 **Step 3.** Add retained effects to `location` for `latent_location`, then apply
-`.bias_shift()` for `mean`. Sum integrated random covariances into `G`.
+[`.bias_shift()`](dot-bias_shift.md) for `mean`. Sum integrated random covariances into `G`.
 With integrated sampling use `total` $`=G+V`$. With retained sampling
 use `G` and add the error from [`reconstruct_sampling_block_batch()`](rm__reconstruct_sampling_block_batch.md)
 to `mean`. `skip_reconstruction` leaves that addition to the caller.

@@ -7,7 +7,7 @@ Used by `.joint_log_lik()`. `.selection_log_norm()` also exposes the log masses 
 | --- | --- |
 | Function | `.selection_joint()` in [R/selection-evaluate.R](../../R/selection-evaluate.R) |
 | Refers to | [`.selection_frame()`](dot-selection_frame.md), [`rm::reconstruct_sampling_block_batch()`](rm__reconstruct_sampling_block_batch.md) |
-| Referred to by | [`rm::reconstruct_sampling_block_batch()`](rm__reconstruct_sampling_block_batch.md) |
+| Referred to by | [`.normal_log_rows()`](dot-normal_log_rows.md), [`.target_log_lik()`](dot-target_log_lik.md), [`rm::reconstruct_sampling_block_batch()`](rm__reconstruct_sampling_block_batch.md) |
 | Name also occurs in | `.target_log_lik()` |
 
 ## Model and estimand of the joint selected likelihood

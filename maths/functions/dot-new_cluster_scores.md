@@ -1,13 +1,13 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Deleting a count cluster
 
-`log_lik.brma()` uses this integral for a new cluster of pairs.
+[`log_lik.brma()`](log_lik.brma.md) uses this integral for a new cluster of pairs.
 
 | | |
 | --- | --- |
 | Function | `.new_cluster_scores()` in [R/cluster.R](../../R/cluster.R) |
-| Refers to | [`.hermite_rule()`](dot-hermite_rule.md), [`.pair_marginal()`](dot-pair_marginal.md), [`.selection_cluster_score()`](dot-selection_cluster_score.md) |
-| Referred to by | [`.hermite_rule()`](dot-hermite_rule.md), [`.pair_marginal()`](dot-pair_marginal.md) |
+| Refers to | [`.hermite_rule()`](dot-hermite_rule.md), [`.pair_marginal()`](dot-pair_marginal.md), [`.selection_cluster_score()`](dot-selection_cluster_score.md), [`log_lik.brma()`](log_lik.brma.md) |
+| Referred to by | [`.hermite_rule()`](dot-hermite_rule.md), [`.pair_marginal()`](dot-pair_marginal.md), [`log_lik.brma()`](log_lik.brma.md) |
 | Name also occurs in | `log_lik.brma()` |
 
 ## Model and estimand of the cluster score

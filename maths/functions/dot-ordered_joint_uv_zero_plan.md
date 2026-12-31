@@ -7,7 +7,7 @@ point and three-weight contrasts at a nonzero support extreme.
 | | |
 | --- | --- |
 | Function | `.ordered_joint_uv_zero_plan()` in [R/density-joint-uv.R](../../R/density-joint-uv.R) |
-| Refers to | [`.ordered_inv_t_nodes()`](dot-ordered_inv_t_nodes.md), [`.ordered_prior_t_nodes()`](dot-ordered_prior_t_nodes.md), [`.ordinate_plan()`](dot-ordinate_plan.md), [`.row_pure_gaussian_info()`](dot-row_pure_gaussian_info.md) |
+| Refers to | [`.conditional_loglik()`](dot-conditional_loglik.md), [`.ordered_inv_t_nodes()`](dot-ordered_inv_t_nodes.md), [`.ordered_prior_t_nodes()`](dot-ordered_prior_t_nodes.md), [`.ordinate_plan()`](dot-ordinate_plan.md), [`.row_pure_gaussian_info()`](dot-row_pure_gaussian_info.md) |
 | Referred to by | [`.ordered_inv_t_nodes()`](dot-ordered_inv_t_nodes.md), [`.ordinate_plan()`](dot-ordinate_plan.md) |
 | Name also occurs in | `.ordinate_plan()` |
 
@@ -100,7 +100,7 @@ residual $`r`$ and weighted precision $`H`$ give
 ```
 
 `quad_in_t` collects the constant, linear and quadratic terms.
-Other rows use `.conditional_loglik()` at the updated location and
+Other rows use [`.conditional_loglik()`](dot-conditional_loglik.md) at the updated location and
 common log SD. Component-specific scales on this allocation are unsupported.
 
 **Step 8.** `BayesTools::bt_beta_quad_nodes()` takes the indicated shapes and

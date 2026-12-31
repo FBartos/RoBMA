@@ -6,7 +6,7 @@ Assigns each random block a design, a group covariance and a source of scale.
 | | |
 | --- | --- |
 | Function | `.mv_plan()` in [R/variance.R](../../R/variance.R) |
-| Refers to | [`.check_redundant()`](dot-check_redundant.md), [`.group_kernel()`](dot-group_kernel.md), [`.kernel_plan()`](dot-kernel_plan.md), [`.random_design()`](dot-random_design.md) |
+| Refers to | [`.check_redundant()`](dot-check_redundant.md), [`.group_kernel()`](dot-group_kernel.md), [`.kernel_plan()`](dot-kernel_plan.md), [`.multivariate_graph()`](dot-multivariate_graph.md), [`.random_design()`](dot-random_design.md) |
 | Referred to by | [`.latent_cov()`](dot-latent_cov.md), [`.resolve()`](dot-resolve.md) |
 | Name also occurs in | `.resolve()` |
 
@@ -14,7 +14,7 @@ Assigns each random block a design, a group covariance and a source of scale.
 
 Before selection, $`y=X\beta+a+u+e`$ with independent
 $`e\sim N(0,V)`$ and $`u\sim N(0,T)`$. Given the branch,
-`.multivariate_graph()` adds the offset
+[`.multivariate_graph()`](dot-multivariate_graph.md) adds the offset
 
 ```math
 a_i=s(1-E_i)(\mathrm{PET}\,\mathrm{se}_i+\mathrm{PEESE}\,\mathrm{se}_i^2),

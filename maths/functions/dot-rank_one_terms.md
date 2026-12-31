@@ -1,14 +1,14 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Normal scores with one shared sampling error
 
-`.rank_one_graph()` fits the joint law. `.mv_terms()` uses its joint
+`.rank_one_graph()` fits the joint law. [`.mv_terms()`](dot-mv_terms.md) uses its joint
 log density or its estimate deletion moments.
 
 | | |
 | --- | --- |
 | Function | `.rank_one_terms()` in [R/rank-one.R](../../R/rank-one.R) |
-| Refers to | none |
-| Referred to by | [`.gls_geometry()`](dot-gls_geometry.md) |
+| Refers to | [`.mv_terms()`](dot-mv_terms.md) |
+| Referred to by | [`.gls_geometry()`](dot-gls_geometry.md), [`.mv_terms()`](dot-mv_terms.md) |
 | Name also occurs in | `.mv_terms()` |
 
 ## Model and estimand of a shared sampling factor

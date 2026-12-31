@@ -1,13 +1,13 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Predictive law for one deleted estimate
 
-Provides `log_lik.brma()` and deletion diagnostics with a row law at each draw.
+Provides [`log_lik.brma()`](log_lik.brma.md) and deletion diagnostics with a row law at each draw.
 
 | | |
 | --- | --- |
 | Function | `.selection_deletion()` in [R/selection-delete.R](../../R/selection-delete.R) |
-| Refers to | [`.sampling_deletion()`](dot-sampling_deletion.md) |
-| Referred to by | [`.sampling_deletion()`](dot-sampling_deletion.md) |
+| Refers to | [`.sampling_deletion()`](dot-sampling_deletion.md), [`.selection_parts()`](dot-selection_parts.md), [`log_lik.brma()`](log_lik.brma.md) |
+| Referred to by | [`.loo_predictive_normal()`](dot-loo_predictive_normal.md), [`.sampling_deletion()`](dot-sampling_deletion.md), [`log_lik.brma()`](log_lik.brma.md) |
 | Name also occurs in | `.gaussian_cdf()`, `.gaussian_density()`, `.loo_predictive_normal()`, `log_lik.brma()` |
 
 ## Model and estimand of selected estimate scores
@@ -39,7 +39,7 @@ An exempt candidate has weight one. Thus with $`w_i`$ the resulting step,
 p(x|y_{-i})=\frac{\phi_{v_i}(x-m_i^*)w_i(x)}{E_{X\sim N(m_i^*,v_i)}w_i(X)}.
 ```
 
-**Step 3.** Return these Gaussian parameters and weights for `.selection_parts()`
+**Step 3.** Return these Gaussian parameters and weights for [`.selection_parts()`](dot-selection_parts.md)
 and `.selected_moments()`. For conditioned sampling return the integrated
 result directly. Batches concatenate draws in their input order.
 
@@ -47,7 +47,7 @@ result directly. Batches concatenate draws in their input order.
 
 Use the original SE for thresholds. Rank by p-value even for nonmonotone
 weights. Permitted case powers multiply the complete log score in
-`log_lik.brma()` and leave predictive moments and tails unpowered.
+[`log_lik.brma()`](log_lik.brma.md) and leave predictive moments and tails unpowered.
 
 ## Decisions
 

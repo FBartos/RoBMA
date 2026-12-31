@@ -6,8 +6,8 @@ Builds the distribution call and its covariance inputs for JAGS.
 | | |
 | --- | --- |
 | Function | `.jeffreys_code()` in [R/jeffreys.R](../../R/jeffreys.R) |
-| Refers to | [`.jeffreys_rank()`](dot-jeffreys_rank.md), [`jeffreys::clustered()`](jeffreys__clustered.md), [`jeffreys::dense()`](jeffreys__dense.md), [`jeffreys::log_density()`](jeffreys__log_density.md) |
-| Referred to by | none |
+| Refers to | [`.compile()`](dot-compile.md), [`.jeffreys_rank()`](dot-jeffreys_rank.md), [`jeffreys::clustered()`](jeffreys__clustered.md), [`jeffreys::dense()`](jeffreys__dense.md), [`jeffreys::log_density()`](jeffreys__log_density.md) |
+| Referred to by | [`.compile()`](dot-compile.md) |
 | Name also occurs in | `.compile()` |
 
 ## Model and estimand of the graph prior
@@ -31,7 +31,7 @@ from `expr` and the state rank from [`.jeffreys_rank()`](dot-jeffreys_rank.md) t
 S_{ij}=d_i d_j\sum_k w_k K_{k,ij}.
 ```
 
-**Step 3.** `.compile()` passes the distribution as `improper` to
+**Step 3.** [`.compile()`](dot-compile.md) passes the distribution as `improper` to
 `BayesTools::bt_regression()` in place of the reciprocal law.
 
 ## Decisions

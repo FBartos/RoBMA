@@ -7,7 +7,7 @@ There is no current caller in the package.
 | | |
 | --- | --- |
 | Function | `.ordered_shared_zero_log_ratio()` in [R/density-ordered-support.R](../../R/density-ordered-support.R) |
-| Refers to | none |
+| Refers to | [`.conditional_loglik()`](dot-conditional_loglik.md) |
 | Referred to by | none |
 | Name also occurs in | none |
 
@@ -29,7 +29,7 @@ X_j[T'_j(w_0+u(w_1-w_0))-T_jP_{\rm cur}].
 ```
 
 Without `T_override` set the focal total to zero. Write $`L(u)`$
-for the resulting likelihood from `.conditional_loglik()`.
+for the resulting likelihood from [`.conditional_loglik()`](dot-conditional_loglik.md).
 
 **Step 2.** `BayesTools::bt_beta_quad_nodes()` takes shapes $`A-1,B`$ for
 `n_num` and $`A,B`$ for `n_den`, each with order 32. Subtract

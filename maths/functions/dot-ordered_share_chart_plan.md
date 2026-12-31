@@ -7,7 +7,7 @@ a finite boundary supplied by the allocation.
 | | |
 | --- | --- |
 | Function | `.ordered_share_chart_plan()` in [R/density-merge.R](../../R/density-merge.R) |
-| Refers to | [`.ordinate_plan()`](dot-ordinate_plan.md), [`.ordinate_result()`](dot-ordinate_result.md) |
+| Refers to | [`.conditional_loglik()`](dot-conditional_loglik.md), [`.ordinate_plan()`](dot-ordinate_plan.md), [`.ordinate_result()`](dot-ordinate_result.md) |
 | Referred to by | [`.ordinate_plan()`](dot-ordinate_plan.md) |
 | Name also occurs in | `.ordinate_plan()` |
 
@@ -33,7 +33,7 @@ $`d_0=c^\top w_0`$ and $`a=c^\top(w_1-w_0)`$ (`d0_vec`, `a_vec`).
 $`dq=b(u)du`$. The kernel on the unit interval is therefore just
 $`L(F^{-1}(q))`$. `eval_at_u` updates each shared unit by
 $`X_jT_j[P(u)-P_{\rm cur}]`$ in location or log SD before
-`.conditional_loglik()` evaluates the fitted data likelihood.
+[`.conditional_loglik()`](dot-conditional_loglik.md) evaluates the fitted data likelihood.
 A component-specific scale unit on this allocation is unsupported.
 
 **Step 3.** Solve $`u_*=((y-D)/T-d_0)/a`$. On $`0\le u_*\le1`$,

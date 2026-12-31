@@ -1,12 +1,12 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Independent coordinates of latent effects
 
-Records the prior and index of each auxiliary variable used by `.compile()`.
+Records the prior and index of each auxiliary variable used by [`.compile()`](dot-compile.md).
 
 | | |
 | --- | --- |
 | Function | `.latent_plan()` in [R/variance.R](../../R/variance.R) |
-| Refers to | none |
+| Refers to | [`.compile()`](dot-compile.md), [`.midpoint()`](dot-midpoint.md) |
 | Referred to by | none |
 | Name also occurs in | `.resolve()` |
 
@@ -26,8 +26,8 @@ with $`\rho=0`$ and the cluster term omitted without clusters.
 
 1. `add` gives each independent coordinate a separate index and law.
    For ordinary Gaussian rows the within deviation integrates into
-   the row variance in `.compile()`.
-2. `.midpoint()` supplies `pi` on the probability scale (uniform
+   the row variance in [`.compile()`](dot-compile.md).
+2. [`.midpoint()`](dot-midpoint.md) supplies `pi` on the probability scale (uniform
    by default) or `phi` on the log-rate scale (normal centered at
    the pooled log rate with default SD one). The arm predictors
    add and subtract $`\delta_i/2`$ around the logit or log rate.

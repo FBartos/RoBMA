@@ -6,7 +6,7 @@ Builds one expansion for the fitted graph and for evaluation on posterior draws.
 | | |
 | --- | --- |
 | Function | `.kernel_plan()` in [R/allocation.R](../../R/allocation.R) |
-| Refers to | [`.allocation_tree()`](dot-allocation_tree.md), [`.random_design()`](dot-random_design.md) |
+| Refers to | [`.allocation_tree()`](dot-allocation_tree.md), [`.mv_covariance()`](dot-mv_covariance.md), [`.random_design()`](dot-random_design.md) |
 | Referred to by | [`.allocation_tree()`](dot-allocation_tree.md), [`.evaluate_components()`](dot-evaluate_components.md), [`.mv_plan()`](dot-mv_plan.md) |
 | Name also occurs in | `.mv_plan()` |
 
@@ -30,7 +30,7 @@ T=\sum_{j,k}m_j c_{jk}D_j K_{jk}D_j.
    block-specific parameter IDs and multiply each expression by
    its block variance multiplier once.
 3. `owner` links each kernel to the block that supplies its row SDs.
-   `.mv_covariance()` applies both diagonal factors.
+   [`.mv_covariance()`](dot-mv_covariance.md) applies both diagonal factors.
 
 ## What must not change
 
