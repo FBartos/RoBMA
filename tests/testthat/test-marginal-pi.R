@@ -253,6 +253,12 @@ test_that("marginal_means PI handles known R, logical R-parsed slopes, endpoint 
   expect_equal(mm_r$PI_0.975[mm_r$parameter == "intercept"], stats::qnorm(0.975) * 0.2, tolerance = 1e-6)
   expect_equal(mm_r$PI_0.975[match(c("g[a]", "g[b]", "g[c]"), mm_r$parameter)],
                stats::qnorm(0.975) * 0.2 * c(1, 2, 3), tolerance = 1e-6)
+  # the number 1e5 is the row "1e+05" or "100000"
+  spec <- list(R = R_mat, scaling = "none", columns = "g")
+  for (names in list(c("1e+05", "2e+05", "3e+05"), c("100000", "200000", "300000"))) {
+    dimnames(spec$R) <- list(names, names)
+    expect_equal(.marginal_group_scale(spec, data.frame(g = 2e5), "g"), 4)
+  }
 
   # 2. Logical predictor under formula_parsing = "R" carries numeric setting into random slope.
   d_l <- data.frame(

@@ -6,7 +6,7 @@
 | Function | `.sampling_cov()` in [R/variance.R](../../R/variance.R) |
 | Refers to | none |
 | Referred to by | [`.latent_cov()`](dot-latent_cov.md) |
-| Name also occurs in | `.mv_random_shifts()`, `.ordinate_plan()`, `.prediction_context()`, `.selection_frame()`, `.selection_replication()`, `residuals.brma()` |
+| Name also occurs in | `.fitted_sources()`, `.mv_random_shifts()`, `.ordinate_plan()`, `.prediction_context()`, `.selection_frame()`, `.selection_replication()`, `residuals.brma()` |
 
 ## Model and estimand of the sampling covariance
 
