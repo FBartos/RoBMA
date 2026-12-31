@@ -25,18 +25,22 @@ $`C`$, or its density on a grid.
 2. More dimensions use an additive sequence that doubles from 256 to at most 4096 points. Rare contexts in which no
    estimate is significant can have a large $`1/A`$. Half of the points have therefore the density
    $`\phi(u-u^*)`$, where $`u^*`$ is the smallest $`u`$ that moves all $`C_i`$ into the interval with the smallest
-   weight. All points have the importance weight $`2\phi(u)/\{\phi(u)+\phi(u-u^*)\}\le 2`$. Every draw uses
-   another part of the sequence. The average over the draws has therefore a much smaller error than one draw, and
-   the tolerance of one draw is four times larger.
+   weight, or an approximation if this is impossible. All points have the importance weight
+   $`2\phi(u)/\{\phi(u)+\phi(u-u^*)\}\le 2`$. Every draw uses another part of the sequence. The average over the
+   draws has therefore a much smaller error than one draw, and the tolerance of one draw is ten times larger.
 3. If selection conditions on the sampling errors, $`Z_i`$ given $`C`$ can have a small SD $`s_i`$. Then
-   $`E_u[h_i(C)/A(C)]=f_{Z_i}(z)E[1/A(C)|Z_i=z]`$ for the density, and
-   $`P(|Z_i|>t)E[1/A(C)||Z_i|>t]`$ for the tail. With $`Z_i=m_i+L_iu+s_ie`$ and independent
+   $`E_u[h_i(C)/A(C)]=f_{Z_i}(z)E[1/A(C)|Z_i=z]`$ for the density. The mass is the sum of
+   $`P(Z_i\in B)E[1/A(C)|Z_i\in B]`$ for $`B`$ inside and outside of the discovery thresholds, and the tail is the second
+   term. The EDR is therefore a proportion. With $`Z_i=m_i+L_iu+s_ie`$ and independent
    normal $`u_0,e_0`$, a draw of $`u`$ given $`Z_i=z`$ is
-   $`u_0+L_i'(z-m_i-L_iu_0-s_ie_0)/(L_iL_i'+s_i^2)`$.
-4. A weight of zero for estimates far from the cutoffs gives $`1/A`$ that grows as $`\exp(\rho u^2/2)`$. The distance
-   to a publishable result relative to the integrated covariance $`\Sigma`$ gives $`\rho`$. It is at most the smallest
-   $`L_iL_i'/\Sigma_{ii}`$ for the best result, and the largest eigenvalue of $`L'\Sigma^{-1}L`$ for products. The
-   integral is infinite from $`\rho=1`$, and extreme contexts determine it shortly before. The limits are .9 in
+   $`u_0+L_i'(z-m_i-L_iu_0-s_ie_0)/(L_iL_i'+s_i^2)`$. Half of the $`u_0`$ are shifted by the part of $`u^*`$ orthogonal
+   to $`L_i`$, with the weights of step 2.
+4. A weight of zero for estimates far below the cutoffs gives $`1/A`$ that grows as $`\exp(\rho u^2/2)`$. Here
+   $`\rho`$ is the largest squared distance to a publishable result over the directions $`|d|=1`$ of $`u`$, relative to
+   the integrated covariance $`\Sigma`$. For the best result it is
+   $`\max_d\min_i(L_id)^2/\Sigma_{ii}`$ with all $`L_id<0`$, or
+   $`\min_\lambda|\sum_i\lambda_iL_i/\Sigma_{ii}^{1/2}|^2`$ over averages of the rows. For products it is $`\max_{\mu\ge0}\mu'LL'\mu/\mu'\Sigma\mu`$. The integral is infinite
+   above $`\rho=1`$, and extreme contexts determine it shortly before. The limits of the calculation are .9 in
    one dimension and .5, where $`1/A`$ has a finite variance, in more.
 
 ## What must not change

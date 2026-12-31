@@ -26,7 +26,7 @@ units.}
 
 \item{max_samples}{Maximum posterior draws for the summary. The default is 10000, or 1000 for selection
 models with estimates that are published together. Unequal correlations of the sampling errors
-together with random slopes can take several minutes. Fewer draws are then faster.}
+together with random slopes can take many minutes. Fewer draws are then faster.}
 
 \item{conditioning_depth}{Use \code{"marginal"} for a new literature,
 \code{"cluster"} to retain fitted clusters (models fitted with
@@ -38,7 +38,8 @@ predictive density at the requested depth.}
 \item{integration_control}{Numerical projection settings from
 \code{set_selection_likelihood_control()}. The stored controls apply to curves
 unless overridden. Publication probabilities that are averaged over retained effects use four times the
-relative tolerance and an eighth of the initial points, because their errors average out.}
+relative tolerance and an eighth of the initial points. This is faster, and the average over the draws has a
+smaller error than one draw.}
 }
 \value{
 A \code{zplot_brma} record retaining the analysis. Its \code{zplot} field holds

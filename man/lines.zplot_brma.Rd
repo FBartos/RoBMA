@@ -8,7 +8,7 @@
   x,
   plot_type = "base",
   probs = c(0.025, 0.975),
-  max_samples = if (inherits(x, "brma.mv")) 1000 else 10000,
+  max_samples = NULL,
   plot_ci = TRUE,
   extrapolate = FALSE,
   from = -6,
@@ -31,7 +31,8 @@
 \item{probs}{Two increasing probabilities strictly between zero and one for
 the pointwise bands.}
 
-\item{max_samples}{Maximum posterior draws for each density.}
+\item{max_samples}{Maximum posterior draws for each density. The default is 10000, or 1000 for \code{\link[=brma.mv]{brma.mv()}} and
+\code{\link[=bselmodel.mv]{bselmodel.mv()}} and for extrapolated curves of selection models that publish several estimates together.}
 
 \item{plot_ci}{Display pointwise credible bands.}
 

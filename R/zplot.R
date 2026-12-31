@@ -70,7 +70,7 @@
 #'
 #' @param max_samples Maximum posterior draws for the summary. The default is 10000, or 1000 for selection
 #' models with estimates that are published together. Unequal correlations of the sampling errors
-#' together with random slopes can take several minutes. Fewer draws are then faster.
+#' together with random slopes can take many minutes. Fewer draws are then faster.
 #'
 #' @param conditioning_depth Use \code{"marginal"} for a new literature,
 #' \code{"cluster"} to retain fitted clusters (models fitted with
@@ -82,7 +82,8 @@
 #' @param integration_control Numerical projection settings from
 #' \code{set_selection_likelihood_control()}. The stored controls apply to curves
 #' unless overridden. Publication probabilities that are averaged over retained effects use four times the
-#' relative tolerance and an eighth of the initial points, because their errors average out.
+#' relative tolerance and an eighth of the initial points. This is faster, and the average over the draws has a
+#' smaller error than one draw.
 #'
 #' @return A `zplot_brma` record retaining the analysis. Its `zplot` field holds
 #' discovery probabilities and applicable extrapolation weights in `estimates`,
@@ -505,6 +506,11 @@ zplot <- function(object, ...) UseMethod("zplot")
   any(vapply(rules, function(best) any(lengths(.publication_units(a, best)) > 1L), logical(1)))
 }
 
+# Default number of draws for the summary and the extrapolated curve
+.z_max_samples <- function(a, conditioning_depth) {
+  if (conditioning_depth == "marginal" && .published_together(a)) 1000 else 10000
+}
+
 # Variances and covariances of the rows of a selection source, one row per draw
 # Model and estimand in `.z_conducted()`.
 .source_covariance <- function(source, first, second) {
@@ -593,9 +599,14 @@ zplot <- function(object, ...) UseMethod("zplot")
 # `center` and `slope` give the z scores center + slope u. Cyclic projections solve the quadratic program.
 # Model and estimand in `.z_unit()`.
 .least_published <- function(center, slope, cuts, weights) {
-  bin <- max.col(-weights, ties.method = "first")
-  bounds <- cbind(c(Inf, -cuts)[bin], c(cuts, Inf)[bin])
   n <- nrow(center)
+  bin <- last <- max.col(-weights, ties.method = "first")
+  # Adjacent intervals with the same weight are one interval.
+  for (step in seq_len(ncol(weights) - 1L)) {
+    following <- pmin(last + 1L, ncol(weights))
+    last <- ifelse(weights[cbind(seq_len(n), following)] == weights[cbind(seq_len(n), bin)], following, last)
+  }
+  bounds <- cbind(c(Inf, -cuts)[bin], c(cuts, Inf)[last])
   m <- ncol(center)
   u <- matrix(0, n, dim(slope)[3L])
   size <- apply(slope^2, c(1L, 2L), sum)
@@ -612,16 +623,47 @@ zplot <- function(object, ...) UseMethod("zplot")
 }
 
 # Growth of the inverse publication probability in the retained variation u, relative to exp(u^2 / 2). It is zero if
-# all estimates far from the cutoffs can be published, and the number of conducted studies is infinite from one.
+# all estimates far from the cutoffs can be published, and the number of conducted studies is infinite above one.
+# Bounds of it are sufficient below `limit`.
 # Model and estimand in `.z_unit()`.
-.conducted_growth <- function(weights, best, root, covariance) {
+.conducted_growth <- function(weights, best, root, covariance, limit) {
   n <- nrow(weights)
+  m <- ncol(covariance)
+  zero <- cbind(weights[, 1L] == 0, weights[, ncol(weights)] == 0)
   growth <- numeric(n)
-  for (d in which(weights[, 1L] == 0 | weights[, ncol(weights)] == 0)) {
-    L <- matrix(root[d, , ], ncol(covariance))
-    inner <- matrix(covariance[d, , ], ncol(covariance))
-    growth[d] <- if (best) min(rowSums(L^2) / diag(inner)) else {
-      max(eigen(crossprod(L, qr.solve(inner, L)), symmetric = TRUE, only.values = TRUE)$values)
+  for (d in which(rowSums(zero) > 0)) {
+    L <- matrix(root[d, , ], m)
+    inner <- matrix(covariance[d, , ], m)
+    if (best) {
+      scaled <- L / sqrt(diag(inner))
+      growth[d] <- min(rowSums(scaled^2))
+      if (growth[d] >= limit && !all(zero[d, ])) {
+        # Smallest squared length of an average of the rows, by the Frank-Wolfe algorithm
+        products <- tcrossprod(scaled)
+        share <- rep(1 / m, m)
+        for (step in seq_len(200L)) {
+          slope <- drop(products %*% share)
+          move <- (seq_len(m) == which.min(slope)) - share
+          if (-sum(move * slope) < 1e-8) break
+          share <- share + move * min(1, -sum(move * slope) / sum(move * products %*% move))
+        }
+        growth[d] <- sum(share * products %*% share)
+      }
+    } else {
+      largest <- function(rows) {
+        half <- backsolve(chol(inner[rows, rows, drop = FALSE]), diag(length(rows)))
+        e <- eigen(crossprod(crossprod(L[rows, , drop = FALSE], half)), symmetric = TRUE)
+        list(value = e$values[1L], vector = half %*% e$vectors[, 1L])
+      }
+      growth[d] <- largest(seq_len(m))$value
+      if (growth[d] >= limit && !all(zero[d, ]) && m <= 6L) {
+        # The largest ratio of the variances of a sum with nonnegative coefficients is an eigenvalue of a subset.
+        growth[d] <- 0
+        for (subset in seq_len(2^m - 1)) {
+          top <- largest(which(bitwAnd(subset, 2^(seq_len(m) - 1L)) > 0))
+          if (all(top$vector > -1e-8) || all(top$vector < 1e-8)) growth[d] <- max(growth[d], top$value)
+        }
+      }
     }
   }
   growth
@@ -646,18 +688,22 @@ zplot <- function(object, ...) UseMethod("zplot")
 #' 2. More dimensions use an additive sequence that doubles from 256 to at most 4096 points. Rare contexts in which no
 #'    estimate is significant can have a large \eqn{1/A}. Half of the points have therefore the density
 #'    \eqn{\phi(u-u^*)}, where \eqn{u^*} is the smallest \eqn{u} that moves all \eqn{C_i} into the interval with the smallest
-#'    weight. All points have the importance weight \eqn{2\phi(u)/\{\phi(u)+\phi(u-u^*)\}\le 2}. Every draw uses
-#'    another part of the sequence. The average over the draws has therefore a much smaller error than one draw, and
-#'    the tolerance of one draw is four times larger.
+#'    weight, or an approximation if this is impossible. All points have the importance weight
+#'    \eqn{2\phi(u)/\{\phi(u)+\phi(u-u^*)\}\le 2}. Every draw uses another part of the sequence. The average over the
+#'    draws has therefore a much smaller error than one draw, and the tolerance of one draw is ten times larger.
 #' 3. If selection conditions on the sampling errors, \eqn{Z_i} given \eqn{C} can have a small SD \eqn{s_i}. Then
-#'    \eqn{E_u[h_i(C)/A(C)]=f_{Z_i}(z)E[1/A(C)|Z_i=z]} for the density, and
-#'    \eqn{P(|Z_i|>t)E[1/A(C)||Z_i|>t]} for the tail. With \eqn{Z_i=m_i+L_iu+s_ie} and independent
+#'    \eqn{E_u[h_i(C)/A(C)]=f_{Z_i}(z)E[1/A(C)|Z_i=z]} for the density. The mass is the sum of
+#'    \eqn{P(Z_i\in B)E[1/A(C)|Z_i\in B]} for \eqn{B} inside and outside of the discovery thresholds, and the tail is the second
+#'    term. The EDR is therefore a proportion. With \eqn{Z_i=m_i+L_iu+s_ie} and independent
 #'    normal \eqn{u_0,e_0}, a draw of \eqn{u} given \eqn{Z_i=z} is
-#'    \eqn{u_0+L_i'(z-m_i-L_iu_0-s_ie_0)/(L_iL_i'+s_i^2)}.
-#' 4. A weight of zero for estimates far from the cutoffs gives \eqn{1/A} that grows as \eqn{\exp(\rho u^2/2)}. The distance
-#'    to a publishable result relative to the integrated covariance \eqn{\Sigma} gives \eqn{\rho}. It is at most the smallest
-#'    \eqn{L_iL_i'/\Sigma_{ii}} for the best result, and the largest eigenvalue of \eqn{L'\Sigma^{-1}L} for products. The
-#'    integral is infinite from \eqn{\rho=1}, and extreme contexts determine it shortly before. The limits are .9 in
+#'    \eqn{u_0+L_i'(z-m_i-L_iu_0-s_ie_0)/(L_iL_i'+s_i^2)}. Half of the \eqn{u_0} are shifted by the part of \eqn{u^*} orthogonal
+#'    to \eqn{L_i}, with the weights of step 2.
+#' 4. A weight of zero for estimates far below the cutoffs gives \eqn{1/A} that grows as \eqn{\exp(\rho u^2/2)}. Here
+#'    \eqn{\rho} is the largest squared distance to a publishable result over the directions \eqn{|d|=1} of \eqn{u}, relative to
+#'    the integrated covariance \eqn{\Sigma}. For the best result it is
+#'    \eqn{\max_d\min_i(L_id)^2/\Sigma_{ii}} with all \eqn{L_id<0}, or
+#'    \eqn{\min_\lambda|\sum_i\lambda_iL_i/\Sigma_{ii}^{1/2}|^2} over averages of the rows. For products it is \eqn{\max_{\mu\ge0}\mu'LL'\mu/\mu'\Sigma\mu}. The integral is infinite
+#'    above \eqn{\rho=1}, and extreme contexts determine it shortly before. The limits of the calculation are .9 in
 #'    one dimension and .5, where \eqn{1/A} has a finite variance, in more.
 #'
 #' @section What must not change:
@@ -717,11 +763,11 @@ zplot <- function(object, ...) UseMethod("zplot")
   start <- rows[at] + 7919 * unit[1L]
   cutoff <- if (is.null(threshold)) stats::qnorm(.975) else threshold
   if (rank) {
-    # The errors of the probabilities average out over the points of the rule and the draws.
+    # A less accurate probability is sufficient at one point of the rule.
     control$relative_tolerance <- 4 * control$relative_tolerance
     control$points_per_scramble <- max(1, ceiling(control$points_per_scramble / 8))
   }
-  tolerance <- if (rank > 1L) control$relative_tolerance else control$relative_tolerance / 4
+  tolerance <- control$relative_tolerance / 4 * if (rank > 1L) 10 else 1
   selection <- .chart_weights(a, rows[at], TRUE)
   weights <- selection$weights
   best <- a$selection$best[draws[at[1L], "bias_indicator"]]
@@ -729,8 +775,8 @@ zplot <- function(object, ...) UseMethod("zplot")
   if (rank) {
     covariance <- vapply(seq_len(m), function(j) .source_covariance(integrated, unit, rep(unit[j], m))[at, , drop = FALSE], matrix(0, n, m))
     dim(covariance) <- c(n, m, m)
-    growth <- .conducted_growth(weights, best, root, covariance)
     limit <- if (rank == 1L) .9 else .5
+    growth <- .conducted_growth(weights, best, root, covariance, limit)
     if (any(growth >= limit)) .z_conducted_error(unit[1L], rows[at[which(growth >= limit)[1L]]])
   }
   # Inverse publication probabilities at one point u for each of the draws `active`
@@ -741,22 +787,31 @@ zplot <- function(object, ...) UseMethod("zplot")
     inverse <- exp(-.selection_eval_block(a, draws, unit, at[active], location, integrated, TRUE, control = control))
     list(center = law$center[active, , drop = FALSE] + shift / rep(se, each = length(active)), inverse = inverse)
   }
-  # The same given the z score `z(p)` of estimate j, where p is an additional uniform variable
-  given <- function(j, z, index, active) {
-    total <- 0
-    slope <- matrix(root[active, j, ], length(active)) / se[j]
-    for (q in index) {
-      point <- .normal_points(rank + 2L, q, start[active])
-      u <- point[, seq_len(rank), drop = FALSE]
-      residual <- z(stats::pnorm(point[, rank + 2L])) - law$center[active, j] - rowSums(slope * u) - law$inner[active, j] * point[, rank + 1L]
-      total <- total + evaluate(u + slope * (residual / law$total[active, j]^2), active)$inverse
-    }
-    total / length(index)
-  }
+  rare <- matrix(0, n, rank)
   if (rank > 1L) {
     rare <- .least_published(sweep(location[at, unit, drop = FALSE], 2L, se, "/"), root / rep(se, each = n), selection$cuts, weights)
   }
-  narrow <- rank > 0L & law$inner < .2
+  # Half of the points are shifted by `moved` and all have the importance weight `w`.
+  mixture <- function(u, moved, q) {
+    u <- u + if (q %% 2) 0 else moved
+    list(u = u, w = 2 / (1 + exp(rowSums(u * moved) - rowSums(moved^2) / 2)))
+  }
+  # The average given the z score `z(p)` of estimate j, where p is an additional uniform variable
+  given <- function(j, z, index, active) {
+    total <- 0
+    slope <- matrix(root[active, j, ], length(active)) / se[j]
+    moved <- rare[active, , drop = FALSE]
+    moved <- moved - slope * (rowSums(slope * moved) / pmax(rowSums(slope^2), 1e-300))
+    for (q in index) {
+      point <- .normal_points(rank + 2L, q, start[active])
+      mixed <- mixture(point[, seq_len(rank), drop = FALSE], moved, q)
+      residual <- z(stats::pnorm(point[, rank + 2L])) - law$center[active, j] - rowSums(slope * mixed$u) -
+        law$inner[active, j] * point[, rank + 1L]
+      total <- total + mixed$w * evaluate(mixed$u + slope * (residual / law$total[active, j]^2), active)$inverse
+    }
+    total / length(index)
+  }
+  narrow <- rank > 0L & law$inner < .5
   # One dimension: the step is relative to a range of 10.
   floor <- m * log(pmax(apply(weights, 1L, min), 1e-300))
   stretch <- if (rank == 1L) ifelse(growth > 0, 1 / sqrt(1 - growth), pmax(1, sqrt(2 * (23 - floor)) / 10))
@@ -779,19 +834,19 @@ zplot <- function(object, ...) UseMethod("zplot")
       count <- 256 * 2^max(0L, level - 1L)
       moved <- rare[active, , drop = FALSE]
       rule <- function(q) {
-        u <- .normal_points(rank, q + if (level) count else 0, start[active]) + if (q %% 2) 0 else moved
-        list(u = u, w = 2 / (1 + exp(rowSums(u * moved) - rowSums(moved^2) / 2)) / count)
+        mixed <- mixture(.normal_points(rank, q + if (level) count else 0, start[active]), moved, q)
+        list(u = mixed$u, w = mixed$w / count)
       }
     }
     inner <- law$inner[active, , drop = FALSE]
     wide <- !narrow[active, , drop = FALSE]
     value <- list(mass = numeric(size), tail = numeric(size))
     centers <- inverses <- if (!is.null(grid)) vector("list", count)
-    for (q in seq_len(count)) {
+    for (q in if (any(wide)) seq_len(count)) {
       point <- rule(q)
       p <- evaluate(point$u, active)
       p$inverse <- point$w * p$inverse
-      value$mass <- value$mass + m * p$inverse
+      value$mass <- value$mass + p$inverse * if (is.null(grid)) rowSums(wide) else m
       power <- matrix(.z_gaussian(p$center, inner, cutoff, NULL)[, -1L], size)
       value$tail <- value$tail + p$inverse * rowSums(power * wide)
       if (!is.null(grid)) {
@@ -803,18 +858,21 @@ zplot <- function(object, ...) UseMethod("zplot")
       i <- active[!wide[, j]]
       lower <- stats::pnorm(-cutoff, law$center[i, j], law$total[i, j])
       upper <- stats::pnorm(cutoff, law$center[i, j], law$total[i, j], lower.tail = FALSE)
-      z <- function(p) {
+      outside <- function(p) {
         p <- p * (lower + upper)
         side <- ifelse(p < lower, stats::qnorm(pmin(p, lower)), -stats::qnorm(pmax(lower + upper - p, 0)))
         law$center[i, j] + law$total[i, j] * side
       }
-      size_j <- 64 * 2^max(0L, level - 1L)
-      value$tail[!wide[, j]] <- value$tail[!wide[, j]] +
-        (lower + upper) * given(j, z, seq_len(size_j) + if (level) size_j else 0, i)
+      inside <- function(p) pmin(pmax(stats::qnorm(lower + p * (1 - lower - upper), law$center[i, j], law$total[i, j]), -cutoff), cutoff)
+      size_j <- 32 * 2^max(0L, level - 1L)
+      index <- seq_len(size_j) + if (level) size_j else 0
+      tail <- (lower + upper) * given(j, outside, index, i)
+      value$tail[!wide[, j]] <- value$tail[!wide[, j]] + tail
+      value$mass[!wide[, j]] <- value$mass[!wide[, j]] + tail + (1 - lower - upper) * given(j, inside, index, i)
     }
     if (!is.null(grid)) {
       # Averages of the native function are over columns.
-      inverse <- matrix(unlist(inverses), size)
+      inverse <- if (any(wide)) matrix(unlist(inverses), size)
       value$curve <- matrix(0, size, length(grid))
       for (j in which(colSums(wide) > 0L)) {
         i <- wide[, j]
@@ -840,7 +898,7 @@ zplot <- function(object, ...) UseMethod("zplot")
       }
     }
     if (any(!is.finite(change))) .z_conducted_error(unit[1L], rows[at[active[!is.finite(change)][1L]]])
-    coarse <- rank == 1L & 2^-level * stretch[active] * spread[active] > 1.5 & rowSums(narrow[active, , drop = FALSE]) == 0
+    coarse <- if (rank == 1L) 2^-level * stretch[active] * spread[active] > 1.5 & rowSums(narrow[active, , drop = FALSE]) == 0 else FALSE
     active <- active[change >= tolerance | coarse]
   }
   if (is.null(grid)) return(cbind(total$mass, total$tail, deparse.level = 0L))
@@ -849,7 +907,7 @@ zplot <- function(object, ...) UseMethod("zplot")
     density <- .z_gaussian(law$center[i, j], law$total[i, j], NULL, grid)
     for (g in seq_along(grid)) {
       if (max(density[, g]) > 1e-8) {
-        total$curve[i, g] <- total$curve[i, g] + density[, g] * given(j, function(p) grid[g], 16 * g + seq_len(16), i)
+        total$curve[i, g] <- total$curve[i, g] + density[, g] * given(j, function(p) grid[g], seq_len(16), i)
       }
     }
   }
@@ -975,9 +1033,7 @@ as_zplot.brma <- function(object, significance_level = stats::qnorm(.975), max_s
   data <- .z_design(object, significance_level, conditioning_depth, integration_control)
   projection <- .z_selection_target(a)
   # The joint publication probabilities are integrals in each draw.
-  if (is.null(max_samples)) {
-    max_samples <- if (conditioning_depth == "marginal" && .published_together(a)) 1000 else 10000
-  }
+  if (is.null(max_samples)) max_samples <- .z_max_samples(a, conditioning_depth)
   rows <- .chart_rows(nrow(a$draws), max_samples)
   conditional_selected <- conditioning_depth != "marginal" && .selected(a)
   if (conditioning_depth == "marginal" && (.z_retained(a) || !is.null(a$selection))) {
@@ -1360,7 +1416,7 @@ as.data.frame.summary.zplot_brma <- function(x, row.names = NULL, optional = FAL
 
 # Model and estimand in `.z_slices()`.
 .chart_zlines <- function(object, probs = c(.025, .975),
-                          max_samples = if (inherits(object, "brma.mv")) 1000 else 10000, plot_ci = TRUE,
+                          max_samples = NULL, plot_ci = TRUE,
                           extrapolate = FALSE, from = -6, to = 6, by = .05, length.out = NULL,
                           col = "black", integration_control = set_selection_likelihood_control(),
                           parallel = FALSE, cores = min(4, RoBMA.get_option("max_cores")), conditioning_depth = "marginal") {
@@ -1378,6 +1434,9 @@ as.data.frame.summary.zplot_brma <- function(x, row.names = NULL, optional = FAL
   design <- .z_design(object, stats::qnorm(.975), conditioning_depth, integration_control)
   .plot_require(is.numeric(probs) && length(probs) == 2L && all(is.finite(probs)) &&
                   probs[1L] > 0 && probs[2L] < 1 && diff(probs) > 0, "Use two ordered interval probabilities.")
+  if (is.null(max_samples)) {
+    max_samples <- if (inherits(object, "brma.mv")) 1000 else if (extrapolate) .z_max_samples(a, conditioning_depth) else 10000
+  }
   rows <- .chart_rows(nrow(a$draws), max_samples)
   grid <- .z_axis(from, to, by, length.out)
   if (!extrapolate) {
@@ -1410,7 +1469,7 @@ as.data.frame.summary.zplot_brma <- function(x, row.names = NULL, optional = FAL
 }
 
 .chart_zplot <- function(object, probs = c(.025, .975),
-                         max_samples = if (inherits(object, "brma.mv")) 1000 else 10000,
+                         max_samples = NULL,
                          plot_fit = TRUE, plot_extrapolation = FALSE, plot_ci = TRUE,
                          plot_thresholds = TRUE, from = -6, to = 6, by.hist = .5,
                          length.out.hist = NULL, by.lines = .05, length.out.lines = NULL,
@@ -1569,7 +1628,8 @@ zplot.zplot_brma <- function(object, ...) plot.zplot_brma(object, ...)
 #' @param probs Two increasing probabilities strictly between zero and one for
 #' the pointwise bands.
 #'
-#' @param max_samples Maximum posterior draws for each density.
+#' @param max_samples Maximum posterior draws for each density. The default is 10000, or 1000 for [brma.mv()] and
+#' [bselmodel.mv()] and for extrapolated curves of selection models that publish several estimates together.
 #'
 #' @param plot_fit Show the fitted reporting distribution.
 #'
@@ -1616,7 +1676,7 @@ zplot.zplot_brma <- function(object, ...) plot.zplot_brma(object, ...)
 #' @seealso [hist.zplot_brma()], [lines.zplot_brma()]
 #' @method plot zplot_brma
 plot.zplot_brma <- function(x, plot_type = "base", probs = c(.025, .975),
-                            max_samples = if (inherits(x, "brma.mv")) 1000 else 10000,
+                            max_samples = NULL,
                             plot_fit = TRUE, plot_extrapolation = FALSE, plot_ci = TRUE,
                             plot_thresholds = TRUE, from = -6, to = 6, by.hist = .5,
                             length.out.hist = NULL, by.lines = .05, length.out.lines = NULL,
@@ -1693,7 +1753,8 @@ hist.zplot_brma <- function(x, plot_type = "base", from = -6, to = 6, by = .5, l
 #' @param probs Two increasing probabilities strictly between zero and one for
 #' the pointwise bands.
 #'
-#' @param max_samples Maximum posterior draws for each density.
+#' @param max_samples Maximum posterior draws for each density. The default is 10000, or 1000 for [brma.mv()] and
+#' [bselmodel.mv()] and for extrapolated curves of selection models that publish several estimates together.
 #'
 #' @param plot_ci Display pointwise credible bands.
 #'
@@ -1731,7 +1792,7 @@ hist.zplot_brma <- function(x, plot_type = "base", from = -6, to = 6, by = .5, l
 #' @seealso [hist.zplot_brma()], [plot.zplot_brma()]
 #' @method lines zplot_brma
 lines.zplot_brma <- function(x, plot_type = "base", probs = c(.025, .975),
-                             max_samples = if (inherits(x, "brma.mv")) 1000 else 10000,
+                             max_samples = NULL,
                              plot_ci = TRUE, extrapolate = FALSE, from = -6, to = 6,
                              by = .05, length.out = NULL, col = "black", as_data = FALSE,
                              integration_control = x[["zplot"]][["data"]][["integration_control"]],
