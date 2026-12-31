@@ -65,8 +65,11 @@
 #' 1. For a standalone mixture `BayesTools::bt_components()` takes the law
 #'    and supplies component laws and weights. For a model use the requested
 #'    inclusion event. A single model averaging its own spikes keeps both states.
-#' 2. Select the owner of the reported random quantity. A slab SD precedes
-#'    switching. A realized total or share uses `.allocation_prior_cases()`
+#' 2. With gated random totals, `tau_slab` precedes switching and `tau_total`
+#'    and `tau2_total` report retained SD and variance. Standalone prior
+#'    plots and printing currently use the slab for `tau` and `tau2` where
+#'    regional tests use the retained totals.
+#'    A realized total or share uses `.allocation_prior_cases()`
 #'    or `.random_prior()`. Explicit axes use `.axis_prior()` and a scale
 #'    intercept uses `.scale_prior()`. A paired midpoint takes its declared law.
 #' 3. For a level or coefficient form its fitted contrast row `W` on the
@@ -618,11 +621,13 @@
 #'    Accumulate `y` with `.prior_pdf()`. Divide by `jacobian` using
 #'    \eqn{1,e^x,1-\tanh^2 x} for identity, exponential or hyperbolic
 #'    tangent, or the derivative from `.effect_transform()`.
-#' 3. A supplied `window` fixes source limits. Otherwise use `.curve_range()`,
-#'    support boundaries, component quantiles and any overlay range. Keep
-#'    gaps and bounded density steps distinct. Omit unresolved ordinates
-#'    and avoid singular grid points. Map bounds, poles and finite quantile
-#'    guides to display units.
+#' 3. A supplied `window` starts with equally spaced source points and can
+#'    miss gaps. Automatic grids use `.curve_range()` and add support and
+#'    gap points as space permits. Both omit flagged singular endpoints
+#'    and missing densities. Only automatic grids retry unavailable linear
+#'    evaluations pointwise and drop infinite densities when at least two
+#'    finite points remain. Map bounds, poles and available quantile guides
+#'    to display units.
 #'
 #' @section What must not change:
 #' The continuous integral is \eqn{\sum_{i\in C}m_i} over full support.
@@ -633,6 +638,7 @@
 #'
 #' @section Checks:
 #' * `tests/testthat/test-maths-m5.R`
+#' * `tests/testthat/test-maths-m5-identities.R`
 #' * `tests/testthat/test-prior-display.R`
 #'
 #' @param components Weighted scalar laws.
@@ -1035,15 +1041,20 @@
 #' @section Model and estimand of the shift at a given standard error:
 #' For a slope \eqn{B} with the declared prior and standard error \eqn{s\ge0},
 #' the standalone shift from zero is \eqn{D(s)=B s^k} with \eqn{k=1}
-#' for PET and \eqn{k=2} for PEESE. Display the median and central
-#' 95 percent prior interval at each standard error.
+#' for PET and \eqn{k=2} for PEESE. The combined model band uses fitted
+#' effect units and zero intercept. Each mechanism contributes its prior
+#' weight, with shift `fit$bias$sign` times \eqn{D(s)} for PET or PEESE
+#' and zero otherwise. Conditional bands renormalize over PET and PEESE.
+#' Display the median and central 95 percent prior interval at each standard error.
 #'
 #' @section Derivation:
 #' 1. `BayesTools::bt_quantile()` returns `qs` for the slope at probabilities
 #'    0.025, 0.5 and 0.975. As `scale_x` is nonnegative, the displayed
 #'    quantiles are \eqn{g(s^k Q_B(p))} for an increasing link \eqn{g}.
-#' 2. A model's combined shift uses `.bias_prior_curve()` with `shift_only`
-#'    true. Selection bins repeat the same summaries at both bin ends.
+#' 2. For the combined band `.bias_prior_curve()` partitions 10,000 midpoint
+#'    probabilities by mechanism weight, rescales within each branch for
+#'    the slope quantile and takes type-1 quantiles of the resulting shifts.
+#'    Selection bins repeat their summaries at both ends.
 #' 3. For scalar panels use `.prior_density_parts()`. To draw spikes on a
 #'    common axis, scale their heights by `ratio`, the largest curve height
 #'    divided by the largest mass when both are available, otherwise one.
@@ -1518,6 +1529,7 @@ print_prior.bias_mechanism <- print_prior.bt_law
     !is.null(a$scale)
 }
 
+# Model and estimand in .scale_prior() and .linear_prior().
 .fmt_scale_prior_lines <- function(a, design, root_id, root_ids, indent,
                                    standardized_coefficients, digits, root = NULL) {
   fmt_parts <- function(parts) {
@@ -1579,6 +1591,7 @@ print_prior.bias_mechanism <- print_prior.bt_law
   structure(list(lines = lines), class = "bt_scale_prior_summary")
 }
 
+# Model and estimand in .random_prior() and .allocation_cases().
 .print_prior_random <- function(a, standardized_coefficients, settings) {
   if (is.null(a$mv) || !length(a$mv$blocks)) {
     .invalid("The specified parameter 'random' is not available. The object does not contain random-effect priors.")
