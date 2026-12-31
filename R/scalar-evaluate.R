@@ -1003,9 +1003,9 @@
 #'    or `.multi_split_zero_density()` as applicable. For \eqn{X=T e^S}
 #'    with independent \eqn{S\sim N(\mu,\sigma^2)}, conditioning on
 #'    \eqn{S} gives \eqn{f_{X^2}(0+)=f_{T^2}(0+)e^{-2\mu+2\sigma^2}}
-#'    by averaging the inverse scale \eqn{e^{-2S}}.
-#'    The scale-shift fallback uses the SD density alone, dropping
-#'    the entire contribution of a randomly shifted order-two root.
+#'    by averaging the inverse scale \eqn{e^{-2S}}. The SD density
+#'    alone does not determine this limit, because it is zero for a
+#'    root of order two, whose variance density is finite.
 #'    Exchange strict tails for \eqn{w<0}.
 #' 3. For each output \eqn{A}, multiply the corresponding row of `values`
 #'    by the normalized `probability` vector:
@@ -1045,6 +1045,10 @@
           direct = if (s$shift == 0 && s$slope > 0) {
             .law_variance_zero_density(s$law, s$slope)
           } else if (p$density > 0) Inf else p$density,
+          scale_shift = {
+            mix <- s$scale_shift$prior
+            .law_variance_zero_density(s$law) * sum(mix$probability * exp(2 * (mix$sd^2 - mix$mean)))
+          },
           if (p$density > 0) Inf else p$density
         )
       }

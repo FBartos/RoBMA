@@ -139,8 +139,6 @@
 #'    At zero, for independent \eqn{S\sim N(\mu,\sigma^2)} and SD \eqn{T},
 #'    conditioning on \eqn{S} gives
 #'    \deqn{f_{T^2 e^{2S}}(0+)=f_{T^2}(0+) E[e^{-2S}]=f_{T^2}(0+) e^{-2\mu+2\sigma^2}.}
-#'    For a random shift, `.scalar_prior()` currently returns zero when
-#'    the SD density vanishes, losing any nonzero variance limit.
 #'    An atom at the null precludes this density comparison.
 #'
 #' @section What must not change:

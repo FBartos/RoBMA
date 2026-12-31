@@ -118,3 +118,25 @@ test_that("a finite zero limit comes from the unique order-one factor", {
   expect_equal(.law_variance_zero_density(prior("gamma", list(2, 3)), 2),
                9 / 8, tolerance = 1e-6)
 })
+
+test_that("a random log shift keeps the finite variance density at zero", {
+  # V = T^2 exp(2 S) with T ~ Gamma(2, 6), S = 0 or S ~ N(.1, .4^2), equally likely.
+  law <- prior("gamma", list(2, 6))
+  state <- list(law = law, slope = 1, shift = 0, rows = TRUE, probability = 1, include = TRUE,
+                scale_shift = list(prior = data.frame(mean = c(0, .1), sd = c(0, .4), probability = c(.5, .5))))
+  target <- list(weights = c(tau2 = 1), cases = list(state), power = 2L)
+  slope <- function(v) {
+    f <- function(s) stats::pgamma(sqrt(v) * exp(-s), 2, 6) * stats::dnorm(s, .1, .4)
+    (stats::pgamma(sqrt(v), 2, 6) + stats::integrate(f, -4, 4, rel.tol = 1e-11)$value) / (2 * v)
+  }
+  # Cancel the leading square-root error in F(v)/v.
+  limit <- 2 * slope(1e-9) - slope(4e-9)
+  p <- .scalar_prior(target, 0, FALSE)
+  expect_equal(p$density, limit, tolerance = 1e-5)
+  expect_equal(p$atom, 0)
+  # An SD density that is positive at zero gives an unbounded variance density.
+  target$cases[[1L]]$law <- prior("normal", list(0, 1), list(0, Inf))
+  expect_identical(.scalar_prior(target, 0, FALSE)$density, Inf)
+  target$cases[[1L]]$law <- prior("gamma", list(3, 6))
+  expect_equal(.scalar_prior(target, 0, FALSE)$density, 0)
+})
