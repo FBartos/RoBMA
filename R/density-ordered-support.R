@@ -356,9 +356,13 @@
 #'    order \eqn{q} and constant \eqn{C_T} on that side. The beta order
 #'    \eqn{p} is \eqn{A} at zero and \eqn{B} at one. Use order one and
 #'    the local density for an interior factor. At a share boundary
-#'    \deqn{C_U=(|y|/(t_e^2h))^{p-1}/\mathrm{B}(A,B)}
+#'    \deqn{C_U=(|y|/(t_e^2h))^{p-1}/\mathrm{B}(A,B),}
 #'    because \eqn{|du/dt|=|y|/(t^2h)}. The measure grows as distance
 #'    raised to \eqn{k-1}, where `pow` is \eqn{k=p+q-1}.
+#'    For a finite positive limiting likelihood the integral near this end
+#'    is finite exactly when \eqn{k>0}. It diverges logarithmically at
+#'    \eqn{k=0} and as a power for \eqn{k<0}, even if quadrature returns
+#'    a finite sum.
 #' 4. For \eqn{0<k<1} map \eqn{|t-t_e|=\Delta z^{1/k}} with `del`
 #'    equal to \eqn{\Delta}. The Jacobian is \eqn{\Delta z^{1/k-1}/k}.
 #'    Its product with the density tends to
@@ -1089,8 +1093,9 @@
 #'    \eqn{m+\log\sum_j\exp(l_j-m)} with \eqn{m=\max_j l_j} for finite maxima.
 #'
 #' @section What must not change:
-#' Selection normalization and correlated sampling errors require the full
-#' likelihood. A log SD change also changes the Normal constants.
+#' This shortcut requires a Normal family, no sampling covariance matrix
+#' `V`, no selection plan and no active selection branch. A change in log
+#' SD also changes the Normal constants and requires the full likelihood.
 #'
 #' @section Decisions:
 #' None recorded
@@ -1160,9 +1165,11 @@
 #' There is no current caller in the package.
 #'
 #' @section Model and estimand of the allocation ratio:
-#' Not stated. For an ordered Dirichlet allocation, the mass on nonzero
-#' weights has a beta prior with shapes \eqn{A,B}. The following describes
-#' the computed ratio for \eqn{A>1}.
+#' For a Dirichlet allocation the mass on nonzero weights has a beta prior
+#' with shapes \eqn{A>1,B>0}. At fixed replacement totals and nuisance
+#' coordinates, compute the log ratio of likelihood averages under
+#' \eqn{\mathrm{Beta}(A-1,B)} and \eqn{\mathrm{Beta}(A,B)}.
+#' Broader inferential use: Not stated.
 #'
 #' @section Derivation:
 #' 1. Hold relative shares fixed. At each replacement total \eqn{T'_j},
