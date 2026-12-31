@@ -499,9 +499,9 @@ add_loo <- function(object, ...) UseMethod("add_loo")
 #' `.bias_bridge_spec()` collects these laws and the branch probabilities.
 #'
 #' @section Model and estimand of the publication prior in the bridge:
-#' Conditional on branch `j`, retain only the continuous coordinates of
-#' that mechanism. Inactive slopes are zero. With no selection the weights
-#' are one. In selection branches each local weight can govern several bins.
+#' Conditional on branch `j`, retain the active mechanism's laws, including
+#' point slopes. Only free coordinates enter the proposal. Inactive slopes
+#' are zero. Without selection the weights are one.
 #'
 #' @section Derivation:
 #' 1. Keep the active PET or PEESE law. For selection, `map` identifies
@@ -527,7 +527,8 @@ add_loo <- function(object, ...) UseMethod("add_loo")
 #' None recorded
 #'
 #' @section Checks:
-#' `maths/checks/m7.wl` and `tests/testthat/test-maths-m7.R` and `tests/testthat/test-milestone6-product-bridge.R`
+#' `maths/checks/m7.wl`, `tests/testthat/test-evidence.R` and
+#' `tests/testthat/test-milestone6-product-bridge.R`
 #' @noRd
 .bias_branch_spec <- function(a, j) {
   b <- a$bias
@@ -619,11 +620,13 @@ add_loo <- function(object, ...) UseMethod("add_loo")
 #' independent weight coordinates, or independent beta ratios, in chain order.
 #'
 #' @section Derivation:
-#' 1. Select one representative per local bin via `plan$local`. Drop the
-#'    leading unit weight. Divide consecutive cumulative weights or take
-#'    \eqn{\log\omega_j} only for independent log-weight priors.
-#' 2. For monitored odds use the original `chains_raw` rows and mark
-#'    `logits`. A logit \eqn{z} of a ratio \eqn{r} has
+#' 1. For cumulative weights use monitored ratio logits from `chains_raw`
+#'    whenever available. They are required if \eqn{\min_k\alpha_k<0.5}.
+#'    Otherwise recover ratios from consecutive positive local weights,
+#'    selecting one representative per bin via `plan$local`.
+#' 2. For independent weights omit the unit reference and take
+#'    \eqn{\log\omega_j} only for log-weight priors.
+#' 3. A monitored logit \eqn{z} of a ratio \eqn{r} has
 #'    \eqn{dr/dz=r(1-r)}. `BayesTools::bt_bridge()` receives that designation
 #'    and the beta law. A prior specified on log weight is already in its
 #'    integration coordinate.
