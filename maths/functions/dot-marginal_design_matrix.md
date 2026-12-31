@@ -19,7 +19,7 @@ its row is $`(1-x)X_{\rm FALSE}+xX_{\rm TRUE}`$.
 
 ## Derivation
 
-1. `.marginal_inputs()` lists the data columns that the location grid fixes:
+1. `.marginal_columns()` lists the data columns that the location grid fixes:
    those that the term reads, such as `x` for `log(x)`, and those of the
    numeric nuisance predictors, at their means. `.marginal_design_spec()` sets these columns
    of `d$inputs` to the values in `row_data` and evaluates the predictors of

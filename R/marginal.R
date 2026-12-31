@@ -635,7 +635,7 @@ marginal_grid <- function(object, parameter) {
 # The predictors that a row of the location grid of a term fixes: those of the term, and
 # numeric ones at their mean. Other factors are averaged.
 # Model and estimand in .marginal_design_matrix().
-.marginal_inputs <- function(design, term) {
+.marginal_columns <- function(design, term) {
   sources <- function(variables) unlist(lapply(variables, function(v) if (is.null(design$transforms[[v]])) v else design$transforms[[v]]$sources))
   averaged <- setdiff(names(design$levels), strsplit(term, ":", fixed = TRUE)[[1L]])
   own <- as.character(design$sources[[term]])
@@ -655,7 +655,7 @@ marginal_grid <- function(object, parameter) {
 #' its row is \eqn{(1-x)X_{\rm FALSE}+xX_{\rm TRUE}}.
 #'
 #' @section Derivation:
-#' 1. `.marginal_inputs()` lists the data columns that the location grid fixes:
+#' 1. `.marginal_columns()` lists the data columns that the location grid fixes:
 #'    those that the term reads, such as `x` for `log(x)`, and those of the
 #'    numeric nuisance predictors, at their means. `.marginal_design_spec()` sets these columns
 #'    of `d$inputs` to the values in `row_data` and evaluates the predictors of
@@ -986,7 +986,7 @@ marginal_grid <- function(object, parameter) {
 #' * `tests/testthat/test-marginal-pi.R`
 #' @noRd
 .marginal_scale <- function(a, term, row_data, mv_weights = NULL, mv_shares = NULL) {
-  inputs <- .marginal_inputs(a$design, term)
+  inputs <- .marginal_columns(a$design, term)
   logical_numeric <- if (!is.null(a$design$logical_numeric)) a$design$logical_numeric else character()
   if (!length(a$mv$blocks)) {
     base <- as.numeric(a$draws[, "tau"])
