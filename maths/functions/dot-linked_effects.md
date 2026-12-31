@@ -17,7 +17,9 @@ At a posterior draw let the contributions of block $`j`$ at the fitted
 rows $`f`$ and the new rows $`*`$ be jointly $`N(0,D_jM_jD_j)`$
 as in [`.prediction_random()`](dot-prediction_random.md). The target is the law of
 $`u_*=\sum_j u_{j*}`$ given the fitted estimates $`y=c+\sum_j u_{jf}+e`$,
-$`e\sim N(0,V)`$. A row whose group is new has no part here.
+$`e\sim N(0,V)`$. A row whose group is new has no part here. With a
+known group covariance $`R`$ the part of a group without fitted rows is
+$`R_{*f}R_{ff}^{-1}`$ times the coefficients of the fitted groups.
 
 ## Derivation
 
@@ -42,12 +44,20 @@ the new contribution is that of a fitted row times the ratio of their
 SDs. Otherwise use the pseudoinverse of $`M_{j,ff}`$, which
 keeps the uncertainty of coefficients that the fitted rows do not identify.
 
-**Step 4.** With a known group covariance the same formula predicts groups without
-fitted rows from their relatives.
+**Step 4.** With a known group covariance the coefficients of a group without fitted rows
+are $`b_*=R_{*f}R_{ff}^{-1}b_f+w`$, where $`w`$ has group
+covariance $`R_{**}-R_{*f}R_{ff}^{-1}R_{f*}`$ and is independent of the
+fitted groups. `.joint_groups()` puts the first part here, and the caller
+draws $`w`$ as a new effect.
+
+**Step 5.** Without sampling errors, $`V=0`$, use the pseudoinverse of $`G`$ if it is
+singular. The residuals lie in its range.
 
 ## What must not change
 
-Rows of one fitted group share one draw. Condition on all integrated blocks
+Rows of one fitted group share one draw. The law of a row does not depend on the
+other new rows. Coefficients that no fitted row informs keep their
+prior. Condition on all integrated blocks
 at the fitted rows, also on those without a new row.
 
 ## Decisions

@@ -121,7 +121,9 @@ group, whose effect is drawn from its fitted distribution.
 \item Any other label is an error.
 }
 A model without a grouping column, such as \code{brma(yi, sei)}, has no labels
-of its estimates, so each row of \code{newdata} is a new estimate. Supply all group
+of its estimates, so each row of \code{newdata} is a new estimate. If the
+value of \code{cluster} was not a column of the data, supply the labels as the
+column \code{cluster}. Supply all group
 labels for known \code{R}. A group of \code{R} without estimates is
 predicted from its relatives. Use fitted levels of an indexed covariance.
 

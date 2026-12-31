@@ -3,9 +3,9 @@ groups_data <- data.frame(
   y = c(.62, .48, -.35, .1, .05, .9, .33, .71), v = c(.04, .02, .05, .03, .04, .06, .02, .05),
   study = c("A", "A", "B", "B", "B", "C", "C", "D"), est = c(1, 2, 1, 2, 3, 1, 2, 1), x = c(0, 1, 0, 1, 2, 0, 2, 1))
 
-groups_fit <- function(..., V = NULL, prior_heterogeneity = prior("point", list(.5)), samples = 4000L) {
+groups_fit <- function(..., fun = brma.mv, V = NULL, prior_heterogeneity = prior("point", list(.5)), samples = 4000L) {
   if (is.null(V)) V <- diag(groups_data$v)
-  suppressWarnings(brma.mv(yi = groups_data$y, V = V, data = groups_data, measure = "SMD", ...,
+  suppressWarnings(fun(yi = groups_data$y, V = V, data = groups_data, measure = "SMD", ...,
     prior_effect = prior("point", list(.2)), prior_heterogeneity = prior_heterogeneity,
     sample = samples, chains = 1L, adapt = 100L, burnin = 10L, seed = 1L, silent = TRUE, convergence_checks = NULL))
 }
@@ -178,4 +178,95 @@ test_that("the fitted rows as new data reproduce the fitted effects in selection
   # some of these models keep sampled effects and some integrate all of them
   known <- vapply(fits, function(one) length(Filter(Negate(is.null), .fitted_sources(.analysis(one))$known)), 1L)
   expect_true(any(known > 0L) && any(known == 0L))
+})
+
+test_that("the law of a new row does not depend on the other new rows", {
+  # x = 0 does not inform the slope of a group
+  data <- transform(groups_data, x = ifelse(study == "A", 0, 1))
+  slope <- function(fun = brma.mv, ...) suppressWarnings(fun(yi = y, V = diag(v), random = ~ 0 + x | study, data = data, measure = "SMD", standardize_continuous_predictors = FALSE,
+    prior_effect = prior("point", list(.2)), prior_heterogeneity = prior("point", list(.5)), sample = 6000L, chains = 1L,
+    adapt = 100L, burnin = 10L, seed = 1L, silent = TRUE, convergence_checks = NULL, ...))
+  biased <- function(role) prior_weightfunction("one-sided", .025, wf_fixed(c(1, .3)), model = selection_model(other_random_effects = role))
+  fits <- list(slope(), slope(bselmodel.mv, prior_bias = biased("condition"), effect_direction = "positive"))
+  for (fit in fits) for (study in list("A", c("A", "A"), c("A", "A", "B"))) {
+    set.seed(1)
+    draws <- as.matrix(predict(fit, data.frame(study = study, x = 1), type = "estimate"))
+    expect_lt(abs(stats::sd(draws[, 1L]) - .5), .02)
+    if (length(study) > 1L) expect_lt(max(abs(draws[, 1L] - draws[, 2L])), 1e-6)
+  }
+
+  # F is independent of the fitted groups and E is related to A
+  R <- diag(6L)
+  dimnames(R) <- list(LETTERS[1:6], LETTERS[1:6])
+  R["A", "E"] <- R["E", "A"] <- .6
+  related <- function(...) groups_fit(random = ~ 1 | study, R = list(study = R), ...)
+  exact <- groups_law(.25 * unname(R[c(groups_data$study, "A", "E", "E", "F", "F"), c(groups_data$study, "A", "E", "E", "F", "F")]))
+  set.seed(1)
+  expect_law(predict(related(), data.frame(study = c("A", "E", "E", "F", "F")), type = "estimate"), exact$mean, exact$cov)
+  for (role in c("integrate", "condition")) {
+    fit <- related(fun = bselmodel.mv, prior_bias = biased(role), effect_direction = "positive")
+    set.seed(1)
+    alone <- as.matrix(predict(fit, data.frame(study = c("F", "F")), type = "estimate"))
+    joint <- as.matrix(predict(fit, data.frame(study = c("A", "E", "F", "F")), type = "estimate"))
+    expect_lt(abs(stats::sd(alone[, 1L]) - .5), .02)
+    expect_lt(abs(stats::sd(joint[, 3L]) - .5), .02)
+    expect_lt(max(abs(joint[, 3L] - joint[, 4L])), 1e-6)
+    expect_lt(abs(stats::cor(joint[, 1L], joint[, 3L])), .05)
+    # Given the effect of A, a new publication selects on the rest of the effect of E if it integrates that effect.
+    published <- as.matrix(predict(fit, data.frame(study = c("A", "E", "F")), type = "estimate", V_new = diag(.04, 3L), bias_adjusted = FALSE))
+    selected_mean <- function(mean, variance) {
+      sd <- sqrt(variance + .04)
+      z <- (.2 * stats::qnorm(.975) - mean) / sd
+      mean + if (role == "integrate") variance / sd * .7 * stats::dnorm(z) / (.3 + .7 * stats::pnorm(z, lower.tail = FALSE)) else 0
+    }
+    expect_lt(abs(mean(published[, 2L] - selected_mean(.2 + .6 * (published[, 1L] - .2), .25 * .64))), .03)
+    expect_lt(abs(mean(published[, 3L]) - selected_mean(.2, .25)), .03)
+  }
+})
+
+test_that("fitted effects are known when the sampling errors are", {
+  bias <- prior_weightfunction("one-sided", .025, wf_fixed(c(1, .3)),
+                               model = selection_model(other_random_effects = "integrate", known_sampling_variance = "condition"))
+  fit <- groups_fit(random = ~ 1 | study, fun = bselmodel.mv, prior_bias = bias, effect_direction = "positive")
+  set.seed(1)
+  fitted <- as.matrix(predict(fit, type = "estimate"))
+  set.seed(1)
+  again <- as.matrix(predict(fit, groups_data["study"], type = "estimate"))
+  expect_lt(max(abs(colMeans(fitted) - colMeans(again))), .05)
+  expect_lt(max(abs(apply(fitted, 2L, stats::sd) - apply(again, 2L, stats::sd))), .03)
+  expect_lt(max(abs(again[, 1L] - again[, 2L])), 1e-6)
+})
+
+test_that("new rows find the fitted groups by any form of their labels", {
+  fit <- function(cluster, data = groups_data) eval(bquote(suppressWarnings(brma(yi = y, vi = v, data = data, cluster = .(cluster), measure = "SMD",
+    prior_effect = prior("point", list(.2)), prior_heterogeneity = prior("point", list(.5)), sample = 100L, chains = 1L,
+    adapt = 50L, burnin = 50L, seed = 1L, silent = TRUE, convergence_checks = NULL))))
+  match <- function(fit, new, new_groups = NULL) .matched_clusters(.analysis(fit), new, new_groups)
+  id <- c(1L, 1L, 2L, 2L, 2L, 3L, 3L, 4L)
+  for (cluster in expression(study, data$study, data[["study"]], data[, "study"])) {
+    one <- fit(cluster)
+    expect_identical(match(one, groups_data), id)
+    expect_error(predict(one, data.frame(study = "typo", sei = .2), type = "estimate"), "Use NA for a new group", class = "RoBMA_input_error")
+  }
+  computed <- fit(quote(as.integer(factor(data$study))))
+  expect_message(expect_identical(match(computed, groups_data), 5:12), "column 'cluster'")
+  expect_identical(match(computed, data.frame(cluster = 3)), 3L)
+  labels <- list(as.Date("2024-01-14") + id, as.POSIXct("2024-01-14 10:00", tz = "UTC") + 60 * id,
+                 as.difftime(id, units = "mins"), id * 1e5)
+  for (label in labels) {
+    data <- transform(groups_data, study = label)
+    one <- withr::with_options(list(scipen = 20), fit(quote(study), data))
+    expect_identical(match(one, data), id)
+    expect_identical(match(one, rbind(data["study"], data.frame(study = label[1L] + 1000)), label[1L] + 1000), c(id, 5L))
+  }
+  # known relatives and labels of numbers
+  data <- transform(groups_data, study = id * 1e5)
+  R <- diag(4L)
+  dimnames(R) <- rep(list(as.character(1:4 * 1e5)), 2L)
+  related <- suppressWarnings(brma.mv(yi = y, V = diag(v), random = ~ 1 | study, R = list(study = R), data = data, measure = "SMD",
+    sample = 50L, chains = 1L, adapt = 50L, burnin = 50L, seed = 1L, silent = TRUE, convergence_checks = NULL))
+  withr::with_options(list(scipen = 20), expect_identical(dim(as.matrix(predict(related, data, type = "estimate"))), c(50L, 8L)))
+  same <- transform(groups_data, study = c("100", "1e+02")[c(1, 1, 2, 2, 1, 1, 2, 2)])
+  expect_error(fit(quote(study), same), "same number", class = "RoBMA_input_error")
+  expect_error(brma.mv(yi = y, V = diag(v), random = ~ 1 | study, data = same, measure = "SMD"), "same number", class = "RoBMA_input_error")
 })

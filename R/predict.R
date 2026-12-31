@@ -77,10 +77,10 @@
     if (!is.null(spec$R)) .invalid("Known R requires complete grouping identifiers.")
     group <- integer(nrow(newdata))
     group[absent] <- -seq_len(sum(absent))
-    group[!absent] <- as.integer(.nested_group_factor(lapply(values, function(value) factor(value[!absent]))))
+    group[!absent] <- as.integer(.nested_group_factor(Map(function(value, name) .group_factor(value[!absent], name), values, spec$columns)))
     return(factor(group))
   }
-  factors <- lapply(values, factor)
+  factors <- Map(.group_factor, values, spec$columns)
   group <- .nested_group_factor(factors)
   if (!is.null(spec$R) && !is.null(spec$fitted_tuples) && length(spec$columns) > 1L) {
     if (isTRUE(attr(group, "ambiguous_dot_labels", exact = TRUE))) {
@@ -1058,7 +1058,7 @@
   ids <- data[["cluster"]]
   variable <- a$cluster_variable
   if (!is.null(variable) && !is.null(data[[variable]])) {
-    if (!is.null(ids) && !identical(as.character(ids), as.character(data[[variable]]))) {
+    if (!is.null(ids) && !identical(BayesTools::bt_group_text(ids), BayesTools::bt_group_text(data[[variable]]))) {
       .invalid("New cluster identifiers disagree.")
     }
     ids <- data[[variable]]
@@ -1441,7 +1441,6 @@
   geometry <- NULL
   if (!context$fresh && length(a$mv$blocks)) {
     geometry <- .linked_geometry(a, context$data, context$new_groups)
-    if (geometry$outside) .unsupported("Published results of groups without fitted rows under a known group covariance")
     mu <- mu + .linked_effects(a, geometry, tau)
     geometry <- geometry$fresh
   } else if (!context$fresh && a$multilevel) {

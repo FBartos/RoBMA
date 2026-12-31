@@ -13,6 +13,23 @@
   out
 }
 
+# Labels of numbers that do not depend on the display options.
+.group_factor <- function(x, name) {
+  f <- if (is.double(x) && !is.object(x)) {
+    factor(BayesTools::bt_group_text(x), levels = unique(BayesTools::bt_group_text(sort(unique(x)))))
+  } else factor(x)
+  .check_labels(levels(f), name)
+  f
+}
+
+# Predictions match the labels by their text, in which "1e+02" is 100.
+.check_labels <- function(labels, name) {
+  text <- BayesTools::bt_group_text(labels)
+  same <- anyDuplicated(text)
+  if (same) .invalid(sprintf("Rename the groups \"%s\" and \"%s\" of '%s'. They are the same number.",
+                             labels[match(text[same], text)], labels[same], name))
+}
+
 # Resolve random grouping once. The same row covariance expressions are
 # used in the sampled graph, the prediction law and conditional scoring.
 .random_groups <- function(expr, data, env) {
@@ -35,7 +52,7 @@
   if (!is.name(expr)) .unsupported("A computed random grouping variable")
   x <- eval(expr, data, env)
   if (length(x) != nrow(data) || anyNA(x) || !is.atomic(x)) .invalid("Unknown or incomplete grouping variable.")
-  f <- factor(x)
+  f <- .group_factor(x, as.character(expr))
   attr(f, "group_columns") <- as.character(expr)
   setNames(list(f), as.character(expr))
 }
@@ -75,6 +92,9 @@
   if (isTRUE(attr(group, "ambiguous_dot_labels", exact = TRUE))) {
     .invalid("Distinct nested grouping combinations collide under '.' labels for the group covariance.")
   }
+  # as.character(1e5) as a name of R is the label "100000"
+  if (is.matrix(K) && !is.null(rownames(K)) && !is.null(colnames(K))) dimnames(K) <- lapply(dimnames(K), BayesTools::bt_group_text)
+  levels(group) <- BayesTools::bt_group_text(levels(group))
   if (!is.matrix(K) || !is.numeric(K) || any(!is.finite(K)) || nrow(K) != ncol(K) ||
       is.null(rownames(K)) || is.null(colnames(K)) || anyDuplicated(rownames(K)) ||
       anyDuplicated(colnames(K)) || !setequal(rownames(K), colnames(K)) ||

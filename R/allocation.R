@@ -565,10 +565,6 @@
 #' requests do not select the columns of the draws. Use \code{include_auxiliary =
 #' TRUE} in the draw converters for the primitive coordinates.
 #'
-#' @param method policy of BayesTools for grouping levels absent from the fitted
-#' data, \code{"error"}, \code{"zero"} or \code{"sample"}. It does not change
-#' predictions of RoBMA.
-#'
 #' @param source A single identifier for the existing scale source.
 #'
 #' @param shape source shape for \code{random_sd_source()}: \code{"scalar"} for
@@ -652,7 +648,7 @@
 #'   )
 #' )
 #'
-#' # Declare monitoring and the stored policy for new levels.
+#' # Declare monitoring.
 #' prediction_prior <- prior_random(
 #'   sd = sd_prior,
 #'   monitor = random_monitor(latent = TRUE, coefficients = FALSE)
