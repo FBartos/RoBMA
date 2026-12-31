@@ -1098,9 +1098,9 @@ dffits.brma <- function(model, ...) {
 # The SDs with priors of their own, under their names in the summary
 # See `.coefficient_block()`.
 .explicit_sds <- function(a, standardized) {
-  X <- .random_quantities(a, standardized)
+  X <- .random_quantities(a, standardized, public = TRUE)
   several <- length(a$mv$blocks) > 1L
-  do.call(cbind, unname(lapply(a$component_scale$roots, function(root) {
+  sds <- do.call(cbind, unname(lapply(a$component_scale$roots, function(root) {
     label <- .scale_root_label(a, root)
     if (length(root$axis_ids)) {
       shape <- .block_shape(a$mv, match(root$blocks, names(a$mv$blocks)))
@@ -1108,6 +1108,9 @@ dffits.brma <- function(model, ...) {
     }
     matrix(a$draws[, root$id], ncol = 1L, dimnames = list(NULL, if (several) paste0("tau(", label, ")") else "tau"))
   })))
+  # The square root of a fixed variance varies by rounding.
+  for (j in seq_len(ncol(sds))) if (diff(range(sds[, j])) <= 1e-12 * max(sds[, j])) sds[, j] <- sds[1L, j]
+  sds
 }
 
 # MODEL AND ESTIMAND: ask the maintainer before changing them.

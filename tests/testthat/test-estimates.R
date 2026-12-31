@@ -341,6 +341,15 @@ test_that("random effects are conditioned on the stated components", {
   expect_equal(rows(ranef(f, component = "total", expand = TRUE, conditional = list(heterogeneity = TRUE))),
                rows(ranef(f, component = "total", expand = TRUE))[.heterogeneity_event(a)], ignore_attr = TRUE)
   expect_equal(ranef(f, conditional = list(effect = FALSE)), every)
+  # Nested effects share an inclusion that differs from that of the other formula.
+  n <- suppressWarnings(BMA.mv(yi = y, V = v, random = list(~ 1 | study/lab, ~ 1 | obs), data = cbind(d, lab = rep(1:2, each = 4)),
+                               measure = "SMD", sample = 400L, burnin = 50L, adapt = 100L, chains = 1L, seed = 1L,
+                               convergence_checks = NULL, silent = TRUE))
+  b <- .analysis(n)
+  on <- .block_active(b, names(b$mv$blocks)[1L])
+  expect_false(all(on == .heterogeneity_event(b)))
+  parts <- ranef(n, conditional = list(heterogeneity = TRUE))
+  for (id in c("study:lab", "study")) expect_equal(rows(parts[[id]]), rows(ranef(n)[[id]])[on], ignore_attr = TRUE)
   for (wrong in list(TRUE, FALSE, list(), list(TRUE), list(scale = TRUE), NA)) {
     expect_error(ranef(f, conditional = wrong), "list(effect = TRUE, heterogeneity = TRUE)", fixed = TRUE, class = "RoBMA_input_error")
   }

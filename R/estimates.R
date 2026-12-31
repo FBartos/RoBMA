@@ -222,8 +222,9 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
 }
 
 # The draws of `ranef(conditional = list(effect = , heterogeneity = ))`, or NULL
-# for all of them. Other values, such as TRUE and FALSE, are errors. Heterogeneity is the inclusion of the reported random effect,
-# as in `pooled_heterogeneity()`.
+# for all of them. Other values, such as TRUE and FALSE, are errors.
+# Heterogeneity is the inclusion of the reported random effect, as in
+# `pooled_heterogeneity()`. 'key' is the internal name of its block.
 # Model and estimand in `.estimate_rows()`.
 .random_condition <- function(a, conditional, key = NULL) {
   if (!is.list(conditional) || !length(conditional) || is.null(names(conditional)) || anyDuplicated(names(conditional)) ||
@@ -1471,12 +1472,12 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
   if (!is.character(component) || length(component) != 1L || is.na(component)) {
     .invalid("Select a single random-effect component.")
   }
-  component_draws <- function(x, prefix, labels = .study_names(a), key = NULL) {
+  component_draws <- function(x, prefix, labels = .study_names(a), key = NULL, block = key) {
     component <- if (is.null(key)) "random" else paste0("random/", key)
     title <- if (is.null(key)) "Random Effects" else if (is.null(a$mv)) {
       if (key == "cluster") "Cluster-Level Random Effects" else "Estimate-Level Random Effects"
     } else paste0("Random Effects (", key, ")")
-    event <- .random_condition(a, conditional, key)
+    event <- .random_condition(a, conditional, block)
     .estimate_result(a, x, paste0(prefix, "[", labels, "]"), component, title, probs, !is.null(event), event)
   }
   if (length(a$mv$blocks)) {
@@ -1507,7 +1508,7 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
     parts <- lapply(keys, function(key) {
       index <- .group_output(a, a$mv$terms[[key]], expand, match(key, names(a$mv$terms)))
       id <- .component_labels(a$mv, key, "id")
-      component_draws(shifts[[key]][, index$rows, drop = FALSE], paste0("u_", id), index$labels, id)
+      component_draws(shifts[[key]][, index$rows, drop = FALSE], paste0("u_", id), index$labels, id, key)
     })
     names(parts) <- .component_labels(a$mv, keys, "id")
     if (component != "all") return(parts[[1L]])
