@@ -368,3 +368,23 @@ test_that("a control or label update never starts a sampler", {
   expect_equal(.analysis(again)$autofit_control$min_ESS,1e6)
   expect_identical(as_draws_matrix(again),as_draws_matrix(f))
 })
+
+test_that("standardized group effects follow their conditional distribution with latent sampling errors", {
+  # Two groups of two estimates with fixed mu = 0, tau = .2 and se = .2
+  d <- data.frame(y = c(.3, .3, -.2, .1), g = factor(c(1, 1, 2, 2)), se = .2)
+  draws <- function(how) {
+    fit <- brma.mv(yi = y, V = diag(se^2), random = ~ 1 | g, data = d, measure = "SMD", known_v_parameterization = how,
+                   prior_effect = prior("point", list(0)), prior_heterogeneity = prior("point", list(.2)),
+                   chains = 2L, sample = 4000L, burnin = 200L, adapt = 200L, seed = 1L, silent = TRUE, convergence_checks = NULL)
+    x <- as.matrix(as_draws_matrix(fit, include_auxiliary = TRUE))
+    x[, grep("xRE_Zx", colnames(x)), drop = FALSE]
+  }
+  # The precision is 1 + 2 * .2^2 / .2^2 and the mean the score over it.
+  exact <- c(.6, -.1) * .2 / .2^2 / 3
+  for (how in c("latent", "auto")) {
+    x <- draws(how)
+    expect_identical(ncol(x), 2L)
+    expect_lt(max(abs(colMeans(x) - exact)), .05)
+    expect_lt(max(abs(apply(x, 2, stats::var) - 1 / 3)), .04)
+  }
+})

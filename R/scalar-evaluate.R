@@ -482,21 +482,17 @@
 #'    \eqn{x^{2k}}, hence order \eqn{2k+1}. Lognormal and inverse
 #'    exponential tails vanish faster than powers. The fallback uses
 #'    the finite log density test from `BayesTools::bt_log_density()`.
-#'    An inverse-moment prior vanishes at its location. The code gives
-#'    every inverse-moment prior with lower bound zero infinite order,
-#'    which is right for location zero only. With another location the
-#'    density at zero is positive and the order is one, so the returned
-#'    ordinate of a split SD or a variance at zero can be wrong.
+#'    An inverse-moment prior vanishes at its location. With another
+#'    location than zero its density at zero is positive and the order is one.
 #' 2. For reversed shares expand \eqn{f(1-u)} at zero, using the
-#'    second Beta shape or a moment zero at one. With original Beta
+#'    second Beta shape, a moment zero at one, or the faster decay of an inverse-moment prior located at one. With original Beta
 #'    shapes \eqn{a,b}, or forward Gamma shape and rate \eqn{a,r},
 #'    the respective leading constants recovered at interior `x0` are
 #'    \deqn{C_{\rm B}=\frac{f(x_0)}{x_0^{a-1}(1-x_0)^{b-1}},\qquad C_{\rm G}=\frac{f(x_0)e^{rx_0}}{x_0^{a-1}}.}
 #'    These retain the truncation constant. For a forward beta-prime
 #'    share of scale \eqn{s}, divide the truncated density by
 #'    \eqn{x_0^{a-1}(1+x_0/s)^{-a-b}} to obtain \eqn{C}.
-#'    The fallback instead returns zero for orders other than one,
-#'    losing the finite SD density at \eqn{a=1/2}.
+#'    The fallback returns zero for the other orders above one.
 #'
 #' @section What must not change:
 #' Order and leading coefficient are distinct. A zero placeholder for
@@ -516,7 +512,8 @@
     gamma = law$parameters$shape,
     beta = , betaprime = law$parameters$alpha,
     exponential = , uniform = , normal = , t = , cauchy = 1,
-    lognormal = , invgamma = , invchi = , invmoment = Inf,
+    lognormal = , invgamma = , invchi = Inf,
+    invmoment = if (law$parameters$location == 0) Inf else 1,
     moment = if (law$parameters$location == 0) 2 * law$parameters$order + 1 else 1,
     if (is.finite(BayesTools::bt_log_density(law, 0))) 1 else Inf
   )
@@ -626,6 +623,13 @@
       log_c <- BayesTools::bt_log_density(law, x0) - (a - 1) * log(x0) + r * x0
       return(list(order = a, coeff = exp(log_c)))
     }
+    if (law$distribution == "betaprime") {
+      a <- law$parameters$alpha
+      x0 <- min(0.5, 0.5 * law$upper)
+      log_c <- BayesTools::bt_log_density(law, x0) - (a - 1) * log(x0) +
+        (a + law$parameters$beta) * log1p(x0 / law$parameters$scale)
+      return(list(order = a, coeff = exp(log_c)))
+    }
     ord <- .law_zero_order(law)
     if (ord == 1) return(list(order = 1, coeff = exp(BayesTools::bt_log_density(law, 0))))
     return(list(order = ord, coeff = 0))
@@ -641,6 +645,7 @@
   if (law$distribution == "moment" && law$parameters$location == 1) {
     return(list(order = 2 * law$parameters$order + 1, coeff = 0))
   }
+  if (law$distribution == "invmoment" && law$parameters$location == 1) return(list(order = Inf, coeff = 0))
   list(order = 1, coeff = exp(BayesTools::bt_log_density(law, 1)))
 }
 
