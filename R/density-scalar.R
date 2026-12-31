@@ -134,6 +134,8 @@
   draws <- a$draws[rows, , drop = FALSE]
   n <- length(rows)
   index <- projection$index[rows]
+  division <- projection$branches[[index[1L]]]$division
+  if (!is.null(division)) return(.division_plan(a, division, rows, method))
   x <- projection$raw[!as.logical(projection$atom)]
   branches <- projection$branches
   active <- branches[unique(index)]
@@ -333,8 +335,40 @@
     if (ncol(bias_cols)) out_n <- cbind(out_n, bias_cols)
     out_n
   }
+  if (!is.null(a$budget) && a$budget$id %in% moving) {
+    # The prior of the residual depends on the coefficients of the moderators.
+    along <- matrix(0, n, length(a$budget$ids), dimnames = list(NULL, a$budget$ids))
+    along[, a$budget$id] <- 1 / scale
+    return(BayesTools::bt_total_budget_plan(
+      a$budget, x, draws, along, .division_states(a, rows), nuisance = nuisance, lower = lower, upper = upper,
+      log_kernel = function(i, value) {
+        moved <- draws[i, , drop = FALSE]
+        moved[, a$budget$id] <- value / scale[i]
+        eval_loglik(moved, i)
+      }
+    ))
+  }
   .robma_ordinate_plan(x = x, log_kernel = kernel, gaussian = NULL, lower = lower, upper = upper,
                        nuisance = nuisance, inverse = inverse,
                        display = projection$raw[!as.logical(projection$atom)])
+}
+
+# The conditional density of the total heterogeneity or of the share of the
+# moderators, which move the coefficients of the moderators and tau together
+.division_plan <- function(a, part, rows, method) {
+  draws <- a$draws[rows, , drop = FALSE]
+  ids <- a$budget$ids
+  nuisance <- if (method == "IWMDE") {
+    parts <- BayesTools::bt_total_budget_draws(a$budget, draws)
+    out <- draws[, setdiff(intersect(names(a$priors), colnames(draws)), ids), drop = FALSE]
+    bias <- .iwmde_bias_nuisance(a, rows, ids)
+    cbind(out, other = if (part == "total") parts$R2 else parts$total, if (ncol(bias)) bias)
+  }
+  BayesTools::bt_total_budget_polar(a$budget, part, draws, .division_states(a, rows), nuisance = nuisance, log_likelihood = function(i, moved) {
+    selected <- draws[i, , drop = FALSE]
+    selected[, ids] <- moved[, ids]
+    location <- BayesTools::bt_contributions(a$model, selected) %*% t(a$design$matrix)
+    .conditional_loglik(a, rows[i], location, .study_scales(a, selected), draws = selected)
+  })
 }
 

@@ -519,7 +519,10 @@
       class = c("BayesTools_point_mass_at_null", "BayesTools_linear_target_unavailable", "BayesTools_hypothesis_ordinate",
                 "BayesTools_hypothesis_unavailable"), call = NULL))
   }
-  if (is.na(prior$density) && any(names(target$weights) %in% a$budget$ids)) {
+  at_zero <- if (is.null(target$cases)) is.na(prior$density) && any(names(target$weights) %in% a$budget$ids) else {
+    threshold == 0 && any(vapply(target$cases, function(s) inherits(s$law, "budget_law") && s$law$id == a$budget$id, NA))
+  }
+  if (at_zero) {
     stop(errorCondition(paste("Parts of the total heterogeneity have no Bayes factor of a point at zero, because the total itself could be zero there.",
                               "Compare models with and without the term by BMA(), or test a region."),
       class = c("RoBMA_total_heterogeneity_point", "BayesTools_hypothesis_ordinate", "BayesTools_hypothesis_unavailable"), call = NULL))

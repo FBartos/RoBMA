@@ -88,8 +88,17 @@
   unname(target$weights[1L]) * report
 }
 
+# The prior of a share of tau if the moderators divide the total with tau
+.divided_part <- function(s) {
+  if (!inherits(s$law, "budget_law") || is.null(s$split)) return(s)
+  splits <- Filter(Negate(is.null), c(list(s$split, s$secondary), s$additional))
+  s$law <- BayesTools::bt_total_budget_fraction(s$law, lapply(splits, function(part) if (isTRUE(part$reverse)) .complement_fraction(part$law) else part$law))
+  s$split <- s$secondary <- s$additional <- NULL
+  s
+}
+
 .scalar_prior_cases <- function(target, conditional, expand_scale_shift = FALSE) {
-  branches <- .scalar_case_set(target, conditional)
+  branches <- lapply(.scalar_case_set(target, conditional), .divided_part)
   expand_one <- function(s) {
     if (expand_scale_shift && !is.null(s$scale_shift)) {
       mix <- s$scale_shift$prior

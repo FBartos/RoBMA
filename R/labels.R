@@ -141,6 +141,7 @@
 }
 
 .random_coordinate <- function(parameter, a) {
+  if (!is.null(a$budget) && parameter %in% c("total_heterogeneity", "R2")) return(TRUE)
   ref <- .parse_parameter_ref(parameter, blocks = .random_owners(a))
   if (!is.null(ref$arg)) {
     return(ref$key %in% c("tau", "tau2", "tau_prop", "tau2_prop", "tau_mult", "tau2_mult", "rho", "rho_total"))

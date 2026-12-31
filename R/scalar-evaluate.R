@@ -110,7 +110,44 @@
   paste0(names(a$mv$blocks)[block], ": ", c("tau", "tau2")[col(fields)[at]])
 }
 
+# The total heterogeneity and the share of the moderators, which are independent
+# in the prior. The share is defined by models with heterogeneity.
+.division_target <- function(a, label) {
+  budget <- a$budget
+  states <- .division_states(a)
+  on <- states[, budget$id]
+  zero <- prior("point", list(0))
+  if (label == "R2") {
+    law <- BayesTools::bt_total_budget_share(budget)
+    p <- law$weight
+    open <- rowSums(states) > 1
+    text <- "inclusion of a moderator"
+    absent <- on & !open
+  } else {
+    law <- budget$total
+    p <- budget$total_inclusion
+    open <- on
+    text <- "inclusion of tau"
+    absent <- !on
+  }
+  case <- .scalar_case(label, law, open, p)
+  case$values <- .total_draws(a)[, label]
+  case$division <- if (label == "R2") "R2" else "total"
+  list(weights = setNames(1, label), gate = label, term = label, component = "random", power = 1L, offset = 0,
+       cases = c(list(case), if (p < 1) list(.scalar_case(label, zero, absent, 1 - p, FALSE))), condition_text = if (p < 1) text)
+}
+
+# Which moderators and whether the heterogeneity are part of the model of a draw
+.division_states <- function(a, rows = TRUE) {
+  states <- a$fit$events[rows, c(names(a$budget$terms), a$budget$id), drop = FALSE]
+  states & states[, a$budget$id]
+}
+
 .scalar_target <- function(a, label, standardized, component = "auto") {
+  if (!is.null(a$budget) && label %in% c("total_heterogeneity", "R2")) {
+    if (!component %in% c("auto", "random", "scale")) .invalid("The named quantity belongs to another component.")
+    return(.division_target(a, label))
+  }
   if (is.null(.scale_reference(a, label))) label <- .component_coordinate(a$mv, label)
   if (!is.null(a$component_scale)) {
     cs_local <- .component_scale_local_target(a, label, standardized, component)
@@ -230,7 +267,6 @@
     lapply(seq_along(law$laws), function(k) list(law = law$laws[[k]], rows = choice == k, probability = law$probability[k]))
   }
   add <- function(id, law, rows, probability, include = TRUE, slope = 1, shift = 0, split = NULL) {
-    if (inherits(law, "budget_law")) .unsupported(paste0("'", label, "' in a model that divides the total heterogeneity, except for 'tau',"))
     # A separately gated allocation can have a nonzero null. It remains
     # a nuisance law for a component SD even when that SD is conditioned.
     direct <- identical(id, "rho") && identical(law, a$priors$rho)
@@ -703,7 +739,7 @@
     }
     value <- if (s$slope == 0) s$shift else if (!is.null(s$allocation)) {
       .split_values(s$allocation, a$draws[rows, , drop = FALSE])
-    } else s$shift + s$slope * a$draws[rows, s$id]
+    } else if (!is.null(s$values)) s$values[rows] else s$shift + s$slope * a$draws[rows, s$id]
     if (!is.null(s$split)) value <- value * sqrt(.split_values(s$split, a$draws[rows, , drop = FALSE]))
     if (!is.null(s$secondary)) value <- value * sqrt(.split_values(s$secondary, a$draws[rows, , drop = FALSE]))
     for (extra in s$additional) value <- value * sqrt(.split_values(extra, a$draws[rows, , drop = FALSE]))

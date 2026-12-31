@@ -37,7 +37,7 @@ grid_model <- function(open, k = length(open), effect = TRUE, n = 80L, x = x_bot
   loglik <- integrated_loglik(slope %*% t(x), tau, effect)
   peak <- max(loglik)
   weight <- exp(loglik - peak)
-  list(evidence = peak + log(mean(weight)), weight = weight / sum(weight), tau = tau, slope = slope, total = g$total)
+  list(evidence = peak + log(mean(weight)), weight = weight / sum(weight), tau = tau, slope = slope, total = g$total, r2 = g$r2)
 }
 
 test_that("a divided total heterogeneity has the posterior and the marginal likelihood of its definition", {
@@ -67,8 +67,23 @@ test_that("a divided total heterogeneity has the posterior and the marginal like
                                             mean(draws[, "tau"]), mean(draws[, "R2"]))), tolerance = 1e-6)
   expect_error(hypothesis(fit, "lat = 0"), class = "RoBMA_total_heterogeneity_point")
   expect_error(hypothesis(fit, "tau = 0"), class = "RoBMA_total_heterogeneity_point")
-  expect_error(hypothesis(fit, "total_heterogeneity < .2"), class = "RoBMA_unavailable")
-  expect_error(hypothesis(fit, "tau2 < .2"), class = "RoBMA_unavailable")
+  expect_error(hypothesis(fit, "tau2 = 0"), class = "RoBMA_total_heterogeneity_point")
+
+  # All parts have tests. The prior weights of the grid are equal.
+  values <- list(total_heterogeneity = truth$total, R2 = truth$r2, tau = truth$tau, tau2 = truth$tau^2)
+  points <- c(total_heterogeneity = .4, R2 = .6, tau = .25, tau2 = .06)
+  for (part in names(values)) {
+    value <- values[[part]]
+    at <- points[[part]]
+    odds <- function(p) p / (1 - p)
+    interval <- as.data.frame(hypothesis(fit, paste(part, "<", at)))$BF10
+    expect_lt(abs(log(interval) - log(odds(sum(truth$weight[value < at])) / odds(mean(value < at)))), .12)
+    cell <- abs(value - at) < .1 * at
+    for (method in c("qCMDE", "KDE")) {
+      point <- as.data.frame(hypothesis(fit, paste(part, "=", at), density_method = method))$BF10
+      expect_lt(abs(log(point) - log(mean(cell) / sum(truth$weight[cell]))), .12)
+    }
+  }
 })
 
 test_that("BMA() compares moderators that divide the total heterogeneity", {
@@ -169,6 +184,9 @@ test_that("point tests hold with little heterogeneity and a bounded share", {
   bf <- function(statement) suppressWarnings(as.data.frame(hypothesis(fit, statement, standardized_coefficients = TRUE)))$BF10
   expect_lt(abs(log(bf("lat = -.1")) - evaluate(slope, -.1, .005)), .15)
   expect_lt(abs(log(bf("tau = .1")) - evaluate(tau, .1, .005)), .15)
+  # The total and the share are independent, so that zero is a value like others
+  expect_lt(abs(log(bf("R2 = 0")) - evaluate(grid$r2, 0, .001)), .15)
+  expect_lt(abs(log(bf("total_heterogeneity = 0")) - evaluate(grid$total, 0, .001)), .15)
 })
 
 test_that("a share with much prior mass at one has tests and marginal means", {
@@ -187,20 +205,30 @@ test_that("marginal means keep the intercept next to a predictor in large units"
   expect_equal(means$Mean[means$parameter == "time[0SD]"], mean(draws[, "mu_intercept"] + mean(data$time) * draws[, "mu_time"]), tolerance = 1e-6)
 })
 
-test_that("parts of the remaining heterogeneity have estimates and no prior", {
+test_that("all parts of the total heterogeneity have tests and plots of their priors", {
   fit <- fitted_model(brma, mods = ~ lat, prior_mods = prior_R2(), cluster = quote(lab), sample = 400L)
   expect_no_error(plot(fit, parameter = "tau(between)", prior = FALSE, as_data = TRUE))
-  for (part in c("tau(between)", "tau2")) expect_error(plot(fit, parameter = part, prior = TRUE), class = "RoBMA_unavailable")
+  for (part in c("tau(between)", "tau2", "R2", "total_heterogeneity")) expect_no_error(plot(fit, parameter = part, prior = TRUE, as_data = TRUE))
   single <- fitted_model(brma.mv, mods = ~ lat, prior_mods = prior_R2(), random = ~ 1 | lab, sample = 400L)
   expect_true("R2" %in% as.data.frame(summary_R2(single))$parameter)
   nested <- fitted_model(brma.mv, mods = ~ lat, prior_mods = prior_R2(), random = ~ 1 | kind / lab / year, sample = 400L)
   expect_true(is.finite(as.data.frame(hypothesis(nested, "tau < .2"))$BF10))
-  expect_error(hypothesis(nested, "tau_total < .2"), class = "RoBMA_unavailable")
+  expect_equal(as.data.frame(hypothesis(nested, "tau_total < .2"))$BF10, as.data.frame(hypothesis(nested, "tau < .2"))$BF10, tolerance = 1e-5)
   expect_no_error(plot(nested, parameter = "tau2", prior = FALSE, as_data = TRUE))
-  for (part in c("tau2", "tau_total")) expect_error(plot_prior(nested, part), class = "RoBMA_unavailable")
+  for (part in c("tau2", "tau_total", "tau(kind)")) expect_no_error(plot_prior(nested, part, as_data = TRUE))
   listed <- hypothesis_quantities(nested)
-  expect_true(listed$point_test[listed$alias == "tau"])
-  expect_false(any(c("tau_total", "tau(kind)") %in% listed$alias))
+  expect_true(all(listed$point_test[match(c("tau", "tau_total", "tau(kind)", "total_heterogeneity", "R2"), listed$alias)]))
+
+  # A part of tau is the total times the roots of independent shares.
+  set.seed(1)
+  share <- stats::rbeta(1e5, 1, 1)
+  part <- .5 * abs(stats::rnorm(1e5)) * sqrt(stats::runif(1e5) * share)
+  two <- fitted_model(brma.mv, mods = ~ lat, prior_mods = prior_R2(), random = ~ 1 | kind / lab, sample = 4000L)
+  draws <- unclass(posterior::as_draws_matrix(two))[, "tau(kind)"]
+  odds <- function(p) p / (1 - p)
+  expect_equal(as.data.frame(hypothesis(two, "tau(kind) < .1"))$BF10, odds(mean(draws < .1)) / odds(mean(part < .1)), tolerance = .03)
+  tested <- function(method) as.data.frame(hypothesis(two, "tau(kind) = .1", density_method = method))$BF10
+  expect_equal(tested("qCMDE"), tested("KDE"), tolerance = .15)
 })
 
 test_that("a division that is not defined is refused", {

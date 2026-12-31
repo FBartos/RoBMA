@@ -386,7 +386,6 @@
     }
     included <- !sd %in% gates || sd %in% enabled
     law <- if (included) a$priors[[sd]] else a$nulls[[sd]]
-    if (!prop && inherits(law, "budget_law")) .unsupported("A variance of random effects in a model that divides the total heterogeneity, except for 'tau',")
     sub_laws <- if (inherits(law, "bt_mixture")) law$laws else list(law)
     sub_probs <- if (inherits(law, "bt_mixture")) law$probability else 1
     law_has_zero <- inherits(law, "bt_mixture") && any(vapply(sub_laws, function(l) l$upper == 0, logical(1L)))

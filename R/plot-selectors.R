@@ -594,6 +594,14 @@
 }
 
 .random_display <- function(a, parameter, standardized) {
+  if (!is.null(a$budget) && parameter %in% c("total_heterogeneity", "R2")) {
+    cases <- .division_target(a, parameter)$cases
+    open <- cases[[1L]]$rows
+    defined <- Reduce(`|`, lapply(cases, `[[`, "rows"))
+    law <- cases[[1L]]$law
+    return(list(values = matrix(ifelse(defined, cases[[1L]]$values, NA_real_), dimnames = list(NULL, parameter)), labels = parameter, atom = matrix(!open),
+                included = matrix(open), defined = defined, bounds = list(c(law$lower, law$upper))))
+  }
   block <- .block_label(a, parameter)
   if (!is.null(block)) return(.block_display(a, block, standardized))
   if (!is.null(a$component_scale) && !is.null(a$mv$structure)) {

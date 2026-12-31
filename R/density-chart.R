@@ -1112,8 +1112,7 @@
   # Coordinates that divide the total heterogeneity have one joint prior.
   divided <- intersect(ids, a$budget$ids)
   if (length(divided)) {
-    present <- a$fit$events[rows, c(names(a$budget$terms), a$budget$id), drop = FALSE]
-    present <- present & present[, a$budget$id]
+    present <- .division_states(a, rows)
     along <- matrix(0, n, length(a$budget$ids), dimnames = list(NULL, a$budget$ids))
     along[, divided] <- if (length(ids) == 1L) 1 / weights[1L] else direction[, match(divided, ids)]
     along <- along * present[, a$budget$id]

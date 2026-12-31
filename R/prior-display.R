@@ -171,7 +171,8 @@
   }
   if (component %in% c("random", "auto") &&
       (component == "random" || !parameter %in% c(a$design$terms, a$scale$terms)) &&
-      (startsWith(parameter, "tau") || startsWith(parameter, "rho") || parameter == "correlation" || grepl(": tau2?(_common)?$", parameter))) {
+      (startsWith(parameter, "tau") || startsWith(parameter, "rho") || parameter == "correlation" ||
+       !is.null(a$budget) && parameter %in% c("total_heterogeneity", "R2") || grepl(": tau2?(_common)?$", parameter))) {
     label <- sub("^(.*): (tau2?)(_common)?$", "\\2(\\1)", parameter)
     if (label != parameter && .names_coefficient(a, label)) label <- .common_sd(a, sub("\\(.*", "", label))
     parts <- if (label == "tau") .scale_prior(a, "tau", standardized, conditional) else .random_prior(a, label, standardized, conditional)

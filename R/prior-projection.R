@@ -890,7 +890,6 @@
   d <- if (is.null(root)) a$scale else root$design
   if (logged && is.null(d)) .invalid("A log-scale intercept needs a scale regression.")
   id <- if (is.null(root)) "tau" else root$id
-  if (id %in% a$budget$ids) return(.bt_linear_prior_parts(a$model, stats::setNames(1, id), id, conditional))
   terms <- .coordinate_prior(a, id, conditional)
   slopes <- data.frame(probability = 1, mean = 0, sd = 0)
   if (!standardized && !is.null(d) && length(d$ids) > 1L) {
