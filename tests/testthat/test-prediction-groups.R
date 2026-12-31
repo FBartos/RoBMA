@@ -98,6 +98,17 @@ test_that("coefficients, scales and relatives of fitted groups enter new rows", 
   expect_error(predict(related, data.frame(study = NA), type = "estimate"), "Known R", class = "RoBMA_input_error")
   expect_error(predict(related, data.frame(study = "A"), type = "estimate", new_groups = "A"), "in the fitted data", class = "RoBMA_input_error")
   expect_no_error(predict(related, data.frame(study = "E"), type = "estimate", new_groups = "E"))
+
+  # Elapsed times are compared in the units of the fitted groups.
+  timed <- groups_data
+  timed$study <- as.difftime(c(15, 30, 60, 90)[match(groups_data$study, LETTERS[1:4])], units = "mins")
+  dimnames(R) <- rep(list(c("15", "30", "60", "90", "1")), 2L)
+  fit <- suppressWarnings(brma.mv(yi = y, V = diag(v), random = ~ 1 | study, R = list(study = R), data = timed, measure = "SMD", sample = 60L,
+                                  chains = 1L, adapt = 50L, burnin = 10L, seed = 1L, silent = TRUE, convergence_checks = NULL))
+  new <- data.frame(study = as.difftime(c(60, 1), units = "mins"))
+  expect_no_error(predict(fit, new, type = "estimate", new_groups = new$study[2L]))
+  expect_error(predict(fit, new, type = "estimate", new_groups = new$study[1L]), "in the fitted data", class = "RoBMA_input_error")
+  expect_no_error(predict(fit, new, type = "estimate", new_groups = new$study[0L]))
 })
 
 test_that("new estimates of fitted clusters use the sampled cluster effects", {

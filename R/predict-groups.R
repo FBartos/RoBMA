@@ -59,9 +59,10 @@
     kernel <- .group_kernel(group, spec$R, spec$scaling)
     group <- as.integer(group)
     known <- group[new] %in% group[old]
-    if (!is.null(new_groups)) for (label in joint) {
-      wrong <- new[known & BayesTools::bt_group_text(label[new]) %in% BayesTools::bt_group_text(new_groups)]
-      if (length(wrong)) .invalid(sprintf("The group \"%s\" is in 'new_groups' and in the fitted data.", label[wrong[1L]]))
+    if (length(new_groups)) for (name in names(joint)) {
+      declared <- .fitted_labels(new_groups, fitted[[name]], name)
+      wrong <- new[known & BayesTools::bt_group_text(joint[[name]][new]) %in% BayesTools::bt_group_text(declared)]
+      if (length(wrong)) .invalid(sprintf("The group \"%s\" is in 'new_groups' and in the fitted data.", joint[[name]][wrong[1L]]))
     }
     first <- which(!duplicated(group[old]))
     cross <- kernel[first, new, drop = FALSE]
