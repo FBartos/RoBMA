@@ -37,7 +37,9 @@ wf_cumulative(alpha = NULL)
 \item{contrast}{Coding for a factor term.}
 \item{side}{One-sided or two-sided selection.}
 \item{steps}{Increasing p-value cuts inside (0, 1).}
-\item{weights}{A fixed or cumulative weight specification.}
+\item{weights}{A fixed, cumulative or independent specification of relative
+publication weights. Use \code{\link{wf_independent}()} for independent
+priors on the weight or log-weight scale.}
 \item{reference}{The most significant interval has weight one.}
 \item{omega}{Nonnegative publication weights.}
 \item{alpha}{Positive Dirichlet concentrations.}
