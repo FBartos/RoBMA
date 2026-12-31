@@ -524,6 +524,7 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | --- | --- |
 | [`.selection_frame()`](functions/dot-selection_frame.md) | Gaussian sources inside and outside publication selection |
 | [`.selection_joint()`](functions/dot-selection_joint.md) | Joint likelihood of selected Gaussian blocks |
+| [`.selection_repetitions()`](functions/dot-selection_repetitions.md) | Additional repetitions of weighted selected estimates |
 
 ## R/selection-plan.R
 
@@ -704,6 +705,7 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`JeffreysClustered::logDensity()`](functions/JeffreysClustered__logDensity.md) | The clustered Jeffreys prior |
 | [`JeffreysCov::logDensity()`](functions/JeffreysCov__logDensity.md) | The block Jeffreys prior |
 | [`PairRepetitions::logDensity()`](functions/PairRepetitions__logDensity.md) | Additional repetitions of a pair of counts |
+| [`SelectedRepetitions::logDensity()`](functions/SelectedRepetitions__logDensity.md) | Additional repetitions of a selected estimate |
 | [`rm_jeffreys()`](functions/rm_jeffreys.md) | The clustered Jeffreys replay factor |
 | [`rm_eval_selection_proposal()`](functions/rm_eval_selection_proposal.md) | The selection proposal score |
 
@@ -718,6 +720,12 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | Name | Computes |
 | --- | --- |
 | [`rm_project()`](functions/rm_project.md) | Gaussian deviation from supplied noise |
+
+## src/selection_repeat.h
+
+| Name | Computes |
+| --- | --- |
+| [`rm::selected_repetition()`](functions/rm__selected_repetition.md) | Selected estimate averaged over its estimate-level effect |
 
 ## src/selection_types.h
 

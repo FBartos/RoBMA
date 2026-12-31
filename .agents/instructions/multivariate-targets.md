@@ -42,7 +42,8 @@ cluster effects. The estimate-level effect of the row
 uses `s^2`, never `s^2/w`. In count models each repetition also has its own
 midpoint. The graph samples the effect and midpoint of one repetition, and
 `drmpairs` adds `(w - 1)` times the marginal log likelihood of the pair.
-Selection with a conditioned estimate-level effect shares it among the repetitions.
+Selection that conditions on the estimate-level effect samples the effect of one repetition too,
+and `drmselrepeat` adds `(w - 1)` times the log density of a repetition with this effect integrated out.
 Decision: 2026-12-31-weights-repeat-estimate-effects. Positive fractional likelihood powers remain supported. Each original retained
 row remains one observation for estimate-level diagnostics; do not expand it into
 copies or multiply its residual or Q-Q contribution by its likelihood weight.
