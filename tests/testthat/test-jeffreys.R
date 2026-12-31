@@ -44,7 +44,11 @@ test_that("the prior of the heterogeneity follows from its Fisher information", 
   Z <- outer(d$g, d$g, "==") * 1
   tau <- c(.003, .1, 1, 20)
   a <- exp(.4 * d$x)
-  divergence <- function(A, B) (sum(diag(solve(B, A))) - N - determinant(solve(B, A))$modulus[1]) / 2
+  # The matrices are almost equal, so the difference is formed before the logarithm
+  divergence <- function(A, B) {
+    e <- Re(eigen(solve(B, A - B), only.values = TRUE)$values)
+    sum(e - log1p(e)) / 2
+  }
   check <- function(value, V, S) {
     M <- function(t) V + t^2 * S
     information <- vapply(tau, function(t) (divergence(M(t), M(t * 1.001)) + divergence(M(t), M(t * .999))) / (t * .001)^2, 0)
