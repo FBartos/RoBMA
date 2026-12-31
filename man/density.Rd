@@ -83,10 +83,12 @@ A prior atom at the tested point precludes a Savage-Dickey comparison.
 Fixed-scale ridge coefficients use a Normal law. A ridge group with an
 inverse-chi scale has a shared Student distribution and conditional Normal
 coefficients. The posterior ordinate conditions on the scale sampled for
-that group. For an ordered factor
-the total or a fixed-share contrast changes all of the corresponding
-increments together. Tests depending on random intermediate shares
-or other learned shrinkage scales require a joint prior and are unavailable.
+that group. Changing an ordered factor's total moves its increments
+together. For supported contrasts involving random intermediate shares,
+the calculation conditions on the shares, varies them given the total,
+or integrates both jointly. If the contrast depends on the shares of an
+interaction of ordered factors, use KDE or test the total. Tests involving
+other learned shrinkage scales require a joint prior and are unavailable.
 Direct scalar correlations use the correlation scale even if a prior is
 declared on Fisher z or logit units. Rows with structurally zero random
 variation do not define a correlation. For a two-axis unrestricted covariance,
@@ -137,9 +139,9 @@ conditional sibling proportions can therefore average over different
 active sub-splits and need not sum to one. Block SDs depend only on
 gates along their own paths. An ungated
 sibling remains active when its neighbour closes. The prior integrates
-each independent fraction once, using the
-Gamma law of the negative log product for uniform fractions. With more
-than two independent fractions, only region tests are available.
+each independent fraction once, using the Gamma law of the negative log
+product for uniform fractions. Point and region tests are available for
+supported allocations with more than two independent fractions.
 A global share that mixes distinct scale paths or lower-level exclusions
 requires a different calculation. Use a block SD or a local share.
 
