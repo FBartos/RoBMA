@@ -28,12 +28,13 @@ Unadjusted prediction includes applicable offsets using the target SE.
 `location` gives the fixed part, fitted cluster draws or fitted
 effects (Gaussian BLUPs or sampled count-model effects) by depth.
 
-**Step 2.** Without `newdata`, `estimate` and `response` draw new effects at the fitted
-rows, as marginal depth does. Explicit rows keep the effects of their fitted groups, drawn by
-[`.linked_effects()`](dot-linked_effects.md) or from the fitted clusters. `NA` or a missing
-grouping column gives an independent new group per row and a label in
-`new_groups` one new group for its rows. Marginal depth draws fresh
-random effects for all rows, shared by equal labels.
+**Step 2.** The depth decides first. Marginal depth, the default, draws new
+random effects for all rows, shared by equal labels, with and without
+`newdata`. Cluster depth can keep the cluster effects and estimate depth
+all effects of a random formula. In `newdata` the labels then decide: a
+fitted group keeps its effect, drawn by [`.linked_effects()`](dot-linked_effects.md) or from the
+fitted clusters. `NA` or a missing grouping column gives an independent
+new group per row and a label in `new_groups` one new group for its rows.
 For a cluster model the contribution is
 
 ```math
@@ -57,14 +58,16 @@ or component events for separate SDs.
 
 ## What must not change
 
-Design identity, conditioning depth and model inclusion are separate.
+Design identity, conditioning depth and model inclusion are separate. The
+fitted rows as `newdata` have the law of `newdata = NULL` at every depth.
 Preserve full sampling dependence and original response variance.
 
 ## Decisions
 
-2026-12-31-groups-in-new-data
+2026-12-31-groups-in-new-data, 2026-12-31-conditioning-depth-before-labels
 
 ## Checks
 
+* `tests/testthat/test-prediction-groups.R`
 * `tests/testthat/test-prediction-parity.R`
 * `tests/testthat/test-selection-predictions.R`
