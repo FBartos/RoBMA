@@ -1,3 +1,33 @@
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Prior probability coordinate of a variance share
+#'
+#' Uses the share of the requested child for integration and inversion.
+#'
+#' @section Model and estimand of an oriented share:
+#' For continuous prior fraction \eqn{R} on \eqn{[l,h]} with CDF
+#' \eqn{F}, use \eqn{U=R} or, for `reverse`, \eqn{U=1-R}.
+#' The integration coordinate is \eqn{q=F_U(U)}, uniform on \eqn{[0,1]}.
+#'
+#' @section Derivation:
+#' 1. Reversal maps support to \eqn{[1-h,1-l]} with absolute derivative
+#'    one. Substitution in \eqn{r^{a-1}(1-r)^{b-1}} interchanges the Beta
+#'    shapes. Rebuild that law with the reversed truncation limits.
+#' 2. Otherwise `.split_cdf()` and `.split_quantile()` use
+#'    \eqn{F_U(u)=1-F(1-u)} and \eqn{F_U^{-1}(q)=1-F^{-1}(1-q)}
+#'    for reversed shares. Pass the corresponding bounded arguments to
+#'    `BayesTools::bt_cdf()` and `BayesTools::bt_quantile()`. Forward
+#'    shares use those functions directly.
+#'
+#' @section What must not change:
+#' Use the same orientation for the draw, inverse and support.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-maths-m10.R`.
+#' @noRd
 .split_oriented_law <- function(split) {
   law <- split$law
   if (!isTRUE(split$reverse)) return(list(law = law, flip = FALSE))
@@ -11,6 +41,7 @@
   list(law = law, flip = TRUE)
 }
 
+# Model and estimand in .split_oriented_law().
 .split_cdf <- function(split, u) {
   spec <- .split_oriented_law(split)
   if (!spec$flip) {
@@ -22,6 +53,7 @@
   pmin(1, pmax(0, val))
 }
 
+# Model and estimand in .split_oriented_law().
 .split_quantile <- function(split, q) {
   q <- pmin(1, pmax(0, q))
   spec <- .split_oriented_law(split)
@@ -34,6 +66,51 @@
   pmin(limits[2L], pmax(limits[1L], u))
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Jacobian from a component size to a prior probability
+#'
+#' Combines the share density and the inverse derivative before taking
+#' endpoint limits.
+#'
+#' @section Model and estimand of the share Jacobian:
+#' Given the other factors, let `total` be \eqn{B>0} on the requested
+#' scale. For oriented variance fraction \eqn{U} with density \eqn{f},
+#' the size is \eqn{Y=B\sqrt U} for an SD or \eqn{Y=BU} for variance.
+#' Return \eqn{\log|dq/dy|} for \eqn{q=F_U(U)}, with zero density
+#' outside the mapped support.
+#'
+#' @section Derivation:
+#' 1. For \eqn{r=y/B}, `p` is \eqn{r^2} or \eqn{r}. Differentiating gives
+#'    \deqn{J_{\rm SD}=\frac{2r}{B} f(r^2),\qquad J_{\rm var}=\frac{1}{B}f(r).}
+#'    `.split_law()` supplies the oriented density for regular products.
+#' 2. Write \eqn{f(u)=C u^{a-1}h(u)}. For oriented Beta shapes
+#'    \eqn{a,b}, \eqn{h(u)=(1-u)^{b-1}} and
+#'    \eqn{C^{-1}=\mathrm B(a,b)\Pr(l\le U_0\le h_0)}
+#'    for the untruncated oriented law \eqn{U_0} and oriented limits
+#'    \eqn{l,h_0}. For forward Gamma shape \eqn{a} and rate \eqn{\lambda},
+#'    \eqn{h(u)=e^{-\lambda u}} and the corresponding denominator is
+#'    \eqn{\Gamma(a)\Pr(l\le U_0\le h_0)/\lambda^a}.
+#'    Recover `log_c` by subtracting the original log kernel from
+#'    `BayesTools::bt_log_density()` at the original midpoint `x0`.
+#' 3. Collect like powers before evaluating `t1` and `t2`:
+#'    \deqn{J_{\rm SD}=(2C/B)r^{2a-1}h(r^2),\qquad J_{\rm var}=(C/B)r^{a-1}h(r).}
+#'    A zero exponent gives log factor zero even at the boundary.
+#'    For a forward beta-prime share with \eqn{a=1/2}, the generic
+#'    log formula adds opposite infinities at zero and returns `NaN`
+#'    despite the finite SD limit \eqn{2C/B}.
+#'
+#' @section What must not change:
+#' Keep the truncation probability and combine cancelling powers before
+#' evaluating at zero. A singular share density can give finite SD density.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `maths/checks/density-m10.wl`, `maths/checks/density-m10-variance.wl`,
+#' `tests/testthat/test-maths-m10.R` and `tests/testthat/test-maths-m10-variance.R`.
+#' @noRd
 .split_log_density_combined <- function(split, value, total, variance_scale = FALSE) {
   law <- split$law
   rev_flag <- isTRUE(split$reverse)
@@ -89,6 +166,43 @@
 # serve as the conditional replacement coordinate for qCMDE/IWMDE. When testing
 # at zero, pick the factor that supplies the unique leading exponent = 1 so the
 # conditional ordinate captures the exact marginal limit.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Choice of coordinate at a zero endpoint
+#'
+#' Identifies a share that determines a finite nonzero limit.
+#'
+#' @section Model and estimand of the zero endpoint coordinate:
+#' For a nonnegative root \eqn{T} and independent prior fractions
+#' \eqn{U_j}, consider \eqn{Y=T^p\prod_j U_j^{p/2}}, with \eqn{p=1}
+#' for SD and \eqn{p=2} for variance. At zero, seek a conditional
+#' coordinate whose density represents the right limit of the marginal.
+#'
+#' @section Derivation:
+#' 1. If a positive variable has density proportional near zero to
+#'    \eqn{x^{a-1}}, raising it to power \eqn{b>0} changes its order
+#'    to \eqn{a/b} by the inverse derivative. `.law_zero_order()` and
+#'    `.split_zero_asymptotic()` give the initial orders. Hence compare
+#'    root order \eqn{a_T/p} and share orders \eqn{2a_j/p}.
+#' 2. As in `.multi_split_zero_density()`, a unique order one with
+#'    all others larger gives the finite nonzero product limit.
+#'    For a zero request return that share index when it supplies the
+#'    limit. Otherwise use the moving root (index zero) or the first
+#'    share for a fixed root. Without shares use the root.
+#' 3. At a finite upper endpoint reached only when two continuous
+#'    factors are maximal, fixing either below its maximum gives zero
+#'    on every row of that branch even when its marginal left limit is positive.
+#'
+#' @section What must not change:
+#' Conditioning on a strictly positive draw of the sole order-one
+#' factor can give a conditional density of zero on every row.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-astra-final-fixes.R` and `tests/testthat/test-maths-m10.R`.
+#' @noRd
 .select_varying_split <- function(s, at, variance_scale) {
   splits <- Filter(Negate(is.null), c(list(s$split, s$secondary), s$additional))
   if (!length(splits)) return(0L)
@@ -126,6 +240,82 @@
 # allocation. When evaluating a finite zero-endpoint ordinate driven by a share,
 # vary that share while retaining the root and other shares. Otherwise vary the
 # SD, retaining the realized shares.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Conditional posterior coordinates for a scalar test
+#'
+#' Changes one primitive per continuous branch and updates every affected
+#' likelihood term.
+#'
+#' @section Model and estimand of the scalar conditional density:
+#' Under the fitted likelihood and prior, condition on the branch and
+#' all retained nuisance draws \eqn{H}. A component SD is a positive
+#' root times square roots of its variance shares. Other targets include
+#' affine parameters, correlations and SDs at a shifted predictor origin.
+#' For integration coordinate \eqn{X}, conditional kernel \eqn{K} and
+#' inverse \eqn{X=g(Y,H)}, the reported conditional ordinate is
+#' \deqn{f_Y(y\mid H)=\frac{K(g(y,H))|\partial g/\partial y|}{\int_L^U K(x)\,dx}.}
+#' `.ordinate_result()` averages over retained rows. Positive variance
+#' tests normally use an SD ordinate. `variance_scale` requests the
+#' variance coordinate itself at zero.
+#'
+#' @section Derivation:
+#' 1. For primitive \eqn{R} with density \eqn{p_R}, write the raw value
+#'    as \eqn{S=b+mR} with `shift` \eqn{b} and `scale` \eqn{m}.
+#'    Retained square roots of shares multiply the slope alone here,
+#'    so a nonzero root offset would miss those factors. A scale
+#'    regression multiplies the slope by the exponential shift.
+#'    For a conditional correlation interval
+#'    use its lower endpoint and width. Map prior endpoints to obtain
+#'    `lower` and `upper`. With `candidate` \eqn{x} the inverse and prior
+#'    factor for the SD or affine coordinate are
+#'    \deqn{R=(x-b)/m,\qquad p_X(x)=p_R(R)/|m|.}
+#'    For \eqn{X=S^2} require nonnegative support and use
+#'    \deqn{R=(\sqrt x-b)/m,\qquad p_X(x)=p_R(R)/(2|m|\sqrt x),\quad x>0.}
+#'    `BayesTools::bt_log_density()` takes the branch law and `raw`
+#'    inverse. At zero with zero shift use `.law_variance_zero_density()`.
+#' 2. If `.select_varying_split()` chooses a share, `shift` now stores
+#'    the product of the other factors in the requested units. Replace
+#'    `x` by `.split_cdf()` of the sampled share. Since
+#'    \eqn{dq=f_U(u)\,du}, the prior log density is zero on the unit
+#'    interval. `.split_quantile()` recovers shares at integration nodes.
+#'    At the requested point use `p_at` directly in `.replace_share()`
+#'    and attach `.split_log_density_combined()` as log Jacobian.
+#' 3. If all active branches have fixed intercepts \eqn{B>0}
+#'    and moving log shifts \eqn{X},
+#'    \eqn{Y=B e^X} gives \eqn{g(y)=\log y-\log B} and log Jacobian
+#'    \eqn{-\log y}. `.ordinate_plan()` normalizes the shift.
+#'    Mixing fixed and moving intercepts sends the fixed rows through
+#'    the affine inverse with zero slope, leaving their bounds undefined.
+#' 4. For a rotated correlation let \eqn{r} be fitted correlation,
+#'    \eqn{u} intercept share and \eqn{t=c\sqrt{(1-u)/u}}. As in
+#'    `.rotation_probability()`, the displayed value is
+#'    \deqn{y=(r+t)/\sqrt{1+2rt+t^2},\qquad \frac{\partial y}{\partial r}=\frac{1+rt}{(1+2rt+t^2)^{3/2}}.}
+#'    When `.condition_on_share()` holds, restrict support to the sampled
+#'    side of \eqn{-1/t} if \eqn{|t|>1}. Normalize each branch separately
+#'    and use `.correlation_root()` for its inverse and log derivative.
+#'    Otherwise hold \eqn{r} fixed and use `.rotation_inverse()` for
+#'    the share and its log derivative.
+#' 5. Update `selected` on the original rows. `.replace_share()` preserves
+#'    sibling ratios and group total. `eval_loglik` updates `.study_scales()`
+#'    and, for moving modifiers, the predictor from
+#'    `BayesTools::bt_contributions()` on those draws. Add
+#'    `.conditional_loglik()` or `.shared_sd_likelihood()` to the log
+#'    prior factor. `.robma_ordinate_plan()` receives this `kernel`,
+#'    support, inverse and, for IWMDE, unchanged prior and bias columns.
+#'
+#' @section What must not change:
+#' Keep `display` on the raw target scale. Do not recover a physical
+#' evaluation share by inverting a rounded tail probability. Normalize
+#' in the sampled coordinate and apply the reporting Jacobian once.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `maths/checks/density-m10.wl`, `tests/testthat/test-maths-m10.R`,
+#' `tests/testthat/test-density.R` and `tests/testthat/test-astra-final-fixes.R`.
+#' @noRd
 .scalar_plan <- function(a, projection, rows, method, variance_scale = FALSE, at = NULL) {
   if (any(vapply(projection$branches, function(s) !is.null(s$exchange), logical(1)))) {
     .density_stop("A projected correlation has no single conditional coordinate. Use 'density_method = \"KDE\"'.",

@@ -1,3 +1,72 @@
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Marginal posterior density for a point test or a curve
+#'
+#' Combines normalized conditional densities across draws and models.
+#'
+#' @section Model and estimand of the continuous posterior ordinate:
+#' Let \eqn{E} be the requested event, \eqn{C} the continuous branch,
+#' \eqn{M} the model and \eqn{H} its retained nuisance coordinates.
+#' For posterior draws given the data, the continuous part of the law
+#' of \eqn{Y} given \eqn{E} has density almost everywhere
+#' \deqn{d(t)=\sum_m \Pr(M=m,C\mid E)\,\mathrm E[f_Y(t\mid H,m,C,E)\mid m,C,E].}
+#' Its integral is \eqn{\Pr(C\mid E)}. Structural atoms contribute only
+#' to the discrete part of the law.
+#'
+#' @section Derivation:
+#' 1. `keep` selects \eqn{E}. `active` removes atoms within it, giving
+#'    `rows` in original order. `.scalar_plan()` or `.ordinate_plan()`
+#'    supplies the conditional kernel \eqn{K_i} on \eqn{[L_i,U_i]},
+#'    the sampled coordinate \eqn{X_i} and, when needed, the inverse
+#'    \eqn{x=g_i(t)} from the target to that coordinate.
+#' 2. Write \eqn{Z_i=\int_{L_i}^{U_i} K_i(x)\,dx}. Changing variables
+#'    in the normalized conditional gives the qCMDE contribution.
+#'    IWMDE uses a normalized proposal \eqn{q_i} on the original support:
+#'    \deqn{D_{Qi}(t)=\frac{K_i(g_i(t))|g_i'(t)|}{Z_i},\qquad D_{Ii}(t)=q_i(X_i)\frac{K_i(g_i(t))|g_i'(t)|}{K_i(X_i)}.}
+#'    For fixed proposal, averaging the latter over \eqn{X_i} with law
+#'    \eqn{K_i/Z_i} cancels the denominator and integrates \eqn{q_i}
+#'    to one. Direct rows supply the normalized contribution for either
+#'    method. Outside conditional support the contribution is zero.
+#'    At a product endpoint the one-sided limit belongs to the marginal
+#'    density. Averaging at the endpoint with `.scalar_plan()` can miss a
+#'    finite contribution from two factors approaching their limits together.
+#' 3. `BayesTools::bt_ordinate()` receives the plan, `at`, source IDs,
+#'    chain labels, method, controls and full selected population with
+#'    its activity mask. Selection integration controls go to the
+#'    likelihood. With \eqn{N} selected rows, \eqn{N_C} active rows and
+#'    evaluated active subset \eqn{I}, its estimate is
+#'    \deqn{\widehat d(t)=\frac{N_C}{N}\frac{1}{|I|}\sum_{i\in I}D_i(t).}
+#'    The sampled model frequencies already carry posterior model weights.
+#'    IWMDE normalization mass is a diagnostic only.
+#' 4. `.ordered_special_point_groups()` and `.select_varying_split()`
+#'    separate points needing different coordinates. Restore grid order
+#'    after evaluating each group. For two-sided ordered zero limits the
+#'    codes \eqn{1,-1,0} request paired estimates \eqn{D_+,D_-} and
+#'    \eqn{P=(D_++D_-)/2}. For each batch or between-chain variance form,
+#'    expanding the two squares gives
+#'    \deqn{V(D_+-D_-)=2V(D_+)+2V(D_-)-4V(P).}
+#'    `se_diff` uses the square root of the larger nonnegative estimate.
+#'    Refuse a missing side opposite a positive side, or a gap exceeding
+#'    both \eqn{3.5} such errors and \eqn{0.02\max(D_+,D_-)}. Otherwise
+#'    report the pooled ordinate and its own precision.
+#' 5. For a single ungrouped test `.misses_component()` counts evaluated
+#'    lines covering `at` in each component against the available count
+#'    capped at ten for all-Gaussian plans and one otherwise. A shortfall
+#'    triggers all rows for Gaussian plans or no finite terms. Otherwise
+#'    flag the estimate. `.density_diagnostics_row()` records the result.
+#'
+#' @section What must not change:
+#' Keep the full event denominator, chain membership and zero
+#' contributions. Compare paired limits before pooling. A failed
+#' normalization must remain visible.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `maths/checks/density-m10.wl`, `tests/testthat/test-maths-m10.R`,
+#' `tests/testthat/test-density.R` and `tests/testthat/test-ordered-levels.R`.
+#' @noRd
 .ordinate_result <- function(a, target, projected, at, method, control, label, plot = FALSE,
                              variance_scale = FALSE) {
   .density_check_family(a, method)
@@ -149,6 +218,7 @@
 # draws can have most of the posterior density at the tested value, and the
 # precision of the other components does not show that it is missing. Draws
 # contribute if the limits of the priors include the value.
+# Model and estimand in .ordinate_result().
 .misses_component <- function(plan, value, rows, at) {
   if (is.null(plan$component) || length(value$ids) == length(rows)) return(FALSE)
   use <- plan$lower <= at & plan$upper >= at
@@ -157,6 +227,41 @@
   any(table(component[use & rows %in% value$ids]) < pmin(needed, table(component[use])))
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Precision of a posterior density curve
+#'
+#' Checks the ordinate estimates over the displayed grid.
+#'
+#' @section Model and estimand of curve precision:
+#' For estimated continuous posterior heights \eqn{d_j} and relative
+#' errors \eqn{r_j}, measure absolute Monte Carlo error relative to
+#' the peak. The bulk covers the empirical fifth through 95th percentiles
+#' of the continuous draws `x` on the displayed coordinate.
+#'
+#' @section Derivation:
+#' 1. Multiply relative error by height to recover absolute error.
+#'    Divide by \eqn{\max_j d_j}, giving `errors` and, separately,
+#'    `sample_errors` for row subsampling. Reject either at or above
+#'    \eqn{0.25} anywhere. Require finite heights, nonempty bulk, valid
+#'    bulk status and stability and quadrature checks across the grid.
+#' 2. For `n` evaluated rows require bulk relative error below \eqn{0.25},
+#'    effective count at least \eqn{\min(50,\max(4,n/4))} and largest
+#'    contribution share below \eqn{0.25}. Multiple observed event
+#'    patterns require at least 300 rows.
+#' 3. Warn below 500 rows, at bulk error or largest share of at least
+#'    \eqn{0.10}, or below effective count \eqn{\min(100,\max(20,n/2))}.
+#'
+#' @section What must not change:
+#' The peak rescales errors only. A tail point with tiny density can
+#' have large relative error and small absolute error.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-density.R` and `tests/testthat/test-marginal-method.R`.
+#' @noRd
 .density_check_curve <- function(d, x, events) {
   quantiles <- stats::quantile(x, c(.05, .95))
   bulk <- d$evaluation_value >= quantiles[1L] & d$evaluation_value <= quantiles[2L]
@@ -182,6 +287,50 @@
   invisible(NULL)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Reliability of a likelihood-aware point ordinate
+#'
+#' Translates the evidence from `BayesTools::bt_ordinate()` into a status,
+#' warnings and a precision grade for each requested point.
+#'
+#' @section Model and estimand of ordinate precision:
+#' For posterior density estimate \eqn{\widehat d>0} under the selected
+#' event, the relative Monte Carlo error is
+#' \eqn{\mathrm{SE}(\widehat d)/\widehat d}. The row selection error
+#' measures subsampling of the available continuous draws. Both are
+#' conditional on the fitted proposal and omit prior uncertainty.
+#'
+#' @section Derivation:
+#' 1. Read `relative_mcse`, `sampling_relative_mcse`, effective count,
+#'    active mass, log ordinate and normalization diagnostics from
+#'    `result`. The sampling fraction is \eqn{|I|/N_C} for evaluated IDs
+#'    \eqn{I} and `eligible` count \eqn{N_C}. With nonnegative contributions
+#'    \eqn{D_i}, the largest share is \eqn{\max_i D_i/\sum_i D_i}.
+#'    A subset of active mixture rows uses a bound adding relative
+#'    mass and active-branch errors. The sampling error is assessed separately.
+#' 2. A missing computation or nonpositive or nonfinite height is
+#'    unavailable. Distinguish underflow by a finite log height.
+#'    For qCMDE warn at normalization error \eqn{0.025} and reject at
+#'    \eqn{0.05}. For IWMDE use \eqn{0.05} and \eqn{0.10}. Quadrature
+#'    change uses \eqn{0.025} and \eqn{0.05} for both methods.
+#' 3. Both errors must be finite and at most `target_relative_mcse`.
+#'    Warn also for relative error at least \eqn{0.05} or nonfinite,
+#'    effective count or finite term count below 100, a largest share
+#'    at least \eqn{0.20}, a missed component or a proposal fallback.
+#'    `bf_grade_met` requires both targets, status `ok`, no warning
+#'    and uncertainty assessed without the subset mass bound.
+#'
+#' @section What must not change:
+#' Retain precision warnings even for available ordinates. Rejection
+#' and a missed precision target have different consequences.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-density.R` and `tests/testthat/test-maths-m10.R`.
+#' @noRd
 .density_diagnostics_row <- function(a, method, label, at, control, eligible, result = NULL,
                                      reason = NA_character_) {
   q <- method == "qCMDE"
@@ -302,6 +451,53 @@ density_diagnostics.RoBMA_density_ordinate_error <- function(object, ...) {
   x
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Posterior curves and structural spikes
+#'
+#' Prepares the posterior law separately for each requested level.
+#'
+#' @section Model and estimand of the plotted posterior law:
+#' Within the event returned by `.project_target()`, the law of the
+#' reported quantity is \eqn{d(t)\,dt+\sum_j p_j\delta_{a_j}(dt)}.
+#' Here \eqn{d} integrates to the continuous probability, and \eqn{p_j}
+#' is the probability of structural value \eqn{a_j}.
+#'
+#' @section Derivation:
+#' 1. Keep rows where the quantity is defined. Apply requested inclusion
+#'    to the final nonzero contrast unless `.averages_spikes()` applies.
+#'    A single model with spike-and-slab priors averages over the spike
+#'    under either setting. Any reduction in retained rows also sets the
+#'    curve's `conditional` flag. `.point_masses()` counts atoms
+#'    at each distinct value. Divide by the total retained count,
+#'    including continuous rows. A purely atomic law has no curve.
+#' 2. For continuous draws with median \eqn{m} and SD \eqn{s}, extend
+#'    their range by \eqn{s} on both sides and intersect with the bounds
+#'    from `.scalar_bounds()` or `BayesTools::bt_continuous_support()`
+#'    for the model, weights and event. Sample uniformly in the resulting
+#'    interval or uniformly in \eqn{u=\operatorname{asinh}((x-m)/s)}
+#'    and invert by \eqn{x=m+s\sinh u}. This selects evaluation sites.
+#' 3. `.ordinate_result()` evaluates the continuous density there.
+#'    Omit nonpositive SD sites before log or square transforms, and
+#'    omit zero for a linear prior pole identified by
+#'    `BayesTools::bt_linear_probability()`. For \eqn{x>0},
+#'    \deqn{d_{\log X}(\log x)=x d_X(x),\qquad d_{X^2}(x^2)=d_X(x)/(2x).}
+#'    These follow by dividing by the forward derivative. Map bounds
+#'    and spike locations by the same function.
+#' 4. For a mixed display, `ratio` equals the largest curve height
+#'    divided by the largest mass. Each spike height is `ratio` times
+#'    its probability. With only one kind of measure the ratio is one.
+#'
+#' @section What must not change:
+#' The grid window does not truncate or renormalize the law. Keep
+#' structural probability separate from the height used for drawing.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-density.R` and `tests/testthat/test-marginal-method.R`.
+#' @noRd
 .posterior_density <- function(object, parameter, conditional, method, control = NULL,
                                standardized = FALSE, level = NULL, component = "auto") {
   a <- .analysis(object)
@@ -426,6 +622,7 @@ density_diagnostics.RoBMA_density_ordinate_error <- function(object, ...) {
   out
 }
 
+# Model and estimand in .transform_posterior().
 .transform_bounds_pair <- function(lo, hi, measure = NULL, output_measure = NULL,
                                    transform = NULL, log_sd = FALSE) {
   # Analytic infinite endpoint resolution for standard monotone transforms
@@ -466,6 +663,39 @@ density_diagnostics.RoBMA_density_ordinate_error <- function(object, ...) {
   cur
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Density in displayed units
+#'
+#' Converts a prepared posterior and any prior overlay to the same units.
+#'
+#' @section Model and estimand of a transformed density:
+#' For an increasing differentiable measure conversion followed by a
+#' link, write \eqn{Y=g(X)} for their composition. The displayed law
+#' assigns each interval the original probability of its inverse image.
+#'
+#' @section Derivation:
+#' 1. Differentiate \eqn{F_Y(g(x))=F_X(x)} on continuous pieces to get
+#'    \eqn{d_Y(g(x))=d_X(x)/g'(x)}. `.effect_transform()` supplies
+#'    `value` and `derivative`. Map spikes without changing their masses,
+#'    then recompute the spike height ratio as in `.posterior_density()`.
+#' 2. For bounds \eqn{[l,u]}, `.transform_bounds_pair()` maps endpoints
+#'    by measure then link, taking limits at infinity. Correlation limits
+#'    are \eqn{-1,1}. `BayesTools::bt_transform_support()` receives
+#'    the endpoint pair and standard link name. Interior quantiles
+#'    transform by \eqn{Q_Y(p)=g(Q_X(p))}. Map available windows and
+#'    poles, then add poles already given in the target units.
+#'
+#' @section What must not change:
+#' A structural zero has no finite logarithm. Refuse colliding spikes
+#' or unresolved transformed heights. Preserve the fitted test scale.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-density.R`.
+#' @noRd
 .transform_posterior <- function(result, object, parameter, output_measure = NULL, transform = NULL) {
   marginal <- inherits(object, "marginal_means.brma")
   if (marginal && is.null(output_measure) && is.null(transform)) {
