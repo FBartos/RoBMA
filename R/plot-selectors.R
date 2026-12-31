@@ -92,6 +92,7 @@
   switch(parameter, mu = "intercept", effect = "intercept", heterogeneity = "tau", parameter)
 }
 
+# Model and estimand in `.plot_values()`.
 .plot_root_values <- function(a, target, standardized) {
   d <- target$root$design
   key <- if (target$logged) target$root$id else target$key
@@ -239,6 +240,7 @@
   .resolved_selector(parameter, if (parameter == "tau") "scale" else "auto")
 }
 
+# Model and estimand in `.plot_values()`.
 .bias_values <- function(fit, parameter) {
   block <- .bias_blocks(fit)[[parameter]]
   .plot_require(!is.null(block), "This bias parameter is not present.")
@@ -296,6 +298,7 @@
   key
 }
 
+# Model and estimand in `.plot_values()`.
 .random_gate <- function(a, quantity) {
   loc <- .component_scale_local_map(a)
   if (quantity %in% names(loc)) return(loc[[quantity]]$root$id)
@@ -318,6 +321,7 @@
 
 # These indicators are derived from the declared branches. In particular,
 # a zero-valued continuous draw is not an atom of a transformed SD.
+# Model and estimand in `.random_display()`.
 .point_state <- function(a, id) {
   active <- a$fit$events[, a$fit$model$groups[[id]]]
   fixed <- function(law, branch) {
@@ -333,6 +337,7 @@
 
 # The SD of a block with separate SDs is their root mean square, a point only
 # if each of them is one.
+# Model and estimand in `.random_display()`.
 .root_point <- function(a, root) {
   ids <- if (length(root$axis_ids)) root$axis_ids else root$id
   points <- matrix(unlist(lapply(ids, .point_state, a = a)), ncol = length(ids))
@@ -340,11 +345,13 @@
 }
 
 # Shares of separate SDs are points where every SD is one.
+# Model and estimand in `.random_display()`.
 .fixed_shares <- function(a, plan) {
   if (length(plan$axis_ids)) !is.na(.root_point(a, plan)) else rep(FALSE, nrow(a$draws))
 }
 
 # The variances of a clustered model, which the draws leave out.
+# Model and estimand in `.random_display()`.
 .cluster_variances <- function(a, values) {
   sds <- intersect(c("tau(within)", "tau(between)"), if (is.null(a$mv)) colnames(values))
   if (!length(sds)) return(values)
@@ -363,6 +370,7 @@
 # When different scale formulas govern different blocks, a structural
 # zero intercept annuls every slope in that formula. Nonzero fixed roots
 # still vary when a slope with a continuous law moves the scale intercept.
+# Model and estimand in `.random_display()`.
 .component_display_mask <- function(a, root, fixed, standardized) {
   point <- !is.na(fixed)
   if (!length(root$ids)) return(point)
@@ -370,6 +378,7 @@
 }
 
 # The blocks of a quantity of an allocation tree, and those that its share divides by.
+# Model and estimand in `.selector_display()`.
 .selector_blocks <- function(tree, definition) {
   paths <- tree$path[definition$keys]
   below <- function(prefix) {
@@ -383,6 +392,7 @@
 }
 
 # The draws of a quantity of an allocation tree that are included, fixed and defined.
+# Model and estimand in `.selector_display()`.
 .allocation_state <- function(a, parameter, standardized) {
   defined <- rep(TRUE, nrow(a$draws))
   tree <- .allocation_axis(a)
@@ -426,6 +436,7 @@
 }
 
 # The range of the continuous part of a quantity of an allocation tree.
+# Model and estimand in `.selector_display()`.
 .selector_bounds <- function(a, parameter, definition, standardized) {
   if (definition$proportion) return(c(0, 1))
   if (.scale_shifted(a, standardized)) return(c(0, Inf))
@@ -446,6 +457,51 @@
 }
 
 # The draws of a quantity of an allocation tree.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Variance allocation in a plot
+#'
+#' Projects a named allocation onto posterior values, events and support.
+#'
+#' @section Model and estimand of a plotted allocation:
+#' For independent Gaussian blocks with reported variances \eqn{v_j},
+#' target set \eqn{B} and enclosing split \eqn{S}, the variance is
+#' \eqn{V_B=\sum_{j\in B}v_j}, the SD \eqn{\sqrt{V_B}} and the share
+#' \eqn{V_B/V_S} on \eqn{V_S>0}. Inclusion and definition are separate.
+#'
+#' @section Derivation:
+#' 1. Resolve the owning and denominator blocks. Use `.random_quantities()`
+#'    or sum `.block_variances()` on the intercept scales. Mark a share
+#'    missing when `total` is zero.
+#' 2. Use the unconditional and conditional scalar projections for
+#'    definition, atoms and inclusion. The fallback uses `.block_active()`
+#'    for SDs and `.share_active()` for splits. A gated share requires
+#'    an active target and at least one active competitor in its split.
+#'    A closed path contributes zero. A complete split with equal path
+#'    multipliers \eqn{m} has fixed variance \eqn{mt^2} at fixed root
+#'    \eqn{t} since all fractions sum to one.
+#' 3. Fractions lie in \eqn{[0,1]}. Bound a whole SD using the lower and upper
+#'    root limits times the corresponding extremes of \eqn{\sqrt m}.
+#'    Partial sums may approach zero. Square the limits for variances.
+#'    A shifted origin can require the full nonnegative range.
+#'
+#' @section What must not change:
+#' Keep global and nested splits distinct. A zero denominator must not
+#' produce a zero-valued atom.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-round2-architecture.R`
+#' * `tests/testthat/test-graphics.R`
+#'
+#' @param a Prepared analysis.
+#' @param parameter Requested coordinate.
+#' @param definition Allocation selector.
+#' @param standardized Use fitted basis.
+#' @return Draws with definition, inclusion, atom and support information.
+#' @noRd
 .selector_display <- function(a, parameter, definition, standardized) {
   value <- .random_quantities(a, standardized)
   value <- if (parameter %in% colnames(value)) value[, parameter] else {
@@ -462,6 +518,7 @@
        defined = state$defined & !is.na(value), bounds = list(.selector_bounds(a, parameter, definition, standardized)))
 }
 
+# Model and estimand in `.random_display()`.
 .component_display <- function(a, parameter, standardized) {
   roots <- a$component_scale$roots
   keys <- names(a$mv$blocks)
@@ -534,6 +591,7 @@
 # defined on every row and has the event of its block. The displayed
 # coordinates are the same ones used in the random-effects tables, including
 # the predictor-basis change.
+# Model and estimand in `.random_display()`.
 .block_display <- function(a, block, standardized) {
   label <- paste0(block$key, ": ", block$field)
   coordinates <- .random_quantities(a, standardized)
@@ -593,6 +651,53 @@
        included = matrix(active, ncol = 1L), defined = defined, bounds = list(bounds))
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Posterior masses for random coordinates
+#'
+#' Identifies discrete and continuous parts of random-effect plots.
+#'
+#' @section Model and estimand of random coordinate distributions:
+#' For posterior coordinate \eqn{X} on defined rows \eqn{D} and requested
+#' event \eqn{A}, the plotted law is \eqn{\Pr(X\in\cdot\mid D,A,y)}.
+#' A branch fixing \eqn{X=x} contributes point mass equal to its conditional
+#' frequency. A continuous branch can yield the same numerical value.
+#'
+#' @section Derivation:
+#' 1. Use `.random_quantities()` on the requested basis. Add cluster
+#'    variances by squaring SDs. Match each block to its own root and
+#'    the branch selected in each posterior row, including mixture choices.
+#' 2. A root built from separate SDs has point value
+#'    \eqn{\sqrt{\sum_j t_j^2/J}} if all are fixed. A fixed positive SD
+#'    can vary after recentering if the origin shift is continuous.
+#'    A structural zero survives multiplication by any finite scale.
+#' 3. A sum of independent components adds variances. Fixed shares can
+#'    preserve an atom, while a varying split can move a fixed root's
+#'    contribution. Use `.selector_display()` for allocation targets.
+#'    Require positive variance for ratios and correlations where needed.
+#'    A coefficient multiplier remains defined when its block is off,
+#'    but conditional plotting uses block inclusion.
+#' 4. Use \eqn{[0,1]} for shares and \eqn{[-1,1]} or the declared support for
+#'    correlations. A variance multiplier bounded by \eqn{m} gives an SD
+#'    multiplier bounded by \eqn{\sqrt m}.
+#'
+#' @section What must not change:
+#' Determine `atom` from laws and selected paths. Keep `included`
+#' and `defined` separate, even at a point null.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-round2-architecture.R`
+#' * `tests/testthat/test-draws.R`
+#' * `tests/testthat/test-component-scale.R`
+#'
+#' @param a Prepared analysis.
+#' @param parameter Random coordinate.
+#' @param standardized Use fitted basis.
+#' @return Coordinate values and masks with continuous bounds.
+#' @noRd
 .random_display <- function(a, parameter, standardized) {
   block <- .block_label(a, parameter)
   if (!is.null(block)) return(.block_display(a, block, standardized))
@@ -740,6 +845,54 @@
        included = matrix(include, ncol = 1L), defined = defined, bounds = list(limit))
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Posterior projections for parameter plots
+#'
+#' Prepares distributions for posterior plots and diagnostic traces.
+#'
+#' @section Model and estimand of displayed coefficients:
+#' Given aligned draws \eqn{(M_d,\theta_d)}, the target is the posterior
+#' of a reported coefficient, scale, random quantity or bias parameter.
+#' A linear contrast is \eqn{L\theta_d}. On an original scale regression
+#' basis the intercept SD is \eqn{t_d\exp(c_d)} for induced shift \eqn{c_d}.
+#'
+#' @section Derivation:
+#' 1. Use the location display or pass the fitted model result, coefficient
+#'    map and gate to `BayesTools::bt_project()`. Intersect the returned
+#'    inclusion event with additional target restrictions.
+#' 2. For scale roots replace linear values by the reported SD from
+#'    `.scale_display()` or the component display. Square it for variance.
+#'    For a log intercept use \eqn{\log t_d+c_d} only on positive rows.
+#'    A continuous shift spreads a positive fixed root over a continuum.
+#'    A fixed zero stays zero, but the shared-root linear projection can
+#'    lose its atom flag when the shift is continuous.
+#' 3. For bias coordinates take `.bias_blocks()` and the branch support
+#'    from `.bias_support()`. Point branches contribute atoms. The bounds
+#'    of the continuous part span its connected intervals. Conditional
+#'    inclusion selects the corresponding mechanism.
+#' 4. Derived random coordinates use `.random_display()`. Return the
+#'    masks with the samples for later density or trace preparation.
+#'
+#' @section What must not change:
+#' A bias mechanism event differs from a nonzero coefficient. Preserve
+#' joint posterior order and avoid smoothing point masses.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-plots.R`
+#' * `tests/testthat/test-draws.R`
+#' * `tests/testthat/test-plotting-core-migration.R`
+#'
+#' @param object Fitted analysis.
+#' @param fit Prepared analysis.
+#' @param parameter Coordinate.
+#' @param standardized Use fitted basis.
+#' @param component Parameter family.
+#' @return Draws and projection metadata.
+#' @noRd
 .plot_values <- function(object, fit, parameter, standardized = FALSE, component = NULL) {
   comp <- if (is.null(component)) attr(parameter, "component", exact = TRUE) else component
   parameter <- as.character(parameter)
@@ -791,6 +944,7 @@
   result
 }
 
+# Model and estimand in `.plot_prior_overlay()`.
 .omega_prior <- function(a, conditional) {
   parts <- .prior_weight_components(a$bias, !a$averaged, conditional)
   labels <- .bias_blocks(a)$omega$labels
@@ -809,6 +963,46 @@
 }
 
 # 'level' selects levels of a factor. Only their priors are projected.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Matching prior overlays
+#'
+#' Obtains prior series on the same coordinates as the posterior plots.
+#'
+#' @section Model and estimand of prior plot distributions:
+#' For the prior on model and parameter \eqn{(M,\theta)}, plot the law
+#' of \eqn{h(M,\theta)} on the requested event \eqn{A}. For a reporting bin
+#' this is a mixture over mutually exclusive bias branches.
+#'
+#' @section Derivation:
+#' 1. With prior branch masses \eqn{p_b}, the bin law has CDF
+#'    \eqn{\sum_{b\in A}p_b F_b(x)/\sum_{b\in A}p_b} where \eqn{F_b} is
+#'    its branch CDF, including unit weights on inactive branches.
+#'    `.prior_weight_components()` supplies the pieces and
+#'    `.prior_density_parts()` evaluates each bin on the identity scale.
+#' 2. For other coordinates pass the conditional event choice, reporting
+#'    basis, component and requested level indices to `.prior_panel()`.
+#'
+#' @section What must not change:
+#' Match p-value bins and factor levels exactly. Use prior branch
+#' probabilities even when posterior occupancy differs.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-plots.R`
+#' * `tests/testthat/test-plotting-core-migration.R`
+#'
+#' @param object Fitted analysis.
+#' @param parameter Target.
+#' @param conditional Restrict to inclusion.
+#' @param standardized Use fitted basis.
+#' @param component Parameter family.
+#' @param cover_range Plot range.
+#' @param level Requested levels.
+#' @return Prior layers for the selected coordinate.
+#' @noRd
 .plot_prior_overlay <- function(object, parameter, conditional, standardized, component = NULL,
                                 cover_range = NULL, level = NULL) {
   a <- .analysis(object)

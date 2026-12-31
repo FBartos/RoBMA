@@ -2,6 +2,49 @@
 # slope vector for the posterior chart, and integrate its declared
 # Normal mixture independently for the prior. The log version excludes
 # structural zero-SD states, where it is undefined.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Heterogeneity at the predictor origin
+#'
+#' Builds scalar hypotheses for the scale intercept, its logarithm and its variance.
+#'
+#' @section Model and estimand of the scale intercept:
+#' In a scale regression with root SD \eqn{T} and fitted slope vector
+#' \eqn{\beta}, the SD at design row \eqn{z} is \eqn{T\exp(z^\top\beta)}.
+#' The reported intercept is \eqn{Y=T\exp(w^\top\beta)} at the requested
+#' origin. Its variance is \eqn{Y^2}. The log intercept is
+#' \eqn{\log T+w^\top\beta} only where \eqn{T>0}.
+#'
+#' @section Derivation:
+#' 1. At the fitted origin \eqn{w=0}. Otherwise take the slope entries in the
+#'    first row of `.original_basis()` as `map`, treating magnitudes below
+#'    \eqn{10^{-10}} as rounding error. For a predictor centered at \eqn{m}
+#'    and divided by \eqn{s}, its weight is \eqn{-m/s}.
+#' 2. `BayesTools::bt_linear_law()` takes the model and nonzero contrast
+#'    without conditioning on slope inclusion. `BayesTools::bt_project()`
+#'    takes the fit and same weights to give sampled shifts and atom flags.
+#'    Exponentiate each sampled shift for the posterior `multiplier`.
+#' 3. For each root gate, multiply its probability by the weights returned
+#'    by `BayesTools::bt_components()` for the corresponding law. Match
+#'    `selected` rows by event and mixture choice. Omit a zero SD only for
+#'    the log target. `.scale_total_target()` sets `power` for a total variance.
+#'
+#' @section What must not change:
+#' Keep slope dependence within posterior rows. A log test excludes structural
+#' zeros and a natural-scale test retains them.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-astra-final-fixes.R` (original origin)
+#'
+#' @param a Prepared analysis.
+#' @param label Reported intercept label.
+#' @param standardized Whether to evaluate at the fitted origin.
+#' @param reference Optional component root and log flag.
+#' @return Scalar cases with scale shifts and the reporting map.
+#' @noRd
 .scale_target <- function(a, label, standardized, reference = NULL) {
   logged <- if (is.null(reference)) label == "log_tau_intercept" else reference$logged
   id <- if (is.null(reference)) "tau" else reference$root$id
@@ -41,6 +84,7 @@
 }
 
 # The total SD or variance of several random effects at the scale intercept.
+# Model and estimand in .scale_target().
 .scale_total_target <- function(a, label, standardized, component, root = NULL) {
   if (!component %in% c("auto", "random", if (label == "tau2") "scale")) {
     .invalid("Use the random component for a variance allocation.")
@@ -60,12 +104,14 @@
 }
 
 # Predictors that are not centered move the scale intercept in original units.
+# Model and estimand in .scale_target().
 .scale_shifted <- function(a, standardized) {
   !standardized && length(a$scale$ids) > 1L && any(.scale_origin(a$scale) != 0)
 }
 
 # The weights of the scale slopes in the intercept in original units. A
 # centered predictor leaves weights of rounding size.
+# Model and estimand in .scale_target().
 .scale_origin <- function(d) {
   map <- .original_basis(d)[1L, -1L, drop = FALSE]
   map[abs(map) < 1e-10] <- 0
@@ -73,6 +119,7 @@
 }
 
 # The draws in which the slopes do not move the scale intercept continuously
+# Model and estimand in .scale_target().
 .fixed_origin <- function(a, d, standardized) {
   if (.report_standardized(d, standardized)) return(rep(TRUE, nrow(a$draws)))
   weights <- .scale_origin(d)
@@ -82,6 +129,60 @@
 
 # Exact / s-coordinate quantile-anchored integration for Y = T * exp(S),
 # where T ~ law (supported on [t_lo, t_hi] subseteq [0, Inf]) and S ~ Normal(mu, sd).
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Prior at the original scale intercept
+#'
+#' Integrates a normal slope shift for scalar tests and projected prior densities.
+#'
+#' @section Model and estimand of a shifted SD prior:
+#' Within a mixture component the root \eqn{T\ge0} is independent of
+#' \eqn{S\sim N(\mu,\sigma^2)}. The original SD is \eqn{Y=T e^S}.
+#' The targets are its density, atom and strict tails at \eqn{x} (`at`).
+#'
+#' @section Derivation:
+#' 1. For a constant shift, pass the root law, threshold and scale
+#'    \eqn{e^\mu} to `BayesTools::bt_law_probability()`. For continuous
+#'    roots the code also treats \eqn{\sigma<10^{-10}} as zero.
+#'    A fixed positive `shift` \eqn{t} gives log mean \eqn{\log t+\mu}
+#'    and log SD \eqn{\sigma}. For an untruncated lognormal root add log
+#'    means and log variances. A zero root stays at zero.
+#' 2. Otherwise, at fixed \eqn{s} the inverse is `y_val` \eqn{=xe^{-s}}.
+#'    For positive \eqn{x} and support \eqn{[L,H]} it lies inside support
+#'    between `s_lo` \eqn{=l=\log(x/H)} and `s_hi` \eqn{=h=\log(x/L)}.
+#'    With \eqn{\phi_S(s)=e^{-(s-\mu)^2/(2\sigma^2)}/(\sigma\sqrt{2\pi})},
+#'    \deqn{P(Y<x)=P(S<l)+\int_l^h F_T(xe^{-s})\phi_S(s)\,ds,}
+#'    \deqn{P(Y>x)=P(S>h)+\int_l^h [1-F_T(xe^{-s})]\phi_S(s)\,ds,}
+#'    \deqn{f_Y(x)=\int_l^h f_T(xe^{-s})e^{-s}\phi_S(s)\,ds.}
+#'    At zero, \eqn{f_Y(0+)=f_T(0+)E[e^{-S}]=f_T(0+)e^{-\mu+\sigma^2/2}}.
+#' 3. Add `base_bel` and `base_abv` outside the integration interval.
+#'    Use `BayesTools::bt_quantile()` on the root to place cuts,
+#'    `BayesTools::bt_law_probability()` at the inverse for tails and
+#'    `.eval_root_log_density_t()` for the normalized root density.
+#'    Near natural beta or gamma endpoints divide raw tails by the retained
+#'    prior mass, recovered from the normalized density constant.
+#' 4. For endpoint distance \eqn{d u^q} use Jacobian \eqn{dq u^{q-1}}.
+#'    Infinite tails use \eqn{d u/(1-u)} with Jacobian \eqn{d/(1-u)^2}.
+#'    Check convergence and `active_mass` \eqn{=P(l<S<h)} before combining
+#'    the two tails. `.scale_probability()` averages each field with the
+#'    slope mixture probabilities.
+#'
+#' @section What must not change:
+#' The density alone needs the inverse scale factor. For a log intercept
+#' `.scalar_prior()` applies a further factor \eqn{e^z} at log threshold \eqn{z}.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-maths-prior-variance.R`
+#'
+#' @param law,mu,sd Root law, mean and SD of the normal log shift.
+#' @param at Threshold on the SD scale.
+#' @param fixed,shift Whether the root is fixed and its fixed value.
+#' @param need Requested fields.
+#' @return Named vector of density, lower tail, upper tail and atom mass.
+#' @noRd
 .scale_shift_law_prob <- function(law, mu, sd, at, fixed = FALSE, shift = 0, need = "all") {
   # a centered predictor leaves a shift of rounding size
   if (sd == 0 || (!fixed && sd < 1e-10)) return(unlist(BayesTools::bt_law_probability(law, at, exp(mu)), use.names = TRUE))
@@ -466,6 +567,7 @@
     above = unname(c_f[["above"]]) / tot_f, atom = 0)
 }
 
+# Model and estimand in .scale_shift_law_prob().
 .scale_probability <- function(state, at, need = "all") {
   mixture <- state$scale_shift$prior
   parts <- vapply(seq_len(nrow(mixture)), function(i) {

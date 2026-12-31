@@ -120,6 +120,45 @@
   })
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Quantity named by a hypothesis
+#'
+#' Resolves one operand before arithmetic or selection of the test event.
+#'
+#' @section Model and estimand of a hypothesis operand:
+#' A named coefficient or level is a scalar \eqn{w^\top\beta} in the
+#' requested predictor units. A marginal level is the entire fitted
+#' location \eqn{W(u)\gamma} from `.grid()`. A derived scalar has the
+#' law specified by `.scalar_target()` on the states where it is defined.
+#' Standalone draws represent one scalar with the supplied prior.
+#'
+#' @section Derivation:
+#' 1. For a fitted term, `.target()` supplies the coefficient map from
+#'    `.term_matrix()`. For a named cell or printed row, extract its row
+#'    with `.contrast_row()`. A brace index selects the corresponding
+#'    coordinate of the identity or `.original_basis()` before cell expansion.
+#'    For a marginal object take the selected grid row instead.
+#' 2. For a derived quantity retain its branch declarations. These cover
+#'    SDs, variances, log SDs, allocations, multipliers, correlations and
+#'    bias slopes. For example, an SD times the square root of a variance
+#'    share gives a component SD. Squaring gives its variance. An absent
+#'    PET or PEESE slope contributes zero to an averaged test.
+#' 3. `.scalar_hypothesis()` supplies one sample with prior weight one
+#'    and offset zero. For mixed discrete and continuous priors only the
+#'    prior calculation separates components, so the posterior density
+#'    estimate incorrectly includes spike draws.
+#'
+#' @section What must not change:
+#' Use the declared component and basis. Keep selection weights and the
+#' bias model indicator out of scalar tests.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-restored-behaviour.R` and `tests/testthat/test-hypothesis-allocations.R`
+#' @noRd
 .declared_operand <- function(object, label, standardized, component) {
   a <- .inference_context(object)
   if (inherits(object, "scalar_posterior")) {
@@ -369,6 +408,50 @@
 # Parse the expression but never evaluate it in R. Only affine arithmetic
 # and literal scalar references can become target coordinates.
 # 'row' is the marginal mean that "." refers to
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Affine contrast and its inclusion event
+#'
+#' Combines the two sides of a comparison in common coordinates.
+#'
+#' @section Model and estimand of a contrast:
+#' Under either the prior or posterior, each side is
+#' \eqn{c+w^\top\theta}, where \eqn{\theta} holds fitted coordinates
+#' or a single declared scalar. For relation \eqn{\mathcal R} between
+#' left and right, test
+#' \deqn{(w_L-w_R)^\top\theta\ \mathcal R\ (c_R-c_L).}
+#' For an interval subtract the middle expression's offset from both bounds.
+#' A conditional test concerns inclusion of the resulting quantity.
+#'
+#' @section Derivation:
+#' 1. `BayesTools::bt_affine()` uses the operand resolver `label`, including
+#'    the current marginal `row` for the dot. Store `weights`, `offset`
+#'    and, for named gates, separate coefficient vectors in `parts`.
+#'    Keep the declared operand identities and their multipliers in
+#'    `declared_base` and `declared_scale` to recognize changes of units.
+#' 2. `.affine_scale()` multiplies coefficients and offset by a scalar.
+#'    `.affine_sum()` adds offsets and combines like coordinates. In
+#'    `.add_coordinates()`, opposing terms cancel numerically if
+#'    \eqn{|x+y|\le 4\epsilon\max(|x|,|y|)} for machine precision
+#'    \eqn{\epsilon}. An isolated small coefficient remains.
+#' 3. Add `parts` within each term before summing across terms. If exactly
+#'    one named term remains, retain its `gate` even if changing the origin
+#'    added other coordinates. Otherwise let the final nonzero coordinates
+#'    determine contributors. Marginal cells use the final weights directly.
+#' 4. `.hypothesis_source()` subtracts the right side by scaling it by
+#'    minus one. It drops cancelled dynamic coordinates before checking
+#'    for products requiring a joint prior.
+#'
+#' @section What must not change:
+#' Subtract levels within the same joint draw. For two marginal rows with
+#' a common intercept, the intercept cancels and cannot open the event.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-target-identity.R` and `tests/testthat/test-maths-marginal-means.R`
+#' @noRd
 .affine <- function(text, object, standardized, component, row = NULL) {
   label <- function(name) {
     item <- if (name == "." && !is.null(row)) row else .operand(object, name, standardized, component)
@@ -423,6 +506,47 @@
     })
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Prior and posterior of the same projected quantity
+#'
+#' Provides draws and single-threshold prior evaluations for inference.
+#'
+#' @section Model and estimand of an eligible contrast:
+#' Write \eqn{T=w^\top\theta} without its constant offset. Let \eqn{D}
+#' be the domain of the quantity and \eqn{I} its inclusion event.
+#' Use \eqn{E=D\cap I} for a conditional test and \eqn{E=D} otherwise.
+#' The target laws are \eqn{P(T\in A\mid E)} and
+#' \eqn{P(T\in A\mid E,y)}. Each retained draw has equal posterior weight.
+#'
+#' @section Derivation:
+#' 1. For linear targets pass `a$fit`, a one-row weight matrix,
+#'    `conditional` and `target$gate` to `BayesTools::bt_project()`.
+#'    A specified gate selects its inclusion event. Otherwise use the
+#'    union of contributing groups after cancellation. A constant without
+#'    a gate shifts the value without requiring inclusion. An ungated
+#'    continuous contributor keeps all rows.
+#' 2. Intersect the event with `defined` and, if conditional, `given`.
+#'    Apply the same restriction to the projected values and atom mask.
+#'    For direct correlations this removes zero-variation branches.
+#' 3. `.prior_at()` passes the model, weights, threshold, conditioning
+#'    flag and gate to `BayesTools::bt_linear_probability()` for the
+#'    density, strict tails and mass at the threshold. Additional domain
+#'    restrictions on nuisance states must leave that prior law intact.
+#' 4. For scalar branches `.scalar_projection()` and `.scalar_prior()`
+#'    use the same case selection. The former keeps the sampled rows of
+#'    eligible cases. The latter renormalizes their declared prior weights.
+#'
+#' @section What must not change:
+#' Membership is structural. A zero draw alone identifies neither exclusion
+#' nor an atom. Undefined rows never become zero observations.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-hypothesis-allocations.R` and `tests/testthat/test-mixture-membership.R`
+#' @noRd
 .project_target <- function(a, target, conditional) {
   if (!is.null(target$cases)) return(.scalar_projection(a, target, conditional))
   w <- target$weights
@@ -448,6 +572,25 @@
 
 # One row per point with its total mass. Points that differ only by rounding,
 # as .1 * sqrt(.81) and .3 * sqrt(.09), are one.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Grouped spike masses for display
+#'
+#' @section Model and estimand of displayed atoms:
+#' Display each group \eqn{G} of nearby atoms as one spike of mass
+#' \eqn{\sum_{j\in G}m_j} at its smallest location. Distinct points can
+#' share a spike.
+#'
+#' @section Derivation:
+#' Group adjacent sorted locations separated by at most
+#' \eqn{10^{-12}\max_j |x_j|}, then sum `mass` at each group's first location.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-maths-marginal-means.R`
+#' @noRd
 .point_masses <- function(x, mass) {
   sorted <- sort(unique(x))
   first <- c(TRUE, diff(sorted) > 1e-12 * max(abs(sorted)))
@@ -461,6 +604,50 @@
 # scalar branches are evaluated forward in output coordinates without threshold
 # inversion. When separate_atoms = TRUE, continuous cells and discrete atoms
 # are returned separately so logical regions can test atoms per leaf.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Prior probabilities of intervals and boundary points
+#'
+#' Partitions the target in its own units for directional and logical tests.
+#'
+#' @section Model and estimand of a prior partition:
+#' For increasing thresholds \eqn{t_1,\ldots,t_m}, return the prior
+#' probabilities under the test event \eqn{E} of the ordered cells
+#' \deqn{(-\infty,t_1),\{t_1\},(t_1,t_2),\ldots,\{t_m\},(t_m,\infty).}
+#' A scalar case \eqn{k} has raw quantity \eqn{X_k}, prior weight
+#' \eqn{p_k} and target \eqn{T=w h(X_k)} with \eqn{h(x)=x},
+#' \eqn{x^2} for a nonnegative SD, or \eqn{\log x} for a positive SD.
+#'
+#' @section Derivation:
+#' 1. For a linear target `BayesTools::bt_linear_partition()` takes the
+#'    model, weights, thresholds, conditioning flag and gate, with optional
+#'    separate atoms and `eval_weights` for individual logical comparisons.
+#' 2. For scalar targets `.scalar_prior_cases()` supplies eligible cases,
+#'    expanding scale shifts. With `wt_vec` equal to
+#'    \eqn{\pi_k=p_k/\sum_{j\in E}p_j}, each cell \eqn{C} has mass
+#' \deqn{P(T\in C\mid E)=\sum_{k\in E}\pi_k P(w h(X_k)\in C\mid k).}
+#' 3. For a fixed case evaluate `.scalar_forward_value()` and use
+#'    `BayesTools::bt_on_bounds()` to resolve boundary roundoff.
+#'    For separate atoms retain the raw point and its probability so
+#'    each logical comparison evaluates that same point in its own units.
+#' 4. Otherwise put \eqn{y=t_i/w}. Use `.scalar_probability()` at
+#'    \eqn{y}, \eqn{\sqrt y} for nonnegative variance bounds, or
+#'    \eqn{\exp y} for log SD. A negative variance bound lies below
+#'    support. Swap strict tails when \eqn{w<0}, retaining equality mass.
+#'    `BayesTools::bt_partition_cells()` takes the below, above and atom
+#'    vectors. Sum its cells with weights \eqn{\pi_k}.
+#'
+#' @section What must not change:
+#' Keep endpoints separate until strictness is known. A probability needs
+#' no density Jacobian. With separate atoms the remaining cells alone
+#' need not sum to one.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-maths-marginal-means.R` and `tests/testthat/test-ordered-levels.R`
+#' @noRd
 .prior_partition_masses <- function(a, target, thresholds, conditional, separate_atoms = FALSE,
                                     eval_weights = NULL) {
   m_b <- length(thresholds)
@@ -512,6 +699,65 @@
                                   separate_atoms = separate_atoms, eval_weights = eval_weights)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Evidence against a continuous point null
+#'
+#' Returns the log Bayes factor and both continuous heights in the units
+#' of the comparison.
+#'
+#' @section Model and estimand of a point comparison:
+#' Under the unrestricted model \eqn{M_1} and test event \eqn{E}, let
+#' \eqn{f} and \eqn{f_y} be the prior and posterior continuous densities
+#' of \eqn{T}. The null \eqn{M_0} sets \eqn{T=t} and takes the nuisance
+#' prior induced by \eqn{M_1} given \eqn{T=t,E}. The requested ratio is
+#' \eqn{BF_{10}=p(y\mid M_1,E)/p(y\mid M_0,E)}.
+#'
+#' @section Derivation:
+#' 1. Integrating the likelihood against that conditional prior gives
+#'    \eqn{p(y\mid M_0,E)=p(y\mid T=t,M_1,E)}. Bayes' rule gives
+#' \deqn{f_y(t)=\frac{p(y\mid M_0,E)}{p(y\mid M_1,E)}f(t),\qquad \log BF_{10}=\log f(t)-\log f_y(t).}
+#'    `.prior_at()` supplies `prior$density` in requested units.
+#'    Require a positive finite height and no prior atom at the null.
+#' 2. `.project_target()` supplies retained draws `z`. For linear targets
+#'    use their projected values and `jacobian` one. For a scalar
+#'    \eqn{T=w h(X)}, put \eqn{u=t/w}. The raw evaluation point
+#'    \eqn{x_*} and forward absolute derivative \eqn{J} are
+#' \deqn{(x_*,J)=(u,|w|),\quad(\sqrt u,2|w|\sqrt u),\quad(\exp u,|w|/\exp u)}
+#'    for identity, positive variance and log SD respectively.
+#'    At zero variance the square map is singular. Use the variance
+#'    coordinate itself with `variance_zero` and \eqn{J=|w|}.
+#'    Require continuous draws. `.check_point_null()` rejects improper
+#'    nulls under singular sampling covariance. With a Jeffreys prior on
+#'    heterogeneity, the data must still inform it under a scale restriction.
+#'    This prior rules out random-effect boundaries except zero correlation
+#'    and rank-preserving endpoints of a two-intercept allocation.
+#' 3. Let \eqn{A} denote continuous membership among eligible draws.
+#'    The required posterior height is
+#' \deqn{f_y(t)=P(A\mid E,y)\,f_{X\mid A,E,y}(x_*)/J.}
+#'    For KDE or a Normal approximation, `BayesTools::bt_draws_log_density()`
+#'    takes the active sample `x`, raw threshold, method and bounds.
+#'    KDE uses `.scalar_bounds()` or `BayesTools::bt_continuous_support()`.
+#'    The Normal approximation uses unbounded support. Add `log(mean(active))`.
+#' 4. For qCMDE or IWMDE, `.ordinate_result()` passes the evaluation plan,
+#'    point, active row IDs, chains and eligible population to
+#'    `BayesTools::bt_ordinate()`. This height already includes the
+#'    continuous fraction. Divide the resulting height by `jacobian`
+#'    once and report the requested threshold and heights in diagnostics.
+#'
+#' @section What must not change:
+#' An atom elsewhere still affects the continuous fraction. Keep the
+#' boundary and precision warnings. A density ratio requires the induced
+#' null nuisance prior even after changing units.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-density.R`, `tests/testthat/test-jeffreys.R`,
+#' `tests/testthat/test-maths-marginal-means.R`, `tests/testthat/test-maths-marginal-means-jacobian.R`
+#' and `maths/checks/variance-jacobian.wl`
+#' @noRd
 .point_evidence <- function(a, target, threshold, conditional, method, control, label) {
   prior <- .prior_at(a, target, threshold, conditional, need = "density")
   if (prior$atom > 0) {
@@ -670,6 +916,73 @@
 }
 
 # The prior and the posterior of the contrasts for the tests of BayesTools
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Point, region and multiple hypothesis comparisons
+#'
+#' Supplies one prior and posterior population to the hypothesis engine.
+#'
+#' @section Model and estimand of hypothesis evidence:
+#' For a scalar contrast \eqn{T} and common event \eqn{E} from
+#' `.project_target()`, write \eqn{P} and \eqn{Q} for its prior and
+#' posterior laws given \eqn{E}. A region \eqn{A} restricts the prior to
+#' \eqn{P(\cdot\mid A)}. A point has the induced nuisance prior of
+#' `.point_evidence()`. Relative to the unrestricted model, their
+#' marginal likelihood ratios are
+#' \deqn{S(A)=Q(A)/P(A),\qquad S(t)=f_y(t)/f(t),\qquad S(\mathrm{unconstrained})=1.}
+#' Use \eqn{BF_{10}=S(H_1)/S(H_0)}. Statements about marginal levels
+#' use the fitted linear predictor even when displayed in other units.
+#'
+#' @section Derivation:
+#' 1. `contrast` builds `.affine()` differences. For a region,
+#'    restricting the prior multiplies its density or mass by
+#'    \eqn{\mathbf{1}_A/P(A)}. Its posterior expectation gives
+#'    \eqn{S(A)}. `prior` supplies `.prior_partition_masses()` and
+#'    `draws` supplies projected values, atom flags, event and groups.
+#'    Thus \eqn{Q(A)} is estimated by the fraction of retained rows in
+#'    the region.
+#' 2. For directions and intervals, include a boundary atom only for a
+#'    closed end. Logical negation, intersection and union apply to the
+#'    same scalar. For separate atoms evaluate each leaf's own weights
+#'    before combining truth values. A lone region compares against its
+#'    complement, giving posterior odds divided by prior odds. Every
+#'    compared region, including that complement, needs positive prior mass.
+#' 3. `point` supplies `.point_evidence()`, the negative log of the
+#'    point score. A lone equality or inequality written with `!=`
+#'    tests the point as null against the unrestricted model. With
+#'    explicit `vs` the left side is the alternative. The complement
+#'    of an atom-free point has score one.
+#' 4. For \eqn{K>2} use disjoint points, directions or intervals on the
+#'    same contrast and event. Logical regions, `!=` and `unconstrained`
+#'    are excluded. Compare each to the equal mixture of the others and
+#'    optionally to each competitor separately.
+#' \deqn{BF_{i,-i}=\frac{(K-1)S_i}{\sum_{j\ne i} S_j},\qquad BF_{ij}=\frac{S_i}{S_j}.}
+#' 5. `BayesTools::bt_hypothesis_source()` binds callbacks, chain IDs and
+#'    labels. `.run_hypothesis()` passes this source, the statement and the
+#'    pairwise flag to `BayesTools::bt_hypothesis()`. An unsupported side
+#'    yields a warning and a ratio of zero or infinity. Two unsupported
+#'    sides yield a warning and `NA`.
+#' 6. For log ratios use weight \eqn{w_j=1} for the numerator and
+#'    \eqn{-1} for a single denominator, or minus each competitor's share
+#'    of their total score. For retained fraction \eqn{r}, sum over regions
+#'    with nonzero weight on each retained draw.
+#' \deqn{Z=\frac{1}{r}\sum_j w_j\left(\frac{\mathbf{1}_{A_j}}{\widehat Q(A_j)}-1\right).}
+#'    Set \eqn{Z=0} elsewhere. With exact prior masses, `BF_error` is 100
+#'    times the sum of the chain-aware MCSE of the mean of \eqn{Z} and
+#'    the relative point MCSEs weighted by \eqn{|w_j|}. A nonzero weight
+#'    on a region with no hits or a point without diagnostics gives `NA`.
+#'
+#' @section What must not change:
+#' Use the same event on both sides. Average competing model scores on the
+#' likelihood scale. Preserve point masses in region tests, including
+#' when a point test would be unavailable.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-region-precision.R` and `tests/testthat/test-maths-marginal-means.R`
+#' @noRd
 .hypothesis_source <- function(object, standardized, conditional, method, control, component, parameter, row = NULL) {
   a <- .inference_context(object)
   contrast <- function(left, right = NULL) {
@@ -716,6 +1029,35 @@
   })
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Populations and orientation of hypothesis tables
+#'
+#' @section Model and estimand of the reported Bayes factor:
+#' Each statement compares the two models defined by `.hypothesis_source()`.
+#' Fitted and marginal tests default to the inclusion event of the contrast.
+#' Averaged tests, single-model spike mixtures and standalone samples retain
+#' all defined states. For canonical log evidence \eqn{b=\log BF_{10}},
+#' the displayed result is \eqn{\exp(s b)} or \eqn{s b} on the log scale,
+#' where \eqn{s=-1} for `BF01` and \eqn{s=1} otherwise.
+#'
+#' @section Derivation:
+#' 1. Resolve `conditional` before building a common source. Marginal tests
+#'    inherit the stored density method and controls unless overridden.
+#'    Standalone draws admit KDE and the Normal approximation.
+#' 2. `.factor_hypotheses()` substitutes each factor cell for the whole
+#'    term. Run one comparison per cell, retaining an unavailable row for
+#'    an untestable structural reference.
+#' 3. Pass the tests and pairs in statement order to
+#'    `BayesTools::bt_hypothesis_table()` with the conditioning, orientation,
+#'    log and detail flags. Display changes leave canonical evidence intact.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-marginal-method.R` and `tests/testthat/test-region-precision.R`
+#' @noRd
 .hypothesis_table <- function(object, statements, standardized, conditional, logBF, BF01, method,
                               control, component, parameter, densities, probabilities, methods, pairwise) {
   a <- .inference_context(object)
@@ -827,6 +1169,42 @@ hypothesis.marginal_means.brma <- function(object, hypothesis, parameter = NULL,
 
 # Priors on several single values have regions to compare, but no density.
 # A test conditions on the inclusion of its target only.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Support checks for candidate hypotheses
+#'
+#' Screens declared priors for the catalogue from `hypothesis_quantities.brma()`.
+#'
+#' @section Model and estimand of a discrete candidate:
+#' A distribution on a finite set \eqn{S} with \eqn{|S|>1} can assign
+#' positive mass to both sides of a cut but has no continuous density.
+#' The catalogue reports candidate tests, before a threshold is supplied.
+#'
+#' @section Derivation:
+#' 1. For each contributing ID, collect the alternative and, where
+#'    averaged, null laws. Expand mixture components. If all are point
+#'    laws, count distinct support values. Return true when every count
+#'    is known and at least one exceeds one.
+#' 2. The catalogue separately probes each static contrast with
+#'    `BayesTools::bt_linear_probability()` at zero and
+#'    `BayesTools::bt_continuous_support()` with `conditional = TRUE`.
+#'    A row with continuous support and no atom at zero makes the term
+#'    a candidate if the target has defined draws. The actual test averages
+#'    over single-model spikes and can still refuse zero.
+#' 3. For additional scalars inspect included branches for continuous
+#'    variation, distinct fixed shifts and varying scale shifts. Improper
+#'    laws and unsupported density methods limit the tests listed.
+#'
+#' @section What must not change:
+#' These checks cannot establish a finite positive ordinate for a
+#' specific null. `.point_evidence()` checks the requested point.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-hypothesis-allocations.R` and `tests/testthat/test-jeffreys.R`
+#' @noRd
 .several_values <- function(a, ids, gate = NULL) {
   counts <- vapply(ids, function(id) {
     averaged <- .averages_spikes(a) || !a$fit$model$groups[[id]] %in% gate

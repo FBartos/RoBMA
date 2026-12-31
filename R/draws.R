@@ -102,54 +102,204 @@
   result
 }
 
+#' @title Extract posterior draws from an analysis
+#'
+#' @description Convert retained draws to posterior formats, preserving the
+#' parameter and chain order and the model indicators.
+#'
+#' @details Random component switches are Bernoulli indicators (zero or one).
+#' For an ordinary binary inclusion gate the state index is one for exclusion
+#' and two for inclusion. The publication indicator identifies the sampled
+#' branch. Internal allocation sticks and partial correlations require
+#' `include_auxiliary = TRUE`. For a single independent Gaussian intercept
+#' block with diagonal sampling covariance, no selection and latent monitoring
+#' enabled, the standardized group effects are actual conditional Normal draws
+#' retained with the same posterior row. Their conditional law includes all
+#' observed rows of that group. They are integrated out in the marginal
+#' likelihood. With `known_v_parameterization = "latent"` they are drawn given
+#' sampled errors and can differ from this law. The conditional means of [ranef()]
+#' are not affected. For two multivariate variance components the latent allocation
+#' rho is missing where its parent variance is absent or a switch disables a
+#' component. Use the component variance proportions for the allocation after
+#' switching. Scalar prior mixtures use branch indices starting at one. The
+#' coefficients of a factor have separate branches, and the indicator of the
+#' factor records its inclusion. When a scale-regression intercept is excluded
+#' its logarithm is missing.
+#'
+#' Chain-major storage places all iterations of one chain before those of the
+#' next. The array axes are iteration, chain and variable.
+#'
+#' When centered predictors imply an intercept that the formula omits, the
+#' draws in original units include it as \code{mu_intercept}. When a formula
+#' cannot be represented in original units, the affected coefficients remain on
+#' the fitted scale with a `RoBMA_original_scale_unavailable` warning. Ordered
+#' predictors expose signed totals on the requested scale and the sampled
+#' simplex shares of the fitted scale. In an interaction with a centered
+#' predictor, the shares do not divide the total in original units. Shares
+#' remain defined when the total is zero. Fixed allocations do not create
+#' sampled shares. If an ordered parameter name collides with an existing draw
+#' column, the layout raises `RoBMA_ordered_draws_conflict`. Rename the
+#' conflicting predictor. Use \code{include_auxiliary = TRUE} to retain the
+#' underlying increments and monitored coordinates. With a scale formula, the
+#' standard deviations, variances and variance shares of formula random effects
+#' are those at the scale intercept, as in \code{\link{summary_heterogeneity}}.
+#' Use \code{\link{pooled_heterogeneity}} for the average over the sample.
+#' Correlation and variance-share columns for formula random effects can
+#' contain \code{NA} when the relevant variance is zero. Summarize them on
+#' defined rows. A continuous random slope exposes its variance share by
+#' default. Indexed levels expose variance multipliers. Auxiliary exports add
+#' the remaining shares, multipliers, absolute variances, and sampled latent
+#' coordinates when present. Integrating out a latent effect does not create a
+#' posterior monitor for it. To obtain fitted conditional draws use
+#' \code{predict(type = "estimate", conditioning_depth = "estimate")}. Use
+#' \code{as_draws_rvars()} to group indexed variables into random vectors. For
+#' one ordered factor, labeled allocation shares remain separate scalar
+#' variables. In interactions with several ordered factors, the allocation name
+#' includes the factor, for example `mu_a__xXx__b_ordered_allocation_a[2]`. The
+#' random-vector conversion can interpret these labels as indices, leaving gaps
+#' for unrepresented levels. Use `as_draws_matrix()` to preserve exactly the
+#' available columns.
+#'
+#' Use `as_draws_matrix()` for one row per draw, `as_draws_df()` for explicit
+#' chain and iteration indices, and `as_draws_list()` for per-chain lists. A
+#' scalar and an indexed variable with the same base name cannot share a single
+#' random-vector entry.
+#'
+#' @param x A fitted analysis. Other objects dispatch to their registered
+#' posterior methods.
+#'
+#' @param include_auxiliary Include available auxiliary coordinates from the
+#' fitted layout. Model inclusion indicators are retained in both modes.
+#'
+#' @param standardized_coefficients Return the coefficients of the fitted,
+#' standardized predictors. The default, \code{FALSE}, returns coefficients in
+#' the original units of the predictors, as \code{summary()} does. Standard
+#' deviations with a scale formula are those at the intercept of the same scale.
+#'
+#' @param conditional Set the draws of each coefficient, standard deviation,
+#' correlation, variance share and bias parameter to \code{NA} where its term
+#' is not included, as summarized by \code{summary(x, conditional = TRUE)}. The
+#' chains keep their length. The inclusion filter leaves model indicators and
+#' auxiliary sampled coordinates intact. Undefined correlations can still be
+#' missing. For PET and PEESE the event selects their own branch. For selection
+#' weights it selects the weight-function branches. Available for
+#' model-averaged analyses.
+#'
+#' @param ... Additional arguments passed to the corresponding \pkg{posterior}
+#' conversion.
+#'
+#' @return A `posterior` draws object in the requested format. `as_draws()`
+#' returns a `draws_array`.
+#'
+#' @seealso [posterior::draws], [as_draws.brma_samples()], [summary.brma()]
+#'
+#' @aliases as_draws as_draws_array as_draws_matrix as_draws_list as_draws_df as_draws_rvars
+#' @order 1
+#' @rdname as_draws.brma
+#' @method as_draws brma
 as_draws.brma <- function(x, include_auxiliary = FALSE, standardized_coefficients = FALSE,
                           conditional = FALSE, ...) {
   as_draws_array.brma(x, include_auxiliary, standardized_coefficients, conditional, ...)
 }
 
+#' @rdname as_draws.brma
+#' @method as_draws_array brma
+#' @order 2
 as_draws_array.brma <- function(x, include_auxiliary = FALSE, standardized_coefficients = FALSE,
                                 conditional = FALSE, ...) {
   posterior::as_draws_array(.fit_array(x, include_auxiliary, standardized_coefficients, conditional), ...)
 }
 
+#' @rdname as_draws.brma
+#' @method as_draws_matrix brma
+#' @order 2
 as_draws_matrix.brma <- function(x, include_auxiliary = FALSE, standardized_coefficients = FALSE,
                                  conditional = FALSE, ...) {
   posterior::as_draws_matrix(as_draws_array.brma(x, include_auxiliary, standardized_coefficients, conditional), ...)
 }
 
+#' @rdname as_draws.brma
+#' @method as_draws_df brma
+#' @order 2
 as_draws_df.brma <- function(x, include_auxiliary = FALSE, standardized_coefficients = FALSE,
                              conditional = FALSE, ...) {
   posterior::as_draws_df(as_draws_array.brma(x, include_auxiliary, standardized_coefficients, conditional), ...)
 }
 
+#' @rdname as_draws.brma
+#' @method as_draws_list brma
+#' @order 2
 as_draws_list.brma <- function(x, include_auxiliary = FALSE, standardized_coefficients = FALSE,
                                conditional = FALSE, ...) {
   posterior::as_draws_list(as_draws_array.brma(x, include_auxiliary, standardized_coefficients, conditional), ...)
 }
 
+#' @rdname as_draws.brma
+#' @method as_draws_rvars brma
+#' @order 2
 as_draws_rvars.brma <- function(x, include_auxiliary = FALSE, standardized_coefficients = FALSE,
                                 conditional = FALSE, ...) {
   .as_rvars(.fit_array(x, include_auxiliary, standardized_coefficients, conditional), ...)
 }
 
+#' @title Convert prediction draws to posterior formats
+#'
+#' @description Convert a prediction matrix to the requested posterior format,
+#' retaining its chain information.
+#'
+#' @details All iterations of one chain precede those of the next. Predictions
+#' conditional on a subset of iterations use a single pooled chain. Between-chain
+#' diagnostics are unavailable for a pooled chain.
+#'
+#' A prediction has one variable per output column. Use
+#' [as.matrix.brma_samples()] for a plain matrix or [summary.brma_samples()] for
+#' the interval table.
+#'
+#' @param x A `brma_samples` prediction.
+#'
+#' @param ... Additional arguments passed to the corresponding \pkg{posterior}
+#' conversion.
+#'
+#' @return A `posterior` draws object. `as_draws()` returns a `draws_matrix`. The
+#' array dimensions are iteration, chain and output.
+#'
+#' @seealso [as_draws.brma()], [brma_samples]
+#' @order 1
+#' @rdname as_draws.brma_samples
+#' @method as_draws brma_samples
 as_draws.brma_samples <- function(x, ...) as_draws_matrix.brma_samples(x, ...)
 
+#' @rdname as_draws.brma_samples
+#' @method as_draws_array brma_samples
+#' @order 2
 as_draws_array.brma_samples <- function(x, ...) {
   posterior::as_draws_array(.sample_array(x), ...)
 }
 
+#' @rdname as_draws.brma_samples
+#' @method as_draws_matrix brma_samples
+#' @order 2
 as_draws_matrix.brma_samples <- function(x, ...) {
   posterior::as_draws_matrix(as_draws_array.brma_samples(x), ...)
 }
 
+#' @rdname as_draws.brma_samples
+#' @method as_draws_df brma_samples
+#' @order 2
 as_draws_df.brma_samples <- function(x, ...) {
   posterior::as_draws_df(as_draws_array.brma_samples(x), ...)
 }
 
+#' @rdname as_draws.brma_samples
+#' @method as_draws_list brma_samples
+#' @order 2
 as_draws_list.brma_samples <- function(x, ...) {
   posterior::as_draws_list(as_draws_array.brma_samples(x), ...)
 }
 
+#' @rdname as_draws.brma_samples
+#' @method as_draws_rvars brma_samples
+#' @order 2
 as_draws_rvars.brma_samples <- function(x, ...) {
   .as_rvars(.sample_array(x), ...)
 }
@@ -208,11 +358,66 @@ as_draws_rvars.brma_samples <- function(x, ...) {
             prediction_mixture = prediction_mixture)
 }
 
+#' @title Extract the prediction matrix
+#'
+#' @description Converts a \code{brma_samples} object to a plain matrix, removing
+#' all brma_samples-specific attributes.
+#'
+#' @param x A `brma_samples` prediction matrix.
+#'
+#' @param ... Unused.
+#'
+#' @return A numeric matrix with one row per draw and one column per output.
+#'
+#' @seealso [brma_samples]
+#' @method as.matrix brma_samples
 as.matrix.brma_samples <- function(x, ...) {
   attributes(x) <- list(dim = dim(x), dimnames = dimnames(x))
   x
 }
 
+#' @title Convert brma_samples Results to Data Frames
+#'
+#' @description \code{as.data.frame()} and \code{data.frame()} of a
+#' \code{brma_samples} result return its posterior draws (one row per draw, one
+#' column per parameter), as for the underlying matrix. The posterior summary
+#' table displayed by \code{print()} is \code{as.data.frame(summary(x))}: a long
+#' data frame with component and parameter identifiers (multi-component paths use
+#' \code{/} as a separator), which is also the result for a multi-component
+#' \code{brma_samples_list}. Printed quantile labels such as \code{0.025} and
+#' \code{PI 0.025} are returned as the syntactic column names \code{CI_0.025} and
+#' \code{PI_0.025}, respectively.
+#'
+#' @details The prefix \code{CI_} identifies a quantile of the posterior draws.
+#' \code{PI_} identifies an interval of the corresponding predictive law when
+#' available. Missing interval columns at a leaf are returned as numeric
+#' \code{NA} in a combined table. Nested component names use a slash separator.
+#'
+#' @param x A prediction, its summary or a named component list.
+#'
+#' @param row.names Optional row names for one output data frame.
+#'
+#' @param optional Logical flag for compatibility with the generic.
+#'
+#' @param ... For a prediction, arguments to `as.data.frame.matrix()`. For lists,
+#' arguments to `summary()` on each leaf. Leave empty for a summary.
+#'
+#' @param stringsAsFactors Convert character columns to factors.
+#'
+#' @param format One long table or a named list mirroring the component
+#' hierarchy.
+#'
+#' @return For an individual \code{brma_samples} object, a \code{data.frame} of
+#' the posterior draws. For a \code{summary.brma_samples} object, a plain long
+#' \code{data.frame} containing the displayed posterior summary statistics and
+#' leading \code{component} and \code{parameter} columns. For a
+#' \code{brma_samples_list}, a long data frame by default or, with \code{format =
+#' "list"}, a named, possibly nested list of such data frames.
+#'
+#' @seealso [brma_samples]
+#' @order 1
+#' @rdname as.data.frame.brma_samples
+#' @method as.data.frame brma_samples
 as.data.frame.brma_samples <- function(x, row.names = NULL, optional = FALSE, ...) {
   as.data.frame.matrix(as.matrix(x), row.names = row.names, optional = optional, ...)
 }
@@ -223,6 +428,33 @@ as.data.frame.brma_samples <- function(x, row.names = NULL, optional = FALSE, ..
   result
 }
 
+#' @title Summarize posterior predictions
+#'
+#' @description Summarize each output column of a prediction matrix. Draws must
+#' be complete.
+#'
+#' @details The prefix \code{CI_} identifies a quantile of the posterior draws.
+#' \code{PI_} identifies an interval of the corresponding predictive law when
+#' available. Missing interval columns at a leaf are returned as numeric
+#' \code{NA} in a combined table. Nested component names use a slash separator.
+#' When intervals are stored at fixed probabilities, request those
+#' probabilities or recompute the prediction. For stored predictive draws,
+#' quantiles are computed from those draws. For a stored normal mixture, the
+#' summary inverts its distribution at the requested probabilities.
+#'
+#' @param object A `brma_samples` matrix.
+#'
+#' @param probs Distinct probabilities between zero and one. The default uses the
+#' probabilities stored with the prediction.
+#'
+#' @param ... Unused.
+#'
+#' @return A `summary.brma_samples` data frame with `component`, `parameter`,
+#' `Mean`, `SD`, `CI_` and any `PI_` columns. The `title` attribute is
+#' retained.
+#'
+#' @seealso [as.data.frame.brma_samples()], [as_draws.brma_samples()]
+#' @method summary brma_samples
 summary.brma_samples <- function(object, probs = NULL, ...) {
 
   .no_dots(...)
@@ -247,6 +479,9 @@ summary.brma_samples <- function(object, probs = NULL, ...) {
   structure(frame, class = c("summary.brma_samples", "data.frame"), title = attr(object, "title", exact = TRUE))
 }
 
+#' @rdname as.data.frame.brma_samples
+#' @method as.data.frame summary.brma_samples
+#' @order 2
 as.data.frame.summary.brma_samples <- function(x, row.names = NULL, optional = FALSE,
                                                stringsAsFactors = FALSE, ...) {
   .no_dots(...)
@@ -261,6 +496,25 @@ as.data.frame.summary.brma_samples <- function(x, row.names = NULL, optional = F
   x
 }
 
+#' @title Print brma_samples Object
+#'
+#' @description Display the means, standard deviations and intervals for each
+#' output.
+#'
+#' @param x The object to print, a prediction matrix.
+#'
+#' @param probs Distinct probabilities in the unit interval. The default uses the
+#' probabilities stored with the prediction. For a computed summary, select from
+#' the interval columns already present.
+#'
+#' @param digits Number of decimal places for printed values.
+#'
+#' @param ... Table display options, such as `na.print`.
+#'
+#' @return The print method returns its input invisibly.
+#'
+#' @seealso [summary.brma_samples()]
+#' @method print brma_samples
 print.brma_samples <- function(x, probs = NULL, digits = 3L, ...) {
   digits <- .validate_digits(digits)
   dots <- .check_print_dots(list(...), extra_display = "scientific")
@@ -268,6 +522,25 @@ print.brma_samples <- function(x, probs = NULL, digits = 3L, ...) {
   invisible(x)
 }
 
+#' @title Print summary.brma_samples Object
+#'
+#' @description Display the means, standard deviations and intervals for each
+#' output.
+#'
+#' @param x The object to print, a prediction summary.
+#'
+#' @param probs Distinct probabilities in the unit interval. The default uses the
+#' probabilities stored with the prediction. For a computed summary, select from
+#' the interval columns already present.
+#'
+#' @param digits Number of decimal places for printed values.
+#'
+#' @param ... Table display options, such as `na.print`.
+#'
+#' @return The print method returns its input invisibly.
+#'
+#' @seealso [summary.brma_samples()]
+#' @method print summary.brma_samples
 print.summary.brma_samples <- function(x, probs = NULL, digits = 3L, ...) {
   digits <- .validate_digits(digits)
   dots <- .check_print_dots(list(...), extra_display = "scientific")
@@ -300,6 +573,9 @@ print.summary.brma_samples <- function(x, probs = NULL, digits = 3L, ...) {
   structure(x, class = c("brma_samples_list", "list"))
 }
 
+#' @rdname as.data.frame.brma_samples
+#' @method as.data.frame brma_samples_list
+#' @order 2
 as.data.frame.brma_samples_list <- function(x, row.names = NULL, optional = FALSE,
                                             format = c("long", "list"), stringsAsFactors = FALSE, ...) {
 
@@ -348,6 +624,29 @@ as.data.frame.brma_samples_list <- function(x, row.names = NULL, optional = FALS
   frame
 }
 
+#' @name brma_samples
+#' @title Posterior prediction matrices and component lists
+#'
+#' @description Inspect prediction draws or summarize each output separately. A
+#' list of components can hold predictions on distinct subsets of the posterior.
+#'
+#' @details The prefix \code{CI_} identifies a quantile of the posterior draws.
+#' \code{PI_} identifies an interval of the corresponding predictive law when
+#' available. Missing interval columns at a leaf are returned as numeric
+#' \code{NA} in a combined table. Nested component names use a slash separator.
+#'
+#' @param x A named list of predictions.
+#'
+#' @param digits Number of decimal places for printed values.
+#'
+#' @param ... Named conversion and display options, such as `format`, `probs` and
+#' `na.print`.
+#'
+#' @return Printing returns the list invisibly.
+#'
+#' @seealso [summary.brma_samples()], [as.matrix.brma_samples()], [as.data.frame.brma_samples()], [as_draws.brma_samples()]
+#' @rdname draws
+#' @method print brma_samples_list
 print.brma_samples_list <- function(x, digits = 3L, ...) {
   digits <- .validate_digits(digits)
   dots <- list(...)

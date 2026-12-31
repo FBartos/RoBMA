@@ -27,4 +27,6 @@ Imports: ps, rjags (>= 5-5), utils, parallel, digest, BayesTools (>= 1.0.0.9014)
 LinkingTo: BayesTools (>= 1.0.0.9014)
 Suggests: coda, testthat (>= 3.3.0), metadat, metafor, vdiffr
 RdMacros: Rdpack
+Roxygen: list(markdown = TRUE, roclets = "rd")
+RoxygenNote: 7.3.3
 Config/testthat/edition: 3

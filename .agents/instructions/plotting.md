@@ -140,9 +140,11 @@ qCMDE/IWMDE curve with the declared BayesTools plotted leaf and retain its sourc
 parameter as provenance. Explicit precomputed plots require a matching selected
 continuous curve; unavailable or wrong-target metadata cannot select KDE.
 
-Ordered qCMDE/IWMDE inference uses the public primitive projection and source
-recipes. Both requested methods normalize the same complete conditional source
-kernel, with their original row budgets. Supplier/population classification
+Ordered qCMDE and IWMDE use the public primitive projection and source
+recipes. Both target the same conditional ordinate with their requested row
+budgets. Direct rows supply a normalized conditional density to either method.
+For other rows, qCMDE normalizes the conditional kernel and IWMDE uses
+proposal weighting. Supplier/population classification
 precedes chart selection and uses declared support and prior provenance.
 Fixed and nonzero Bernoulli totals distinguish regular signed interior
 contractions before endpoint exponents; uncertified interior limits remain typed

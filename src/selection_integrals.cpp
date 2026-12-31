@@ -11,6 +11,52 @@ NormalizerCache& normalizer_cache() {
   return instance;
 }
 
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
+//' Publication weight conditional on a common factor
+//'
+//' Inner expectation for `Event::factor_integral_ptr()`.
+//'
+//' @section Model and estimand of the conditional publication weight:
+//' For one publication under best, or any product block, let signed candidates
+//' be \eqn{X_i=s\mu_i+l_i z+d_i\epsilon_i}, with orientation \eqn{s=\pm1},
+//' fixed factor \eqn{z} and independent standard normal residuals.
+//' The target is \eqn{\log E[H(X)\mid z]} using the bins of `Event::observed()`
+//' on already oriented outcomes.
+//'
+//' @section Derivation:
+//' 1. At `center` \eqn{=s\mu_i+l_i z}, `probabilities` or the inline
+//'    calculation gives bin probabilities \eqn{p_{ij}} by normal CDF
+//'    differences as in `eval_active_row()`. For zero `sd` put all mass in
+//'    `forced_bin` if supplied, else compare the center to each cutoff
+//'    times `se`. Equality belongs above a direct cut and below a reflected cut.
+//' 2. Conditional independence gives `product` for eligible rows \eqn{E}
+//'    \deqn{\log E[H_{\rm product}\mid z]=\sum_{i\in E}\log\sum_j p_{ij}w_j.}
+//' 3. For best, `current` is the probability distribution of the smallest
+//'    rank so far. Start with unit mass above all ranks. For each eligible
+//'    row set `next` by conditioning on the previous rank and the new bin
+//'    \deqn{P_{\rm next}(k)=\sum_{h,j:\min(h,r_j)=k}P_{\rm current}(h)p_{ij}.}
+//'    Sum the final probabilities times `W` before taking the log, giving
+//'    the sentinel weight one. A single random row also permits a log-scale
+//'    sum with weights \eqn{W_{r_j}}.
+//'
+//' @section What must not change:
+//' Retain the sign of each loading relative to the others. Conditioning on the factor permits multiplication only for the product rule.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' * `tests/testthat/test-maths-selection.R`
+//' * `tests/testthat/test-selection-grouped.R`
+//'
+//' @param mu Original means.
+//' @param loading Signed-coordinate factor loadings.
+//' @param sd Residual SDs.
+//' @param z Standard normal factor value.
+//' @param ac Compressed product partition if available.
+//' @return Log conditional mean weight.
+//' @noRd
 double Event::conditional_ac(const double* mu, const double* loading, const double* sd,
                         double z, const ActiveCuts* ac) const {
     double prob_s[16], cur_s[18], nxt_s[18];
@@ -98,6 +144,45 @@ double Event::conditional_ac(const double* mu, const double* loading, const doub
   }
 
 
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
+//' Recovery of a diagonal plus rank-one covariance
+//'
+//' Supplies `Event::r1_logpdf()` and `Event::factor_integral_ptr()`.
+//'
+//' @section Model and estimand of the one-factor representation:
+//' Given candidate covariance \eqn{C}, seek a representation
+//' \eqn{X_i=m_i+l_i Z+d_i\epsilon_i} with independent standard normals.
+//' It must reproduce \eqn{C_{ij}=l_i l_j+\mathbf1_{i=j}d_i^2}.
+//'
+//' @section Derivation:
+//' 1. A diagonal matrix needs zero `load`. Otherwise take a correlated
+//'    pair \eqn{a,b}. If a third row \eqn{c} correlates with both, division gives
+//'    \deqn{l_a^2=C_{ab}C_{ac}/C_{bc}.}
+//'    For an isolated pair share the absolute correlation equally in
+//'    standardized units, \eqn{l_a=\sqrt{C_{aa}|r_{ab}|}}.
+//' 2. Fix the factor sign by choosing the positive root. Set
+//'    \eqn{l_i=C_{ia}/l_a} for other rows. Check all cross products and recover
+//'    `sd` as \eqn{\sqrt{C_{ii}-l_i^2}}.
+//' 3. `full_factor` needs positive residuals for the joint density.
+//'    `factor` checks the eligible submatrix for an expectation only and
+//'    permits deterministic residuals to rounding precision.
+//'
+//' @section What must not change:
+//' A representation of the eligible rows alone cannot replace the joint density. Failure to factor leaves other integration routes available.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' * `tests/testthat/test-mv-fastpaths.R`
+//' * `tests/testthat/test-maths-selection.R`
+//'
+//' @param cov Candidate covariance.
+//' @param load Output loadings.
+//' @param sd Output residual SDs.
+//' @return Whether the required representation was recovered.
+//' @noRd
 bool Event::full_factor(const double *cov, double* load, double* sd) const {
     std::fill_n(load, n, 0.0);
     for (int i = 0; i < n; ++i) {
@@ -147,6 +232,7 @@ bool Event::full_factor(const double *cov, double* load, double* sd) const {
   }
 
 
+// See `Event::full_factor()` for the model and derivation.
 bool Event::factor(const double *cov, Vec& load, Vec& sd) const {
     for(int i=0;i<n;++i) sd[i]=std::sqrt(cov[i*n+i]);
     int first=-1,second=-1,third=-1;
@@ -185,6 +271,7 @@ bool Event::factor(const double *cov, Vec& load, Vec& sd) const {
     Vec slope_h, cut_h;
     double* slope = slope_s;
     double* cut_z = cut_s;
+    // See `Event::factor_integral_ptr()` for the model and derivation.
     void build(int n, const double* region, int sign, const double* mu,
                const double* se, const double* load, const double* sd, const ActiveCuts& ac) {
       K = ac.n_cuts;
@@ -216,6 +303,7 @@ bool Event::factor(const double *cov, Vec& load, Vec& sd) const {
         ++r;
       }
     }
+    // See `Event::factor_integral_ptr()` for the model and derivation.
     double eval_rule(const double (*pts)[2], int qn, const ActiveCuts& ac) const {
       if (m == 0) return 0.0;
       if (K == 0) return static_cast<double>(m) * std::log(ac.w[0]);
@@ -301,6 +389,56 @@ bool Event::factor(const double *cov, Vec& load, Vec& sd) const {
     }
   };
 
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
+//' One-factor publication normalizer
+//'
+//' Used by `Event::normalizer_r1()`, the general dispatcher and child integrals in `Event::nested()`.
+//'
+//' @section Model and estimand of the one-factor integral:
+//' For \eqn{X_i=s\mu_i+l_i Z+d_i\epsilon_i} in the direction of selection,
+//' all latent variables independent standard normals, write
+//' \eqn{h(z)=E[H(X)\mid Z=z]} as in `Event::conditional_ac()`. Compute
+//' \deqn{\log Z_H=\log\int\varphi(z)h(z)\,dz.}
+//'
+//' @section Derivation:
+//' 1. Zero `load` leaves \eqn{h(0)}. A constant product weight gives
+//'    \eqn{w^{|E|}} on eligible rows. Otherwise each cut \eqn{c} has a
+//'    transition where the mean crosses the threshold, with center and width
+//'    \deqn{z_*=(c\,\mathrm{se}_i-s\mu_i)/l_i,\qquad a_i=d_i/|l_i|.}
+//'    For \eqn{a_i\le0.6}, `transition` places `knots` at the center
+//'    and three and eight widths on either side.
+//' 2. With no knots, positive weights, at most 32 rows and no absolute
+//'    threshold, try standard normal Hermite rules
+//'    \deqn{Z_H\approx\sum_k p_k h(z_k),\qquad \sum_k p_k=1.}
+//'    `FactorPrecomp::build` stores `slope` \eqn{=l_i/d_i} and standardized
+//'    cuts at zero. `eval_rule` shifts each cut by minus `slope` times the
+//'    node (reversed for a single cut), multiplies `eval_active_row()`
+//'    equivalents and retries via log sums when needed.
+//' 3. For \eqn{b=1} under best and \eqn{b=|E|} under product,
+//'    \eqn{\min(w)^b\le Z_H\le\max(w)^b}. From 25 nodes on, check both
+//'    successive log values and the exterior contribution bounded by
+//'    \eqn{2\max(w)^b\Phi(-|z_1|)} against the estimate.
+//'    The tolerance is \eqn{\min(10^{-9},0.01\,\mathrm{relTol})}.
+//'    Otherwise use `Event::normal_integral()` with the knots and log bounds.
+//'
+//' @section What must not change:
+//' Average the conditional weight before taking its log. Zero residual variance can create a true jump.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' * `tests/testthat/test-maths-selection.R`
+//' * `tests/testthat/test-mv-fastpaths.R`
+//' * `tests/testthat/test-selection-grouped.R`
+//'
+//' @param mu Means before orientation.
+//' @param load Common loadings.
+//' @param sd Residual SDs.
+//' @param absolute Log absolute threshold for inner probabilities.
+//' @return Log mean weight.
+//' @noRd
 double Event::factor_integral_ptr(const double *mu, const double* load, const double* sd, double absolute) const {
     bool all_zero = true;
     for (int i = 0; i < n; ++i) if (load[i] != 0.0) { all_zero = false; break; }
@@ -361,6 +499,7 @@ double Event::factor_integral_ptr(const double *mu, const double* load, const do
 constexpr double kShiftDistance=1.5;
 
 // Draw a value from the bins in proportion to their masses times weights.
+// See `Event::sequence()` for the model and derivation.
 double Event::draw(int i,double mean,double sd,double uniform,const Vec& mass_by_bin,double total) const {
     double u=uniform*total;
     int j=0;
@@ -378,6 +517,50 @@ double Event::draw(int i,double mean,double sd,double uniform,const Vec& mass_by
   }
 
 
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
+//' Sequential integration of a Gaussian product
+//'
+//' Used by `Event::dense()` and `Event::proposal_dense()`, also for best-rank threshold events.
+//'
+//' @section Model and estimand of a sequential importance weight:
+//' Write the oriented candidate as \eqn{X=s\mu+Lz}, with independent
+//' standard normal innovations. For product let \eqn{a_i(X_i)} be the bin
+//' weight. For a best threshold \eqn{t} use \eqn{\mathbf1_{r_i\ge t}}.
+//' Exempt rows have factor one. Estimate
+//' \deqn{E\left[\prod_i a_i(X_i)\right]=\int\prod_i a_i(X_i)\varphi(z_i)\,dz.}
+//'
+//' @section Derivation:
+//' 1. At a prefix of innovations set `m` to
+//'    \eqn{s\mu_i+\sum_{j<i}L_{ij}z_j}. For SD \eqn{L_{ii}},
+//'    `total` is \eqn{T_i=\sum_b a_{ib}p_{ib}} from conditional bin masses.
+//'    Draw with density \eqn{q_i(z)=\varphi(z)a_i(m+L_{ii}z)/T_i}.
+//' 2. `draw` allocates a uniform to a bin with probability
+//'    \eqn{a_{ib}p_{ib}/T_i}. If \eqn{v} is its remaining fraction from
+//'    the high end of standardized interval \eqn{(l,h)}, set
+//'    \deqn{z_i=\Phi^{-1}[\Phi(l)+(1-v)(\Phi(h)-\Phi(l))].}
+//'    This gives \eqn{|du/dz_i|=q_i(z_i)}. Exempt innovations still affect
+//'    later rows. A zero pivot uses the deterministic bin.
+//' 3. The triangular Jacobian cancels the drawn factors. Integrate the last
+//'    row directly. The resulting path contributes \eqn{\prod_i T_i},
+//'    accumulated as `product` on the log scale. Zero total gives zero mass.
+//'
+//' @section What must not change:
+//' The row totals depend on the sampled prefix. Use the same threshold for all members of a best event.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' * `tests/testthat/test-parity-review.R`
+//' * `tests/testthat/test-maths-selection.R`
+//'
+//' @param mu Original means.
+//' @param g Candidate Gaussian factor.
+//' @param uniforms One interior probability per preceding row.
+//' @param at_least Minimum rank for the threshold event.
+//' @return Log contribution of one path.
+//' @noRd
 double Event::sequence(const double *mu,const Gaussian& g,const Vec& uniforms,int at_least) const {
     Vec z(n), probs(bins);
     double product=0.;
@@ -407,6 +590,42 @@ double Event::sequence(const double *mu,const Gaussian& g,const Vec& uniforms,in
 // estimates being significant. For every bin, find the innovations closest to
 // zero that put all rows into it. The result only directs the sampling, so
 // that its accuracy does not matter.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
+//' Centers for sampling rare common bins
+//'
+//' Constructs additional proposals for `Event::mixture()`.
+//'
+//' @section Model and estimand of the shift construction:
+//' Under \eqn{X=s\mu+Lz} with standard normal \eqn{z}, the mode of the
+//' innovation density subject to all eligible rows falling in bin \eqn{b}
+//' minimizes \eqn{\|z\|^2/2} subject to \eqn{l_i\le X_i\le h_i} in the
+//' closure of that bin. Seek approximate proposal centers only.
+//'
+//' @section Derivation:
+//' 1. Write \eqn{z=\sum_i\lambda_i L_i^\top} by stationarity. Remove
+//'    row \eqn{i}'s contribution to its mean to get `others` \eqn{o_i}.
+//'    The closest feasible update of that coordinate uses
+//'    \deqn{\lambda_i'=\frac{\min(\max(o_i,l_i),h_i)-o_i}{\|L_i\|^2}.}
+//'    Add `step` \eqn{=\lambda_i'-\lambda_i} times the row to `z` and sweep.
+//' 2. For an exact nonzero projection \eqn{z_*}, the feasible set lies
+//'    beyond its supporting plane, of Gaussian tail mass \eqn{\Phi(-\|z_*\|)}.
+//'    Use this estimate times the common-bin weight to screen distant centers
+//'    against a median-uniform path. Discard near duplicates.
+//'
+//' @section What must not change:
+//' Keep the zero center. Approximate projections guide sampling only and supply no probability bound for accepting an integral.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' * `tests/testthat/test-parity-review.R`
+//'
+//' @param mu Original means.
+//' @param g Candidate Gaussian factor.
+//' @return Zero shift and retained innovation shifts.
+//' @noRd
 std::vector<Vec> Event::shifts(const double *mu,const Gaussian& g) const {
     std::vector<Vec> out(1,Vec(n,0.));
     const double typical=sequence(mu,g,Vec(n-1,.5),0);
@@ -449,6 +668,49 @@ std::vector<Vec> Event::shifts(const double *mu,const Gaussian& g) const {
 // Importance sampling from sequence() and its shifted versions. The weight of
 // a path uses its density under the whole mixture. It is therefore bounded by
 // the best component and stays continuous in the uniforms.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
+//' Importance weight under a mixture of shifted proposals
+//'
+//' Used for dense product events by `Event::dense()` and reproduced by `paths::sum()`.
+//'
+//' @section Model and estimand of the shifted path integral:
+//' For \eqn{X=s\mu+Lz}, standard normal \eqn{z} and product weight
+//' \eqn{H=\prod_i a_i(X_i)}, estimate \eqn{E[H]} using one path from
+//' each of \eqn{M} proposals with equal mixture probabilities.
+//'
+//' @section Derivation:
+//' 1. At each drawn coordinate \eqn{i\in D}, center \eqn{c} replaces
+//'    \eqn{\varphi(z_i)} by \eqn{\varphi(z_i-c_i)} in `Event::sequence()`,
+//'    giving row total \eqn{T_{ic}} at mean \eqn{m_i+L_{ii}c_i}.
+//'    The density ratio of shifted to standard normals is
+//'    \eqn{\exp(c_i z_i-c_i^2/2)}.
+//' 2. Divide each proposal density by the common drawn target factors.
+//'    The log of what remains is `density`
+//'    \deqn{d_c(z)=\sum_{i\in D}[c_i(z_i-c_i/2)-\log T_{ic}].}
+//'    Exempt rows have \eqn{T_{ic}=1}. Undrawn rows contribute the unshifted
+//'    factor \eqn{B=\prod_{i\notin D}T_{i0}} including the last integral.
+//' 3. Divide the target by the mixture density and average over one path
+//'    \eqn{z^{(a)}} per center. The two factors of \eqn{M} cancel, giving
+//'    \deqn{\sum_{a=1}^M\frac{B(z^{(a)})}{\sum_c \exp d_c(z^{(a)})}.}
+//'    `product` holds \eqn{\log B} and `total` the log denominator.
+//'
+//' @section What must not change:
+//' Evaluate every proposal at the same realized path in each denominator. Do not divide by the number of centers again.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' * `tests/testthat/test-parity-review.R`
+//' * `tests/testthat/test-maths-selection.R`
+//'
+//' @param mu Original means.
+//' @param g Candidate Gaussian factor.
+//' @param centers Proposal shifts.
+//' @param uniforms Shared uniforms for one path per center.
+//' @return Log of the summed contribution.
+//' @noRd
 double Event::mixture(const double *mu,const Gaussian& g,const std::vector<Vec>& centers,const Vec& uniforms) const {
     const int components=int(centers.size());
     Vec z(n), probs(bins), own(bins), density(components);
@@ -487,6 +749,7 @@ double Event::mixture(const double *mu,const Gaussian& g,const std::vector<Vec>&
 
 // Inputs for many paths at a time. A row without variance of its own needs the
 // general code.
+// See `Event::dense()` for the model and derivation.
 bool Event::batch(const double* mu,const Gaussian& g,const std::vector<Vec>& centers,paths::Problem& problem) const {
   for(int i=0;i<n;++i) if(region[i] && !(g.L[i*n+i]>0.)) return false;
   problem.n=n;
@@ -502,6 +765,7 @@ bool Event::batch(const double* mu,const Gaussian& g,const std::vector<Vec>& cen
 
 // Points index*kPaths+1, ... of the Halton sequence by dimension. The first
 // blocks are kept, because every integral uses them.
+// See `Event::dense()` for the model and derivation.
 static const double* halton_block(const std::vector<int>& primes,int index) {
   constexpr int kept=64;
   auto& blocks=thread_cache<std::array<Vec,kept+1>>();
@@ -517,12 +781,65 @@ static const double* halton_block(const std::vector<int>& primes,int index) {
 }
 
 // Folding makes the integrand periodic in the shifted points, 0 <= t < 2.
+// See `Event::dense()` for the model and derivation.
 static double fold(double t) {
   t-=t>=1.;
   t=1.-std::abs(2.*t-1.);
   return t<=0. || t>=1. ? .5 : t;
 }
 
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
+//' Shifted Halton integration for dependent estimates
+//'
+//' General numerical rule in `Event::normalizer_dense()`.
+//'
+//' @section Model and estimand of the dense Gaussian normalizer:
+//' For \eqn{X\sim N(s\mu,LL^\top)} on the signed scale and one publication
+//' under best or a product block, compute \eqn{\log E[H(X)]}. Integrating
+//' out the final innovation leaves an integral over \eqn{[0,1]^{n-1}}.
+//'
+//' @section Derivation:
+//' 1. For product use `Event::sequence()` or `Event::mixture()`, optionally
+//'    in batches via `paths::sum()`. For best let \eqn{R} be the smallest
+//'    eligible rank. Telescoping the weights gives
+//'    \deqn{E[W_R]=W_1+\sum_{j=2}^{J}(W_j-W_{j-1})P(R\ge j).}
+//'    The event requires every eligible rank to be at least \eqn{j}.
+//'    Evaluate its indicator product by `Event::sequence()` at the same
+//'    uniforms. A negative path combination triggers an error.
+//' 2. In dimension \eqn{i}, `radical` reverses the base-\eqn{p_i} digits
+//'    of index \eqn{k} after the radix point, using distinct primes.
+//'    Add a fixed seed-based `shift` per replicate and dimension modulo one.
+//'    `fold` maps \eqn{t} to \eqn{1-|2t-1|}. Both inverse branches have
+//'    absolute derivative one half, preserving uniform measure. Exact
+//'    endpoints are replaced by the midpoint.
+//' 3. For `rep` \eqn{=B} replicates let `acc` hold log sums of `end`
+//'    \eqn{=N} contributions. Subtract their maximum \eqn{a} and exponentiate
+//'    to get \eqn{S_b}. Compute `log_mean` and `se_est` as
+//'    \deqn{a+\log(\bar S/N),\qquad \sqrt{\frac{\sum_b(S_b-\bar S)^2}{B(B-1)}}.}
+//' 4. Extend the prefixes by doubling to the cap. Require `se_est` times
+//'    2.36 at most the relative tolerance times `mean`. Check the relative
+//'    change against the same tolerance when a previous finite value exists.
+//'    Without one, acceptance requires the final budget. Otherwise fail.
+//'
+//' @section What must not change:
+//' Preserve the deterministic design and average over points and replicates.
+//' Both diagnostics can pass while missing a rare winner, even giving a
+//' best-rule probability below the largest marginal probability of rank
+//' one when the two weights are \eqn{(1,0)}.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' * `tests/testthat/test-maths-selection.R`
+//' * `tests/testthat/test-parity-review.R`
+//' * `tests/testthat/test-corrected-sampler.R`
+//'
+//' @param mu Original means.
+//' @param g Gaussian factor of the candidate covariance.
+//' @return Log of the accepted mean.
+//' @noRd
 double Event::dense(const double *mu,const Gaussian& g) const {
     const auto primes=bases(n-1);
     int rep=int(opt_val(SelectionOpt::kScrambles)), count=0;
@@ -589,6 +906,7 @@ double Event::dense(const double *mu,const Gaussian& g) const {
   }
 
 
+// See `Event::proposal_dense()` for the model and derivation.
 const Event::Rule* Event::proposal_rule(int max_rules,int dimension,bool uniforms) const {
     const Rule* selected=nullptr;
     for(const Rule& rule:schedule) {
@@ -606,6 +924,69 @@ const Event::Rule* Event::proposal_rule(int max_rules,int dimension,bool uniform
   }
 
 
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
+//' Nested Gaussian integration by publication group or product
+//'
+//' Used by `Event::normalizer_dense()`, `Event::eval_nested_plan()` and proposal rules.
+//'
+//' @section Model and estimand of a nested covariance normalizer:
+//' For candidate covariance \eqn{C}, take units \eqn{u_i=1} or the sampling SE.
+//' For independent standard normals \eqn{Z,U_g,\epsilon_i}, suppose
+//' \deqn{X_i/u_i=s\mu_i/u_i+aZ+b_{g(i)}U_{g(i)}+d_i\epsilon_i.}
+//' Here \eqn{g(i)} labels covariance groups within the integration block.
+//' Compute \eqn{\log E[H(X)]} for product or a single best event.
+//'
+//' @section Derivation:
+//' 1. On the scaled covariance, `common` is the smallest off-diagonal
+//'    entry \eqn{a^2}. Within-group excess covariance is \eqn{b_g^2}.
+//'    Check every pair, take square roots for `parent` and `extra` and
+//'    recover `sd` from \eqn{d_i^2=C_{ii}/u_i^2-a^2-b_{g(i)}^2>0}.
+//'    `detect_nested_plan` stores this representation. Scale cuts by
+//'    \eqn{\mathrm{se}_i/u_i} too. The scale Jacobian cancels in probabilities.
+//' 2. Given the factors, compute row means of the step weights \eqn{h_i}
+//'    by `eval_active_row()` algebra. With exempt factors one, product gives
+//'    \deqn{E[H]=\int\varphi(z)\prod_g\left[\int\varphi(v)\prod_{i:g(i)=g}h_i(z,v)\,dv\right]dz.}
+//'    A zero loading removes its integral. For best use the threshold
+//'    expansion of `Event::dense()` with each weight replaced inside the
+//'    product by the corresponding rank indicator.
+//' 3. `integrate_ac` and `eval_nested_plan` replace each integral by a
+//'    standard normal Hermite sum, multiplying child sums inside the parent.
+//'    For full rules require positive common variance, `min_width`
+//'    \eqn{=\min_i d_i/\sqrt{a^2+b_{g(i)}^2}\ge0.32} and at least
+//'    \eqn{0.8\pi/\sqrt{m+0.5}} for \eqn{m} nodes. Compare successive
+//'    values and the exterior bound to one fifth the requested relative
+//'    tolerance times the current value (above \eqn{10^{-7}} for best).
+//'    With outermost node magnitude \eqn{F}, a union bound over axes gives
+//'    \deqn{2(G+1)\Phi(-F)\max(1,\max w)^k,\qquad k=1\ \text{for best},\quad k=n\ \text{for product}.}
+//' 4. If unresolved, condition on the parent and call
+//'    `Event::factor_integral_ptr()` per child. For best, indicator weights
+//'    for one winning rank at a time give each child's rank distribution.
+//'    Combine by the minimum recursion of `Event::conditional_ac()` in logs.
+//'    A rank-one win by any row guarantees that rank, giving a lower bound
+//'    for setting the inner absolute threshold. Integrate the parent by
+//'    `Event::normal_integral()` with transition widths
+//'    \eqn{\sqrt{d_i^2+b_{g(i)}^2}/a} for positive `parent`.
+//' 5. Positive `max_rules` selects proposal work only. Stop at the first
+//'    affordable resolution match or use the last affordable rule within
+//'    the cap. An unavailable or invalid estimate can give log weight zero.
+//'
+//' @section What must not change:
+//' Covariance groups need not be publications. Preserve the common factor across children and the common winning rank under best.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' * `tests/testthat/test-selection-grouped.R`
+//' * `tests/testthat/test-mv-fastpaths.R`
+//'
+//' @param mu Original means.
+//' @param cov Candidate covariance.
+//' @param scaled Whether to use sampling SE units.
+//' @param max_rules Proposal rule cap, zero for full evaluation.
+//' @return Log normalizer or NaN if the representation does not apply.
+//' @noRd
 double Event::nested(const double* mu, const double* cov, bool scaled,int max_rules) const {
     Vec unit(n,1.);
     if(scaled) std::copy(se,se+n,unit.begin());
@@ -865,6 +1246,7 @@ std::string Event::cache_key(const double* mu,const double* cov,const rm::Grid* 
   }
 
 
+// See `Event::proposal_dense()` for the model and derivation.
 const Vec& proposal_points(int dimension) {
     auto& tables = thread_cache<std::vector<Vec>>();
     if(int(tables.size())<=dimension) tables.resize(dimension+1);
@@ -882,6 +1264,41 @@ const Vec& proposal_points(int dimension) {
   }
 
 
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
+//' Fixed dense rule for a proposal
+//'
+//' Final integration route of `Event::proposal_integral()`.
+//'
+//' @section Model and estimand of the dense proposal approximation:
+//' For a Gaussian candidate at proposal grid coordinates, approximate
+//' \eqn{\log E[H(X)]} by integrating the unshifted sequential contribution
+//' \eqn{f} of `Event::sequence()`, with the `Event::dense()` expansion for best.
+//'
+//' @section Derivation:
+//' 1. Change variables \eqn{u_i=\Phi(z_i)}, so \eqn{du_i=\varphi(z_i)dz_i}.
+//'    For a normal rule with nodes and weights \eqn{(z_k,p_k)} the tensor sum is
+//'    \deqn{\sum_{k_1,\ldots,k_{n-1}} f(\Phi(z_{k_1}),\ldots,\Phi(z_{k_{n-1}}))\prod_{i=1}^{n-1}p_{k_i}.}
+//'    `proposal_rule` selects within `max_rules` and a cost of
+//'    \eqn{m^{n-1}} for \eqn{m} nodes, checking interior probabilities.
+//' 2. Without a rule, average 64 fixed shifted Halton points from
+//'    `proposal_points`, using `paths::sum()` when possible. Take the log
+//'    after summation. A negative best combination returns zero on log scale.
+//'
+//' @section What must not change:
+//' This work budget and the fixed points belong only to the corrected proposal.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' * `tests/testthat/test-corrected-sampler.R`
+//'
+//' @param mu Grid means.
+//' @param cov Grid covariance.
+//' @param max_rules Rule cap.
+//' @return Approximate log normalizer.
+//' @noRd
 double Event::proposal_dense(const double* mu,const double* cov,int max_rules) const {
     const Rule* rule=proposal_rule(max_rules,n-1,true);
     const Gaussian g(n,cov,true);
@@ -966,6 +1383,7 @@ std::string_view Event::write_cache_key_r1(char* stack_buf, std::size_t stack_ca
   }
 
 
+// See `Event::proposal()` for the model and derivation.
 double Event::proposal_factor_integral(const double* mu, const double* load, const double* sd, int max_rules) const {
     bool all_zero = true;
     for (int i = 0; i < n; ++i) if (load[i] != 0.0) { all_zero = false; break; }
@@ -993,6 +1411,7 @@ double Event::proposal_factor_integral(const double* mu, const double* load, con
   }
 
 
+// See `Event::proposal()` for the model and derivation.
 double Event::proposal_integral(const double* mu,const double* cov,int max_rules) const {
     Vec load(n),sd(n);
     if(factor(cov,load,sd)) {
@@ -1005,6 +1424,7 @@ double Event::proposal_integral(const double* mu,const double* cov,int max_rules
   }
 
 
+// See `Event::proposal()` for the model and derivation.
 double Event::proposal_r1(const double* mu, const double* load, const double* sd, rm::Surrogate& request) const {
     if (publication) return publications([&](const Event& e){ return e.proposal_r1(mu, load, sd, request); });
     const auto& grid = request.grid;
@@ -1058,6 +1478,7 @@ double Event::proposal_r1(const double* mu, const double* load, const double* sd
   }
 
 
+// See `Event::normalizer_cov()` for the model and derivation.
 double Event::normalizer_r1(const double* mu, const double* load, const double* sd) const {
     if (publication) return publications([&](const Event& e){ return e.normalizer_r1(mu, load, sd); });
     if (std::all_of(region, region + n, [](double i){ return i == 0; })) return 0.0;
@@ -1079,6 +1500,53 @@ double Event::normalizer_r1(const double* mu, const double* load, const double* 
   }
 
 
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
+//' Coarse normalizer for a corrected transition
+//'
+//' Supplies `Event::proposal_logpdf()` alongside the rank-one and nested variants.
+//'
+//' @section Model and estimand of the surrogate likelihood:
+//' With Gaussian candidate \eqn{N(m,C)} and step weights \eqn{w}, the full
+//' denominator is \eqn{Z=E[H_w(X)]}. The proposal substitutes a deterministic
+//' \eqn{\tilde Z} in `Event::evaluate()`. At fixed graph coordinates
+//' \deqn{\log L-\log\tilde L=\log\tilde Z-\log Z.}
+//' The sampler corrects against the full target.
+//'
+//' @section Derivation:
+//' 1. Keep the full rule for singletons, low rule caps, unit weights or
+//'    no varying eligible coordinates. Otherwise set `request.used`.
+//'    With `unit` \eqn{=\max_i\mathrm{se}_i}, use grid steps in units of
+//'    `unit`, its square and one for means, variances and log weights.
+//' 2. `grid_point` rounds means and logs of positive weights to
+//'    the nearest grid coordinate. For diagonal variance and step \eqn{h>0} use
+//'    \deqn{\tilde C_{ii}=\mathrm{se}_i^2+h\left\lceil(C_{ii}-\mathrm{se}_i^2)/h\right\rceil.}
+//'    Zero spacings leave inputs alone. Keep off-diagonals and deterministic
+//'    rows. `proposal_r1` subtracts squared loadings to recover residual
+//'    variance. `proposal_nested` adds the diagonal change divided by squared
+//'    row units to the residual variance and recomputes transition width.
+//' 3. `proposal_integral` tries a factor, then nested representations and
+//'    `Event::proposal_dense()`. `proposal_factor_integral` uses the
+//'    `Event::factor_integral_ptr()` Hermite sum with one fewer candidate
+//'    rule if the cap exceeds one. A failed coarse calculation can use
+//'    \eqn{\tilde Z=1}. Grouped log denominators add.
+//'
+//' @section What must not change:
+//' Only the denominator is approximated. Preserve zero weights, the observed numerator and the Gaussian density at the original point.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' * `tests/testthat/test-corrected-sampler.R`
+//' * `tests/testthat/test-stageb-proposal.R`
+//'
+//' @param mu Candidate means.
+//' @param cov Candidate covariance.
+//' @param g Original Gaussian factor.
+//' @param request Grid controls and usage flag.
+//' @return Log proposal denominator.
+//' @noRd
 double Event::proposal(const double* mu,const double* cov,const Gaussian& g,rm::Surrogate& request) const {
     if(publication) return publications([&](const Event& e){return e.proposal(mu,cov,g,request);});
     const auto& grid=request.grid;
@@ -1124,6 +1592,7 @@ double Event::proposal(const double* mu,const double* cov,const Gaussian& g,rm::
   }
 
 
+// See `Event::normalizer_cov()` for the model and derivation.
 double Event::normalizer_dense(const double *mu,const double *cov,const Gaussian& g) const {
     if(publication) return publications([&](const Event& e){return e.normalizer_dense(mu,cov,g);});
     if (std::all_of(region,region+n,[](double i){return i==0;})) return 0.;
@@ -1148,6 +1617,45 @@ double Event::normalizer_dense(const double *mu,const double *cov,const Gaussian
   }
 
 
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
+//' Gaussian publication normalizer
+//'
+//' Shared target of replay and the likelihood in `Event::logpdf()`.
+//'
+//' @section Model and estimand of the full publication normalizer:
+//' At fixed retained sources let \eqn{X\sim N(m,C)} be a new candidate,
+//' possibly singular. Given the relative weight of `Event::observed()`,
+//' compute \eqn{\log Z} where
+//' \deqn{Z=\int H(x)\,dP_{m,C}(x)=\int H(m+Lz)\prod_i\varphi(z_i)\,dz,\quad LL^\top=C.}
+//'
+//' @section Derivation:
+//' 1. Empty events and unit weights give zero on log scale. Distinct best
+//'    publications have independent integrated sources by construction,
+//'    so `publications` adds their log expectations after masking other rows.
+//' 2. `cached_cov` tries `Event::full_factor()` and nested covariance plans.
+//'    `normalizer_r1` calls `Event::factor_integral_ptr()` and
+//'    `normalizer_nested` uses the cached version of `Event::nested()`.
+//' 3. `normalizer_dense` can first factor just the eligible submatrix,
+//'    then tries nested integration in SE and original units before
+//'    `Event::dense()`. `normalizer` can use an existing Gaussian factor.
+//'    A singular candidate permits a zero pivot in the transform.
+//'
+//' @section What must not change:
+//' Only independent event components factor. The standard normal expectation remains defined without a density for the candidate. A valid denominator must be positive.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' * `tests/testthat/test-selection-cache.R`
+//' * `tests/testthat/test-selection-grouped.R`
+//' * `tests/testthat/test-maths-selection.R`
+//'
+//' @param mu Candidate means.
+//' @param cov Full integrated covariance.
+//' @return Log expected relative weight.
+//' @noRd
 double Event::normalizer_cov(const double *mu,const double *cov) const {
     try {
       const auto& ce = cached_cov(cov);
@@ -1168,6 +1676,7 @@ double Event::normalizer_cov(const double *mu,const double *cov) const {
   }
 
 
+// See `Event::normalizer_cov()` for the model and derivation.
 double Event::normalizer(const double *mu,const double *cov,const Gaussian& g) const {
     double load_s[64], sd_s[64];
     Vec load_h, sd_h;
@@ -1180,6 +1689,44 @@ double Event::normalizer(const double *mu,const double *cov,const Gaussian& g) c
   }
 
 
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
+//' Conditional realization of a retained sampling error
+//'
+//' Reconstructs the sampling context for `Event::evaluate()`.
+//'
+//' @section Model and estimand of the Gaussian conditional error:
+//' Before publication weighting let \eqn{Y=m+e+u}, where
+//' \eqn{e\sim N(0,V)} and \eqn{u\sim N(0,K)} are independent. With
+//' \eqn{S=V+K} invertible, draw from the Gaussian conditional law
+//' \deqn{e\mid y\sim N(VS^{-1}(y-m),\,V-VS^{-1}V).}
+//'
+//' @section Derivation:
+//' 1. Transform the two halves of `a.innov` to independent copies
+//'    \eqn{e_0,u_0}. Set \eqn{B=VS^{-1}}. The covariance of
+//'    \eqn{e_0-B(e_0+u_0)} with \eqn{e_0+u_0} is \eqn{V-BS=0}.
+//'    Joint normality gives independence. Its covariance is
+//'    \deqn{V-BV-VB^\top+BSB^\top=V-VS^{-1}V.}
+//' 2. Add \eqn{B(y-m)} to that residual. `total.solve` computes `delta`,
+//'    leaving the matrix product with `a.known_v`
+//'    \deqn{e_0+V\,\underbrace{S^{-1}(y-m-e_0-u_0)}_{\mathrm{delta}}.}
+//'
+//' @section What must not change:
+//' Condition the entire sampling vector. Selection enters through the subsequent likelihood factor and can tilt the auxiliary normals.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' * `maths/checks/selection-identities.wl`
+//' * `tests/testthat/test-maths-selection.R`
+//' * `tests/testthat/test-selection-cache.R`
+//'
+//' @param y Outcomes.
+//' @param a Mean, covariance components and innovations.
+//' @param total Gaussian factor for their summed covariance.
+//' @return Sampling error in outcome units.
+//' @noRd
 Vec Event::sampling_error(const double *y, const SelectionArgs& a, const Gaussian& total) const {
     Vec e = Gaussian(n, a.known_v, true).transform(a.innov);
     Vec u = Gaussian(n, a.inner_cov, true).transform(a.innov + n);
@@ -1191,6 +1738,7 @@ Vec Event::sampling_error(const double *y, const SelectionArgs& a, const Gaussia
   }
 
 
+// See `Event::nested()` for the model and derivation.
 bool Event::detect_nested_plan(const double* cov, const double* se, int n, bool scaled, NestedPlan& out) {
   out.valid = false;
   if (n < 3) return false;
@@ -1297,6 +1845,7 @@ std::string_view Event::write_cache_key_nested(char* stack_buf, std::size_t stac
   return std::string_view(dst, total);
 }
 
+// See `Event::nested()` for the model and derivation.
 double Event::eval_nested_plan(const double* mu, const double* cov, const NestedPlan& plan,
                                const double* sd_override, double min_width_override, int max_rules) const {
   double inv_sd_s[64];
@@ -1466,6 +2015,7 @@ double Event::eval_nested_plan(const double* mu, const double* cov, const Nested
   return nested(mu, cov, plan.scaled, 0);
 }
 
+// See `Event::normalizer_cov()` for the model and derivation.
 double Event::normalizer_nested(const double* mu, const double* cov, const NestedPlan& plan) const {
   if (publication) return publications([&](const Event& e){ return e.normalizer_nested(mu, cov, plan); });
   if (std::all_of(region, region + n, [](double i){ return i == 0.0; })) return 0.0;
@@ -1486,6 +2036,7 @@ double Event::normalizer_nested(const double* mu, const double* cov, const Neste
   return result;
 }
 
+// See `Event::proposal()` for the model and derivation.
 double Event::proposal_nested(const double* mu, const double* cov, const NestedPlan& plan, rm::Surrogate& request) const {
   if (publication) return publications([&](const Event& e){ return e.proposal_nested(mu, cov, plan, request); });
   const auto& grid = request.grid;
@@ -1587,6 +2138,7 @@ const Event::SelectedCovEntry& Event::cached_cov(const double* cov) const {
   }
 
 
+// See `Event::evaluate()` for the model and derivation.
 double Event::logpdf(const double *y, const SelectionArgs& a) const {
     if (!a.conditioned) {
       const auto& ce = cached_cov(a.cov);
@@ -1605,6 +2157,7 @@ double Event::logpdf(const double *y, const SelectionArgs& a) const {
   }
 
 
+// See `Event::proposal()` for the model and derivation.
 double Event::proposal_logpdf(const double *y, const SelectionArgs& a, rm::Surrogate& request) const {
     if (!a.conditioned) {
       const auto& ce = cached_cov(a.cov);

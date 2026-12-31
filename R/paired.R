@@ -1,6 +1,39 @@
 # Probability-normalized Gauss-Hermite rules for a standard Normal.
 # The Jacobi recurrence gives the log weights without squaring tiny
 # first components of numerically computed eigenvectors.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Standard normal integration nodes and log offsets
+#'
+#' Used by `.pair_marginal()` and `.new_cluster_scores()`.
+#'
+#' @section Model and estimand of Gaussian quadrature:
+#' For \eqn{Z\sim N(0,1)} with density \eqn{\varphi}, choose nodes and probabilities
+#' integrating \eqn{E[f(Z)]} exactly through polynomial degree \eqn{2n-1}.
+#' For Lebesgue integrals the required weights are \eqn{w_j/\varphi(x_j)}.
+#'
+#' @section Derivation:
+#' 1. The orthonormal probabilists' Hermite polynomials have \eqn{p_0=1}, \eqn{p_1=x} and
+#'    \deqn{\sqrt{i}p_i=xp_{i-1}-\sqrt{i-1}p_{i-2}.}
+#'    Thus the zeros `x` of \eqn{p_n} are the eigenvalues of `J+t(J)`.
+#' 2. At a zero the eigenvector consists of the first \eqn{n} polynomials.
+#'    Its squared normalized first component gives the probability. Telescoping
+#'    the differentiated recurrence and using \eqn{p'_n=\sqrt n p_{n-1}} gives
+#'    \deqn{w_j^{-1}=\sum_{i=0}^{n-1}p_i(x_j)^2=n p_{n-1}(x_j)^2.}
+#' 3. `b` ends at \eqn{p_{n-1}}. Add \eqn{(\log(2\pi)+x_j^2)/2} to `log_weight`.
+#'
+#' @section What must not change:
+#' The tables in `src/hermite.h` store probabilities before this correction.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-maths-likelihood.R`
+#'
+#' @param n Rule order, at least three.
+#' @return Nodes and log offsets in two columns.
+#' @noRd
 .hermite_rule <- function(n) {
   J <- matrix(0, n, n)
   J[cbind(seq_len(n-1L),2:n)] <- sqrt(seq_len(n-1L))
@@ -17,6 +50,7 @@
 }
 .paired_rules <- lapply(c(9L, 15L, 25L, 41L, 67L, 105L), .hermite_rule)
 
+# See `.pair_marginal()` for estimate deletion.
 .count_scores <- function(a) {
   tau <- .tau_draws(a)
   location <- .cluster_location(a,a$draws,.location(a),tau)
@@ -25,6 +59,46 @@
 
 # Gauss-Legendre on (0,1). Integrating in prior probability, rather than
 # density times dx, includes the normalization of every truncated law.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Integration over the midpoint prior
+#'
+#' Builds the grid used by `.midpoint_grid()` for `.pair_marginal()`.
+#'
+#' @section Model and estimand of the midpoint average:
+#' For a shared midpoint \eqn{M} with normalized prior CDF \eqn{F} and powered pair
+#' likelihood \eqn{L} integrated over its normal deviation, the score is
+#' \eqn{\log E_F[L(M)]}. The probability transform gives
+#' \deqn{E_F[L(M)]=\int_0^1 L(F^{-1}(u))\,du.}
+#'
+#' @section Derivation:
+#' 1. `current` is the Legendre polynomial \eqn{P_n} from the three-term recurrence.
+#'    Newton steps `change` locate its roots \eqn{x_j} using
+#'    \deqn{P'_n(x)=n[P_{n-1}(x)-xP_n(x)]/(1-x^2).}
+#'    Mapping \eqn{[-1,1]} to \eqn{[0,1]} halves each Gauss weight, giving
+#'    \deqn{u_j=(1+x_j)/2,\qquad w_j=1/[(1-x_j^2)P'_n(x_j)^2].}
+#' 2. Only gamma, lognormal and inverse-gamma priors retry unresolved
+#'    integrals with \eqn{v=\sin^2(\pi u/2)} and weights multiplied by
+#'    \eqn{dv/du=(\pi/2)\sin(\pi u)}. `BayesTools::bt_quantile()` gets
+#'    `law` and the resulting probabilities. Binomial nodes then take the
+#'    logit for evaluation. Both transformations after quadrature simply
+#'    evaluate the integrand at the mapped point.
+#' 3. `.midpoint_average()` accumulates \eqn{\log\sum_j w_j L(M_j)} in log space.
+#'    `.midpoint_grid()` requires two successive absolute log changes at most
+#'    \eqn{10^{-6}} per draw and estimate, or reports failure.
+#'
+#' @section What must not change:
+#' The quantiles already include truncation. Never multiply by a second prior density.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-midpoint-grid.R`
+#'
+#' @param n Number of Legendre nodes.
+#' @return Prior probabilities and normalized weights.
+#' @noRd
 .midpoint_rule <- function(n) {
   x <- cos(pi * (seq_len(n) - .25) / (n + .5))
   for (iteration in 1:10) {
@@ -60,6 +134,7 @@
     reason = reason, observation = j, draw = draw, nuisance_changes = changes))
 }
 
+# See `.midpoint_rule()` for the probability transform.
 .midpoint_nodes <- function(law, rule, bin, endpoints) {
   u <- rule$probability
   w <- rule$weight
@@ -75,6 +150,7 @@
 # The native one-dimensional rule integrates the shared Normal effect
 # conditionally at every midpoint. Integrate both powered arm likelihoods
 # together before averaging over the (unpowered) midpoint prior.
+# See `.midpoint_rule()` for the weighted sum.
 .midpoint_average <- function(mu, sigma, row, nodes, bin) {
   total <- matrix(-Inf, length(mu), 1L)
   for (i in seq_along(nodes$node)) {
@@ -91,6 +167,7 @@
   as.numeric(total)
 }
 
+# See `.midpoint_rule()` for refinement.
 .midpoint_grid <- function(law, bin, location, within, input, rules = .midpoint_rules) {
   result <- matrix(NA_real_, nrow(location), ncol(location))
   rows <- seq_len(nrow(location))
@@ -133,6 +210,61 @@
   result
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Deletion score for a pair of counts
+#'
+#' `.count_scores()` retains the fitted cluster shift when present.
+#' `.new_cluster_scores()` supplies a fresh shared shift instead.
+#'
+#' @section Model and estimand of the powered pair:
+#' At a given draw let \eqn{\theta=m+sZ}, \eqn{Z\sim N(0,1)}, with `location`
+#' \eqn{m} and `within` SD \eqn{s}. Independently draw one midpoint \eqn{M} from
+#' `midpoint`. Write \eqn{x=\mathrm{logit}(M)} for binomial data and \eqn{x=M}
+#' for Poisson log rates. Given these variables the arms are independent,
+#' with \eqn{\eta_1=x+\theta/2}, \eqn{\eta_2=x-\theta/2}. For totals or exposures
+#' \eqn{n_j} their masses are respectively
+#' \deqn{f_j={n_j\choose y_j}\frac{\exp(y_j\eta_j)}{(1+\exp\eta_j)^{n_j}},\qquad f_j=\frac{\exp[-n_j e^{\eta_j}](n_j e^{\eta_j})^{y_j}}{y_j!}.}
+#' The row contributes \eqn{\log E_{M,Z}[(f_1 f_2)^w]} with likelihood power \eqn{w}.
+#'
+#' @section Derivation:
+#' 1. `input` passes counts, totals or exposures and `weight` to
+#'    `rm_pair_scores()`. Add \eqn{w\sum_j\log f_j} including the factorials
+#'    to the log prior. A point prior fixes the midpoint. For an untruncated
+#'    binomial beta prior with shapes \eqn{a,b}, the Jacobian
+#'    \eqn{dM/dx=M(1-M)} gives the log density
+#'    \deqn{a\log M+b\log(1-M)-\log B(a,b).}
+#'    An untruncated normal prior on the Poisson log rate contributes
+#'    \eqn{-(x-a)^2/(2b^2)-\log b-\log(2\pi)/2} for mean \eqn{a} and SD \eqn{b}.
+#'    Other laws, including truncated beta and normal priors, use normalized
+#'    prior quantiles in `.midpoint_grid()` with the midpoint fixed at each node.
+#' 2. Add \eqn{-(Z^2+\log(2\pi))/2} if \eqn{s>0}. Omit fixed dimensions.
+#'    For the resulting log integrand \eqn{h}, center at its numerical mode \eqn{c}.
+#'    Factor the negative Hessian there as \eqn{R^\top R} with upper triangular
+#'    \eqn{R} (diagonal `rx`, `rz` and off-diagonal `cross`).
+#' 3. At nodes \eqn{t} of the product rule evaluate \eqn{h(c+R^{-1}t)}.
+#'    Add the `.hermite_rule()` offsets for each free coordinate, take the
+#'    log of the sum of exponentials and subtract \eqn{\log|\det R|} for the
+#'    change of variables. Require successive adaptive log scores to differ
+#'    by less than \eqn{2\times10^{-6}}. With no free coordinates return the
+#'    powered log mass.
+#'
+#' @section What must not change:
+#' The arms share both latent variables. Only the likelihood takes the power.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-cluster.R`
+#' * `tests/testthat/test-midpoint-grid.R`
+#' * `tests/testthat/test-maths-likelihood.R`
+#' * `tests/testthat/test-maths-likelihood-reference.R`
+#'
+#' @param a Prepared paired analysis.
+#' @param location,within Draw by estimate matrices of means and conditional SDs.
+#' @return Log scores in the same layout.
+#' @noRd
 .pair_marginal <- function(a, location, within) {
   bin <- identical(a$family, "binomial")
   law <- a$midpoint

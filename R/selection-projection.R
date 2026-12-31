@@ -8,6 +8,7 @@
          if (any(s$known[row(s$known) != col(s$known)] != 0)) "correlated" else "diagonal")
 }
 
+# See `.project_event()` for the model and derivation.
 .projection_rule <- function(d, order, seed) {
   if (d == 0L) return(list(nodes = matrix(0, 0, 1), weights = 1))
   if (d == 1L) {
@@ -36,6 +37,63 @@
   list(nodes = stats::qnorm(nodes), weights = rep(1/order, order))
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Projecting a complete publication event onto one z score
+#'
+#' General Gaussian calculation used by `.project_part()` and `.selection_z_density()`.
+#'
+#' @section Model and estimand of a marginal selected z density:
+#' Let \eqn{C\sim N(m,H)} be the context and \eqn{Y=C+U} with independent
+#' \eqn{U\sim N(0,I)} before publication. Here \eqn{I} denotes the integrated
+#' covariance. At each context the reporting weight \eqn{W} is the product
+#' of eligible bin weights or of the weights at the smallest eligible p-value
+#' per publication. Tilt the Gaussian law by \eqn{W(Y)/A(C)}, where
+#' \eqn{A(c)=E[W(Y)|C=c]}. The target is the density of
+#' \eqn{Z_i=Y_i/s_i} for original SE \eqn{s_i}, averaged over contexts.
+#'
+#' @section Derivation:
+#' 1. Fix \eqn{y=s_i z} and \eqn{v=H_{ii}+I_{ii}}. The Gaussian base
+#'    contributes `base` \eqn{=s_i\phi_v(y-m_i)} including the Jacobian,
+#'    where \eqn{\phi_v} has variance \eqn{v}. Conditioning this base gives
+#'    \deqn{f_i(z)=s_i\phi_v(y-m_i)E\left[\frac{E[W(Y)|C,Y_i=y]}{A(C)}\mid Y_i=y\right].}
+#' 2. Since \eqn{\mathrm{Cov}(C,Y_i)=H_{\cdot i}}, Gaussian regression
+#'    gives `center` and `residual` for the outer expectation:
+#'    \deqn{C|Y_i=y\sim N(m+H_{\cdot i}(y-m_i)/v,\ H-H_{\cdot i}H_{i\cdot}/v).}
+#'    Use the positive eigenvectors scaled by square roots of eigenvalues
+#'    for `root`. `.projection_rule()` supplies a single point, Hermite
+#'    nodes or shifted Halton points mapped through the normal quantile.
+#' 3. At `context` \eqn{c}, regress \eqn{U} on \eqn{U_i}. With
+#'    `ratio` \eqn{r=I_{\cdot i}/I_{ii}}, the numerator uses `candidate`
+#'    \eqn{c+r(y-c_i)} and `conditional` \eqn{I-rr^\top I_{ii}}.
+#'    When \eqn{I_{ii}=0}, the context already fixes that coordinate and
+#'    \eqn{r=0}. At a cut, the code substitutes a bin representative only
+#'    for the displayed coordinate, so a deterministic sibling tied at a
+#'    cut can take its endpoint weight instead of the one-sided limit.
+#' 4. Subtract the two `.selection_native()` log masses and exponentiate
+#'    before averaging. A constant positive tilt leaves `base` unchanged.
+#'    `.project_part()` tries `Projection::run()` via `rm_projection()` first and sums these row
+#'    densities if the factor calculation is unavailable.
+#'
+#' @section What must not change:
+#' Follow the conditional support to the requested side of a cut for all
+#' tied coordinates. Keep selection on correlated siblings when the
+#' query is exempt. A zero-weight query can still be
+#' reported under best selection if a sibling wins.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-zplot.R`, `tests/testthat/test-maths-reconstruction.R` and `maths/checks/selection-conditioning.wl`.
+#'
+#' @param args Publication parameters including mean, SEs, ranks and weights.
+#' @param H,I Context and integrated covariance.
+#' @param axis Local row to display.
+#' @param z,side Grid and directions of approach at cutoffs.
+#' @param control Integration settings.
+#' @return One marginal density per grid point.
+#' @noRd
 .project_event <- function(args, H, I, axis, z, side, control) {
   # c denotes retained variation. For fixed y_i the Gaussian law of
   # c | y_i differs from the original Gaussian population. Integrate
@@ -127,6 +185,7 @@
   .unsupported("A selection projection outside the requested integration tolerance")
 }
 
+# See `.project_event()` for the model and derivation.
 .project_part <- function(a, draws, i, part, loc_part, H, I, z, side, control) {
   args <- .selection_args(a, draws, i, part, loc_part, I)
   # The publication law cancels for ordinary rows and for complete
@@ -155,6 +214,75 @@
   projected
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Selected predictive z curves at three conditioning depths
+#'
+#' Computes the fitted curve for `.z_slices()` in joint selection models.
+#'
+#' @section Model and estimand of the fitted z curve:
+#' At each parameter draw the target for \eqn{k} estimates is the
+#' equal-weight density of a fresh reported z score at the requested depth:
+#' \deqn{f(z)=k^{-1}\sum_{i=1}^k f_{\tilde Y_i/\mathrm{se}_i}(z).}
+#' Use a new population at marginal depth, the fitted shared effect and
+#' fresh within-cluster variation at cluster depth, and the fitted truth
+#' with its conditional uncertainty at estimate depth. Replicate with
+#' the original sampling covariance \eqn{V}. Given a context with covariance
+#' \eqn{H}, normalize the reporting event over integrated variation
+#' \eqn{I} as in `.project_event()` before averaging contexts.
+#'
+#' @section Derivation:
+#' 1. Multiply `BayesTools::bt_contributions()` for `a$model` and `draws`
+#'    by the transposed design and apply `.bias_shift()`. At marginal
+#'    depth `.selection_frame()` supplies retained random covariance for
+#'    `H` and integrated covariance for `I`. Add \eqn{V} to `H` if sampling
+#'    is conditioned. Otherwise `I` already includes it.
+#' 2. For fitted effects with Gaussian covariance \eqn{C} and independent
+#'    observation remainder \eqn{N}, let \eqn{r} be the observed residual
+#'    after retained shifts. Regress the effect on their sum. The gain
+#'    `K_gain` is \eqn{K=C(C+N)^{-1}}. The shift is \eqn{Kr} and
+#'    subtracting the projection leaves covariance
+#'    \deqn{H_*=(\mathrm{Id}-K)C(\mathrm{Id}-K)^\top+KNK^\top.}
+#'    At fixed observed outcomes the publication multiplier is constant
+#'    in this allocation. If \eqn{N=0} the residual identifies the effect.
+#' 3. At estimate depth with integrated sampling take \eqn{C=G}, the
+#'    integrated effect covariance. For unit powers \eqn{N=V}. For an
+#'    independently powered row the fitted Gaussian kernel gives
+#'    \eqn{N_{ii}=V_{ii}/w_i} by multiplying its quadratic by \eqn{w_i}.
+#'    Replication uses \eqn{H=H_*} and \eqn{I=V}. With retained sampling the truth is
+#'    \eqn{y-e}. A fresh retained error then fixes the candidate, so the
+#'    positive tilt cancels and each z density has unit SD.
+#' 4. At cluster depth use the fitted retained cluster shift, or apply step 2
+#'    with `C_blk` the integrated cluster covariance and `N_blk` the remaining
+#'    integrated variation (integrated within variance plus the sampling
+#'    variance from step 3 if sampling is integrated). Both fitted
+#'    updates use the original \eqn{V_{ii}} in place of \eqn{V_{ii}/w_i},
+#'    ignoring nonunit powers in the gain and conditional covariance.
+#'    Add fresh within and sampling variances to \eqn{H} or \eqn{I}
+#'    according to each source's role.
+#' 5. For product weights split by connected components of `I` because
+#'    other factors cancel at each context. For best selection keep whole
+#'    publications. Sum the projected rows across blocks and divide by
+#'    the number of estimates, also in the batched route.
+#'
+#' @section What must not change:
+#' Keep prediction depth separate from the selection conditioning choices.
+#' Use fitted uncertainty only for retained prediction targets. Replication
+#' always adds the original sampling variance.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-milestone7-zplot.R` and `tests/testthat/test-zplot.R`.
+#'
+#' @param a Prepared analysis.
+#' @param rows Selected parameter draw indices.
+#' @param z,side Grid and directions at cuts.
+#' @param control Optional integration controls.
+#' @param depth Marginal, cluster or estimate conditioning.
+#' @return Draw by grid matrix of densities.
+#' @noRd
 .selection_z_density <- function(a, rows, z, side, control, depth = "marginal") {
   if (is.null(control)) control <- a$selection$control
   draws <- a$draws[rows, , drop = FALSE]

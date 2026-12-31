@@ -6,7 +6,7 @@
 \title{70 effect sizes from a meta-analysis of ChatGPT's impact on student learning
 by \insertCite{wang2025effect;textual}{RoBMA}}
 \format{
-A data.frame with 12 columns and 70 observations:
+A data.frame with 12 columns and 70 observations.
 \describe{
 \item{\code{Learning_effect}}{Learning-effect outcome category.}
 \item{\code{Author_year}}{Author-year study label.}

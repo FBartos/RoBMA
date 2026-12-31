@@ -570,6 +570,9 @@ plot_pet_peese.brma <- function(x, show_data = TRUE, prior = FALSE, plot_type = 
   p
 }
 
+#' @rdname theme_robma
+#' @method ggplot_add RoBMA_spike_overlay
+#' @order 2
 ggplot_add.RoBMA_spike_overlay <- function(object, plot, ...) {
   attr_prob <- attr(plot, "robma_probability_only", exact = TRUE)
   if (is.null(attr_prob)) attr_prob <- attr(plot, "bt_pure_spike", exact = TRUE)

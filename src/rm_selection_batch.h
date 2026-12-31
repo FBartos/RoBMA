@@ -11,6 +11,41 @@
 
 namespace rm {
 
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
+//' Gaussian deviations for retained random sources
+//'
+//' Maps stored or fresh standard normals to the context used by `.selection_frame()`.
+//'
+//' @section Model and estimand of a retained source:
+//' For one draw let \eqn{K_j} be the basis matrices, \eqn{w_j} their
+//' coefficients and \eqn{D} the diagonal matrix of physical scales.
+//' The source has population law \eqn{N(0,D(\sum_j w_j K_j)D)}.
+//' Reconstruct its realization for the supplied innovation \eqn{z}.
+//'
+//' @section Derivation:
+//' 1. Form `shape` \eqn{=\sum_j w_j K_j}. Pass it to BayesTools
+//'    `bt::cholesky_lower()` with singular support allowed for
+//'    \eqn{LL^\top=\mathrm{shape}}.
+//' 2. Return \eqn{DLz}. For \eqn{z\sim N(0,I)} its covariance is
+//'    \eqn{DLL^\top D}. With fitted innovations use the same triangular
+//'    factor and coordinate order as in fitting.
+//'
+//' @section What must not change:
+//' Apply both scale factors in the covariance and preserve zero directions.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' `tests/testthat/test-maths-reconstruction.R` and `tests/testthat/test-maths-reconstruction-coordinates.R`.
+//'
+//' @param k Block dimension.
+//' @param kernels,weights Basis matrices and coefficients per draw.
+//' @param scales,innovations Scale and standard normal rows.
+//' @param out Destination for deviations.
+//' @return Writes a deviation vector per draw.
+//' @noRd
 inline void reconstruct_retained_block_batch(
     int k,
     const std::vector<const double*>& kernels,
@@ -51,6 +86,55 @@ inline void reconstruct_retained_block_batch(
   }
 }
 
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
+//' Reconstructing the sampling error in a selected block
+//'
+//' Used by `.selection_frame()` to evaluate publication probabilities at retained errors.
+//'
+//' @section Model and estimand of the Gaussian sampling context:
+//' Before selection, \eqn{Y=\mu+e+u} with independent \eqn{e\sim N(0,V)}
+//' and \eqn{u\sim N(0,G)}. For a fresh context draw the error from its
+//' population law. For observed data reconstruct the Gaussian conditional
+//' \eqn{e|Y=y} from the supplied innovations. The selection adjustment enters
+//' the likelihood in `.selection_joint()`.
+//'
+//' @section Derivation:
+//' 1. For each draw construct \eqn{G=\sum_j w_j D_j K_j D_j}, where
+//'    `G_root_index` selects the diagonal scales \eqn{D_j}. Use BayesTools
+//'    `bt::cholesky_lower()` on \eqn{V,G} with singular support allowed.
+//'    Multiply the factors by the two innovation vectors for independent
+//'    \eqn{e_0,u_0}. Fresh errors use only \eqn{e_0}.
+//' 2. Write \eqn{M=V+G}, \eqn{B=VM^{-1}}. Since
+//'    \eqn{\mathrm{Cov}(e_0-B(e_0+u_0),e_0+u_0)=V-BM=0},
+//'    this Gaussian residual is independent of the sum. Replace the sum by
+//'    \eqn{y-\mu} to obtain the conditional draw
+//'    \deqn{e^*=e_0+V M^{-1}(y-\mu-e_0-u_0)\sim N(B(y-\mu),V-BV).}
+//' 3. Factor `VG` with `bt::cholesky_lower()` requiring positive definiteness.
+//'    Two triangular solves put \eqn{M^{-1}(y-\mu-e_0-u_0)} in `rhs`.
+//'    Add the correction and set the candidate to \eqn{\mu+e^*}.
+//'    Where \eqn{G_{ii}=0}, the candidate equals \eqn{y_i} exactly.
+//'
+//' @section What must not change:
+//' Keep full sampling correlations. The two independent innovations describe the Gaussian base even when their fitted values carry information about publication.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' `maths/checks/selection-conditioning.wl`, `tests/testthat/test-maths-reconstruction.R`
+//' and `tests/testthat/test-maths-reconstruction-coordinates.R`.
+//'
+//' @param m Block dimension.
+//' @param V_part,y_part Sampling covariance and observations.
+//' @param G_kernels,G_weights Integrated basis and draw coefficients.
+//' @param G_roots,G_root_index Scale matrices and zero-based owner indices.
+//' @param loc_part Base locations by draw.
+//' @param eps1_part,eps2_part Sampling and effect innovations.
+//' @param observed Reconstruct conditional errors when true.
+//' @param e_out,candidate_out Output matrices.
+//' @return Writes errors and shifted locations by draw.
+//' @noRd
 inline void reconstruct_sampling_block_batch(
     int m,
     const bt::MatConst& V_part,

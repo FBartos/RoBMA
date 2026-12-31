@@ -40,6 +40,7 @@ struct Evaluation {
     n=int(size);
     bins=int(lengths[4]);
   }
+  // See `.selection_joint()` for the model and derivation.
   double operator()(const double *y,bool normalizer) const {
     const SelectionArgs sa = SelectionArgs::from_args(args);
     Event event(n, bins, sa);
@@ -48,6 +49,7 @@ struct Evaluation {
   }
 };
 
+// See `.selection_joint()` for the model and derivation.
 void evaluate_rows(const std::vector<Evaluation>& rows, const double* y, bool normalizer,
                    int threads, double* output) {
   const int count=int(rows.size());
@@ -77,6 +79,7 @@ void evaluate_rows(const std::vector<Evaluation>& rows, const double* y, bool no
 }
 }
 
+// See `.selection_joint()` for the model and derivation.
 extern "C" SEXP rm_selection_batch(SEXP y, SEXP batch, SEXP normalizer, SEXP threads) {
   if(TYPEOF(y)!=REALSXP || !XLENGTH(y) || TYPEOF(batch)!=VECSXP || XLENGTH(batch)>1000000 ||
      TYPEOF(normalizer)!=LGLSXP || XLENGTH(normalizer)!=1 || LOGICAL(normalizer)[0]==NA_LOGICAL ||
@@ -95,6 +98,7 @@ extern "C" SEXP rm_selection_batch(SEXP y, SEXP batch, SEXP normalizer, SEXP thr
   return result;
 }
 
+// See `.selection_joint()` for the model and derivation.
 extern "C" SEXP rm_selection(SEXP y, SEXP par, SEXP normalizer) {
   if(TYPEOF(y)!=REALSXP || !XLENGTH(y) || TYPEOF(normalizer)!=LGLSXP ||
      XLENGTH(normalizer)!=1 || LOGICAL(normalizer)[0]==NA_LOGICAL)
@@ -109,6 +113,34 @@ extern "C" SEXP rm_selection(SEXP y, SEXP par, SEXP normalizer) {
   return Rf_ScalarReal(result);
 }
 
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
+//' Gaussian deviation from supplied noise
+//'
+//' Native transformation for an unselected Gaussian block, including singular covariance.
+//'
+//' @section Model and estimand of a Gaussian innovation:
+//' For \eqn{Z\sim N(0,I)} and positive semidefinite covariance \eqn{M},
+//' return the deviation with law \eqn{N(0,M)} coupled to the given noise.
+//'
+//' @section Derivation:
+//' 1. `Gaussian` constructs a lower triangular factor \eqn{LL^\top=M}.
+//'    `transform()` returns \eqn{LZ}, a centered Gaussian with covariance
+//'    \eqn{L\,\mathrm{Cov}(Z)L^\top=M}.
+//'
+//' @section What must not change:
+//' Preserve zero conditional variances and the ordering of coordinates.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' `tests/testthat/test-maths-reconstruction.R`.
+//'
+//' @param covariance Gaussian block in column-major order.
+//' @param noise Standard normal coordinates.
+//' @return One centered deviation vector.
+//' @noRd
 extern "C" SEXP rm_project(SEXP covariance, SEXP noise) {
   if(TYPEOF(covariance)!=REALSXP || TYPEOF(noise)!=REALSXP || !XLENGTH(noise) ||
      XLENGTH(noise)>40000 || XLENGTH(covariance)!=XLENGTH(noise)*XLENGTH(noise))
@@ -158,6 +190,7 @@ extern "C" SEXP rm_selection_snapshot(SEXP state) {
   return result;
 }
 
+// See `reconstruct_retained_block_batch()` for the model and derivation.
 extern "C" SEXP rm_reconstruct_retained(SEXP k_sexp, SEXP kernels_sexp, SEXP weights_sexp,
                                         SEXP scales_sexp, SEXP innov_sexp) {
   if (TYPEOF(k_sexp) != INTSXP || XLENGTH(k_sexp) != 1 || INTEGER(k_sexp)[0] < 1 ||
@@ -197,6 +230,7 @@ extern "C" SEXP rm_reconstruct_retained(SEXP k_sexp, SEXP kernels_sexp, SEXP wei
   return out;
 }
 
+// See `reconstruct_sampling_block_batch()` for the model and derivation.
 extern "C" SEXP rm_reconstruct_sampling(SEXP V_sexp, SEXP y_sexp, SEXP G_kernels_sexp,
                                         SEXP G_weights_sexp, SEXP G_roots_sexp, SEXP G_root_idx_sexp,
                                         SEXP loc_sexp, SEXP eps1_sexp, SEXP eps2_sexp,
@@ -272,6 +306,7 @@ extern "C" SEXP rm_reconstruct_sampling(SEXP V_sexp, SEXP y_sexp, SEXP G_kernels
   return res;
 }
 
+// See `.selection_joint()` for the model and derivation.
 extern "C" SEXP rm_selection_eval_block(SEXP spec, SEXP normalizer_sexp, SEXP threads_sexp) {
   if (TYPEOF(spec) != VECSXP ||
       TYPEOF(normalizer_sexp) != LGLSXP || XLENGTH(normalizer_sexp) != 1 ||
@@ -374,6 +409,7 @@ extern "C" SEXP rm_selection_eval_block(SEXP spec, SEXP normalizer_sexp, SEXP th
       int n_cols = 0;
       std::vector<const double*> roots;
       std::vector<int> root_index;
+      // See `.selection_frame()` for the model and derivation.
       void assemble(int row, int n_rows_tot, int dim, double* out) const {
         const std::size_t dim_sz = static_cast<std::size_t>(dim);
         const std::size_t n_rows_sz = static_cast<std::size_t>(n_rows_tot);
@@ -477,6 +513,7 @@ extern "C" SEXP rm_selection_eval_block(SEXP spec, SEXP normalizer_sexp, SEXP th
       }
     }
 
+    // See `.selection_joint()` for the model and derivation.
     auto eval_one = [&](int i, Vec& loc_row, Vec& cov_buf, Vec& omega_row, Vec& rank_row,
                         Vec& opt_buf, Vec& refl_row, Vec& g_buf, Vec& eps_row,
                         Args& args, Index& lengths) -> double {
@@ -592,6 +629,7 @@ extern "C" SEXP rm_selection_eval_block(SEXP spec, SEXP normalizer_sexp, SEXP th
 
 // A null return asks R for the general conditional projection. A native
 // integration failure is still a failure, with the original diagnostic.
+// See `Projection::run()` for the model and derivation.
 extern "C" SEXP rm_projection(SEXP par, SEXP H, SEXP z, SEXP side) {
   if (TYPEOF(par) != VECSXP || XLENGTH(par) != 9 || TYPEOF(H) != REALSXP ||
       TYPEOF(z) != REALSXP || TYPEOF(side) != INTSXP || !XLENGTH(z) ||
@@ -631,6 +669,7 @@ extern "C" SEXP rm_projection(SEXP par, SEXP H, SEXP z, SEXP side) {
   return complete ? result : R_NilValue;
 }
 
+// See `Projection::run()` for the model and derivation.
 extern "C" SEXP rm_projection_batch(SEXP tasks_s, SEXP z_s, SEXP side_s, SEXP threads_s) {
   if (TYPEOF(tasks_s) != VECSXP || TYPEOF(z_s) != REALSXP || TYPEOF(side_s) != INTSXP ||
       !XLENGTH(z_s) || XLENGTH(z_s) != XLENGTH(side_s) || XLENGTH(z_s) > 100000000 ||

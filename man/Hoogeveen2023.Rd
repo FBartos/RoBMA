@@ -6,7 +6,7 @@
 \title{106 analyst-team effect-size estimates of the relation between
 religiosity and well-being from \insertCite{hoogeveen2023many;textual}{RoBMA}}
 \format{
-A data.frame with 9 columns and 106 observations:
+A data.frame with 9 columns and 106 observations.
 \describe{
 \item{\code{yi}}{Standardized effect-size estimate.}
 \item{\code{sei}}{Standard error of the effect-size estimate.}

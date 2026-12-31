@@ -1,6 +1,7 @@
 # The terms whose indicator records the component of a mixture prior. Each
 # coefficient of a factor has its own component, so that the indicator of a
 # factor is its inclusion, also with two levels.
+# Model and estimand in `.model_states()`.
 .mixture_terms <- function(a) {
   designs <- c(list(a$model$design, a$model$scale), lapply(a$model$component_scales, `[[`, "design"))
   scalar <- function(id) {
@@ -15,6 +16,42 @@
 
 # Model identity uses sampled states, including the particular bias branch.
 # A model may have no draws, or share an inclusion pattern with another one.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Joint posterior model membership
+#'
+#' Identifies models for probability tables, model plots and plug-in funnels.
+#'
+#' @section Model and estimand of model states:
+#' For each posterior row the state is a tuple of gate outcomes,
+#' eligible scalar mixture components and the single sampled bias branch.
+#' A marginal model event fixes one entry. A joint event fixes the tuple
+#' on the requested axes.
+#'
+#' @section Derivation:
+#' 1. Encode ordinary term states as one plus the inclusion indicator.
+#'    Factor coordinates share their term's event. For a scalar mixture
+#'    with \eqn{k_0} null components encode off choice \eqn{l} by \eqn{l} and
+#'    on choice \eqn{j} by \eqn{k_0+j}. Use `bias_indicator` directly.
+#' 2. `.model_axes()` assigns the declared masses, including mixture
+#'    probabilities times their branch masses. `.model_groups()`
+#'    partitions the rows with equal state tuples. A group's empirical
+#'    probability is its count divided by the total draw count.
+#'
+#' @section What must not change:
+#' Distinct bias branches can share a hypothesis. Never infer branch
+#' identity from numerical equality of sampled parameters.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-summary.R`
+#' * `tests/testthat/test-draws.R`
+#'
+#' @param record Prepared analysis.
+#' @return A draw by term state matrix.
+#' @noRd
 .model_states <- function(record) {
   states <- 1L + record$events
   for (id in names(record$fit$choices)) {
@@ -30,11 +67,13 @@
   states
 }
 
+# Model and estimand in `.model_states()`.
 .model_keys <- function(states) {
   columns <- lapply(seq_len(ncol(states)), function(j) states[, j])
   do.call(paste, c(columns, list(sep = ":")))
 }
 
+# Model and estimand in `.model_states()`.
 .model_groups <- function(record, axes = colnames(record$events)) {
   key <- .model_keys(.model_states(record)[, axes, drop = FALSE])
   groups <- split(seq_along(key), factor(key, levels = unique(key)))
@@ -43,6 +82,7 @@
 
 # Determine eligibility from the declared branches. A sampled variable
 # that happened to stay constant is still eligible for convergence checks.
+# Model and estimand in `.assess_chains()`.
 .fixed_coordinate <- function(a, id) {
   fixed <- function(law) if (identical(law$distribution, "point")) law$parameters$location else NA_real_
   if (id %in% names(a$priors)) {
@@ -58,6 +98,7 @@
 
 # One row per branch, on the coefficient scale retained by JAGS. A missing
 # point value denotes a continuous law, including a draw tied with an atom.
+# Model and estimand in `.assess_chains()`.
 .bias_support <- function(bias, id) {
   if (is.null(bias)) return(NULL)
   slope <- id %in% c("PET", "PEESE")
@@ -86,6 +127,7 @@
   t(support)
 }
 
+# Model and estimand in `.assess_chains()`.
 .check_chains <- function(record, checks) {
   if (is.null(checks)) return(invisible(NULL))
   if (!is.list(checks) || anyDuplicated(names(checks)) || length(names(checks)) != length(checks) ||
@@ -103,6 +145,42 @@
   invisible(failed)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Convergence of sampled coordinates and indicators
+#'
+#' Builds the traces checked when a fit is assessed or updated.
+#'
+#' @section Model and estimand of posterior chain diagnostics:
+#' For posterior chain values \eqn{x_{cj}} assess Monte Carlo error of the
+#' mean, error relative to posterior SD, effective sample size and
+#' between-chain agreement. A model event uses \eqn{x_{cj}=1\{M_{cj}\in A\}}.
+#'
+#' @section Derivation:
+#' 1. Select the requested monitored coordinates excluding latent and
+#'    random monitors. Drop a coordinate fixed to one common point in
+#'    every declared branch. Inactive slopes are zero and unselected
+#'    reporting weights are one. Map log-weight support by exponentiation.
+#' 2. Optionally append gate indicators and one indicator per component
+#'    state. Pass `traces` and the retained chain labels to
+#'    `BayesTools::bt_chain_stats()`. Pass the results, thresholds and
+#'    `required` flag to `BayesTools::bt_check_convergence()`.
+#'
+#' @section What must not change:
+#' A constant sampled trace may still represent an uncertain parameter.
+#' Keep the original chain boundaries and unassessable diagnostics.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-summary.R`
+#'
+#' @param record Prepared analysis.
+#' @param checks Diagnostic thresholds and monitor choices.
+#' @param required Require assessable statistics.
+#' @return Convergence assessment with failed checks.
+#' @noRd
 .assess_chains <- function(record, checks, required = TRUE) {
   traces <- .checked_traces(record, checks$monitor, isTRUE(checks$check_indicators))
   if (!length(unlist(checks[c("max_error", "max_SD_error", "min_ESS", "max_Rhat")]))) traces <- traces[, 0L, drop = FALSE]
@@ -110,6 +188,7 @@
 }
 
 # The sampled parameters, without those fixed in every branch.
+# Model and estimand in `.assess_chains()`.
 .checked_traces <- function(record, requested, check_indicators) {
   ids <- setdiff(colnames(record$draws), c("bias_indicator", names(record$latent$laws), names(record$random_monitors)))
   if (!is.null(requested)) {
@@ -180,6 +259,7 @@
 # Declared coding check replacing brittle 0/1 Z heuristics: only indexed
 # covariance structures and intercept-free independent categorical designs
 # report variance multipliers; all others report variance proportions.
+# Model and estimand in `.random_measures()`.
 .is_independent_cell_plan <- function(plan) {
   if (is.null(plan)) return(FALSE)
   if (plan$type %in% c("cs", "hcs", "ar", "har", "car")) return(TRUE)
@@ -202,6 +282,7 @@
 }
 
 # Select compact D2a summary quantities for one structured random-effect block.
+# Model and estimand in `.summary_blocks()`.
 .compact_plan_columns <- function(a, plan, labels, prefix = "", include_anchor = TRUE) {
   pref <- function(x) if (nzchar(prefix)) paste0(prefix, x) else x
   owners <- .random_owners(a)
@@ -255,6 +336,7 @@
 
 # The draws that include the intercept that centered predictors define in a
 # formula without one. NULL if there is none.
+# Model and estimand in `.summary_blocks()`.
 .induced_intercept_event <- function(a) {
   basis <- bt_basis(a$design)
   if (nrow(basis) > ncol(basis)) BayesTools::bt_project(a$fit, basis[nrow(basis), , drop = FALSE])$included[, 1L]
@@ -264,6 +346,54 @@
 # slopes and weights use their own branch-specific conditioning events.
 # compact = TRUE applies D1A/D2a/D3a summary conventions; compact = FALSE
 # retains derived random SDs/allocations for coef.brma(). They have no event.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Posterior values and conditioning events
+#'
+#' Builds the coordinates used by `summary.brma()`, `coef.brma()` and draw exports.
+#'
+#' @section Model and estimand of reported parameters:
+#' A reported coordinate \eqn{h(\theta,M)} has the posterior law over
+#' all defined rows, or the law conditional on its inclusion event \eqn{A}.
+#' Location coefficients are contrasts in the requested design basis,
+#' scale terms are SD intercepts or log-SD contrasts, and random terms
+#' are the coordinates of `.random_measures()`.
+#'
+#' @section Derivation:
+#' 1. Resolve location contrasts in the reporting basis. All levels of
+#'    a factor use its term gate. If recentering induces an intercept,
+#'    pass its basis row and fit to `BayesTools::bt_project()` for the
+#'    event, and the model and draws to `BayesTools::bt_basis_inputs()`
+#'    for the transformed coefficient.
+#' 2. Use `.scale_coordinates()` for the scale regression. For a cluster
+#'    split use inclusion of the allocation and positive total SD. Pair
+#'    block SDs and multipliers with block inclusion. For shares use the
+#'    relevant split and `.share_active()` or the positive root where
+#'    appropriate. Correlations require defined variances. Keep local
+#'    and global denominators separate.
+#' 3. For PET, PEESE or selection weights use the event that the sampled
+#'    branch has that mechanism. A single two-sided law of a fit without
+#'    model averaging reports each symmetric interval once. Model-averaged
+#'    fits use the common one-sided grid, even with one weight function.
+#'
+#' @section What must not change:
+#' Evaluate transformations before subsetting. Keep an undefined ratio
+#' distinct from a defined point mass. Compact tables retain the same events.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-summary.R`
+#' * `tests/testthat/test-draws.R`
+#' * `tests/testthat/test-round2-architecture.R`
+#'
+#' @param object Fit.
+#' @param a Prepared analysis.
+#' @param standardized Use fitted basis.
+#' @param compact Collapse repeated coordinates.
+#' @return Named value matrices with events and reporting metadata.
+#' @noRd
 .summary_blocks <- function(object, a, standardized, compact = TRUE) {
   blocks <- list()
   owners <- .random_owners(a)
@@ -703,6 +833,7 @@
   result
 }
 
+# Model and estimand in `.summary_blocks()`.
 .bias_blocks <- function(a) {
   blocks <- list()
   if (!is.null(a$bias)) {
@@ -727,6 +858,56 @@
   blocks
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Posterior means and gate frequencies
+#'
+#' Extracts named coefficients and inclusion probabilities.
+#'
+#' @section Model and estimand of coefficient means:
+#' For each reported coordinate \eqn{h} return \eqn{E[h\mid y]} on its
+#' defined population. For a model event \eqn{A} return \eqn{\Pr(A\mid y)}.
+#'
+#' @section Derivation:
+#' 1. Obtain uncompressed original-basis columns from `.summary_blocks()`.
+#'    Use `colMeans`, omitting undefined variance coordinates. Empty
+#'    defined populations give missing means.
+#' 2. Average each requested indicator over all draws. Count alternative
+#'    bias mechanisms together for the overall bias frequency.
+#'
+#' @section What must not change:
+#' Keep excluded draws in unconditional means when their value is defined.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-summary.R`
+#'
+#' @param object Fitted analysis.
+#' @param ... Method options.
+#' @return Named numeric vector.
+#' @name coef.brma
+#' @noRd
+NULL
+
+#' @title Extract posterior means
+#'
+#' @description Extract the posterior mean coefficients of a fitted analysis.
+#'
+#' @details Names distinguish location, scale and inclusion results. For variance
+#' quantities with undefined draws, the mean uses defined draws. Check the
+#' `warnings` attribute for information on predictor scales.
+#'
+#' @param object A fitted analysis.
+#'
+#' @param ... Unused.
+#'
+#' @return A named numeric vector including inclusion probabilities for
+#' model-averaged terms.
+#'
+#' @seealso [summary.brma()]
+#' @method coef brma
 coef.brma <- function(object, ...) {
   .no_dots(...)
   a <- .analysis(object)
@@ -777,6 +958,43 @@ coef.brma <- function(object, ...) {
   fallback
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Posterior summaries of a reported block
+#'
+#' Reduces each block of `.summary_blocks()` for `summary.brma()`.
+#'
+#' @section Model and estimand of posterior table entries:
+#' For the empirical posterior on retained indices \eqn{I}, report mean,
+#' sample SD and quantiles of each column \eqn{x} on the requested population.
+#'
+#' @section Derivation:
+#' 1. For a conditional table intersect with `block`'s event. Omit
+#'    undefined variance entries columnwise. The mean is
+#'    \eqn{|I|^{-1}\sum_{d\in I}x_d} and sample variance divides the
+#'    centered sum of squares by \eqn{|I|-1} where defined.
+#' 2. Pass `values` and `probs` to `BayesTools::bt_summary()` with
+#'    `na.rm` for variance blocks and chain IDs only for requested
+#'    unconditional diagnostics. Empty subsets yield missing estimates.
+#'
+#' @section What must not change:
+#' Conditional subsets are not chains. Show partial definitions rather
+#' than replacing missing correlations with zero.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-summary.R`
+#'
+#' @param blocks Value and event records.
+#' @param probs Summary probabilities.
+#' @param chain Chain indices.
+#' @param condition Restrict to each event.
+#' @param diagnostics Include chain diagnostics.
+#' @param title,id,component,footnotes,owners Table metadata.
+#' @return A posterior table or NULL.
+#' @noRd
 .estimate_bt_table <- function(blocks, probs, chain, condition, diagnostics, title,
                                id, component, footnotes = character(0), owners = character()) {
   if (!length(blocks)) return(NULL)
@@ -909,6 +1127,47 @@ coef.brma <- function(object, ...) {
 # and summary_models() report a one-opposite-draw bound when a chain visits
 # just one side. Computes upper log-odds via -qlogis(1 / n) and retains
 # exact count provenance (prov_num, prov_den) for outward bound rounding.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Evidence for a model event
+#'
+#' Supplies inclusion and model probabilities, Bayes factors and their relative simulation error.
+#'
+#' @section Model and estimand of inclusion odds:
+#' For the same event \eqn{A} let \eqn{\pi=\Pr(A)} and \eqn{p=\Pr(A\mid y)}.
+#' Bayes' rule gives the evidence ratio of \eqn{A} to its complement
+#' \deqn{B_{10}=\frac{p/(1-p)}{\pi/(1-\pi)}.}
+#'
+#' @section Derivation:
+#' 1. Estimate \eqn{p} by `mean(event)`. Subtract prior log odds from
+#'    posterior log odds. Fixed prior states have no odds comparison.
+#' 2. For bounded output with \eqn{n\ge2} draws all on one side,
+#'    use one opposite draw for the reporting threshold. At zero this
+#'    gives \eqn{(1-\pi)/[(n-1)\pi]} with a less-than sign. At one use
+#'    \eqn{(n-1)(1-\pi)/\pi} with a greater-than sign. Keep `p` unchanged.
+#' 3. Since \eqn{d\log B_{10}/dp=1/[p(1-p)]}, the first-order relative
+#'    error in percent is \eqn{100\,\mathrm{MCSE}(p)/[p(1-p)]}.
+#'    Pass the indicator column and chain labels to `BayesTools::bt_chain_stats()`.
+#' 4. For exclusion negate the log ratio, reverse the bound and exchange
+#'    numerator and denominator. Exponentiate only for linear output.
+#'
+#' @section What must not change:
+#' A one-draw reporting bound is a convention, not a confidence limit.
+#' The relative error is undefined at either posterior boundary.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-summary.R`
+#'
+#' @param event Logical membership by draw.
+#' @param prior Prior probability.
+#' @param chain Chain indices.
+#' @param diagnostics Estimate Monte Carlo error.
+#' @param bounded Use one-opposite-draw thresholds.
+#' @return Probabilities, log evidence, error and bound metadata.
+#' @noRd
 .inclusion_row <- function(event, prior, chain, diagnostics, bounded = FALSE) {
   n_ev <- length(event)
   p <- mean(event)
@@ -942,6 +1201,7 @@ coef.brma <- function(object, ...) {
        prov_num = prov_num, prov_den = prov_den)
 }
 
+# Model and estimand in `.inclusion_row()`.
 .inclusion_bt_table <- function(rows, title, diagnostics, id, component,
                                 logBF = FALSE, BF01 = FALSE,
                                 extra_cols = NULL, extra_specs = NULL,
@@ -1033,6 +1293,7 @@ coef.brma <- function(object, ...) {
   )
 }
 
+# Model and estimand in `summary.brma()`.
 .is_fixed_zero_core <- function(a, key) {
   id <- if (identical(key, "intercept")) {
     idx <- match("intercept", a$design$terms)
@@ -1054,6 +1315,185 @@ coef.brma <- function(object, ...) {
          paste0("Location: ", key))
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Component and parameter summaries
+#'
+#' Assembles evidence and parameter tables for a fitted analysis.
+#'
+#' @section Model and estimand of component inference:
+#' Each model component has prior mass \eqn{\pi_A} and posterior mass
+#' \eqn{\Pr(A\mid y)}. A bias alternative is the union of the branches
+#' declared alternative. Parameter summaries use their own inclusion events.
+#'
+#' @section Derivation:
+#' 1. Take gate masses from the fitted model and sum `prior` over
+#'    mutually exclusive alternative bias branches. Pair each mass with
+#'    the corresponding `events` column for `.inclusion_row()`. Omit
+#'    model-averaged intercept or heterogeneity rows fixed at zero
+#'    across their declared branches.
+#' 2. Pass `.summary_blocks()` to `.estimate_bt_table()` for unconditional
+#'    and requested conditional summaries. Use `.inclusion_bt_table()`
+#'    to display evidence in the requested direction and units.
+#'
+#' @section What must not change:
+#' Keep evidence for the overall bias event separate from the posterior
+#' of a slope given its mechanism.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-summary.R`
+#'
+#' @param object Fit.
+#' @param probs Quantiles.
+#' @param include_mcmc_diagnostics Include chain statistics.
+#' @param standardized_coefficients Use fitted units.
+#' @param conditional Add inclusion summaries.
+#' @param logBF,BF01 Evidence units and direction.
+#' @param ... Method options.
+#' @return A set of posterior and inclusion tables.
+#' @name summary.brma
+#' @noRd
+NULL
+
+#' @title Summarize posterior estimates and inclusion probabilities
+#'
+#' @description Summarize a fitted meta-analysis. For model averaging, inspect
+#' component inclusion and optionally summarize parameters conditional on
+#' inclusion.
+#'
+#' @details Each inclusion probability is the fraction of retained draws in the
+#' corresponding state. A factor's level coefficients share one term event.
+#' Conditional regression estimates use just that event. Conditional PET, PEESE
+#' and selection-weight estimates use their respective mechanisms. In a
+#' fit without model averaging, a single two-sided weight function reports its
+#' two-sided p-value intervals once each. Model-averaged fits use the common
+#' one-sided p-value grid, even with one weight function. Empty events
+#' give missing estimates. The default estimates average over sampled models,
+#' including any point mass under exclusion. Undefined variance quantities use
+#' only draws where they are defined. A conditional table can therefore use a
+#' different set of draws for each term. The model probabilities use the
+#' declared independent gates and the mutually exclusive publication bias
+#' branches.
+#'
+#' The inclusion Bayes factor divides posterior odds by prior odds. When all
+#' draws agree on the state and at least two draws are available, the table
+#' reports a bound using one draw in the opposite state. For example, with
+#' equal prior odds and all N draws in favor, the displayed inclusion Bayes
+#' factor exceeds N - 1. For a bound,
+#' \code{\link[BayesTools]{bt_table_cells}} gives its operator, numerator and
+#' denominator, and \code{as.data.frame()} exports the operator in a companion
+#' \code{*_bound_operator} column. Reported posterior probabilities remain the
+#' actual frequencies. The tables of \code{summary()} and
+#' \code{summary_models()} use the same bounds. Odds comparisons are undefined
+#' for components fixed a priori.
+#'
+#' Monte Carlo standard errors and effective sample sizes use the retained chains
+#' and the time-series estimates of \pkg{coda}. The Gelman--Rubin diagnostic uses
+#' all retained draws without a second burn-in. The relative Monte Carlo error of
+#' a Bayes factor is approximated by dividing the standard error of its posterior
+#' inclusion probability by the product of the inclusion and exclusion
+#' probabilities, expressed as a percentage. The error is unavailable at the
+#' boundaries. Conditional subsets are not treated as MCMC chains. Diagnostics
+#' that cannot be assessed are reported as \code{NA}. Convergence warnings follow
+#' the checks supplied when fitting or updating the analysis.
+#'
+#' When a formula cannot be represented in the original predictor units, inspect
+#' the warnings and the `original_scale_unavailable` entry in the metadata. Use
+#' `standardized_coefficients = TRUE` to request the fitted scale. Use
+#' [summary_heterogeneity()] for detailed variances and allocations.
+#'
+#' Scale tables report the baseline SD as `exp(intercept)`. The other
+#' coefficients are changes in log SD. Exponentiate them to obtain SD
+#' multipliers. With several scale formulas, each table names its target. The
+#' common table can include random-effect correlations, variance shares for
+#' slopes and variance multipliers for indexed levels. Separate allocations
+#' spanning several random blocks report the realized total SD (`tau_total`)
+#' and each block's variance proportion (`tau2_prop`) under the allocation
+#' name. Conditional proportions for a gated split require inclusion of the
+#' component and a competitor in the split, with a positive parent scale.
+#'
+#' For a selection fit, [selection_sensitivity_diagnostics()] retrieves any
+#' stored comparison separately.
+#'
+#' @param object A fitted analysis. Conditional estimates require a
+#' model-averaged analysis.
+#'
+#' @param probs Distinct posterior quantile probabilities in the interval from
+#' zero to one. Quantiles use the default type 7 interpolation of
+#' \code{stats::quantile()}.
+#'
+#' @param include_mcmc_diagnostics Include chain diagnostics for estimates and
+#' approximate Monte Carlo errors for inclusion Bayes factors.
+#'
+#' @param standardized_coefficients Report the fitted predictor scale. The
+#' default returns coefficients on the original predictor scale.
+#'
+#' @param conditional Include additional estimates given each term's inclusion.
+#' Available for model-averaged analyses.
+#'
+#' @param logBF Display and export Bayes factors on the natural log scale.
+#'
+#' @param BF01 Report the reciprocal of each inclusion Bayes factor.
+#'
+#' @param ... Table display arguments for printing, such as `na.print`. Pass
+#' summary options to `summary()` before printing. Leave empty when computing the
+#' summary.
+#'
+#' @param x A fitted analysis or one of its summaries.
+#'
+#' @param digits Number of decimal places for printed values.
+#' The default uses three places and adapts Bayes factor precision to magnitude.
+#'
+#' @param scientific Use \code{1.234 x 10^6} notation for Bayes factors with
+#' magnitude at least \code{1e5}. Bayes factors below one print as \code{1/x}.
+#'
+#' @param name Name of a summary field.
+#'
+#' @param i Field name or list index.
+#'
+#' @return A `summary.brma` table set with inclusion, common, location, scale,
+#' bias and conditional tables as applicable. Access individual fields by name,
+#' for example `estimates`, `inclusion_components` and `known_v_backend`. The
+#' latter records whether sampling covariance was supplied, the requested
+#' parameterization and the effective backend. Use `inclusion_mods` and
+#' `inclusion_scale` for regression tests and `estimates_mods`,
+#' `estimates_scale` and `estimates_bias` for the corresponding estimates.
+#' Append `_conditional` to an estimates field for its conditional table.
+#' Multiple scale targets give a list of tables. For a selection fit,
+#' `selection_model` gives the common reporting declaration or a list of
+#' branch declarations if they differ. Inspect `known_sampling_variance`
+#' in the declaration for the treatment of sampling error.
+#' `selection_sampling` is the sampler activity data frame returned by
+#' `selection_sampler_info(fit = object)`. Printing returns its input
+#' invisibly.
+#'
+#' A prior-only object has no posterior summary. Inspect it with [print_prior()].
+#'
+#' @seealso [coef.brma()], [as.data.frame.brma()], [summary_models()]
+#'
+#' @examples
+#' \dontrun{
+#' if (requireNamespace("metadat", quietly = TRUE)) {
+#'   data(dat.lehmann2018, package = "metadat")
+#'
+#'   fit <- bPET(
+#'     yi      = yi,
+#'     vi      = vi,
+#'     data    = dat.lehmann2018,
+#'     measure = "SMD",
+#'     seed    = 1,
+#'     silent  = TRUE
+#'   )
+#'
+#'   summary(fit)
+#' }
+#' }
+#' @order 1
+#' @rdname summary.brma
+#' @method summary brma
 summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diagnostics = TRUE,
                          standardized_coefficients = FALSE, conditional = FALSE,
                          logBF = FALSE, BF01 = FALSE, ...) {
@@ -1237,6 +1677,9 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
   )
 }
 
+#' @rdname summary.brma
+#' @method $ summary.brma
+#' @order 2
 `$.summary.brma` <- function(x, name) {
   if (name %in% c("schema", "version", "id", "title", "subtitle", "tables", "footnotes", "warnings", "metadata")) {
     return(.subset2(x, name))
@@ -1246,6 +1689,9 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
   NextMethod("$")
 }
 
+#' @rdname summary.brma
+#' @method [[ summary.brma
+#' @order 2
 `[[.summary.brma` <- function(x, i, ...) {
   if (...length() == 0L && is.character(i) && length(i) == 1L) {
     if (i %in% c("schema", "version", "id", "title", "subtitle", "tables", "footnotes", "warnings", "metadata")) {
@@ -1292,6 +1738,7 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
   as.character(law$distribution)[1L]
 }
 
+# Model and estimand in `.model_states()`.
 .model_axes <- function(a) {
   axes <- list()
   for (term in names(a$fit$model$inclusion)) {
@@ -1325,10 +1772,122 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
 }
 
 
+#' @rdname summary_models
+#' @method summary_models default
+#' @order 2
 summary_models.default <- function(object, ...) {
   .invalid("Model probabilities require a model-averaged analysis.")
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Declared marginal and individual models
+#'
+#' Tabulates marginal or joint model probabilities and evidence.
+#'
+#' @section Model and estimand of model probabilities:
+#' For independent declared axes with masses \eqn{\pi_{jk}} the individual
+#' model \eqn{m} has prior probability \eqn{\prod_j\pi_{j,m_j}}.
+#' Its posterior mass is the joint probability of the same state tuple.
+#'
+#' @section Derivation:
+#' 1. Keep varying visible axes from `.model_axes()`. For marginal tables
+#'    use one indicator \eqn{1\{M_j=k\}} per state.
+#' 2. For individual models form the Cartesian `grid` and multiply
+#'    declared prior masses. Match occupied tuples from `.model_groups()`.
+#'    Pass `membership` equality and each prior mass to `.inclusion_row()`.
+#'    With no varying axes the only joint model has mass one.
+#'
+#' @section What must not change:
+#' Include unvisited declared models. Posterior axes can be dependent.
+#' Compare each model with its entire complement.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-summary.R`
+#'
+#' @param object Model-averaged fit.
+#' @param type Marginal or individual.
+#' @param include_mcmc_diagnostics Include diagnostic error.
+#' @param ... Method options.
+#' @return Model tables.
+#' @name summary_models.RoBMA
+#' @noRd
+NULL
+
+#' @name summary_models
+#' @title Summarize model probabilities
+#'
+#' @description Creates marginal or individual model-weight summaries for
+#' RoBMA-class product-space objects.
+#'
+#' @details Marginal tables show prior and posterior probabilities and
+#' inclusion Bayes factors for the states of each varying component. Individual
+#' tables use the product of the component prior masses and retain combinations
+#' without posterior draws. With all components fixed, the marginal set is
+#' empty and the individual table shows a single model. A marginal row compares
+#' one state to the union of the other states of that component. An individual
+#' row compares one model to all other models. The `Hypothesis` column in a
+#' marginal table labels null and alternative states. Several states can belong
+#' to the same hypothesis. See [summary.brma()] for a test combining all
+#' alternative states.
+#'
+#' The inclusion Bayes factor divides posterior odds by prior odds. When all
+#' draws agree on the state and at least two draws are available, the table
+#' reports a bound using one draw in the opposite state. For example, with
+#' equal prior odds and all N draws in favor, the displayed inclusion Bayes
+#' factor exceeds N - 1. For a bound,
+#' \code{\link[BayesTools]{bt_table_cells}} gives its operator, numerator and
+#' denominator, and \code{as.data.frame()} exports the operator in a companion
+#' \code{*_bound_operator} column. Reported posterior probabilities remain the
+#' actual frequencies. The tables of \code{summary()} and
+#' \code{summary_models()} use the same bounds. Odds comparisons are undefined
+#' for components fixed a priori.
+#'
+#' @param object A fitted model-averaged analysis.
+#'
+#' @param type Use \code{"marginal"} for probabilities within each component or
+#' \code{"individual"} for the Cartesian product of the declared component
+#' states.
+#'
+#' @param include_mcmc_diagnostics Include Monte Carlo errors for inclusion
+#' Bayes factors where available.
+#'
+#' @param ... Table options for printing. Leave empty for the summary.
+#'
+#' @param x A model probability summary.
+#'
+#' @param digits Number of decimal places for printed values.
+#' The default uses three places and adapts Bayes factor precision to magnitude.
+#'
+#' @param scientific Use \code{1.234 x 10^6} notation for Bayes factors with
+#' magnitude at least \code{1e5}. Bayes factors below one print as \code{1/x}.
+#'
+#' @param name Name of a summary field.
+#'
+#' @param i Field name or list index.
+#'
+#' @return A `summary_models.RoBMA` table set. The `type` field identifies which
+#' of `marginal` and `individual` holds the results. Printing returns the input
+#' invisibly.
+#'
+#' @seealso [summary.brma()], [as.data.frame.summary_models.RoBMA()]
+#'
+#' @examples
+#' \dontrun{
+#' if (requireNamespace("metadat", quietly = TRUE)) {
+#'   data(dat.lehmann2018, package = "metadat")
+#'   fit <- RoBMA(yi = yi, vi = vi, data = dat.lehmann2018, measure = "SMD")
+#'
+#'   summary_models(fit)
+#'   summary_models(fit, type = "individual")
+#' }
+#' }
+#' @order 1
+#' @rdname summary_models
+#' @method summary_models RoBMA
 summary_models.RoBMA <- function(object, type = "marginal", include_mcmc_diagnostics = TRUE, ...) {
   .no_dots(...)
   a <- .analysis(object)
@@ -1459,6 +2018,9 @@ summary_models.RoBMA <- function(object, type = "marginal", include_mcmc_diagnos
   result
 }
 
+#' @rdname summary_models
+#' @method $ summary_models.RoBMA
+#' @order 2
 `$.summary_models.RoBMA` <- function(x, name) {
   if (name %in% c("schema", "version", "id", "title", "subtitle", "tables", "footnotes", "warnings", "metadata")) {
     return(.subset2(x, name))
@@ -1472,6 +2034,9 @@ summary_models.RoBMA <- function(object, type = "marginal", include_mcmc_diagnos
   NextMethod("$")
 }
 
+#' @rdname summary_models
+#' @method [[ summary_models.RoBMA
+#' @order 2
 `[[.summary_models.RoBMA` <- function(x, i, ...) {
   if (...length() == 0L && is.character(i) && length(i) == 1L) {
     if (i %in% c("name", "type", "individual", "marginal")) return(`$.summary_models.RoBMA`(x, i))
@@ -1479,6 +2044,9 @@ summary_models.RoBMA <- function(object, type = "marginal", include_mcmc_diagnos
   NextMethod("[[")
 }
 
+#' @rdname as.data.frame.brma
+#' @method as.data.frame summary.brma
+#' @order 2
 as.data.frame.summary.brma <- function(x, row.names = NULL, optional = FALSE,
                                        stringsAsFactors = FALSE, ...) {
   .no_dots(...)
@@ -1496,11 +2064,61 @@ as.data.frame.summary.brma <- function(x, row.names = NULL, optional = FALSE,
   result
 }
 
+#' @title Convert brma Summaries to a Data Frame
+#'
+#' @description Converts the non-empty tables displayed by a fitted \code{brma}
+#' object or its \code{summary.brma} result to one plain, long-form data frame.
+#' The leading \code{component} column identifies the summary section and
+#' \code{parameter} retains the displayed row label. Printed quantile labels are
+#' returned as syntactic \code{CI_} column names.
+#'
+#' @details When the original predictor scale is unavailable, the data frame
+#' carries an `original_scale_unavailable` attribute and signals a
+#' `RoBMA_original_scale_unavailable` warning. Bounds on Bayes factors have
+#' companion `*_bound_operator` columns.
+#'
+#' @param x A fitted analysis or one of its summaries.
+#'
+#' @param row.names Optional row names for the exported data frame.
+#'
+#' @param optional Logical flag for compatibility with the generic.
+#'
+#' @param stringsAsFactors Convert character columns to factors.
+#'
+#' @param ... Unused.
+#'
+#' @return An unrounded data frame of estimates and inclusion results. Converting
+#' a fit gives its default summary.
+#'
+#' @seealso [summary.brma()]
+#' @order 1
+#' @rdname as.data.frame.brma
+#' @method as.data.frame brma
 as.data.frame.brma <- function(x, row.names = NULL, optional = FALSE, stringsAsFactors = FALSE, ...) {
   .no_dots(...)
   as.data.frame(summary(x), row.names = row.names, optional = optional, stringsAsFactors = stringsAsFactors)
 }
 
+#' @title Convert Model-Weight Summaries to a Data Frame
+#'
+#' @description Converts every table displayed by a \code{summary_models.RoBMA}
+#' object to one component-aware long data frame.
+#'
+#' @param x A model probability summary.
+#'
+#' @param row.names Optional row names for the exported data frame.
+#'
+#' @param optional Logical flag for compatibility with the generic.
+#'
+#' @param stringsAsFactors Convert character columns to factors.
+#'
+#' @param ... Unused.
+#'
+#' @return A plain \code{data.frame} with leading \code{component} and
+#' \code{parameter} columns.
+#'
+#' @seealso [summary_models()]
+#' @method as.data.frame summary_models.RoBMA
 as.data.frame.summary_models.RoBMA <- function(x, row.names = NULL, optional = FALSE,
                                                stringsAsFactors = FALSE, ...) {
   .no_dots(...)
@@ -1595,6 +2213,9 @@ as.data.frame.summary_models.RoBMA <- function(x, row.names = NULL, optional = F
                         "conditional", "logBF", "BF01")
 .summary_models_args <- c("type", "include_mcmc_diagnostics")
 
+#' @rdname summary.brma
+#' @method print summary.brma
+#' @order 2
 print.summary.brma <- function(x, digits = NULL, scientific = TRUE, ...) {
   digits <- .validate_digits(digits, allow_null = TRUE)
   .flag(scientific, "scientific")
@@ -1608,6 +2229,9 @@ print.summary.brma <- function(x, digits = NULL, scientific = TRUE, ...) {
   invisible(x)
 }
 
+#' @rdname summary_models
+#' @method print summary_models.RoBMA
+#' @order 2
 print.summary_models.RoBMA <- function(x, digits = NULL, scientific = TRUE, ...) {
   digits <- .validate_digits(digits, allow_null = TRUE)
   .flag(scientific, "scientific")
@@ -1620,6 +2244,9 @@ print.summary_models.RoBMA <- function(x, digits = NULL, scientific = TRUE, ...)
   invisible(x)
 }
 
+#' @rdname summary.brma
+#' @method print brma
+#' @order 2
 print.brma <- function(x, digits = NULL, scientific = TRUE, ...) {
   digits <- .validate_digits(digits, allow_null = TRUE)
   .flag(scientific, "scientific")
@@ -1633,6 +2260,37 @@ print.brma <- function(x, digits = NULL, scientific = TRUE, ...) {
   .invalid("The SD at the scale intercept is beyond the representable range. Center the predictors of 'scale' or use standardized_coefficients = TRUE.")
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Scale regression coefficients
+#'
+#' Supplies the scale table and plot values.
+#'
+#' @section Model and estimand of scale coordinates:
+#' For SD \eqn{t\exp(z^T\alpha)} report the baseline SD and the changes
+#' in log SD per unit contrast in the requested basis.
+#'
+#' @section Derivation:
+#' 1. Put \eqn{(0,\alpha)} in `Z`. In raw units apply the coefficient map
+#'    `BayesTools::bt_basis()` for `design`. Its first coordinate \eqn{c}
+#'    gives baseline \eqn{\exp(\log t+c)} for \eqn{t>0}. Preserve zero otherwise.
+#' 2. For slopes multiply the transformed coefficients by each term's
+#'    contrast map. A change \eqn{b} multiplies the SD by \eqn{\exp(b)}.
+#'
+#' @section What must not change:
+#' Only the intercept is exponentiated. A switched-off SD stays zero.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-summary.R`
+#' * `tests/testthat/test-estimates.R`
+#'
+#' @param a Prepared analysis.
+#' @param standardized Keep fitted units.
+#' @return A draw by coefficient matrix.
+#' @noRd
 .scale_coordinates <- function(a, standardized) {
   design <- a$scale
   ids <- design$ids
@@ -1648,6 +2306,7 @@ print.brma <- function(x, digits = NULL, scientific = TRUE, ...) {
   Z
 }
 
+# Model and estimand in `.scale_coordinates()`.
 .scale_display <- function(a, standardized) {
   design <- a$scale
   Z <- .scale_coordinates(a, standardized)
