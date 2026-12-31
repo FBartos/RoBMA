@@ -41,7 +41,13 @@
 #'    The empirical candidate uses \eqn{R^\top Rw}, with `residual` \eqn{R}
 #'    after regression on the other predictors' coefficients and a constant
 #'    (also log heterogeneity for scale). The covariance divisor cancels.
-#' 4. Normalize each `change` by its inner product with `weights`. For
+#' 4. With at least two moving coefficients, try the Normal direction for
+#'    a location contrast without selection or when the state has fewer
+#'    than ten rows per column of `cbind(z, others)`. With at least that
+#'    many rows, try the empirical direction if any moving bound is finite
+#'    or no Normal direction is available. If no candidate survives,
+#'    keep the original direction and mark it unverified.
+#' 5. Normalize each `change` by its inner product with `weights`. For
 #'    bounded laws, `covered` counts feasible lines at each requested
 #'    central point (all points if none central), taking the minimum.
 #'    Include the original direction and take the first reaching a quarter
@@ -188,6 +194,8 @@
 #' 1. `BayesTools::bt_linear_coordinates()` takes the fitted model and
 #'    contrast and returns primitive weights, laws, groups and ordered
 #'    units. `.ordered_contrast_info()` identifies random shares.
+#'    A contrast depending on crossed ordered shares requires KDE or
+#'    a test of the total.
 #'    `.ordered_unit_proj()` supplies their row weights in `W_row`.
 #'    Resolve `active` and mixture choices, keeping point coordinates
 #'    fixed. With \eqn{m} the weights masked by `moving`, set
@@ -251,18 +259,28 @@
 #'    on one simplex use `.ordered_share_chart_plan()` with coefficients
 #'    \eqn{\sum_j T_j c_j}. For one unit the four products of the total
 #'    endpoints and extreme coefficients bound \eqn{y_*}. Exterior
-#'    single points have zero density.
-#' 8. At a common zero face, the sum of shares on nonzero columns has
-#'    a Beta law with shapes `A` and `B` equal to the respective sums
-#'    of Dirichlet concentrations on nonzero and zero columns. For
-#'    \eqn{A>1} its inverse moment exists and `.ordered_joint_wu_zero_eval()`
-#'    can supply the normalized zero limit. For \eqn{A=1} with integrable
-#'    reciprocal total, vary the share at zero. For two opposite weights
-#'    \eqn{l<h}, solve \eqn{l+(h-l)u=0} at \eqn{u=-l/(h-l)}.
-#'    `.ordered_joint_tu_plan()` and `.ordered_joint_uv_zero_plan()`
-#'    integrate the relevant totals and shares at difficult targets and
-#'    finite corners. Preserve direct log densities and quadrature errors.
-#' 9. `.merge_ordinate_plans()` and `.merge_plan_list()` restore source
+#'    single points have zero density. At finite corners with two or three
+#'    distinct weights, test the endpoint residual exactly and integrate
+#'    the total and shares jointly.
+#' 8. At \eqn{y_*=0}, let \eqn{U} sum the shares of columns used by any
+#'    unit. With unused columns, Dirichlet aggregation gives
+#'    \eqn{U\sim\mathrm{Beta}(A,B)} with concentrations summed over used
+#'    and unused columns respectively. For \eqn{A>1}, \eqn{E[1/U]} exists.
+#'    `.ordered_joint_wu_zero_eval()` integrates \eqn{U} and the total
+#'    weighted by the relative shares of used columns. For several units
+#'    sharing a simplex with moving totals this requires \eqn{A>1}. Otherwise
+#'    the proportional fallback refuses a share contrast that can reach zero.
+#' 9. For a single unit let \eqn{r} be the moving total's order from
+#'    `.ordered_law_zero_order()`. When \eqn{r>1}, the inverse absolute
+#'    moment exists. For one-signed weights
+#'    touching zero with \eqn{A=1}, evaluate at \eqn{U=0}. For two distinct
+#'    weights \eqn{l<0<h}, the share on \eqn{h} must equal \eqn{-l/(h-l)}.
+#'    In both cases with \eqn{1<r\le 2.5}, `.ordered_joint_tu_plan()`
+#'    integrates the total and share jointly. For \eqn{r>2.5} vary the
+#'    share given the total. For three or more distinct mixed-sign weights
+#'    and \eqn{r>1}, `.ordered_joint_uv_zero_plan()` uses the nonzero share
+#'    and the positive fraction within it.
+#' 10. `.merge_ordinate_plans()` and `.merge_plan_list()` restore source
 #'    order across states. For IWMDE, `nuisance` may include fixed draws,
 #'    retained shares, all but the first column of \eqn{z-vx},
 #'    bias columns from `.iwmde_bias_nuisance()` and block means of latent
