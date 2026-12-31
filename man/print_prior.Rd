@@ -58,8 +58,12 @@ random effects, select the quantity by name, e.g. \code{"tau(x)"},
 "random"} to disambiguate a selection. Explicit independent SD priors apply
 to each coefficient axis. With several random blocks, qualify the selector,
 for example \code{"study: tau(intercept)"}. For identical independent
-half-normal SD laws, the squared root-mean-square SD has a gamma law. Prior
-multipliers and variance shares require a declared allocation. For
+half-normal SD laws, the squared root-mean-square SD has a gamma law.
+Variance shares and multipliers are also available without a declared
+allocation for these axes and for fixed SDs with a positive sum of squares.
+For independently switched random intercepts use \code{tau_total} and
+\code{tau2_total} for the retained SD and variance. Standalone prior plots and
+printing currently show the laws before switching for \code{tau} and \code{tau2}. For
 component-specific scale models, select the scale by its fitted name. An
 unqualified \code{tau} does not identify a component.
 
