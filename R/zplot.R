@@ -40,9 +40,7 @@
 #' For multivariate selection, grouped best-result selection, other vector
 #' events, and conditional (\code{"cluster"} or \code{"estimate"}) selection
 #' targets, the reference is the normalized pre-selection Gaussian predictive
-#' law at the requested depth, and no missing count is reported. This also
-#' holds for a univariate product model fitted with \code{other_random_effects =
-#' "integrate"}, even without other random effects. The element
+#' law at the requested depth, and no missing count is reported. The element
 #' \code{target$reference} of the summary names the reference used. The expected
 #' discovery rate normalizes this reference. The missing-count statistic
 #' depends on an assumed reference-bin reporting probability and does not
@@ -508,8 +506,6 @@ zplot <- function(object, ...) UseMethod("zplot")
 #'    and z SD \eqn{s_i^*}. Ordinary marginal product selection divides
 #'    the Gaussian density by its reporting probability. Vector and
 #'    conditional selection use the unit-mass preselection law.
-#'    `other_random_effects = "integrate"` can trigger the vector
-#'    convention even for an ordinary product with no such effects.
 #' 2. For a fresh retained cluster integrate the weighted tails and
 #'    masses separately with `.z_cluster()`.
 #' 3. Divide the mean tail integral by `weight`, the mean total mass.

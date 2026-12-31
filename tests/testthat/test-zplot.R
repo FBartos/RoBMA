@@ -336,3 +336,19 @@ test_that("a product zplot with correlated retained sampling errors has scalar m
   }, 0)
   expect_equal(as.numeric(actual), expected, tolerance = 1e-5)
 })
+
+test_that("a selection setting for absent random effects does not change the model or its z-plot", {
+  d <- data.frame(y = c(.5, .1, .32, .45, -.1, .38), se = c(.2, .15, .16, .2, .2, .18), id = 1:6)
+  fit <- function(role, fun = bselmodel, ...) suppressWarnings(fun(
+    data = d, measure = "SMD", effect_direction = "positive", ...,
+    prior_bias = prior_weightfunction("one-sided", .025, wf_fixed(c(1, .3)), model = selection_model(other_random_effects = role)),
+    chains = 1L, sample = 300L, burnin = 100L, adapt = 300L, seed = 3L, silent = TRUE, convergence_checks = NULL))
+  z <- lapply(c("condition", "integrate"), function(role) as_zplot(fit(role, yi = d$y, sei = d$se))$zplot)
+  expect_identical(z[[2L]]$estimates, z[[1L]]$estimates)
+  expect_identical(z[[2L]]$target$reference, "univariate_extrapolation")
+  expect_false(is.null(z[[2L]]$estimates$weights))
+  # An estimate-level random formula has no other effects either.
+  m <- fit("integrate", bselmodel.mv, yi = d$y, V = d$se^2, random = ~1 | id)
+  expect_null(m$analysis$selection)
+  expect_identical(attr(log_lik(m), "retained_context"), "other_estimates")
+})

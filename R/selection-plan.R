@@ -123,7 +123,7 @@
   integrated <- which(source_roles[owner] == "integrate")
   sampling <- role[["sampling"]] == "condition"
   simple <- !sampling && !any(best) && role[["estimate"]] == "integrate" &&
-    role[["other"]] == "condition" && (is.null(V) || !any(V[row(V) != col(V)] != 0)) &&
+    (role[["other"]] == "condition" || !"other" %in% levels) && (is.null(V) || !any(V[row(V) != col(V)] != 0)) &&
     is.null(mv$structure) && is.null(mv$component_plan) && length(retained) <= 1L
   if (simple && !is.null(mv)) {
     simple <- all(vapply(seq_along(keys), function(j) {
