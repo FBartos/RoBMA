@@ -503,6 +503,12 @@ test_that("a share of zero has its Bayes factor with several moderators", {
   test <- as.data.frame(hypothesis(fit, "R2 = 0", conditional = TRUE, density_method = "IWMDE", include_densities = TRUE))
   expect_equal(test$prior_density, 2 / 3 * 19 / 9, tolerance = 1e-5)
   expect_equal(test$BF10, .9976, tolerance = .06)
+  # Rare sets of moderators do not prevent a test.
+  fit <- fitted_model(BMA, mods = ~ lat + year + lab, prior_mods = prior_R2(inclusion = .1), data = weak, sample = 2000L)
+  for (method in c("qCMDE", "IWMDE")) {
+    test <- suppressWarnings(as.data.frame(hypothesis(fit, "R2 = .3", conditional = TRUE, density_method = method)))
+    expect_equal(test$BF10, 1.004, tolerance = .08)
+  }
   # The share is uniform with one moderator, and its density is one at both ends.
   fit <- fitted_model(brma, mods = ~ lat, prior_mods = prior_R2(), data = weak, sample = 1000L)
   bf <- function(at) as.data.frame(hypothesis(fit, paste("R2 =", at)))$BF10
