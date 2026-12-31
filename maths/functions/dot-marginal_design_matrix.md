@@ -6,7 +6,7 @@ Constructs a row for a model whose coding can differ from the location model.
 | | |
 | --- | --- |
 | Function | `.marginal_design_matrix()` in [R/marginal.R](../../R/marginal.R) |
-| Refers to | [`.marginal_design_sd()`](dot-marginal_design_sd.md) |
+| Refers to | [`.grid()`](dot-grid.md), [`.marginal_design_sd()`](dot-marginal_design_sd.md) |
 | Referred to by | [`.marginal_design_sd()`](dot-marginal_design_sd.md), [`.marginal_plan_q()`](dot-marginal_plan_q.md) |
 | Name also occurs in | `.marginal_design_sd()`, `.marginal_plan_q()` |
 
@@ -19,13 +19,11 @@ its row is $`(1-x)X_{\rm FALSE}+xX_{\rm TRUE}`$.
 
 ## Derivation
 
-1. `.marginal_columns()` lists the data columns that the location grid fixes:
-   those that the term reads, such as `x` for `log(x)`, and those of the
-   numeric nuisance predictors, at their means. `.marginal_design_spec()` sets these columns
-   of `d$inputs` to the values in `row_data` and evaluates the predictors of
-   `d` from them. Other numeric columns are at their training means. It collects
-   nuisance factors in `average`, also those made from columns that are not fixed, and
-   numeric settings for logical factors in `logical_values`.
+1. `columns` are the data columns that the term reads, such as `x` for `log(x)`.
+   `.marginal_design_spec()` sets them to the values in `row_data` and evaluates the
+   predictors of `d` from them. Other numeric columns are at their training means.
+   `.averaged_factors()` selects the other factors for `average`, by the same rule as in
+   [`.grid()`](dot-grid.md), and numeric settings for logical factors are in `logical_values`.
 2. Expand one such factor at a time. Distributivity gives products
    of the interpolation weights for interactions. At each leaf,
    `BayesTools::bt_design_at()` evaluates `d` at `df` with `average`.

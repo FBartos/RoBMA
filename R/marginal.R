@@ -105,7 +105,9 @@
 #'
 #' @section Model and estimand of a marginal location:
 #' In a location regression with contributions \eqn{\gamma_j=m_j\beta_j},
-#' hold the term's inputs at setting \eqn{u}. Set other continuous inputs
+#' hold the term's inputs at setting \eqn{u}, which also determines all
+#' functions of these inputs, such as `cut(x, breaks)` for a term `x`.
+#' Set other continuous inputs
 #' to training means and cross the other factors' declared levels in
 #' \eqn{\mathcal L}. With fitted design row \eqn{x(u,l)}, the bias-adjusted
 #' mean of true effects at this setting is
@@ -114,10 +116,11 @@
 #' There is no random deviation or sampling error in this location.
 #'
 #' @section Derivation:
-#' 1. `BayesTools::bt_grid()` takes `design` and `term` and returns the
+#' 1. `BayesTools::bt_grid()` takes the design of `.reference_design()` and `term` and returns the
 #'    settings in input units. Ordinary numeric settings are the training
-#'    mean and one SD either side. Calls use the design's reference settings.
-#' 2. Pass `data` and `nuisance` factor names to `BayesTools::bt_design_at()`.
+#'    mean and one SD either side. For a column that a function in the location, scale or
+#'    random formula reads, they are within the training range, or at the values that have a level.
+#' 2. Pass `data` and the factors of `.averaged_factors()` to `BayesTools::bt_design_at()`.
 #'    Linearity lets each draw use the same averaged design `X` even with
 #'    interactions. `BayesTools::bt_grid_cells()` identifies the resulting rows.
 #' 3. `.target()` selects rows and calls `.map_contributions()`. The selected
@@ -138,12 +141,14 @@
 #' @noRd
 .grid <- function(a, term) {
   term <- .term(a, term)
-  design <- a$design
   if (term == "tau") .invalid("Heterogeneity has no moderator grid.")
+  design <- .reference_design(a, term)
   data <- bt_grid(design, term)
-  # Average nuisance categorical predictors over their declared levels.
-  nuisance <- setdiff(names(design$levels), strsplit(term, ":", fixed = TRUE)[[1L]])
-  X <- bt_design_at(design, data, average = nuisance)
+  for (v in setdiff(design$inputs, design$sources[[term]])) {
+    # The factors of such a column are averaged, so that it can have its mean.
+    if (!is.null(design$references[[v]]$mean)) data[[v]] <- design$references[[v]]$mean
+  }
+  X <- bt_design_at(design, data, average = .averaged_factors(design, design$sources[[term]]))
   gc <- BayesTools::bt_grid_cells(design, term, data)
   labels <- gc$labels
   aliases <- labels
@@ -154,6 +159,36 @@
   }
   rownames(X) <- labels
   list(data = data, matrix = X, labels = labels, aliases = aliases, cells = gc$cells)
+}
+
+# The factors of a design that a row averages: all but those that follow from the given columns
+# Model and estimand in .grid().
+.averaged_factors <- function(design, columns) {
+  as.character(Filter(function(v) {
+    transform <- design$transforms[[v]]
+    !all((if (is.null(transform)) v else transform$sources) %in% columns)
+  }, names(design$levels)))
+}
+
+# The location design with reference settings of the columns of a term at which the
+# scale and random designs can be evaluated as well
+# Model and estimand in .grid().
+.reference_design <- function(a, term) {
+  design <- a$design
+  others <- c(list(a$scale), lapply(a$component_scale$roots, `[[`, "design"),
+              lapply(seq_along(a$mv$blocks), function(j) .effect_plan(a, j)$design))
+  references <- design$references
+  for (v in design$sources[[term]]) {
+    needed <- Filter(Negate(is.null), lapply(others, function(d) d$references[[v]]))
+    if (!length(needed)) next
+    if (is.null(references[[v]])) references[[v]] <- needed[[1L]][setdiff(names(needed[[1L]]), "examples")]
+    values <- Filter(Negate(is.null), lapply(needed, `[[`, "values"))
+    if (is.null(references[[v]]$values) && length(values)) references[[v]]$values <- values[[1L]]
+  }
+  if (identical(references, design$references)) return(design)
+  fields <- as.list.environment(design)
+  fields$references <- references
+  bt_record("bt_design", fields)
 }
 
 # One cell declaration drives coefficient, prior, plot and point-density
@@ -574,13 +609,15 @@ marginal_means.brma <- function(object, hypothesis_control = list(), ..., n_samp
 marginal_grid <- function(object, parameter) {
   a <- .analysis(object)
   grid <- .target(object, parameter, level = TRUE, component = "mods")
-  if (length(setdiff(names(a$design$levels), strsplit(parameter, ":", fixed = TRUE)[[1L]]))) {
+  if (length(.averaged_factors(a$design, a$design$sources[[parameter]]))) {
     .unsupported("A single prediction row for an average over nuisance levels")
   }
   list(data = grid$data, draws = .mapped_projection(a, grid$weights, dynamic = grid$dynamic)$values)
 }
 
-.marginal_design_spec <- function(d, row_data, fixed, logical_numeric = character()) {
+# 'columns' are those of the term, whose values determine the factors made from them.
+# Model and estimand in .marginal_design_matrix().
+.marginal_design_spec <- function(d, row_data, columns, logical_numeric = character()) {
   if (!length(d$variables)) {
     return(list(design = d, data = data.frame(row.names = 1L), average = character(), logical_values = list()))
   }
@@ -588,12 +625,11 @@ marginal_grid <- function(object, parameter) {
   average <- character()
   logical_values <- list()
   levels_only <- character()
-  known <- intersect(fixed, names(row_data))
+  averaged <- .averaged_factors(d, columns)
   for (v in names(d$levels)) {
-    derived <- d$transforms[[v]]
-    if (!is.null(derived)) {
+    if (!is.null(d$transforms[[v]])) {
       # A factor made from predictors, such as cut(x, 3), follows from their values.
-      if (all(derived$sources %in% known)) next
+      if (!v %in% averaged) next
       levels_only <- c(levels_only, v)
     } else {
       value <- if (v %in% names(row_data)) row_data[[v]][1L]
@@ -602,7 +638,7 @@ marginal_grid <- function(object, parameter) {
         logical_values[[v]] <- as.double(value)
         next
       }
-      if (v %in% known && !is.numeric(value) && as.character(value) %in% d$levels[[v]]) {
+      if (!v %in% averaged && !is.numeric(value) && as.character(value) %in% d$levels[[v]]) {
         cols[[v]] <- factor(as.character(value), levels = d$levels[[v]])
         next
       }
@@ -613,7 +649,7 @@ marginal_grid <- function(object, parameter) {
   for (v in setdiff(d$inputs, names(cols))) {
     reference <- d$references[[v]]
     default <- if (is.null(reference)) d$means[[v]] else if (is.null(reference$mean)) reference$values[1L] else reference$mean
-    value <- if (v %in% known) row_data[[v]][1L]
+    value <- if (v %in% names(row_data) && (v %in% columns || is.numeric(default))) row_data[[v]][1L]
     if (is.numeric(default)) {
       # A logical predictor of the location can be numeric here.
       if (v %in% d$logical_numeric && !is.null(value) && !is.numeric(value)) value <- as.numeric(as.logical(as.character(value)))
@@ -632,16 +668,6 @@ marginal_grid <- function(object, parameter) {
        logical_values = logical_values)
 }
 
-# The predictors that a row of the location grid of a term fixes: those of the term, and
-# numeric ones at their mean. Other factors are averaged.
-# Model and estimand in .marginal_design_matrix().
-.marginal_columns <- function(design, term) {
-  sources <- function(variables) unlist(lapply(variables, function(v) if (is.null(design$transforms[[v]])) v else design$transforms[[v]]$sources))
-  averaged <- setdiff(names(design$levels), strsplit(term, ":", fixed = TRUE)[[1L]])
-  own <- as.character(design$sources[[term]])
-  list(term = own, fixed = union(own, setdiff(sources(setdiff(design$variables, names(design$levels))), sources(averaged))))
-}
-
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Scale and random design rows at a location setting
@@ -655,13 +681,11 @@ marginal_grid <- function(object, parameter) {
 #' its row is \eqn{(1-x)X_{\rm FALSE}+xX_{\rm TRUE}}.
 #'
 #' @section Derivation:
-#' 1. `.marginal_columns()` lists the data columns that the location grid fixes:
-#'    those that the term reads, such as `x` for `log(x)`, and those of the
-#'    numeric nuisance predictors, at their means. `.marginal_design_spec()` sets these columns
-#'    of `d$inputs` to the values in `row_data` and evaluates the predictors of
-#'    `d` from them. Other numeric columns are at their training means. It collects
-#'    nuisance factors in `average`, also those made from columns that are not fixed, and
-#'    numeric settings for logical factors in `logical_values`.
+#' 1. `columns` are the data columns that the term reads, such as `x` for `log(x)`.
+#'    `.marginal_design_spec()` sets them to the values in `row_data` and evaluates the
+#'    predictors of `d` from them. Other numeric columns are at their training means.
+#'    `.averaged_factors()` selects the other factors for `average`, by the same rule as in
+#'    `.grid()`, and numeric settings for logical factors are in `logical_values`.
 #' 2. Expand one such factor at a time. Distributivity gives products
 #'    of the interpolation weights for interactions. At each leaf,
 #'    `BayesTools::bt_design_at()` evaluates `d` at `df` with `average`.
@@ -761,9 +785,9 @@ marginal_grid <- function(object, parameter) {
 #' * `tests/testthat/test-maths-marginal-means.R`
 #' * `tests/testthat/test-marginal-pi.R`
 #' @noRd
-.marginal_design_sd <- function(draws, d, base, ids, row_data, fixed, logical_numeric = character()) {
+.marginal_design_sd <- function(draws, d, base, ids, row_data, columns, logical_numeric = character()) {
   if (!length(ids)) return(as.numeric(base))
-  spec <- .marginal_design_spec(d, row_data, fixed, logical_numeric)
+  spec <- .marginal_design_spec(d, row_data, columns, logical_numeric)
   d <- spec$design
   n_draws <- nrow(draws)
   avg <- spec$average
@@ -884,16 +908,16 @@ marginal_grid <- function(object, parameter) {
 #' @section Checks:
 #' `tests/testthat/test-marginal-pi.R`
 #' @noRd
-.marginal_plan_q <- function(plan, spec, row_data, inputs, logical_numeric = character()) {
+.marginal_plan_q <- function(plan, spec, row_data, columns, logical_numeric = character()) {
   if (!is.null(plan$design)) {
-    dspec <- .marginal_design_spec(plan$design, row_data, inputs$fixed, logical_numeric)
+    dspec <- .marginal_design_spec(plan$design, row_data, columns, logical_numeric)
     return(as.numeric(.marginal_design_matrix(dspec$design, dspec$data,
                                               average = dspec$average,
                                               logical_values = dspec$logical_values)))
   }
   axes <- spec$axis
   n_levels <- length(spec$levels)
-  active <- intersect(axes, intersect(inputs$term, names(row_data)))
+  active <- intersect(axes, intersect(columns, names(row_data)))
   if (!length(active)) return(rep(1 / n_levels, n_levels))
   if (length(axes) == 1L) {
     val <- row_data[[axes]][1L]
@@ -986,13 +1010,13 @@ marginal_grid <- function(object, parameter) {
 #' * `tests/testthat/test-marginal-pi.R`
 #' @noRd
 .marginal_scale <- function(a, term, row_data, mv_weights = NULL, mv_shares = NULL) {
-  inputs <- .marginal_columns(a$design, term)
+  columns <- a$design$sources[[term]]
   logical_numeric <- if (!is.null(a$design$logical_numeric)) a$design$logical_numeric else character()
   if (!length(a$mv$blocks)) {
     base <- as.numeric(a$draws[, "tau"])
     if (is.null(a$scale)) return(base)
     ids <- a$scale$ids[a$scale$terms != "intercept"]
-    return(.marginal_design_sd(a$draws, a$scale, base, ids, row_data, inputs$fixed, logical_numeric))
+    return(.marginal_design_sd(a$draws, a$scale, base, ids, row_data, columns, logical_numeric))
   }
   shape <- if (is.null(mv_weights)) .mv_weights(a, a$draws) else mv_weights
   owner <- .block_owner(a)
@@ -1002,13 +1026,13 @@ marginal_grid <- function(object, parameter) {
       base <- if (length(root$axis_ids)) {
         sqrt(rowMeans(a$draws[, root$axis_ids, drop = FALSE]^2))
       } else as.numeric(a$draws[, root$id])
-      .marginal_design_sd(a$draws, root$design, base, root$ids, row_data, inputs$fixed, logical_numeric)
+      .marginal_design_sd(a$draws, root$design, base, root$ids, row_data, columns, logical_numeric)
     })
   } else {
     base <- as.numeric(a$draws[, "tau"])
     common_sd <- if (is.null(a$scale)) base else {
       ids <- a$scale$ids[a$scale$terms != "intercept"]
-      .marginal_design_sd(a$draws, a$scale, base, ids, row_data, inputs$fixed, logical_numeric)
+      .marginal_design_sd(a$draws, a$scale, base, ids, row_data, columns, logical_numeric)
     }
   }
   for (j in seq_along(a$mv$blocks)) {
@@ -1016,12 +1040,12 @@ marginal_grid <- function(object, parameter) {
       root_sds[[a$component_scale$block_root[j]]] * sqrt(shares[, j])
     } else common_sd
     spec <- a$mv$prediction_groups[[names(a$mv$blocks)[j]]]
-    r_diag <- .marginal_group_scale(spec, row_data, inputs$term)
+    r_diag <- .marginal_group_scale(spec, row_data, columns)
     if (is.null(r_diag)) return(NULL)
     shape[, owner == j] <- shape[, owner == j, drop = FALSE] * (r_diag * block_sd^2)
     plan <- .effect_plan(a, j)
     if (is.null(plan)) next
-    q <- .marginal_plan_q(plan, spec, row_data, inputs, logical_numeric)
+    q <- .marginal_plan_q(plan, spec, row_data, columns, logical_numeric)
     if (is.null(q)) return(NULL)
     i <- plan$pairs[, 1L]
     k <- plan$pairs[, 2L]

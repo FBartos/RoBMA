@@ -391,7 +391,7 @@ test_that("marginal_means PI handles known R, logical R-parsed slopes, endpoint 
 
 test_that("the mean and the heterogeneity of a row use the same predictor values", {
   set.seed(1)
-  data <- data.frame(x = exp(rnorm(24, .5, .8)), z = rnorm(24), f = factor(rep(c("a", "b", "c"), 8)), se = .2)
+  data <- data.frame(x = exp(rnorm(24, .5, .8)), z = rnorm(24), f = factor(rep(c("a", "b", "c"), 8)), g = rep(1:4, 6), se = .2)
   data$y <- rnorm(24, .3 * log(data$x), sqrt(.04 + (.1 * data$x)^2))
   fit <- function(mods, scale) {
     suppressWarnings(brma(yi = data$y, sei = data$se, mods = mods, scale = scale, data = data, measure = "SMD", chains = 1L, sample = 60L,
@@ -399,20 +399,46 @@ test_that("the mean and the heterogeneity of a row use the same predictor values
   }
   rows <- function(object, term) {
     a <- .analysis(object)
-    grid <- .grid(a, term)$data
-    list(grid = grid, tau = vapply(seq_len(nrow(grid)), function(i) .marginal_scale(a, term, grid[i, , drop = FALSE]), numeric(60)))
+    grid <- .grid(a, term)
+    list(grid = grid$data, labels = grid$labels, mu = unname(a$draws[, a$design$ids, drop = FALSE] %*% t(grid$matrix[, a$design$ids, drop = FALSE])),
+         tau = vapply(seq_len(nrow(grid$data)), function(i) .marginal_scale(a, term, grid$data[i, , drop = FALSE]), numeric(60)))
   }
   cases <- list(list(~ log(x), ~ x, "log(x)"), list(~ x, ~ log(x), "x"), list(~ log(x), ~ log(x), "log(x)"), list(~ log(x) + z, ~ x + z, "z"),
-                list(~ x + z, ~ cut(x, c(0, 1, 3, 50)), "x"), list(~ x + z, ~ cut(x, c(0, 1, 3, 50)), "z"),
-                list(~ cut(x, c(0, 1, 3, 50)), ~ poly(x, 2), "cut(x, c(0, 1, 3, 50))"))
+                list(~ x + z, ~ cut(x, c(0, 1, 3, 50)), "x"), list(~ cut(x, c(0, 1, 3, 50)), ~ poly(x, 2), "cut(x, c(0, 1, 3, 50))"),
+                list(~ x + cut(x, c(0, 1, 3, 50)), ~ cut(x, c(0, 1, 3, 50)), "x"), list(~ g + z, ~ factor(g), "g"),
+                list(~ g + factor(g), ~ g, "g"), list(~ f, ~ factor(f), "f"))
   for (case in cases) {
     object <- fit(case[[1L]], case[[2L]])
     own <- rows(object, case[[3L]])
-    expected <- vapply(seq_len(nrow(own$grid)), function(i) as.numeric(as.matrix(predict(object, newdata = own$grid[i, , drop = FALSE], type = "scale"))), numeric(60))
-    expect_equal(own$tau, expected, tolerance = 1e-10)
+    at_rows <- function(type) {
+      vapply(seq_len(nrow(own$grid)), function(i) as.numeric(as.matrix(predict(object, newdata = own$grid[i, , drop = FALSE], type = type))), numeric(60))
+    }
+    expect_equal(own$tau, at_rows("scale"), tolerance = 1e-10)
+    expect_equal(own$mu, at_rows("location"), tolerance = 1e-10)
+    if (identical(case[[2L]], ~ factor(g))) expect_equal(own$grid$g, 1:4)
   }
 
-  # Other factors are averaged, also those made from a column that the row does not fix.
+  # A function of the scale formula that exists only at positive values
+  skewed <- transform(data, x = rep(c(.2, .3, .4, .5, .5, .7, 1, 7), 3))
+  object <- suppressWarnings(brma(yi = y, sei = se, mods = ~ x, scale = ~ log(x), data = skewed, measure = "SMD", chains = 1L, sample = 60L,
+                                  burnin = 50L, adapt = 50L, seed = 1L, silent = TRUE, convergence_checks = NULL))
+  own <- rows(object, "x")
+  expect_equal(own$grid$x, c(.2, mean(skewed$x), mean(skewed$x) + sd(skewed$x)))
+  expect_identical(own$labels, c("x[0.2]", "x[0SD]", "x[1SD]"))
+  expect_true(all(is.finite(as.data.frame(summary(marginal_means(object, bf = FALSE)))$PI_0.975)))
+
+  # Other factors are averaged, also those made from another column than the term reads, in both formulas.
+  object <- fit(~ x + z + cut(x, c(0, 1, 3, 50)), ~ x + cut(x, c(0, 1, 3, 50)))
+  own <- rows(object, "z")
+  a <- .analysis(object)
+  expect_equal(own$grid$x, rep(mean(data$x), 3L))
+  sds <- sapply(c(.5, 2, 5), function(x) {
+    row <- BayesTools::bt_design_at(a$scale, data.frame(x = x))[1L, ]
+    row[a$scale$terms == "x"] <- 0
+    a$draws[, "tau"] * exp(a$draws[, a$scale$ids[-1L]] %*% row[a$scale$ids[-1L]])
+  })
+  expect_equal(own$tau, matrix(rowMeans(sds), 60L, 3L), tolerance = 1e-10)
+
   object <- fit(~ z, ~ z + cut(x, c(0, 1, 3, 50)) + f)
   own <- rows(object, "z")
   levels <- expand.grid(x = c(.5, 2, 5), f = c("a", "b", "c"))
