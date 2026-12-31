@@ -7,7 +7,7 @@ of the comparison.
 | | |
 | --- | --- |
 | Function | `.point_evidence()` in [R/hypothesis.R](../../R/hypothesis.R) |
-| Refers to | [`.ordinate_result()`](dot-ordinate_result.md), [`.project_target()`](dot-project_target.md), [`.scalar_bounds()`](dot-scalar_bounds.md) |
+| Refers to | [`.check_point_null()`](dot-check_point_null.md), [`.ordinate_result()`](dot-ordinate_result.md), [`.project_target()`](dot-project_target.md), [`.scalar_bounds()`](dot-scalar_bounds.md) |
 | Referred to by | [`.hypothesis_source()`](dot-hypothesis_source.md), [`.robma_ordinate_plan()`](dot-robma_ordinate_plan.md), [`.scalar_prior()`](dot-scalar_prior.md), [`.scalar_prior_cases()`](dot-scalar_prior_cases.md), [`.several_values()`](dot-several_values.md) |
 | Name also occurs in | `.hypothesis_source()` |
 
@@ -43,7 +43,7 @@ $`x_*`$ and forward absolute derivative $`J`$ are
 for identity, positive variance and log SD respectively.
 At zero variance the square map is singular. Use the variance
 coordinate itself with `variance_zero` and $`J=|w|`$.
-Require continuous draws. `.check_point_null()` rejects improper
+Require continuous draws. [`.check_point_null()`](dot-check_point_null.md) rejects improper
 nulls under singular sampling covariance. With a Jeffreys prior on
 heterogeneity, the data must still inform it under a scale restriction.
 This prior rules out random-effect boundaries except zero correlation

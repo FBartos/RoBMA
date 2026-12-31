@@ -7,7 +7,7 @@ gates and prior components determine the conditional law.
 | | |
 | --- | --- |
 | Function | `.ordinate_plan()` in [R/density-chart.R](../../R/density-chart.R) |
-| Refers to | [`.merge_ordinate_plans()`](dot-merge_ordinate_plans.md), [`.ordered_joint_tu_plan()`](dot-ordered_joint_tu_plan.md), [`.ordered_joint_uv_zero_plan()`](dot-ordered_joint_uv_zero_plan.md), [`.ordered_joint_wu_zero_eval()`](dot-ordered_joint_wu_zero_eval.md), [`.ordered_share_chart_plan()`](dot-ordered_share_chart_plan.md), [`.ordered_unit_proj()`](dot-ordered_unit_proj.md), [`.ordinate_result()`](dot-ordinate_result.md), [`.posterior_direction()`](dot-posterior_direction.md), [`.robma_ordinate_plan()`](dot-robma_ordinate_plan.md), [`.shared_sd_likelihood()`](dot-shared_sd_likelihood.md) |
+| Refers to | [`.merge_ordinate_plans()`](dot-merge_ordinate_plans.md), [`.ordered_joint_tu_plan()`](dot-ordered_joint_tu_plan.md), [`.ordered_joint_uv_zero_plan()`](dot-ordered_joint_uv_zero_plan.md), [`.ordered_joint_wu_zero_eval()`](dot-ordered_joint_wu_zero_eval.md), [`.ordered_share_chart_plan()`](dot-ordered_share_chart_plan.md), [`.ordered_unit_proj()`](dot-ordered_unit_proj.md), [`.ordinate_result()`](dot-ordinate_result.md), [`.posterior_direction()`](dot-posterior_direction.md), [`.robma_ordinate_plan()`](dot-robma_ordinate_plan.md), [`.shared_sd_likelihood()`](dot-shared_sd_likelihood.md), [`.study_scales()`](dot-study_scales.md) |
 | Referred to by | [`.coordinate_row_laws()`](dot-coordinate_row_laws.md), [`.merge_ordinate_plans()`](dot-merge_ordinate_plans.md), [`.ordered_2val_endpoint_corners()`](dot-ordered_2val_endpoint_corners.md), [`.ordered_joint_tu_plan()`](dot-ordered_joint_tu_plan.md), [`.ordered_joint_uv_zero_plan()`](dot-ordered_joint_uv_zero_plan.md), [`.ordered_joint_wu_zero_eval()`](dot-ordered_joint_wu_zero_eval.md), [`.ordered_share_chart_plan()`](dot-ordered_share_chart_plan.md), [`.ordered_unit_proj()`](dot-ordered_unit_proj.md), [`.ordinate_result()`](dot-ordinate_result.md), [`.posterior_direction()`](dot-posterior_direction.md), [`.robma_ordinate_plan()`](dot-robma_ordinate_plan.md), [`.scalar_plan()`](dot-scalar_plan.md), [`.shared_sd_likelihood()`](dot-shared_sd_likelihood.md) |
 | Name also occurs in | `.ordinate_result()`, `.scalar_plan()` |
 
@@ -62,7 +62,7 @@ analogous `time` multiplies the SD by $`\exp(\delta\,\mathrm{time})`$.
 A root SD becomes $`t/w_1`$, rescaling its regression by the new
 to old root ratio. Rebuild changed modifiers with
 `BayesTools::bt_contributions()` on proposed draws, component scales
-with `.study_scales()` and shared axes with [`.shared_sd_likelihood()`](dot-shared_sd_likelihood.md).
+with [`.study_scales()`](dot-study_scales.md) and shared axes with [`.shared_sd_likelihood()`](dot-shared_sd_likelihood.md).
 
 **Step 4.** `ordinary_likelihood` uses `.conditional_loglik()` or its cached
 Normal implementation. Keep the candidate-dependent selection

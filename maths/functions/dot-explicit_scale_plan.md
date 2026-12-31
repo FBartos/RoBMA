@@ -8,7 +8,7 @@ its kernel weights for [`.component_scales()`](dot-component_scales.md).
 | --- | --- |
 | Function | `.explicit_scale_plan()` in [R/component-scale.R](../../R/component-scale.R) |
 | Refers to | [`.component_scales()`](dot-component_scales.md) |
-| Referred to by | [`.component_scales()`](dot-component_scales.md) |
+| Referred to by | [`.component_scales()`](dot-component_scales.md), [`.resolve()`](dot-resolve.md) |
 | Name also occurs in | `.resolve()` |
 
 ## Model and estimand of explicit SD priors

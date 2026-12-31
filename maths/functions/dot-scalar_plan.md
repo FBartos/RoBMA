@@ -7,7 +7,7 @@ likelihood term.
 | | |
 | --- | --- |
 | Function | `.scalar_plan()` in [R/density-scalar.R](../../R/density-scalar.R) |
-| Refers to | [`.law_variance_zero_density()`](dot-law_variance_zero_density.md), [`.ordinate_plan()`](dot-ordinate_plan.md), [`.ordinate_result()`](dot-ordinate_result.md), [`.robma_ordinate_plan()`](dot-robma_ordinate_plan.md), [`.rotation_probability()`](dot-rotation_probability.md), [`.select_varying_split()`](dot-select_varying_split.md), [`.shared_sd_likelihood()`](dot-shared_sd_likelihood.md), [`.split_log_density_combined()`](dot-split_log_density_combined.md) |
+| Refers to | [`.law_variance_zero_density()`](dot-law_variance_zero_density.md), [`.ordinate_plan()`](dot-ordinate_plan.md), [`.ordinate_result()`](dot-ordinate_result.md), [`.robma_ordinate_plan()`](dot-robma_ordinate_plan.md), [`.rotation_probability()`](dot-rotation_probability.md), [`.select_varying_split()`](dot-select_varying_split.md), [`.shared_sd_likelihood()`](dot-shared_sd_likelihood.md), [`.split_log_density_combined()`](dot-split_log_density_combined.md), [`.study_scales()`](dot-study_scales.md) |
 | Referred to by | [`.ordinate_result()`](dot-ordinate_result.md) |
 | Name also occurs in | `.ordinate_result()` |
 
@@ -83,7 +83,7 @@ Otherwise hold $`r`$ fixed and use `.rotation_inverse()` for
 the share and its log derivative.
 
 **Step 5.** Update `selected` on the original rows. `.replace_share()` preserves
-sibling ratios and group total. `eval_loglik` updates `.study_scales()`
+sibling ratios and group total. `eval_loglik` updates [`.study_scales()`](dot-study_scales.md)
 and, for moving modifiers, the predictor from
 `BayesTools::bt_contributions()` on those draws. Add
 `.conditional_loglik()` or [`.shared_sd_likelihood()`](dot-shared_sd_likelihood.md) to the log

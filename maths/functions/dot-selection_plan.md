@@ -7,7 +7,7 @@ Resolves which Gaussian variation enters the publication denominator for [`.sele
 | --- | --- |
 | Function | `.selection_plan()` in [R/selection-plan.R](../../R/selection-plan.R) |
 | Refers to | [`.observation_code()`](dot-observation_code.md), [`.selection_graph()`](dot-selection_graph.md) |
-| Referred to by | [`.bias_plan()`](dot-bias_plan.md), [`.selection_graph()`](dot-selection_graph.md), [`.used_coefficients()`](dot-used_coefficients.md), [`prior_weightfunction()`](prior_weightfunction.md) |
+| Referred to by | [`.bias_plan()`](dot-bias_plan.md), [`.resolve()`](dot-resolve.md), [`.selection_graph()`](dot-selection_graph.md), [`.used_coefficients()`](dot-used_coefficients.md), [`prior_weightfunction()`](prior_weightfunction.md) |
 | Name also occurs in | `.resolve()`, `.selection_for_prediction()` |
 
 ## Model and estimand of the candidate distribution

@@ -7,7 +7,7 @@ at fixed posterior draws for each connected block of a selection fit.
 | | |
 | --- | --- |
 | Function | `.context_distances()` in [R/introspection.R](../../R/introspection.R) |
-| Refers to | none |
+| Refers to | [`.between_share()`](dot-between_share.md) |
 | Referred to by | none |
 | Name also occurs in | `.context_draws()`, `.grouped_context()` |
 
@@ -27,7 +27,7 @@ events. `.grouped_context()` and `.context_draws()` pass the model
 and draws to `BayesTools::bt_contributions()` and multiply the
 resulting coefficients by the transposed design. Redraw retained
 sources jointly. On the simple path use shares $`b,h`$ from
-`.between_share()` and `.within_share()`. A shared $`C_g\sim N(0,1)`$
+[`.between_share()`](dot-between_share.md) and `.within_share()`. A shared $`C_g\sim N(0,1)`$
 adds $`\tau_i\sqrt b C_g`$ to the mean, leaving variance
 $`se_i^2+h\tau_i^2`$. The shares are $`(\rho,1-\rho)`$ for a
 cluster and $`(1,0)`$ for a sole retained multivariate intercept.

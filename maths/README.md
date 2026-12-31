@@ -8,6 +8,16 @@ Edit the documentation above each definition in the source files.
 It lists R functions whose bodies or defaults contain the symbol or exact string
 (also with a `C_` prefix) and native files containing the unqualified word.
 
+## R/allocation.R
+
+| Name | Computes |
+| --- | --- |
+| [`.split_variance()`](functions/dot-split_variance.md) | Variance shares of siblings |
+| [`.allocation_tree()`](functions/dot-allocation_tree.md) | Variance from root to block |
+| [`.kernel_plan()`](functions/dot-kernel_plan.md) | Covariance terms for several random blocks |
+| [`.evaluate_components()`](functions/dot-evaluate_components.md) | Block and kernel weights at each draw |
+| [`.bind_allocation_gates()`](functions/dot-bind_allocation_gates.md) | Inclusion along an allocation path |
+
 ## R/bias.R
 
 | Name | Computes |
@@ -192,6 +202,20 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`.interpret_effect()`](functions/dot-interpret_effect.md) | Posterior summaries in interpretation records |
 | [`.context_distances()`](functions/dot-context_distances.md) | Sensitivity to conditioning on reporting context |
 
+## R/jeffreys.R
+
+| Name | Computes |
+| --- | --- |
+| [`.tail_index()`](functions/dot-tail_index.md) | Tail orders for the propriety checks |
+| [`.check_improper()`](functions/dot-check_improper.md) | Flat coefficients and powers of a normal likelihood |
+| [`.check_informed()`](functions/dot-check_informed.md) | Scale regressions with flat effects |
+| [`.selection_propriety()`](functions/dot-selection_propriety.md) | Propriety under publication selection |
+| [`.jeffreys_rank()`](functions/dot-jeffreys_rank.md) | Rank for the Jeffreys constant |
+| [`.jeffreys_code()`](functions/dot-jeffreys_code.md) | Jeffreys SD in the fitted graph |
+| [`.jeffreys_factor()`](functions/dot-jeffreys_factor.md) | Jeffreys correction in posterior calculations |
+| [`.positive_scale()`](functions/dot-positive_scale.md) | Right limit of a scale density |
+| [`.check_point_null()`](functions/dot-check_point_null.md) | Propriety under a point restriction |
+
 ## R/marginal.R
 
 | Name | Computes |
@@ -337,6 +361,22 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | --- | --- |
 | [`.rank_one_terms()`](functions/dot-rank_one_terms.md) | Normal scores with one shared sampling error |
 
+## R/request.R
+
+| Name | Computes |
+| --- | --- |
+| [`.unit_sd()`](functions/dot-unit_sd.md) | Unit information for prior scales |
+| [`.resolve()`](functions/dot-resolve.md) | Analysis model and default priors |
+| [`.improper_redundancy()`](functions/dot-improper_redundancy.md) | Redundant estimates at zero heterogeneity |
+| [`.sampling_eigen()`](functions/dot-sampling_eigen.md) | Sampling constraints by covariance block |
+| [`.random_constraints()`](functions/dot-random_constraints.md) | Random variation in sampling constraints |
+| [`.improper_state()`](functions/dot-improper_state.md) | Constraints remaining after integration over effects |
+| [`.check_redundant()`](functions/dot-check_redundant.md) | Support with singular sampling covariance |
+| [`.zero_order()`](functions/dot-zero_order.md) | Order of prior mass near zero |
+| [`.take_spikes()`](functions/dot-take_spikes.md) | Term inclusion from a spike prior |
+| [`.nonnegative_law()`](functions/dot-nonnegative_law.md) | Restriction of an SD prior |
+| [`.scalar_mixture()`](functions/dot-scalar_mixture.md) | Scalar prior alternatives |
+
 ## R/rows.R
 
 | Name | Computes |
@@ -454,6 +494,23 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | --- | --- |
 | [`.effect_transform()`](functions/dot-effect_transform.md) | Effect measures and their density Jacobians |
 
+## R/variance.R
+
+| Name | Computes |
+| --- | --- |
+| [`.group_kernel()`](functions/dot-group_kernel.md) | Known covariance between grouping levels |
+| [`.random_design()`](functions/dot-random_design.md) | Random coefficient and index designs |
+| [`.mv_plan()`](functions/dot-mv_plan.md) | Random covariance with known sampling error |
+| [`.attach_variance()`](functions/dot-attach_variance.md) | Priors of a shared scale and variance fraction |
+| [`.latent_plan()`](functions/dot-latent_plan.md) | Independent coordinates of latent effects |
+| [`.study_scales()`](functions/dot-study_scales.md) | Heterogeneity SD by row |
+| [`.tau_draws()`](functions/dot-tau_draws.md) | Mean of the row scales |
+| [`.sampling_cov()`](functions/dot-sampling_cov.md) | Sampling covariance of the retained estimates |
+| [`.latent_cov()`](functions/dot-latent_cov.md) | Random-effect covariance before observing the estimates |
+| [`.component_switches()`](functions/dot-component_switches.md) | Formula inclusion in an averaged model |
+| [`.between_share()`](functions/dot-between_share.md) | Between and within variance multipliers |
+| [`.total_sd()`](functions/dot-total_sd.md) | Realized aggregate SD |
+
 ## R/zplot.R
 
 | Name | Computes |
@@ -464,6 +521,14 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`summary.zplot_brma()`](functions/summary.zplot_brma.md) | Discovery and missing-count summaries |
 | [`.chart_hist()`](functions/dot-chart_hist.md) | Observed z histogram |
 | [`.z_slices()`](functions/dot-z_slices.md) | Fitted and extrapolated z curves |
+
+## src/jeffreys.h
+
+| Name | Computes |
+| --- | --- |
+| [`jeffreys::clustered()`](functions/jeffreys__clustered.md) | Information from independent clusters |
+| [`jeffreys::dense()`](functions/jeffreys__dense.md) | Information from a correlated block |
+| [`jeffreys::log_density()`](functions/jeffreys__log_density.md) | Conditional Jeffreys prior for the heterogeneity SD |
 
 ## src/projection.h
 

@@ -7,7 +7,7 @@ Supplies the predictive SD for [`pooled_effect.brma()`](pooled_effect.brma.md) a
 | --- | --- |
 | Function | `.pooled_scale()` in [R/estimates.R](../../R/estimates.R) |
 | Refers to | [`pooled_effect.brma()`](pooled_effect.brma.md) |
-| Referred to by | [`pooled_effect.brma()`](pooled_effect.brma.md), [`pooled_heterogeneity.brma()`](pooled_heterogeneity.brma.md), [`predict.brma()`](predict.brma.md) |
+| Referred to by | [`.tau_draws()`](dot-tau_draws.md), [`pooled_effect.brma()`](pooled_effect.brma.md), [`pooled_heterogeneity.brma()`](pooled_heterogeneity.brma.md), [`predict.brma()`](predict.brma.md) |
 | Name also occurs in | `.prediction_draws()`, `pooled_effect.brma()`, `pooled_heterogeneity.brma()`, `predict.brma()` |
 
 ## Model and estimand of the pooled random design

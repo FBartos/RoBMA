@@ -6,7 +6,7 @@ Selects a line within each prior state for [`.ordinate_plan()`](dot-ordinate_pla
 | | |
 | --- | --- |
 | Function | `.posterior_direction()` in [R/density-chart.R](../../R/density-chart.R) |
-| Refers to | [`.ordinate_plan()`](dot-ordinate_plan.md) |
+| Refers to | [`.latent_cov()`](dot-latent_cov.md), [`.ordinate_plan()`](dot-ordinate_plan.md) |
 | Referred to by | [`.ordinate_plan()`](dot-ordinate_plan.md) |
 | Name also occurs in | `.ordinate_plan()` |
 
@@ -38,7 +38,7 @@ P=X^\top D X+\operatorname{diag}(\mathrm{prior}).
 Location uses diagonal entries $`h_i/(s_i^2+\tau_{wi}^2)`$ for
 powers $`h_i`$, sampling SDs $`s_i`$ and within SDs $`\tau_{wi}`$.
 The dense route whitens by the Cholesky factor of `V` plus
-`.latent_cov()`. For log SD the independent Normal information is
+[`.latent_cov()`](dot-latent_cov.md). For log SD the independent Normal information is
 $`h_i(\partial\log(s_i^2+\tau_i^2)/\partial\log\tau_i)^2/2`$
 or $`2h_i(\tau_i^2/(s_i^2+\tau_i^2))^2`$.
 

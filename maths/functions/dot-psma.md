@@ -7,7 +7,7 @@ Supplies the alternative mechanisms for model averaging.
 | --- | --- |
 | Function | `.psma()` in [R/bias.R](../../R/bias.R) |
 | Refers to | [`wf_cumulative()`](wf_cumulative.md) |
-| Referred to by | none |
+| Referred to by | [`.resolve()`](dot-resolve.md) |
 | Name also occurs in | `.resolve()` |
 
 ## Model and estimand of default bias branch probabilities

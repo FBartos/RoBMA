@@ -7,7 +7,7 @@ Prepares the shared grid used by [`.bias_code()`](dot-bias_code.md) and [`.selec
 | --- | --- |
 | Function | `.bias_plan()` in [R/bias.R](../../R/bias.R) |
 | Refers to | [`.bias_code()`](dot-bias_code.md), [`.selection_plan()`](dot-selection_plan.md) |
-| Referred to by | [`prior_none()`](prior_none.md), [`rm::sel::Event::observed()`](rm__sel__Event__observed.md) |
+| Referred to by | [`.resolve()`](dot-resolve.md), [`prior_none()`](prior_none.md), [`rm::sel::Event::observed()`](rm__sel__Event__observed.md) |
 | Name also occurs in | `.resolve()` |
 
 ## Model and estimand of the bias mixture

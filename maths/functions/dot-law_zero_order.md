@@ -7,7 +7,7 @@ Classifies the behavior of a root or a share before taking products.
 | --- | --- |
 | Function | `.law_zero_order()` in [R/scalar-evaluate.R](../../R/scalar-evaluate.R) |
 | Refers to | none |
-| Referred to by | [`.law_variance_zero_density()`](dot-law_variance_zero_density.md), [`.select_varying_split()`](dot-select_varying_split.md), [`.split_zero_density()`](dot-split_zero_density.md) |
+| Referred to by | [`.law_variance_zero_density()`](dot-law_variance_zero_density.md), [`.select_varying_split()`](dot-select_varying_split.md), [`.split_zero_density()`](dot-split_zero_density.md), [`.zero_order()`](dot-zero_order.md) |
 | Name also occurs in | `.law_variance_zero_density()`, `.multi_split_zero_density()`, `.select_varying_split()`, `.split_zero_asymptotic()`, `.split_zero_density()`, `.zero_order()` |
 
 ## Model and estimand of prior order at zero

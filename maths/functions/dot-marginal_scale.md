@@ -6,7 +6,7 @@ Combines the random blocks for one marginal row, draw by draw.
 | | |
 | --- | --- |
 | Function | `.marginal_scale()` in [R/marginal.R](../../R/marginal.R) |
-| Refers to | [`.marginal_design_sd()`](dot-marginal_design_sd.md), [`.marginal_plan_q()`](dot-marginal_plan_q.md) |
+| Refers to | [`.group_kernel()`](dot-group_kernel.md), [`.marginal_design_sd()`](dot-marginal_design_sd.md), [`.marginal_plan_q()`](dot-marginal_plan_q.md) |
 | Referred to by | [`.marginal_design_matrix()`](dot-marginal_design_matrix.md), [`.marginal_plan_q()`](dot-marginal_plan_q.md), [`summary.marginal_means.brma()`](summary.marginal_means.brma.md) |
 | Name also occurs in | `summary.marginal_means.brma()` |
 
@@ -35,7 +35,7 @@ $`b=(\sum_{i=1}^k b_i^2/k)^{1/2}`$. Multiply the resulting
 Keep the corresponding shape weights from `.mv_weights()`.
 
 **Step 2.** `.marginal_group_scale()` uses one without an active known group.
-For an active fitted group it takes the diagonal of `.group_kernel()`.
+For an active fitted group it takes the diagonal of [`.group_kernel()`](dot-group_kernel.md).
 An unseen group has unit diagonal under correlation scaling.
 An unknown diagonal or missing random design leaves the interval
 unavailable.
