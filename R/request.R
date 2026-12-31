@@ -5,6 +5,13 @@
   stop(errorCondition(paste(c(paste0(operation, " is not supported."), remedy), collapse = " "),
                       class = c("RoBMA_unavailable", "RoBMA_error"), call = NULL))
 }
+# The column named by `study`, `data$study`, `data[["study"]]` or `data[, "study"]`.
+.column_name <- function(expr) {
+  if (is.name(expr)) return(as.character(expr))
+  if (!is.call(expr) || !is.name(expr[[1L]]) || !as.character(expr[[1L]]) %in% c("$", "[[", "[")) return(NULL)
+  column <- expr[[length(expr)]]
+  if (is.character(column) || identical(expr[[1L]], as.name("$"))) as.character(column)
+}
 .numeric_error <- function(message, class = "RoBMA_numeric_error") {
   stop(errorCondition(message, class = unique(c(class, "RoBMA_numeric_error", "RoBMA_error")), call = NULL))
 }
@@ -250,6 +257,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   if (!is.null(cluster)) {
     if (anyNA(cluster)) .invalid("Missing cluster membership.")
     cluster_label <- as.character(raw_cluster)
+    .check_labels(unique(raw_cluster), "cluster")
     cluster <- match(raw_cluster, unique(raw_cluster))
   }
   if (!is.null(ni)) {
@@ -632,7 +640,8 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
        plot_data = frame$plot_data,
        cluster = cluster, multilevel = !is.null(cluster), V = V, mv = random, counts = counts,
        cluster_label = cluster_label,
-       cluster_variable = if (is.name(args$cluster)) as.character(args$cluster),
+       cluster_key = if (!is.null(raw_cluster)) BayesTools::bt_group_text(raw_cluster),
+       cluster_variable = .column_name(args$cluster),
        midpoint = midpoint, latent = latent, scale = scale$design, unit = unit, ni = ni,
        component_scale = component_scale, budget = budget,
        parallel = parallel, cores = get_arg("cores"), autofit = autofit,

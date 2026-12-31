@@ -356,6 +356,12 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | --- | --- |
 | [`.chart_regplot()`](functions/dot-chart_regplot.md) | Regression predictions at moderator settings |
 
+## R/predict-groups.R
+
+| Name | Computes |
+| --- | --- |
+| [`.linked_effects()`](functions/dot-linked_effects.md) | Effects of fitted groups at new rows |
+
 ## R/predict.R
 
 | Name | Computes |

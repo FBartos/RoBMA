@@ -8,7 +8,7 @@ Applies a single block precision for `.mv_block_score()` and prediction.
 | Function | `rm_mv_block_score()` in [src/mv_postfit.cpp](../../src/mv_postfit.cpp) |
 | Refers to | [`.reconstruct_selection()`](dot-reconstruct_selection.md), [`block_rcond1()`](block_rcond1.md), [`rm_mv_cond_moments()`](rm_mv_cond_moments.md) |
 | Referred to by | none |
-| Name also occurs in | `.mv_block_score()`, `.reconstruct_selection()`, `src/mv_postfit.cpp`, `src/paired.cpp` |
+| Name also occurs in | `.covariance_shift()`, `.mv_block_score()`, `.reconstruct_selection()`, `src/mv_postfit.cpp`, `src/paired.cpp` |
 
 ## Model and estimand of the Gaussian block location score
 
