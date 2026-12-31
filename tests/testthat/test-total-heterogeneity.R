@@ -239,8 +239,8 @@ test_that("a division that is not defined is refused", {
   expect_error(try_fit(mods = ~ lat, prior_mods = prior_R2(prior("point", list(.5)))), class = "RoBMA_unavailable")
   expect_error(brma(y, v, mods = ~ lat, prior_mods = prior_R2(), prior_heterogeneity = prior_jeffreys("scale"), data = bcg, measure = "RR"),
                class = "RoBMA_improper_prior")
-  expect_error(try_fit(mods = ~ 0 + kind, prior_mods = prior_R2(), set_contrast_factor_predictors = "independent"), "their average",
-               class = "RoBMA_input_error")
+  expect_error(brma(y, v, mods = ~ 0 + kind, prior_mods = prior_R2(), set_contrast_factor_predictors = "independent", prior_heterogeneity = total, data = bcg, measure = "RR"),
+               "their average", class = "RoBMA_input_error")
   own <- prior_random(kind = random_block(sd = total))
   expect_error(brma.mv(y, v, mods = ~ lat, prior_mods = prior_R2(), random = ~ 1 | kind, prior_heterogeneity = own, data = bcg, measure = "RR"),
                class = "RoBMA_unavailable")
