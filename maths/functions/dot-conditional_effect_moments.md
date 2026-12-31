@@ -35,8 +35,9 @@ The exponent depends on $`u_i`$ through
 Thus `gain` is $`h_i/(h_i+s_i^2)`$ and remaining variance is
 `gain` times $`s_i^2`$, also valid at $`h_i=0`$ by continuity.
 
-**Step 3.** For known covariance use [`.gaussian_update()`](dot-gaussian_update.md) blockwise, its
-scalar or shared-error form, or `C_rm_mv_cond_moments` for moments.
+**Step 3.** For known covariance use the innovation of [`.gaussian_update()`](dot-gaussian_update.md) for all
+draws at once through `.covariance_shift()`, its scalar or
+shared-error form, or `C_rm_mv_cond_moments` for moments.
 Selection uses [`.reconstruct_selection()`](dot-reconstruct_selection.md) or `.selection_cluster()`.
 `.true_draws()` adds independent noise only for remaining variances.
 

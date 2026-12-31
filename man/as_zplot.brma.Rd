@@ -10,7 +10,7 @@ as_zplot(object, ...)
 \method{as_zplot}{brma}(
   object,
   significance_level = stats::qnorm(0.975),
-  max_samples = 10000,
+  max_samples = NULL,
   conditioning_depth = "marginal",
   integration_control = set_selection_likelihood_control(),
   ...
@@ -24,7 +24,8 @@ as_zplot(object, ...)
 \item{significance_level}{Positive two-sided threshold in standard-normal
 units.}
 
-\item{max_samples}{Maximum posterior draws for the summary.}
+\item{max_samples}{Maximum posterior draws for the summary. The default is 10000, or 1000 for selection
+models with estimates that are published together.}
 
 \item{conditioning_depth}{Use \code{"marginal"} for a new literature,
 \code{"cluster"} to retain fitted clusters (models fitted with
@@ -53,14 +54,17 @@ Each retained estimate contributes one design point with equal
 initial weight, regardless of likelihood powers or cluster size.
 
 In every selection model the reference describes all conducted studies, published or not. A published estimate
-stands for one over its publication probability conducted ones, where estimates in the reference interval
-of the weight function are always published. The expected discovery rate is the average power of the
-conducted studies without selection, and Missing N is the number of estimates that were never published.
+stands for one over its publication probability conducted ones. The reference interval of the weight function has
+weight one, so that an estimate in it is always published if estimates are selected separately. The expected
+discovery rate is the average power of the conducted studies without selection, and Missing N is the number of
+estimates that were never published.
 Estimates that are published together also go missing together. These are the estimates that share
 integrated variation, such as all estimates of a study under
-\code{selection_model(other_random_effects = "integrate")}, or a publication under best-result selection. Missing N then
-counts all estimates of the missing studies and can be large. Models with \code{selection_model()} settings
-that need simulated random effects or sampling errors use a fixed random number stream.
+\code{selection_model(other_random_effects = "integrate")} or estimates with correlated sampling errors, and the
+estimates of a publication under best-result selection. The publication probability of such a group is the expected
+product of its weights, or the weight of its best result. Missing N then counts all estimates of the missing groups
+and can be large. It is infinite, with an error, if a weight of zero meets retained random effects that vary more
+than the integrated variation.
 The reference removes the PET or PEESE shift. On the z scale the standard error is absorbed into the normal
 mean and standard deviation. For random coefficients each observation uses
 its marginal variance at the fitted design row. A Gaussian cluster model
@@ -79,8 +83,10 @@ displayed curve. Under the best rule, a sibling may win. Where the Gaussian
 event has a supported single-factor or nested structure, the projection
 reuses its normalizer across displayed outcomes and grid points during
 Gauss-Hermite refinement. Remaining cases use direct Gaussian conditioning
-and numerical integration. The extrapolated density of the conducted studies integrates to their number
-per published study. At the conditioning depths \code{"cluster"} and \code{"estimate"} of selection models the
+and numerical integration. The extrapolated density integrates to the number of conducted estimates per
+observed estimate, one plus Missing N divided by the number of observed estimates. The displayed curve averages the densities
+over the draws. Draws with more missing estimates weigh more in it, so that its share beyond the threshold differs
+from the mean EDR. At the conditioning depths \code{"cluster"} and \code{"estimate"} of selection models the
 reference replicates the published studies. It is the normalized Gaussian predictive
 law before selection, and no missing count is reported. The element
 \code{target$reference} of the summary names the reference used. Missing N

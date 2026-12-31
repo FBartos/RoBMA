@@ -8,7 +8,7 @@ Shared by `Event::logpdf()` and `Event::proposal_logpdf()` for the augmented obs
 | Function | `rm::sel::Event::evaluate()` in [src/selection_event.h](../../src/selection_event.h) |
 | Refers to | [`rm::sel::Event::observed()`](rm__sel__Event__observed.md), [`rm::sel::Event::sampling_error()`](rm__sel__Event__sampling_error.md) |
 | Referred to by | [`.selection_graph()`](dot-selection_graph.md), [`Selected::logDensity()`](Selected__logDensity.md), [`rm::sel::Event::observed()`](rm__sel__Event__observed.md), [`rm::sel::Event::proposal()`](rm__sel__Event__proposal.md), [`rm::sel::Event::sampling_error()`](rm__sel__Event__sampling_error.md), [`rm::sel::Gaussian::logpdf()`](rm__sel__Gaussian__logpdf.md), [`rm_eval_selection_proposal()`](rm_eval_selection_proposal.md) |
-| Name also occurs in | `.cluster_log_average()`, `.selection_error_integral()`, `update.brma()`, `src/jeffreys.h`, `src/mv_postfit.cpp`, `src/pair_profile.h`, `src/paired.cpp`, `src/rm_selection_batch.h`, `src/selection_event.h`, `src/selection_integrals.cpp`, `src/selection_jags.cpp`, `src/selection_types.h` |
+| Name also occurs in | `.cluster_log_average()`, `.selection_error_integral()`, `.z_unit()`, `update.brma()`, `src/jeffreys.h`, `src/mv_postfit.cpp`, `src/pair_profile.h`, `src/paired.cpp`, `src/rm_selection_batch.h`, `src/selection_event.h`, `src/selection_integrals.cpp`, `src/selection_jags.cpp`, `src/selection_types.h` |
 
 ## Model and estimand of the selected vector likelihood
 

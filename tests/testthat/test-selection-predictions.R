@@ -62,7 +62,7 @@ test_that("conditional selection separates retained errors and integrated covari
       }
     }
     for (type in c("estimate", "response")) {
-      fresh <- predict(fit, type = type, newdata = d[1:3, ], bias_adjusted = FALSE, V_new = V[1:3,1:3])
+      fresh <- predict(fit, type = type, newdata = d[1:3, ], bias_adjusted = FALSE, V_new = V[1:3,1:3], quiet = TRUE)
       expect_equal(dim(fresh), c(75L, 3L))
       expect_true(all(is.finite(fresh)))
     }

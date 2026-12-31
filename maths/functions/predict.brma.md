@@ -6,7 +6,7 @@ Constructs location, scale, latent and response samples for `predict()`.
 | | |
 | --- | --- |
 | Function | `predict.brma()` in [R/predict.R](../../R/predict.R) |
-| Refers to | [`.count_response()`](dot-count_response.md), [`.effect_draws()`](dot-effect_draws.md), [`.estimate_rows()`](dot-estimate_rows.md), [`.pooled_scale()`](dot-pooled_scale.md), [`.prediction_random()`](dot-prediction_random.md), [`.selected_prediction()`](dot-selected_prediction.md), [`.selection_predict()`](dot-selection_predict.md) |
+| Refers to | [`.count_response()`](dot-count_response.md), [`.effect_draws()`](dot-effect_draws.md), [`.estimate_rows()`](dot-estimate_rows.md), [`.linked_effects()`](dot-linked_effects.md), [`.pooled_scale()`](dot-pooled_scale.md), [`.prediction_random()`](dot-prediction_random.md), [`.selected_prediction()`](dot-selected_prediction.md), [`.selection_predict()`](dot-selection_predict.md) |
 | Referred to by | [`.count_response()`](dot-count_response.md) |
 | Name also occurs in | none |
 
@@ -28,9 +28,14 @@ Unadjusted prediction includes applicable offsets using the target SE.
 `location` gives the fixed part, fitted cluster draws or fitted
 effects of [`.effect_draws()`](dot-effect_draws.md) by depth.
 
-**Step 2.** Explicit rows require marginal depth. Draw fresh random effects,
-sharing them for repeated labels. Missing grouping columns give
-independent levels unless a known group covariance requires labels.
+**Step 2.** The depth decides first. Marginal depth, the default, draws new
+random effects for all rows, shared by equal labels, with and without
+`newdata`. Cluster depth can keep the cluster effects and estimate depth
+all effects of a random formula. Declared depth is the deepest one with
+labels, from `.declared_depth()`. In `newdata` the labels then decide: a
+fitted group keeps its effect, drawn by [`.linked_effects()`](dot-linked_effects.md) or from the
+fitted clusters. `NA` or a missing grouping column gives an independent
+new group per row and a label in `new_groups` one new group for its rows.
 For a cluster model the contribution is
 
 ```math
@@ -54,14 +59,16 @@ or component events for separate SDs.
 
 ## What must not change
 
-Design identity, conditioning depth and model inclusion are separate.
+Design identity, conditioning depth and model inclusion are separate. The
+fitted rows as `newdata` have the law of `newdata = NULL` at every depth.
 Preserve full sampling dependence and original response variance.
 
 ## Decisions
 
-None recorded
+2026-12-31-groups-in-new-data, 2026-12-31-conditioning-depth-before-labels
 
 ## Checks
 
+* `tests/testthat/test-prediction-groups.R`
 * `tests/testthat/test-prediction-parity.R`
 * `tests/testthat/test-selection-predictions.R`

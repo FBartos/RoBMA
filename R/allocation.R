@@ -393,7 +393,7 @@
 }
 
 #' @name prior_random
-#' @aliases NULL prior_random random_block random_variance_allocation allocation_ref random_covariance prior_lkj random_monitor random_new_levels random_sd_source
+#' @aliases NULL prior_random random_block random_variance_allocation allocation_ref random_covariance prior_lkj random_monitor random_sd_source
 #' @title Random-effect prior constructors
 #'
 #' @description Specify random-effect priors for [brma.mv()] with
@@ -442,11 +442,8 @@
 #' Use `prior_lkj()` as the correlation prior for an unstructured coefficient
 #' block. For a scalar correlation, specify an ordinary prior in
 #' `random_covariance()` and state its scale. Use `random_monitor()` to request
-#' latent or realized effects. The policy of `random_new_levels()` is stored with
-#' the prior and does not change predictions of RoBMA. Without conditioning,
-#' `predict(type = "terms")`, the default, gives the fixed location, and `type =
-#' "estimate"` draws new true effects with new random effects. Conditional
-#' predictions need the fitted rows.
+#' latent or realized effects. [predict.brma()] describes predictions for fitted
+#' and new groups.
 #'
 #' With total variance allocation, each active block receives its assigned
 #' fraction of the parent variance. Mean variance allocation across K SD
@@ -475,10 +472,6 @@
 #' @param monitor a \code{random_monitor()} object. In \code{prior_random()}, it
 #' supplies the top-level default. In \code{random_block()}, \code{NULL} inherits
 #' that default.
-#'
-#' @param new_levels a \code{random_new_levels()} object, stored with the prior.
-#' It does not change predictions of RoBMA. In \code{random_block()},
-#' \code{NULL} inherits the top-level policy.
 #'
 #' @param allocation a \code{random_variance_allocation()} object or list of such
 #' objects. Allocations can equivalently be supplied through \code{...}, but the
@@ -572,10 +565,6 @@
 #' requests do not select the columns of the draws. Use \code{include_auxiliary =
 #' TRUE} in the draw converters for the primitive coordinates.
 #'
-#' @param method policy of BayesTools for grouping levels absent from the fitted
-#' data, \code{"error"}, \code{"zero"} or \code{"sample"}. It does not change
-#' predictions of RoBMA.
-#'
 #' @param source A single identifier for the existing scale source.
 #'
 #' @param shape source shape for \code{random_sd_source()}: \code{"scalar"} for
@@ -659,11 +648,10 @@
 #'   )
 #' )
 #'
-#' # Declare monitoring and the stored policy for new levels.
+#' # Declare monitoring.
 #' prediction_prior <- prior_random(
 #'   sd = sd_prior,
-#'   monitor = random_monitor(latent = TRUE, coefficients = FALSE),
-#'   new_levels = random_new_levels(method = "sample")
+#'   monitor = random_monitor(latent = TRUE, coefficients = FALSE)
 #' )
 #'
 #' # Refer to an existing row of SDs.
@@ -675,7 +663,6 @@
 #'   covariance = NULL,
 #'   cor = NULL,
 #'   monitor = random_monitor(),
-#'   new_levels = random_new_levels(),
 #'   allocation = NULL,
 #'   parameterization = NULL
 #' )
@@ -685,7 +672,6 @@
 #'   covariance = NULL,
 #'   cor = NULL,
 #'   monitor = NULL,
-#'   new_levels = NULL,
 #'   terms = NULL,
 #'   contrasts = NULL,
 #'   sd_source = NULL,
@@ -725,8 +711,6 @@
 #'   correlation = TRUE,
 #'   lkj_primitives = FALSE
 #' )
-#'
-#' random_new_levels(method = c("error", "zero", "sample"))
 #'
 #' random_sd_source(source, shape = c("scalar", "row"), positive = FALSE)
 NULL

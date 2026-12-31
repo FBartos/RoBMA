@@ -36,7 +36,7 @@ the pointwise bands.}
 \item{plot_ci}{Display pointwise credible bands.}
 
 \item{extrapolate}{Display the reference curve defined in \code{\link[=as_zplot]{as_zplot()}}. The
-univariate extrapolation can have total mass other than one. At each
+extrapolation of selection models can have total mass other than one. At each
 interior selection cutoff the fitted curve retains both one-sided limits.}
 
 \item{from}{Lower z limit.}

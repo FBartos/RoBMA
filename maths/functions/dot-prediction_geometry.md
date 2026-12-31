@@ -8,7 +8,7 @@ Builds covariance terms for scale prediction and [`.prediction_random()`](dot-pr
 | Function | `.prediction_geometry()` in [R/predict.R](../../R/predict.R) |
 | Refers to | [`.prediction_random()`](dot-prediction_random.md) |
 | Referred to by | [`.prediction_random()`](dot-prediction_random.md) |
-| Name also occurs in | `.prediction_draws()`, `.prediction_variances()`, `.selection_for_prediction()` |
+| Name also occurs in | `.conditional_effect_moments()`, `.prediction_draws()`, `.prediction_variances()`, `.selection_for_prediction()` |
 
 ## Model and estimand of predictive random covariance
 

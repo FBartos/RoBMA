@@ -357,6 +357,12 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | --- | --- |
 | [`.chart_regplot()`](functions/dot-chart_regplot.md) | Regression predictions at moderator settings |
 
+## R/predict-groups.R
+
+| Name | Computes |
+| --- | --- |
+| [`.linked_effects()`](functions/dot-linked_effects.md) | Effects of fitted groups at new rows |
+
 ## R/predict.R
 
 | Name | Computes |
@@ -587,6 +593,7 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`.z_population()`](functions/dot-z_population.md) | Gaussian prediction on the z scale |
 | [`.z_cluster()`](functions/dot-z_cluster.md) | Integrating selected z densities |
 | [`.z_conducted()`](functions/dot-z_conducted.md) | Studies conducted behind the published ones |
+| [`.z_unit()`](functions/dot-z_unit.md) | Conducted estimates of one publication unit |
 | [`as_zplot.brma()`](functions/as_zplot.brma.md) | Discovery probability in the reference literature |
 | [`summary.zplot_brma()`](functions/summary.zplot_brma.md) | Discovery and missing-count summaries |
 | [`.chart_hist()`](functions/dot-chart_hist.md) | Observed z histogram |
