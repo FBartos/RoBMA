@@ -588,7 +588,6 @@
 #'
 #' @seealso [BayesTools::prior_random()]
 #'
-
 #' @examples
 #' sd_prior <- prior(
 #'   "normal",

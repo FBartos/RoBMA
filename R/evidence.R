@@ -83,8 +83,7 @@
 #'
 #'   logml(fit)
 #' }
-#' }
-#' \dontrun{
+#'
 #' fit <- brma(yi = c(.1, -.2, .3), sei = rep(.2, 3),
 #'             measure = "SMD", seed = 12L)
 #' set.seed(12L)

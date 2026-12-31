@@ -899,8 +899,7 @@ NULL
 #' quantities with undefined draws, the mean uses defined draws. Check the
 #' `warnings` attribute for information on predictor scales.
 #'
-#' @param object A fitted analysis. Model probabilities require a model-averaged
-#' analysis.
+#' @param object A fitted analysis.
 #'
 #' @param ... Unused.
 #'

@@ -9,10 +9,9 @@
 \arguments{
 \item{model}{A fitted meta-analysis.}
 
-\item{max_samples}{Positive integer or \code{Inf}. For VIF this limits the design
-calculations. For leverage and internally standardized residuals it applies
-only to fits with a known sampling covariance matrix. A smaller budget
-selects evenly spaced rows and signals \code{RoBMA_diagnostic_thinning}.}
+\item{max_samples}{Positive integer or \code{Inf}. It applies only to fits with a
+known sampling covariance matrix. A smaller budget selects evenly spaced rows
+and signals \code{RoBMA_diagnostic_thinning}.}
 
 \item{...}{Unused.}
 }
@@ -49,8 +48,7 @@ if (requireNamespace("metadat", quietly = TRUE) &&
   fit <- brma(yi = yi, vi = vi, data = dat, measure = "RR")
   hatvalues(fit)
 }
-}
-\dontrun{
+
 d <- data.frame(y = c(.1,-.2,.2,.4,.15,.25), se = .2, x = 1:6)
 m <- brma(yi = y, sei = se, data = d, mods = ~ x, measure = "SMD",
           chains = 2L, sample = 300L, burnin = 100L, adapt = 500L,

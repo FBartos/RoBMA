@@ -379,10 +379,9 @@ vif.default <- function(object, ...) {
 #'
 #' @param model A fitted meta-analysis.
 #'
-#' @param max_samples Positive integer or `Inf`. For VIF this limits the design
-#' calculations. For leverage and internally standardized residuals it applies
-#' only to fits with a known sampling covariance matrix. A smaller budget
-#' selects evenly spaced rows and signals `RoBMA_diagnostic_thinning`.
+#' @param max_samples Positive integer or `Inf`. It applies only to fits with a
+#' known sampling covariance matrix. A smaller budget selects evenly spaced rows
+#' and signals `RoBMA_diagnostic_thinning`.
 #'
 #' @param ... Unused.
 #'
@@ -408,8 +407,7 @@ vif.default <- function(object, ...) {
 #'   fit <- brma(yi = yi, vi = vi, data = dat, measure = "RR")
 #'   hatvalues(fit)
 #' }
-#' }
-#' \dontrun{
+#'
 #' d <- data.frame(y = c(.1,-.2,.2,.4,.15,.25), se = .2, x = 1:6)
 #' m <- brma(yi = y, sei = se, data = d, mods = ~ x, measure = "SMD",
 #'           chains = 2L, sample = 300L, burnin = 100L, adapt = 500L,
@@ -449,10 +447,9 @@ hatvalues.brma <- function(model, max_samples = Inf, ...) {
 #' @param conditioning_depth Use `"marginal"` for the fixed part, `"cluster"` for
 #' the dedicated cluster effect, or `"estimate"` for fitted estimate effects.
 #'
-#' @param max_samples Positive integer or `Inf`. For VIF this limits the design
-#' calculations. For leverage and internally standardized residuals it applies
-#' only to fits with a known sampling covariance matrix. A smaller budget
-#' selects evenly spaced rows and signals `RoBMA_diagnostic_thinning`.
+#' @param max_samples Positive integer or `Inf`. It applies only to fits with a
+#' known sampling covariance matrix. A smaller budget selects evenly spaced rows
+#' and signals `RoBMA_diagnostic_thinning`.
 #'
 #' @param ... Unused.
 #'
@@ -1640,10 +1637,9 @@ influence.brma <- function(model, ...) {
 #' when the original predictor basis is unavailable
 #' (`BayesTools_design_basis_unavailable`).
 #'
-#' @param max_samples Positive integer or `Inf`. For VIF this limits the design
-#' calculations. For leverage and internally standardized residuals it applies
-#' only to fits with a known sampling covariance matrix. A smaller budget
-#' selects evenly spaced rows and signals `RoBMA_diagnostic_thinning`.
+#' @param max_samples Positive integer or `Inf`. It limits the design calculations.
+#' A smaller budget selects evenly spaced rows and signals
+#' `RoBMA_diagnostic_thinning`.
 #'
 #' @param ... Unused.
 #'

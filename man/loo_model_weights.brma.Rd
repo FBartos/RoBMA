@@ -38,9 +38,9 @@
 
 \item{alpha}{Dirichlet concentration for the bootstrap.}
 
-\item{r_eff_list, cores}{Retained for compatibility with \pkg{loo}. The
-optimizer ignores these when using stored scores.\cr Set relative efficiencies
-and parallel execution in \code{\link{add_loo}()}.}
+\item{r_eff_list, cores}{Retained for compatibility with \pkg{loo} and always
+ignored, also when missing scores are computed on demand.\cr Set relative
+efficiencies and parallel execution in \code{\link{add_loo}()}.}
 }
 \value{
 A named numeric vector containing one predictive weight per model.

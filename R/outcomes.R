@@ -406,7 +406,6 @@ NULL
 #'
 #' @seealso \code{\link[BayesTools]{prior_regularized}}
 #'
-
 #' @examples
 #' global <- prior("cauchy", list(0, 0.2), list(0, Inf))
 #' moderator_priors <- list(

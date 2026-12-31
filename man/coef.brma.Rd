@@ -7,8 +7,7 @@
 \method{coef}{brma}(object, ...)
 }
 \arguments{
-\item{object}{A fitted analysis. Model probabilities require a model-averaged
-analysis.}
+\item{object}{A fitted analysis.}
 
 \item{...}{Unused.}
 }

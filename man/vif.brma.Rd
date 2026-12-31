@@ -21,10 +21,9 @@ location coefficients. Set to \code{FALSE} to compute inflation factors alone
 when the original predictor basis is unavailable
 (\code{BayesTools_design_basis_unavailable}).}
 
-\item{max_samples}{Positive integer or \code{Inf}. For VIF this limits the design
-calculations. For leverage and internally standardized residuals it applies
-only to fits with a known sampling covariance matrix. A smaller budget
-selects evenly spaced rows and signals \code{RoBMA_diagnostic_thinning}.}
+\item{max_samples}{Positive integer or \code{Inf}. It limits the design calculations.
+A smaller budget selects evenly spaced rows and signals
+\code{RoBMA_diagnostic_thinning}.}
 
 \item{...}{Unused.}
 

@@ -368,7 +368,6 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
 #'
 #' @seealso [BayesTools::selection_model()], [bselmodel.mv()]
 #'
-
 #' @examples
 #' prior_weightfunction(
 #'   steps = .05,

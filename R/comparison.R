@@ -666,7 +666,7 @@ loo_compare.RoBMA_loo <- function(x, ..., unit = "estimate") {
 #' @param method Weight criterion.
 #' @param optim_method,optim_control Optimizer settings.
 #' @param BB,BB_n,alpha Bootstrap switch, repetitions and concentration.
-#' @param r_eff_list,cores Compatibility inputs unused for stored scores.
+#' @param r_eff_list,cores Compatibility inputs that are always ignored.
 #' @return Named predictive weights.
 #' @name loo_model_weights.brma
 #' @noRd
@@ -705,9 +705,9 @@ NULL
 #'
 #' @param alpha Dirichlet concentration for the bootstrap.
 #'
-#' @param r_eff_list,cores Retained for compatibility with \pkg{loo}. The
-#' optimizer ignores these when using stored scores.\cr Set relative efficiencies
-#' and parallel execution in \code{\link{add_loo}()}.
+#' @param r_eff_list,cores Retained for compatibility with \pkg{loo} and always
+#' ignored, also when missing scores are computed on demand.\cr Set relative
+#' efficiencies and parallel execution in \code{\link{add_loo}()}.
 #'
 #' @return A named numeric vector containing one predictive weight per model.
 #'
