@@ -33,10 +33,13 @@ test_that("only dense product-selection blocks request an exchange correction", 
 })
 
 test_that("a dense proposal is reproducible with or without the normalizer cache", {
-  previous <- RoBMA.get_option("selection.cache_max_bytes")
-  on.exit(RoBMA.options(selection.cache_max_bytes = previous), add = TRUE)
-  V <- .04 * .6^abs(outer(1:5, 1:5, "-"))
-  y <- c(.25, .48, .46, .06, -.15)
+  previous <- RoBMA.options()[c("selection.cache_max_bytes", "selection.cache_retain")]
+  on.exit(do.call(RoBMA.options, previous), add = TRUE)
+  RoBMA.options(selection.cache_retain = TRUE)
+  # The dense block uses exchange. The two-row block populates the cache.
+  group <- c(rep(1L, 5L), 2L, 2L)
+  V <- .04 * .6^abs(outer(1:7, 1:7, "-")) * outer(group, group, "==")
+  y <- c(.25, .48, .46, .06, -.15, .12, .17)
   fit <- function(bytes) {
     RoBMA.options(selection.cache_max_bytes = bytes)
     bselmodel.mv(y, V, measure = "SMD", effect_direction = "positive",
@@ -45,13 +48,17 @@ test_that("a dense proposal is reproducible with or without the normalizer cache
       chains = 1L, sample = 80L, adapt = 20L, burnin = 20L, seed = 155L,
       parallel = FALSE, silent = TRUE, convergence_checks = NULL)
   }
+  uncached <- fit(0)
   cached <- fit(65536)
   groups <- .analysis(cached)$model$sampler_plan_spec$groups
   expect_true(any(vapply(groups, function(g) isTRUE(g$exchange), TRUE)))
-  expect_identical(as_draws_matrix(cached), as_draws_matrix(fit(0)))
+  expect_identical(as_draws_matrix(cached), as_draws_matrix(uncached))
+  expect_gt(length(.analysis(cached)$fit$execution$module_state[[1L]]$entries), 0L)
+  stripped <- remove_selection_cache(cached)
+  expect_null(.analysis(stripped)$fit$execution$module_state)
   extended <- update(cached, sample_extend = 20L)
   expect_identical(as_draws_matrix(extended),
-                   as_draws_matrix(update(remove_selection_cache(cached), sample_extend = 20L)))
+                   as_draws_matrix(update(stripped, sample_extend = 20L)))
 
   # Earlier exchange runs saved the totals only. Preserve them without
   # assigning them to either correction, even after a newer extension.
