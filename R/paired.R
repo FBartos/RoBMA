@@ -66,7 +66,7 @@
 #' Builds the grid used by `.midpoint_grid()` for `.pair_marginal()`.
 #'
 #' @section Model and estimand of the midpoint average:
-#' For a shared midpoint \eqn{M} with normalized prior CDF \eqn{F} and powered pair
+#' For a shared midpoint \eqn{M} with normalized prior CDF \eqn{F} and pair
 #' likelihood \eqn{L} integrated over its normal deviation, the score is
 #' \eqn{\log E_F[L(M)]}. The probability transform gives
 #' \deqn{E_F[L(M)]=\int_0^1 L(F^{-1}(u))\,du.}
@@ -148,8 +148,8 @@
 }
 
 # The native one-dimensional rule integrates the shared Normal effect
-# conditionally at every midpoint. Integrate both powered arm likelihoods
-# together before averaging over the (unpowered) midpoint prior.
+# conditionally at every midpoint. Integrate both arm likelihoods
+# together before averaging over the midpoint prior.
 # See `.midpoint_rule()` for the weighted sum.
 .midpoint_average <- function(mu, sigma, row, nodes, bin) {
   total <- matrix(-Inf, length(mu), 1L)
@@ -159,7 +159,7 @@
     # In a Poisson pair the sum of rates is at least twice the geometric
     # mean. An unrepresentable geometric mean gives zero representable
     # likelihood at every value of the shared effect.
-    if (!bin && x + mean(log(row[1L, 3:4])) + log(row[1L,5]) > log(.Machine$double.xmax)) next
+    if (!bin && x + mean(log(row[1L, 3:4])) > log(.Machine$double.xmax)) next
     current <- .Call(C_rm_pair_scores, mu, sigma, row, c(as.numeric(bin), 1, x, 0, 0), .paired_rules)
     value <- current + nodes$log_weight[i]
     total <- pmax(total, value) + log1p(exp(-abs(total - value)))
@@ -168,7 +168,8 @@
 }
 
 # See `.midpoint_rule()` for refinement.
-.midpoint_grid <- function(law, bin, location, within, input, rules = .midpoint_rules) {
+.midpoint_grid <- function(law, bin, location, within, input, rules = .midpoint_rules,
+                           failed = function(j, draws, changes) .midpoint_failure(bin, j, draws[1L], changes[1L, ])) {
   result <- matrix(NA_real_, nrow(location), ncol(location))
   rows <- seq_len(nrow(location))
   # Reuse prior quantiles across observations. Focus subsequent refinements
@@ -204,7 +205,7 @@
       }
       if (!length(active)) break
     }
-    if (length(active)) .midpoint_failure(bin, j, active[1L], changes[which(!accepted)[1L], ])
+    if (length(active)) result[active, j] <- failed(j, active, changes[!accepted, , drop = FALSE])
     if (constant) result[,j] <- result[1L,j]
   }
   result
@@ -217,7 +218,7 @@
 #' `.count_scores()` retains the fitted cluster shift when present.
 #' `.new_cluster_scores()` supplies a fresh shared shift instead.
 #'
-#' @section Model and estimand of the powered pair:
+#' @section Model and estimand of the weighted pair:
 #' At a given draw let \eqn{\theta=m+sZ}, \eqn{Z\sim N(0,1)}, with `location`
 #' \eqn{m} and `within` SD \eqn{s}. Independently draw one midpoint \eqn{M} from
 #' `midpoint`. Write \eqn{x=\mathrm{logit}(M)} for binomial data and \eqn{x=M}
@@ -225,11 +226,12 @@
 #' with \eqn{\eta_1=x+\theta/2}, \eqn{\eta_2=x-\theta/2}. For totals or exposures
 #' \eqn{n_j} their masses are respectively
 #' \deqn{f_j={n_j\choose y_j}\frac{\exp(y_j\eta_j)}{(1+\exp\eta_j)^{n_j}},\qquad f_j=\frac{\exp[-n_j e^{\eta_j}](n_j e^{\eta_j})^{y_j}}{y_j!}.}
-#' The row contributes \eqn{\log E_{M,Z}[(f_1 f_2)^w]} with likelihood power \eqn{w}.
+#' With likelihood weight \eqn{w} the pair counts as \eqn{w} repetitions, each with
+#' its own \eqn{(M,Z)}. The row contributes \eqn{w\log E_{M,Z}[f_1 f_2]}.
 #'
 #' @section Derivation:
-#' 1. `input` passes counts, totals or exposures and `weight` to
-#'    `rm_pair_scores()`. Add \eqn{w\sum_j\log f_j} including the factorials
+#' 1. `input` passes counts, totals or exposures to
+#'    `rm_pair_scores()`. Add \eqn{\sum_j\log f_j} including the factorials
 #'    to the log prior. A point prior fixes the midpoint. For an untruncated
 #'    binomial beta prior with shapes \eqn{a,b}, the Jacobian
 #'    \eqn{dM/dx=M(1-M)} gives the log density
@@ -238,6 +240,7 @@
 #'    \eqn{-(x-a)^2/(2b^2)-\log b-\log(2\pi)/2} for mean \eqn{a} and SD \eqn{b}.
 #'    Other laws, including truncated beta and normal priors, use normalized
 #'    prior quantiles in `.midpoint_grid()` with the midpoint fixed at each node.
+#'    Draws at which that grid does not converge use `.pair_profile()`.
 #' 2. Add \eqn{-(Z^2+\log(2\pi))/2} if \eqn{s>0}. Omit fixed dimensions.
 #'    For the resulting log integrand \eqn{h}, center at its numerical mode \eqn{c}.
 #'    Factor the negative Hessian there as \eqn{R^\top R} with upper triangular
@@ -247,15 +250,18 @@
 #'    log of the sum of exponentials and subtract \eqn{\log|\det R|} for the
 #'    change of variables. Require successive adaptive log scores to differ
 #'    by less than \eqn{2\times10^{-6}}. With no free coordinates return the
-#'    powered log mass.
+#'    log mass. Draws at which this fails use `.pair_profile()`.
+#' 4. `.weight_rows()` multiplies the log score of each row by \eqn{w}.
 #'
 #' @section What must not change:
-#' The arms share both latent variables. Only the likelihood takes the power.
+#' The arms share both latent variables. The weight applies after both
+#' integrals, never to the likelihood given them.
 #'
 #' @section Decisions:
-#' None recorded
+#' `2026-12-31-weights-repeat-estimate-effects`
 #'
 #' @section Checks:
+#' * `tests/testthat/test-count-weights.R`
 #' * `tests/testthat/test-cluster.R`
 #' * `tests/testthat/test-midpoint-grid.R`
 #' * `tests/testthat/test-maths-likelihood.R`
@@ -268,23 +274,180 @@
 .pair_marginal <- function(a, location, within) {
   bin <- identical(a$family, "binomial")
   law <- a$midpoint
-  p <- law$parameters
-  weight <- if (is.null(a$weights)) rep(1,length(a$y)) else a$weights
-  input <- cbind(as.matrix(a$counts[c("x1", "x2", "n1", "n2")]), weight)
+  input <- as.matrix(a$counts[c("x1", "x2", "n1", "n2")])
   storage.mode(input) <- "double"
-  fixed <- law$distribution == "point"
-  parameters <- if (fixed) {
-    c(if (bin) stats::qlogis(p$location) else p$location, 0, 0)
-  } else if (bin && law$distribution == "beta" && law$lower == 0 && law$upper == 1) {
-    c(p$alpha, p$beta, -lbeta(p$alpha,p$beta))
-  } else if (!bin && law$distribution == "normal" && law$lower == -Inf && law$upper == Inf) {
-    c(p$mean, p$sd, -log(p$sd) - .5*log(2*pi))
-  } else return(.midpoint_grid(law, bin, location, within, input))
-  scores <- .Call(C_rm_pair_scores, location, within, input, c(as.numeric(bin),as.numeric(fixed),parameters),
-                  .paired_rules)
+  parameters <- .midpoint_parameters(law, bin)
+  profile <- function(j, draws, changes = NULL) {
+    .Call(C_rm_pair_profile_scores, location[draws, j, drop = FALSE], within[draws, j, drop = FALSE], list(.pair_profile(a, j)))
+  }
+  # The product of a midpoint far from the counts and a wide prior may not converge at a node.
+  if (is.null(parameters)) return(.weight_rows(a, .midpoint_grid(law, bin, location, within, input, failed = profile)))
+  scores <- .Call(C_rm_pair_scores, location, within, input, parameters, .paired_rules)
+  # The adaptive rule may not converge if both arms have only events or none and the prior is infinite there.
+  for (j in which(colSums(!is.finite(scores)) > 0)) {
+    draws <- which(!is.finite(scores[, j]))
+    scores[draws, j] <- profile(j, draws)
+  }
   if (any(!is.finite(scores))) {
     index <- which(!is.finite(scores),arr.ind=TRUE)[1L,]
     .midpoint_failure(bin, index[2L], index[1L], NULL, "adaptive_nonconvergence")
   }
-  scores
+  .weight_rows(a, scores)
+}
+
+.weight_rows <- function(a, ll) if (is.null(a$weights)) ll else sweep(ll, 2L, a$weights, "*")
+
+# Family, fixed flag and prior of the midpoint for `rm_pair_scores()`, or NULL
+# for a law that needs the nodes of `.midpoint_nodes()`.
+.midpoint_parameters <- function(law, bin) {
+  p <- law$parameters
+  if (law$distribution == "point") {
+    c(bin, TRUE, if (bin) stats::qlogis(p$location) else p$location, 0, 0)
+  } else if (bin && law$distribution == "beta" && law$lower == 0 && law$upper == 1) {
+    c(bin, FALSE, p$alpha, p$beta, -lbeta(p$alpha, p$beta))
+  } else if (!bin && law$distribution == "normal" && law$lower == -Inf && law$upper == Inf) {
+    c(bin, FALSE, p$mean, p$sd, -log(p$sd) - .5*log(2*pi))
+  }
+}
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Likelihood of a pair of counts as a function of the log ratio
+#'
+#' Supplies the `drmpairs` factor of `.compile()` with the pair's likelihood
+#' at a fixed log ratio, averaged over the midpoint prior.
+#'
+#' @section Model and estimand of the likelihood profile:
+#' For the arm masses of `.pair_marginal()` at log ratio \eqn{d} the target is
+#' \deqn{l(d)=\log E_M[f_1f_2\mid d].}
+#' It depends on the counts and the midpoint prior and on no sampled parameter.
+#'
+#' @section Derivation:
+#' 1. `rm_pair_scores()` at mean \eqn{d} and SD zero gives \eqn{l(d)} for a fixed
+#'    midpoint, a beta prior of the probability and a normal prior of the log
+#'    rate. `.midpoint_integral()` integrates the other priors, and the few ratios
+#'    at which that rule does not converge, over \eqn{x} of `.pair_marginal()`.
+#'    Beyond the ends of that integral the likelihood is constant and multiplies
+#'    the prior mass.
+#'    Start from knots around the observed log ratio that become wider with the
+#'    distance, up to \eqn{10^5} from it or until \eqn{l} is \eqn{10^6} below its maximum.
+#' 2. A cubic spline through the knots gives values and slopes. Halve every
+#'    interval whose midpoint it misses by more than \eqn{10^{-5}}, relaxed in
+#'    proportion to the distance of \eqn{l} from its maximum.
+#' 3. Beyond the last knot the native factor continues \eqn{l} with the
+#'    logarithm of the distance, or as a constant if \eqn{l} still rises there. It
+#'    rises to a finite limit if one arm has only events and the other none. A prior
+#'    with polynomial tails gives \eqn{l(d)\approx A-k\log|d|}, and any other
+#'    decline is faster. For weights below one the factor therefore grows more slowly
+#'    than the likelihood of the sampled repetition falls.
+#'
+#' @section What must not change:
+#' The midpoint is averaged on the likelihood scale before the log.
+#'
+#' @section Decisions:
+#' `2026-12-31-weights-repeat-estimate-effects`
+#'
+#' @section Checks:
+#' `tests/testthat/test-count-weights.R`
+#'
+#' @param a Prepared paired analysis.
+#' @param i Row of the pair.
+#' @return Knots, values and slopes in one vector.
+#' @noRd
+.pair_profile <- function(a, i) {
+  bin <- a$family == "binomial"
+  row <- as.double(a$counts[i, c("x1", "x2", "n1", "n2")])
+  parameters <- .midpoint_parameters(a$midpoint, bin)
+  value <- function(d) {
+    y <- if (is.null(parameters)) rep(NA_real_, length(d)) else
+      as.numeric(.Call(C_rm_pair_scores, matrix(d), matrix(0, length(d)), matrix(row, 1L), parameters, .paired_rules))
+    for (j in which(!is.finite(y))) y[j] <- .midpoint_integral(a$midpoint, bin, row, d[j])
+    if (any(is.na(y) | y == Inf)) .midpoint_failure(bin, i, 1L, NULL, "adaptive_nonconvergence")
+    y
+  }
+  x <- row[1:2] + .5
+  other <- if (bin) row[3:4] - x + 1 else row[3:4]
+  center <- log(x[1L] / other[1L]) - log(x[2L] / other[2L])
+  step <- sqrt(sum(1 / x) + if (bin) sum(1 / other) else 0) / 2
+  offset <- step * sinh(seq(0, asinh(1e5 / step), length.out = 45L))
+  knot <- center + c(-rev(offset[-1L]), offset)
+  y <- value(knot)
+  near <- y > max(y) - 1e6
+  knot <- knot[near]
+  y <- y[near]
+  check <- seq_len(length(knot) - 1L)
+  for (iteration in 1:12) {
+    middle <- (knot[check] + knot[check + 1L]) / 2
+    exact <- value(middle)
+    poor <- abs(stats::splinefun(knot, y, method = "fmm")(middle) - exact) > 1e-5 * (1 + max(y) - exact)
+    order <- order(c(knot, middle))
+    knot <- c(knot, middle)[order]
+    y <- c(y, exact)[order]
+    if (!any(poor)) break
+    at <- match(middle[poor], knot)
+    check <- sort(c(at - 1L, at))
+  }
+  c(knot, y, stats::splinefun(knot, y, method = "fmm")(knot, deriv = 1L))
+}
+
+# The likelihood of one pair at log ratio d, averaged over any proper midpoint
+# prior on the logit or log-rate scale. See `.pair_profile()`.
+.midpoint_integral <- function(law, bin, row, d) {
+  log_likelihood <- function(x) {
+    if (bin) {
+      sum(lchoose(row[3:4], row[1:2])) +
+        row[1L] * stats::plogis(x + d/2, log.p = TRUE) + (row[3L] - row[1L]) * stats::plogis(-x - d/2, log.p = TRUE) +
+        row[2L] * stats::plogis(x - d/2, log.p = TRUE) + (row[4L] - row[2L]) * stats::plogis(d/2 - x, log.p = TRUE)
+    } else {
+      arm <- function(y, eta) y * eta - exp(eta) - lgamma(y + 1)
+      arm(row[1L], log(row[3L]) + x + d/2) + arm(row[2L], log(row[4L]) + x - d/2)
+    }
+  }
+  # A beta density needs the logarithm of 1 - p, which rounds to zero near one.
+  beta <- bin && law$distribution == "beta"
+  if (beta) {
+    a <- law$parameters$alpha
+    b <- law$parameters$beta
+    truncation <- -log(diff(stats::pbeta(c(law$lower, law$upper), a, b)))
+  }
+  log_integrand <- function(x) {
+    out <- log_likelihood(x) + if (beta) {
+      truncation - lbeta(a, b) + a * stats::plogis(x, log.p = TRUE) + b * stats::plogis(-x, log.p = TRUE)
+    } else if (bin) {
+      BayesTools::bt_log_density(law, stats::plogis(x)) + stats::plogis(x, log.p = TRUE) + stats::plogis(-x, log.p = TRUE)
+    } else BayesTools::bt_log_density(law, x)
+    out[is.nan(out)] <- -Inf
+    out
+  }
+  limits <- if (bin) stats::qlogis(c(law$lower, law$upper)) else c(law$lower, law$upper)
+  center <- if (bin) 0 else log(sum(row[1:2]) + 1) - log(sum(row[3:4]))
+  # The likelihood of each arm changes around its observed log odds or log rate.
+  arms <- log(row[1:2] + .5) - log(if (bin) row[3:4] - row[1:2] + .5 else row[3:4]) + c(-d, d) / 2
+  x <- sort(unique(as.numeric(outer(sinh(seq(-7, 7, length.out = 281L)) / 5, c(center, arms), "+"))))
+  # The likelihood is constant beyond these ends, so the prior mass there suffices.
+  # It covers heavy tails and densities that are infinite at a bound.
+  ends <- limits + c(1, -1) * 1e-10 * min(1, diff(limits))
+  ends <- ifelse(is.finite(limits), ends, range(x, ends[is.finite(ends)] + c(-1, 1)))
+  outside <- BayesTools::bt_cdf(law, if (bin) stats::plogis(ends) else ends)
+  outside[2L] <- if (beta && law$upper == 1) exp(truncation) * stats::pbeta(stats::plogis(-ends[2L]), b, a) else 1 - outside[2L]
+  x <- c(ends[1L], x[x > ends[1L] & x < ends[2L]], ends[2L])
+  h <- log_integrand(x)
+  best <- which.max(h)
+  # A bounded prior can exclude every rate that the counts allow at this ratio.
+  if (h[best] == -Inf) return(-Inf)
+  if (!is.finite(h[best])) return(NA_real_)
+  mode <- stats::optimize(function(x) max(log_integrand(x), -1e300), x[c(max(1L, best - 1L), min(length(x), best + 1L))], maximum = TRUE, tol = 1e-8)
+  range <- range(x[h >= h[best] - 45])
+  range <- c(max(c(x[x < range[1L]], x[1L])), min(c(x[x > range[2L]], x[length(x)])))
+  best <- if (mode$objective > h[best]) list(x = mode$maximum, h = mode$objective) else list(x = x[best], h = h[best])
+  # The mode can lie on a bound with any rate of decay, and the density can be infinite at a bound.
+  breaks <- outer(c(-10^(5:-13), 0, 10^(-13:5)), c(best$x, limits[is.finite(limits)]), "+")
+  breaks <- c(breaks, outer(c(-10^(5:0), 0, 10^(0:5)), c(center, arms), "+"))
+  breaks <- c(range[1L], sort(unique(breaks[breaks > range[1L] & breaks < range[2L]])), range[2L])
+  # The smallest rule of `.midpoint_rules` on every part.
+  rule <- .midpoint_rules[[1L]]
+  width <- diff(breaks)
+  x <- outer(rule$probability, width) + rep(breaks[-length(breaks)], each = length(rule$weight))
+  best$h + log(sum(outer(rule$weight, width) * exp(log_integrand(as.numeric(x)) - best$h)) +
+                 sum(exp(log(outside) + log_likelihood(ends) - best$h)))
 }

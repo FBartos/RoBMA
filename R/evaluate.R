@@ -267,8 +267,10 @@
 #' Given the cluster location \eqn{c_i}, residual SD \eqn{u_i} and
 #' \eqn{\theta_i\sim N(0,1)}, the log odds ratio or log incidence rate ratio is
 #' \eqn{d_i=c_i+u_i\theta_i}. Arms are conditionally independent given this
-#' contrast and a single midpoint \eqn{m_i}. The target is their joint log
-#' mass times the case power \eqn{w_i}.
+#' contrast and a single midpoint \eqn{m_i}. A weight \eqn{w_i} counts the pair
+#' as \eqn{w_i} repetitions with their own \eqn{(m_i,\theta_i)}. The sampled
+#' coordinates belong to one of them. The target is its joint log mass plus
+#' that of the others with their coordinates integrated out.
 #'
 #' @section Derivation:
 #' 1. Set `half` to \eqn{d_i/2}. Use \eqn{\eta_1=m_i+d_i/2,\eta_2=m_i-d_i/2}.
@@ -276,17 +278,19 @@
 #'    For IRR it is \eqn{\phi_i} and \eqn{\lambda_j=n_j e^{\eta_j}}, with exposure \eqn{n_j}.
 #' 2. For raw events \eqn{x_j} the two `arm` functions use respectively
 #' \deqn{f_j={n_j\choose x_j}p_j^{x_j}(1-p_j)^{n_j-x_j},\qquad f_j=e^{-\lambda_j}\lambda_j^{x_j}/x_j!.}
-#' 3. Return \eqn{w_i(\log f_1+\log f_2)}. The link evaluates a likelihood
+#' 3. Return \eqn{\log f_1+\log f_2+(w_i-1)\log E[f_1f_2]}, with the last term
+#'    from `pair_profile_integral()`, as in the graph. The link evaluates a likelihood
 #'    at fixed coordinates and changes no integration measure.
 #'
 #' @section What must not change:
-#' `.pair_marginal()` instead integrates the powered pair for deletion.
+#' This is the density of the graph in `.count_graph()`. For deletion
+#' `.pair_marginal()` instead integrates all repetitions.
 #'
 #' @section Decisions:
-#' None recorded
+#' `2026-12-31-weights-repeat-estimate-effects`
 #'
 #' @section Checks:
-#' `tests/testthat/test-maths-sampling-graph.R`
+#' `tests/testthat/test-maths-sampling-graph.R` and `tests/testthat/test-count-weights.R`
 #' @noRd
 .pair_log_rows <- function(a, draws, mu, tau) {
   half <- (.cluster_location(a, draws, mu, tau) + .within(a,draws,tau) *
@@ -302,7 +306,13 @@
   }
   c <- a$counts
   ll <- matrix(arm(c$x1, c$n1, midpoint + half) + arm(c$x2, c$n2, midpoint - half), nrow(draws))
-  if (is.null(a$weights)) ll else sweep(ll, 2L, a$weights, "*")
+  weighted <- which(a$weights != 1)
+  if (!length(weighted)) return(ll)
+  profiles <- if (is.null(a$profiles)) lapply(weighted, function(i) .pair_profile(a, i)) else a$profiles
+  marginal <- .Call(C_rm_pair_profile_scores, .cluster_location(a, draws, mu, tau)[, weighted, drop = FALSE],
+                    .within(a, draws, tau)[, weighted, drop = FALSE], profiles)
+  ll[, weighted] <- ll[, weighted] + sweep(marginal, 2L, a$weights[weighted] - 1, "*")
+  ll
 }
 
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
@@ -641,7 +651,7 @@
 #' 1. For independent Gaussian rows use `.normal_log_rows()`. A shared intercept
 #'    uses `.cluster_terms()`. Known covariance uses the conditional normal
 #'    density from `.loo_predictive_normal()` for each estimate.
-#' 2. For counts let \eqn{A_i(g)} integrate the powered pair over its own
+#' 2. For counts let \eqn{A_i(g)} be the weighted pair, integrated over its own
 #'    midpoint and deviation at cluster effect \eqn{g}. `.count_scores()`
 #'    gives \eqn{\log A_i(g)} at the fitted effect. `.new_cluster_scores()` gives
 #' \deqn{\log\int\varphi(g)\prod_{i\in D}A_i(g)\,dg.}
@@ -652,7 +662,8 @@
 #' 4. With sampling integrated, `.selection_deletion()` gives the conditional
 #'    Gaussian and remaining step weights. For best selection cap the candidate
 #'    rank at the best eligible retained rank in its publication. Apply any
-#'    permitted power to the normalized factor. Simple row selection uses
+#'    permitted power to the normalized factor. For a retained estimate-level effect this is one
+#'    repetition, and `.selection_repetitions()` adds the others with the effect integrated out. Simple row selection uses
 #'    `.normal_log_rows()` given fitted effects. For clusters,
 #'    `.selection_cluster_score()` preserves outside competitors.
 #'
@@ -682,7 +693,11 @@ log_lik.brma <- function(object, unit = "estimate", ...) {
       sd <- sqrt(frame$variance)
       ll <- matrix(stats::dnorm(rep(a$y, each=nrow(a$draws)), frame$mean, sd, log=TRUE),nrow(a$draws))
       ll <- ll + .selection_parts(a,a$draws,frame$mean,sd,conditional_weights = frame$conditional_weights)
-      if (!is.null(a$weights)) ll <- sweep(ll, 2L, a$weights, "*")
+      if (!is.null(a$weights)) ll <- sweep(ll, 2L, .selection_power(a), "*")
+      if (length(.selection_repeated(a))) {
+        tau <- .tau_draws(a)
+        ll <- ll + .selection_repetitions(a, a$draws, .selection_frame(a, a$draws, .location(a), tau), tau)
+      }
     }
   } else if (unit == "cluster" && (a$family != "normal" || .selected(a))) {
     ll <- .new_cluster_scores(a)

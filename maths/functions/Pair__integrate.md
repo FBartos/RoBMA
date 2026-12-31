@@ -1,5 +1,5 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
-# Adaptive integration of the powered pair
+# Adaptive integration of the pair
 
 Average over the free coordinates in [`Pair::evaluate()`](Pair__evaluate.md).
 
@@ -8,7 +8,7 @@ Average over the free coordinates in [`Pair::evaluate()`](Pair__evaluate.md).
 | Function | `Pair::integrate()` in [src/paired.cpp](../../src/paired.cpp) |
 | Refers to | [`Pair::evaluate()`](Pair__evaluate.md) |
 | Referred to by | [`rm_pair_scores()`](rm_pair_scores.md) |
-| Name also occurs in | `.beta_product_interval_mass_adaptive()`, `.beta_product_probability()`, `.beta_product_scale_density()`, `.chart_conditioned()`, `.cluster_scalar_denominator()`, `.funnel_sources()`, `.integrate_heterogeneity()`, `.law_inv_moment()`, `.multi_split_zero_density()`, `.new_cluster_scores()`, `.prediction_target()`, `.project_event()`, `.reconstruct_selection()`, `.rotation_over_shares()`, `.rotation_probability()`, `.scalar_probability()`, `.scale_shift_law_prob()`, `.secondary_probability()`, `.selection_frame()`, `.selection_log_piece()`, `.selection_plan()`, `.selection_propriety()`, `.sensitivity()`, `.split_zero_density()`, `.weight_expectation()`, `.z_vector_target()`, `src/mv_postfit.cpp`, `src/paired.cpp`, `src/projection.h` |
+| Name also occurs in | `.beta_product_interval_mass_adaptive()`, `.beta_product_probability()`, `.beta_product_scale_density()`, `.chart_conditioned()`, `.cluster_scalar_denominator()`, `.funnel_sources()`, `.integrate_heterogeneity()`, `.law_inv_moment()`, `.multi_split_zero_density()`, `.new_cluster_scores()`, `.project_event()`, `.reconstruct_selection()`, `.rotation_over_shares()`, `.rotation_probability()`, `.scalar_probability()`, `.scale_shift_law_prob()`, `.secondary_probability()`, `.selection_frame()`, `.selection_log_piece()`, `.selection_plan()`, `.selection_propriety()`, `.sensitivity()`, `.split_zero_density()`, `.weight_expectation()`, `.z_vector_target()`, `src/mv_postfit.cpp`, `src/paired.cpp`, `src/projection.h` |
 
 ## Model and estimand of the adaptive count score
 
@@ -37,7 +37,7 @@ contributes $`\log P_j-\log\varphi(t_j)`$ per free axis.
 ```
 
 **Step 4.** In the Poisson sum factor $`e^x`$ out of both rates, leaving
-`rate_coef` $`=w\sum_j n_j e^{c_j d}`$ with arm signs $`c_j=\pm1/2`$.
+`rate_coef` $`=\sum_j n_j e^{c_j d}`$ with arm signs $`c_j=\pm1/2`$.
 Accept successive log results differing by less than $`2\,10^{-6}`$,
 or signal nonconvergence with a missing value.
 

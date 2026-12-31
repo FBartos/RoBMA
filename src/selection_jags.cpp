@@ -3,6 +3,9 @@
 #include "thread_cache.h"
 #include "tiled_matrix.h"
 #include "jeffreys.h"
+#include "hermite.h"
+#include "pair_profile.h"
+#include "selection_repeat.h"
 #include <array>
 #include <unordered_map>
 
@@ -1903,6 +1906,124 @@ public:
   }
 };
 
+class PairRepetitions final: public jags::VectorDist {
+public:
+  PairRepetitions(): VectorDist("drmpairs", 4) {}
+  bool isSupportFixed(std::vector<bool> const&) const override { return true; }
+  bool checkParameterLength(const Index& len) const override {
+    return len[0] == 1 && len[1] == 1 && len[2] == 1 && len[3] >= 6 && len[3] % 3 == 0;
+  }
+  bool checkParameterValue(const Args& p, const Index&) const override {
+    return std::isfinite(p[0][0]) && std::isfinite(p[1][0]) && p[1][0] >= 0 && std::isfinite(p[2][0]);
+  }
+  unsigned long length(const Index&) const override { return 1; }
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Additional repetitions of a pair of counts
+  //'
+  //' `.compile()` adds this `drmpairs` factor for each pair with a weight other than one.
+  //'
+  //' @section Model and estimand of the additional repetitions:
+  //' Let \eqn{f_1f_2} be the two arm masses given the midpoint \eqn{M} and the
+  //' log ratio \eqn{D}, as in `.pair_log_rows()`. Each repetition has its own
+  //' \eqn{M} and its own \eqn{D\sim N(c,u^2)}, and all share the mean `p[0]`,
+  //' which includes the cluster effect, and the within SD `p[1]`. With
+  //' \eqn{e=w-1} additional repetitions (`p[2]`) return
+  //' \deqn{e\log E_{M,D}[f_1f_2].}
+  //'
+  //' @section Derivation:
+  //' 1. The graph keeps one repetition with sampled \eqn{(M,D)}. Integrating
+  //'    it gives \eqn{E[f_1f_2]}, so with this factor the row contributes
+  //'    \eqn{E[f_1f_2]^w} to the posterior of the shared parameters. Given
+  //'    these, the sampled pair has the posterior of one repetition.
+  //' 2. \eqn{l(d)=\log E_M[f_1f_2\mid D=d]} depends on the data and the
+  //'    midpoint prior only. `p[3]` holds its knots, values and slopes from
+  //'    `.pair_profile()`, so each update needs
+  //'    \deqn{\log\int\exp[l(d)]\,N(d;c,u^2)\,dd.}
+  //'    `pair_profile_integral()` returns it.
+  //'
+  //' @section What must not change:
+  //' The exponent applies after both integrals. It is negative for weights
+  //' below one, where the total exponent \eqn{w} is still positive.
+  //'
+  //' @section Decisions:
+  //' `2026-12-31-weights-repeat-estimate-effects`
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-count-weights.R`
+  //' @noRd
+  double logDensity(const double*, jags::PDFType, const Args& p, const Index& len) const override {
+    return p[2][0] * rm::pair_profile_integral(rm::PairProfile{p[3], static_cast<int>(len[3] / 3)}, p[0][0], p[1][0]);
+  }
+  void randomSample(double*, const Args&, const Index&, jags::RNG*) const override {
+    throw std::logic_error("drmpairs requires observed outcomes");
+  }
+  void support(double* lo, double* hi, const Args&, const Index&) const override {
+    lo[0] = -infinity;
+    hi[0] = infinity;
+  }
+};
+
+class SelectedRepetitions final: public jags::VectorDist {
+public:
+  SelectedRepetitions(): VectorDist("drmselrepeat", 8) {}
+  bool isSupportFixed(std::vector<bool> const&) const override { return true; }
+  bool checkParameterLength(const Index& len) const override {
+    for (int j = 0; j < 8; ++j) if (j != 4 && j != 5 && len[j] != 1) return false;
+    return len[4] >= 1 && len[5] == len[4] + 1;
+  }
+  bool checkParameterValue(const Args& p, const Index& len) const override {
+    bool any = false;
+    for (unsigned long b = 0; b < len[5]; ++b) {
+      if (!std::isfinite(p[5][b]) || p[5][b] < 0.0) return false;
+      any = any || p[5][b] > 0.0;
+    }
+    return any && std::isfinite(p[0][0]) && std::isfinite(p[1][0]) && p[1][0] >= 0.0 && std::isfinite(p[2][0]) && p[2][0] > 0.0 &&
+           std::isfinite(p[3][0]) && p[3][0] > 0.0 && p[6][0] >= 0.0 && p[6][0] <= static_cast<double>(len[5]) && std::isfinite(p[7][0]);
+  }
+  unsigned long length(const Index&) const override { return 1; }
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Additional repetitions of a selected estimate
+  //'
+  //' `.selection_graph()` adds this `drmselrepeat` factor for each weighted estimate if publication conditions on its estimate-level effect.
+  //'
+  //' @section Model and estimand of the additional selected repetitions:
+  //' A weight \eqn{w} counts the estimate as \eqn{w} repetitions with their own estimate-level effects. Let \eqn{L} be the density
+  //' of one of them with this effect integrated out, as in `selected_repetition()`. At the signed mean `p[0]`, which includes the
+  //' other retained effects and the bias shift, effect SD `p[1]`, sampling precision `p[2]` and SE `p[3]` return
+  //' \deqn{(w-1)\log L.}
+  //'
+  //' @section Derivation:
+  //' The graph samples the effect of one repetition, whose `drmunisel` factor integrates to \eqn{L} over that effect. With this factor the
+  //' estimate contributes \eqn{L^w} to the posterior of the shared parameters, and the sampled effect has the posterior of one repetition.
+  //' `p[6]` is the bin of the outcome or zero for an exempt estimate, `p[7]` is \eqn{w-1}.
+  //'
+  //' @section What must not change:
+  //' The exponent applies after the integral. It is negative for weights below one, where the total exponent \eqn{w} is still positive.
+  //'
+  //' @section Decisions:
+  //' `2026-12-31-weights-repeat-estimate-effects`
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-selection-weights.R`
+  //' @noRd
+  double logDensity(const double* x, jags::PDFType, const Args& p, const Index& len) const override {
+    ActiveCuts ac;
+    ac.build(p[4], p[5], static_cast<int>(len[5]));
+    const int bin = static_cast<int>(p[6][0]);
+    const double value = rm::selected_repetition(x[0], p[0][0], p[1][0] * p[1][0], 1.0 / p[2][0], p[3][0], bin > 0 ? p[5][bin - 1] : 1.0, ac, bin > 0);
+    return value == -infinity ? value : p[7][0] * value;
+  }
+  void randomSample(double*, const Args&, const Index&, jags::RNG*) const override {
+    throw std::logic_error("drmselrepeat requires observed outcomes");
+  }
+  void support(double* lo, double* hi, const Args&, const Index&) const override {
+    lo[0] = -infinity;
+    hi[0] = infinity;
+  }
+};
+
 class Module final: public jags::Module {
 public:
   Module(): jags::Module("RoBMA") {
@@ -1920,6 +2041,8 @@ public:
     insert(new ApplyChol);
     insert(new JeffreysClustered);
     insert(new JeffreysCov);
+    insert(new PairRepetitions);
+    insert(new SelectedRepetitions);
   }
   ~Module() override {
     unload();

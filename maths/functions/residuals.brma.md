@@ -23,10 +23,6 @@ $`e_{si}/\sqrt{v_{si}}`$ under the original observation law.
 
 1. Keep fixed terms at marginal depth, add fitted cluster effects at
    cluster depth, or retain all fitted effects at estimate depth.
-   For ordinary Gaussian clusters with powers $`w_i`$, the shared
-   effect update in [`.blup_draws()`](dot-blup_draws.md) uses $`se_i^2/w_i+u_i^2`$
-   although the powered likelihood gives $`(se_i^2+u_i^2)/w_i`$,
-   where $`u_i^2=(1-\rho)\tau_i^2`$.
 2. Start `variance` at $`V_{ii}`$. Independent sampling and fresh random
    deviations add variances. Add total row variance $`\tau_{si}^2`$
    (the diagonal random variance for known V), $`(1-\rho_s)\tau_{si}^2`$

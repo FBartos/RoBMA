@@ -2,6 +2,7 @@
 #include "selection_event.h"
 #include "projection.h"
 #include "rm_selection_batch.h"
+#include "selection_repeat.h"
 
 #include <exception>
 #include <thread>
@@ -770,4 +771,33 @@ extern "C" SEXP rm_projection_batch(SEXP tasks_s, SEXP z_s, SEXP side_s, SEXP th
   UNPROTECT(1);
   if (problem[0]) Rf_error("%s", problem);
   return out_s;
+}
+
+// Log densities of `selected_repetition()` for matrices of signed means and SDs. `omega` has the bin weights of each draw
+// and `region` the bin of each estimate, or zero for an exempt one.
+extern "C" SEXP rm_selected_repetitions(SEXP y, SEXP mean, SEXP sd, SEXP variance, SEXP se, SEXP cutoff, SEXP omega, SEXP region) {
+  const int n = Rf_nrows(mean), k = Rf_ncols(mean), bins = Rf_ncols(omega);
+  if (!Rf_isReal(y) || !Rf_isReal(mean) || !Rf_isReal(sd) || !Rf_isReal(variance) || !Rf_isReal(se) || !Rf_isReal(cutoff) || !Rf_isReal(omega) ||
+      !Rf_isInteger(region) || Rf_nrows(sd) != n || Rf_ncols(sd) != k || Rf_nrows(omega) != n || Rf_length(cutoff) != bins - 1 ||
+      Rf_length(y) != k || Rf_length(variance) != k || Rf_length(se) != k || Rf_length(region) != k) {
+    Rf_error("Invalid selected repetition input.");
+  }
+  for (int j = 0; j < k; ++j) if (INTEGER(region)[j] < 0 || INTEGER(region)[j] > bins) Rf_error("Invalid selected repetition input.");
+  SEXP out = PROTECT(Rf_allocMatrix(REALSXP, n, k));
+  {
+    std::vector<double> weight(bins);
+    rm::sel::ActiveCuts ac;
+    for (int i = 0; i < n; ++i) {
+      for (int b = 0; b < bins; ++b) weight[b] = REAL(omega)[i + static_cast<R_xlen_t>(n) * b];
+      ac.build(REAL(cutoff), weight.data(), bins);
+      for (int j = 0; j < k; ++j) {
+        const R_xlen_t at = i + static_cast<R_xlen_t>(n) * j;
+        const int bin = INTEGER(region)[j];
+        const double u = REAL(sd)[at];
+        REAL(out)[at] = rm::selected_repetition(REAL(y)[j], REAL(mean)[at], u * u, REAL(variance)[j], REAL(se)[j], bin ? weight[bin - 1] : 1., ac, bin > 0);
+      }
+    }
+  }
+  UNPROTECT(1);
+  return out;
 }
