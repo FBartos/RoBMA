@@ -489,6 +489,10 @@
   if (!.random_coordinate(parameter, fit) && is.null(id)) {
     return(.plot_values(object, fit, parameter, component = component))
   }
+  if (parameter == "tau2" && !is.null(fit$scale)) {
+    # The square of the SD at the scale intercept
+    return(list(labels = parameter, values = .diagnostic_values(object, fit, "tau", component)$values^2))
+  }
   coordinates <- .cluster_variances(fit, .random_quantities(fit))
   label <- if (is.null(id) || is.null(fit$mv$structure$cor_label)) parameter else fit$mv$structure$cor_label
   column <- .random_column(fit, label, colnames(coordinates))

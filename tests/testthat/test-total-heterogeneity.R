@@ -498,6 +498,23 @@ test_that("a share of zero has its Bayes factor with several moderators", {
   # By integration over 320000 draws of the prior, with an error of .0003
   expect_equal(bf("qCMDE"), .9973, tolerance = .02)
   expect_equal(bf("IWMDE"), .9973, tolerance = .03)
+  # With a narrow prior the share differs between the sets of moderators.
+  fit <- fitted_model(BMA, mods = ~ lat + year, prior_mods = prior_R2(prior("beta", list(10, 10))), data = weak, sample = 4000L)
+  test <- as.data.frame(hypothesis(fit, "R2 = 0", conditional = TRUE, density_method = "IWMDE", include_densities = TRUE))
+  expect_equal(test$prior_density, 2 / 3 * 19 / 9, tolerance = 1e-5)
+  expect_equal(test$BF10, .9976, tolerance = .06)
+  # The share is uniform with one moderator, and its density is one at both ends.
+  fit <- fitted_model(brma, mods = ~ lat, prior_mods = prior_R2(), data = weak, sample = 1000L)
+  bf <- function(at) as.data.frame(hypothesis(fit, paste("R2 =", at)))$BF10
+  expect_equal(bf(1), bf(.99999), tolerance = .001)
+})
+
+test_that("tests in original units accept heavy tails of the total", {
+  heavy <- random_variance_allocation("split", terms = c("kind", "lab_kind"), sd = prior("cauchy", list(0, .5), list(0, Inf)))
+  fit <- brma.mv(y, v, mods = ~ lat, scale = ~ year, data = bcg, measure = "RR", prior_effect = effect, prior_mods = prior_R2(), random = ~ 1 | kind / lab,
+                 prior_heterogeneity = prior_random(heavy), sample = 400L, seed = 1L, silent = TRUE, convergence_checks = NULL)
+  test <- suppressWarnings(as.data.frame(hypothesis(fit, "tau(kind) = .1", standardized_coefficients = FALSE, density_method = "IWMDE")))
+  expect_true(is.finite(test$BF10))
 })
 
 test_that("parts of tau keep the draws of an unscaled random effect", {
@@ -537,6 +554,9 @@ test_that("tau and tau2 of gated random effects have one meaning in tests and di
     shown <- function(name) sum(.density_values(fit, .analysis(fit), .plot_selector(.analysis(fit), name), FALSE, TRUE)$atom)
     expect_equal(c(shown("tau"), shown("tau2"), shown("exp(intercept)")), c(0, 0, 0))
     expect_gt(shown("tau_total"), 0)
+    trace <- function(name) .diagnostic_values(fit, .analysis(fit), name)$values
+    expect_equal(trace("tau2"), trace("tau")^2)
+    expect_gt(min(trace("tau2")), 0)
   }
   # Without a scale regression they are the realized SD.
   fit <- fitted_model(BMA.mv, mods = ~ lat, prior_mods = prior_R2(), random = list(~ 1 | lab, ~ 1 | kind), sample = 400L)
