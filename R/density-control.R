@@ -4,12 +4,13 @@
 .robma_ordinate_plan <- function(x, log_kernel = NULL, gaussian = NULL, nuisance = NULL,
                                  lower = -Inf, upper = Inf, inverse = NULL,
                                  direct = FALSE, stratum = NULL, log_link = FALSE,
-                                 display = NULL, two_sided_zero = FALSE) {
+                                 display = NULL, two_sided_zero = FALSE, proposal = NULL) {
   plan <- BayesTools::bt_ordinate_plan(
     x = x, log_kernel = log_kernel, gaussian = gaussian, nuisance = nuisance,
     lower = lower, upper = upper, inverse = inverse,
     direct = direct, stratum = stratum,
-    normalization_chart = if (isTRUE(log_link)) "logistic" else "tangent"
+    normalization_chart = if (isTRUE(log_link)) "logistic" else "tangent",
+    proposal = proposal
   )
   plan$display <- display
   plan$two_sided_zero <- isTRUE(two_sided_zero)

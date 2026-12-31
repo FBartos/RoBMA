@@ -20,6 +20,16 @@
   upper <- numeric(n)
   upper[idx_a] <- rep_len(plan_a$upper, length(idx_a))
   upper[idx_b] <- rep_len(plan_b$upper, length(idx_b))
+  # Coordinates of the proposal, by default those of the plan
+  own <- function(plan, size) {
+    if (!is.null(plan$proposal)) return(plan$proposal)
+    list(x = as.numeric(plan$x), lower = rep_len(plan$lower, size), upper = rep_len(plan$upper, size), log_slope = numeric(size))
+  }
+  proposal <- if (!is.null(plan_a$proposal) || !is.null(plan_b$proposal)) {
+    pa <- own(plan_a, length(idx_a))
+    pb <- own(plan_b, length(idx_b))
+    Map(function(a, b) replace(replace(numeric(n), idx_a, a), idx_b, b), pa, pb[names(pa)])
+  }
   gaussian <- matrix(NA_real_, n, 2L)
   if (!is.null(plan_a$gaussian)) gaussian[idx_a, ] <- plan_a$gaussian
   if (!is.null(plan_b$gaussian)) gaussian[idx_b, ] <- plan_b$gaussian
@@ -106,7 +116,7 @@
   .robma_ordinate_plan(
     x = x, log_kernel = log_kernel, gaussian = gaussian, lower = lower, upper = upper,
     nuisance = nuisance, inverse = inverse, direct = direct, stratum = stratum,
-    log_link = log_link, display = disp, two_sided_zero = two_sided
+    log_link = log_link, display = disp, two_sided_zero = two_sided, proposal = proposal
   )
 }
 
