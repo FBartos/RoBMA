@@ -996,7 +996,7 @@
 }
 
 # Model and estimand in `predict.brma()`.
-.prediction_context <- function(a, data, type, adjusted, V_new, new_groups = NULL, fresh = TRUE) {
+.prediction_context <- function(a, data, type, adjusted, V_new, new_groups = NULL, fresh = TRUE, quiet = FALSE) {
   explicit <- is.data.frame(data)
   gaussian <- a$family == "normal"
   response <- gaussian && type == "response"
@@ -1038,7 +1038,7 @@
   if (explicit && selected && all(bias$exempt)) selected <- FALSE
   joint <- selected && (!is.null(a$selection) || (explicit && !is.null(a$V)))
   list(data = data, bias = bias, se = se, V = V, selected = selected, joint = joint, shift = shift,
-       new_groups = new_groups, fresh = fresh || !explicit)
+       new_groups = new_groups, fresh = fresh || !explicit, quiet = quiet)
 }
 
 # Model and estimand in `predict.brma()`.
@@ -1444,7 +1444,7 @@
     mu <- mu + .linked_effects(a, geometry, tau)
     geometry <- geometry$fresh
   } else if (!context$fresh && a$multilevel) {
-    cluster <- .matched_clusters(a, context$data, context$new_groups)
+    cluster <- .matched_clusters(a, context$data, context$new_groups, context$quiet)
     geometry <- list(cluster = cluster, linked = cluster <= max(a$cluster))
     effect <- cbind(.fitted_cluster_effects(a), 0)[, pmin(cluster, max(a$cluster) + 1L), drop = FALSE]
     mu <- mu + sqrt(.between_share(a, a$draws)) * tau * effect
@@ -1479,7 +1479,7 @@
   } else {
     center <- mu
     if (a$multilevel) {
-      group <- if (context$fresh) .prediction_cluster(a, data) else .matched_clusters(a, data, context$new_groups)
+      group <- if (context$fresh) .prediction_cluster(a, data) else .matched_clusters(a, data, context$new_groups, context$quiet)
       effect <- if (depth == "cluster") {
         a$draws[, .auxiliary_names(a, "gamma"), drop = FALSE]
       } else matrix(stats::rnorm(S * max(group)), S)
@@ -1637,7 +1637,7 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
   if (conditioning_depth != "marginal" && !is.null(newdata)) {
     .unsupported("Conditional predictions without fitted row identities")
   }
-  context <- .prediction_context(a, newdata, type, bias_adjusted, V_new, new_groups, fresh = specified)
+  context <- .prediction_context(a, newdata, type, bias_adjusted, V_new, new_groups, fresh = specified, quiet = quiet)
   newdata <- context$data
   keep <- .estimate_rows(a, conditional, if (type == "scale") "tau" else "intercept")
   if (!quiet && conditional) message("Conditional predictions are returned as one chain.")

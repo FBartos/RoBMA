@@ -59,6 +59,10 @@
     kernel <- .group_kernel(group, spec$R, spec$scaling)
     group <- as.integer(group)
     known <- group[new] %in% group[old]
+    if (!is.null(new_groups)) for (label in joint) {
+      wrong <- new[known & BayesTools::bt_group_text(label[new]) %in% BayesTools::bt_group_text(new_groups)]
+      if (length(wrong)) .invalid(sprintf("The group \"%s\" is in 'new_groups' and in the fitted data.", label[wrong[1L]]))
+    }
     first <- which(!duplicated(group[old]))
     cross <- kernel[first, new, drop = FALSE]
     fresh <- kernel[new, new, drop = FALSE] - crossprod(cross, .pseudoinverse(kernel[first, first, drop = FALSE]) %*% cross)
@@ -323,12 +327,12 @@
 
 # The clusters of new rows in models with `cluster`. Fitted clusters come first.
 # Model and estimand in `predict.brma()`.
-.matched_clusters <- function(a, data, new_groups) {
+.matched_clusters <- function(a, data, new_groups, quiet = FALSE) {
   levels <- a$cluster_key[match(seq_len(max(a$cluster)), a$cluster)]
   name <- if (is.null(a$cluster_variable)) "cluster" else a$cluster_variable
   frame <- function(x) stats::setNames(data.frame(x), name)
   ids <- .cluster_identifiers(a, data)
-  if (is.null(ids) && is.null(a$cluster_variable)) {
+  if (!quiet && is.null(ids) && is.null(a$cluster_variable)) {
     message("All rows are new clusters. The fitted clusters are no column of the data, so add their labels as the column 'cluster'.")
   }
   fitted <- BayesTools::bt_group_key(frame(levels), name)

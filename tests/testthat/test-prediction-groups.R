@@ -96,6 +96,8 @@ test_that("coefficients, scales and relatives of fitted groups enter new rows", 
   expect_law(predict(related, data.frame(study = c("B", "E", "E")), type = "estimate"), law$mean, law$cov)
   expect_error(predict(related, data.frame(study = "F"), type = "estimate"), "no row for", class = "RoBMA_input_error")
   expect_error(predict(related, data.frame(study = NA), type = "estimate"), "Known R", class = "RoBMA_input_error")
+  expect_error(predict(related, data.frame(study = "A"), type = "estimate", new_groups = "A"), "in the fitted data", class = "RoBMA_input_error")
+  expect_no_error(predict(related, data.frame(study = "E"), type = "estimate", new_groups = "E"))
 })
 
 test_that("new estimates of fitted clusters use the sampled cluster effects", {
@@ -251,8 +253,10 @@ test_that("new rows find the fitted groups by any form of their labels", {
   computed <- fit(quote(as.integer(factor(data$study))))
   expect_message(expect_identical(match(computed, groups_data), 5:12), "column 'cluster'")
   expect_identical(match(computed, data.frame(cluster = 3)), 3L)
+  expect_message(predict(computed, data.frame(sei = .2), type = "estimate"), "column 'cluster'")
+  expect_silent(predict(computed, data.frame(sei = .2), type = "estimate", quiet = TRUE))
   labels <- list(as.Date("2024-01-14") + id, as.POSIXct("2024-01-14 10:00", tz = "UTC") + 60 * id,
-                 as.difftime(id, units = "mins"), id * 1e5)
+                 as.difftime(id, units = "mins"), id * 1e5, 1234567890123450 + id)
   for (label in labels) {
     data <- transform(groups_data, study = label)
     one <- withr::with_options(list(scipen = 20), fit(quote(study), data))
