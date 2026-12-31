@@ -181,9 +181,10 @@
 #'    with `coeff` \eqn{C_T=C_R/|a|^g}. The inverse distance is \eqn{d/|a|}
 #'    and the Jacobian is \eqn{1/|a|}. A negative slope exchanges endpoints.
 #'    A regular positive density has `order` \eqn{g=1}. At a natural beta
-#'    endpoint use its corresponding shape, and at gamma or Weibull zero
-#'    use the shape. A moment prior vanishing to degree \eqn{2k} gives
-#'    \eqn{g=2k+1} and cannot give a nonzero upper limit here.
+#'    endpoint or gamma zero use the corresponding shape. The helper also
+#'    handles Weibull zero, though `prior()` rejects Weibull laws. At a
+#'    moment zero of degree \eqn{2k}, \eqn{g=2k+1}. The stored zero
+#'    coefficient denotes a vanishing upper limit here.
 #' 2. To retain truncation constants, subtract the log kernel from
 #'    `BayesTools::bt_log_density()` at an interior `x0`. The kernels are
 #'    \eqn{x^{a_0-1}(1-x)^{b_0-1}}, \eqn{x^{a_0-1}e^{-\lambda x}}
@@ -1163,7 +1164,6 @@
 #' @section Checks:
 #' * `tests/testthat/test-explicit-sd.R`
 #' * `tests/testthat/test-prior-display.R`
-#' * `tests/testthat/test-maths-m5.R`
 #'
 #' @param law Mapped prior descriptor.
 #' @param x Points on the output scale.
@@ -1244,7 +1244,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' * `tests/testthat/test-maths-m5.R`
+#' * `tests/testthat/test-astra-final-fixes.R`
 #' * `tests/testthat/test-prior-display.R`
 #'
 #' @param a Prepared analysis.
@@ -1312,6 +1312,10 @@
 #'    Use these `centers` and SDs at the source nodes with a standard normal
 #'    base in `.integrated_values()`. If both sums are constant use the
 #'    affine source law or a point when \eqn{\mu_B=0}.
+#' 3. For fixed \eqn{A}, nondegenerate normal \eqn{B} and atom-free
+#'    \eqn{S}, the scale Jacobian gives \eqn{f_Y(A)=f_B(0)E[1/|S|]}.
+#'    The finite node sum can miss a pole at \eqn{A} when this moment
+#'    diverges and distort nearby densities.
 #'
 #' @section What must not change:
 #' Use the same source value throughout the row. A source also entering as

@@ -28,15 +28,37 @@
 \arguments{
 \item{x}{A prior-only analysis or a publication mechanism.}
 
-\item{...}{For printing, \code{silent = TRUE} suppresses console output.
-Call \code{\link[=print_prior]{print_prior()}} directly to retrieve the selected law. Set
-\code{digits} to an integer from 1 through 22 for the number of significant
-digits in printed scalar laws. Both plots and overlays accept \code{as_data
-= TRUE} to prepare the numerical payload only. For plotting, supply
-\code{n_points}, \code{prior_range} in source units, or display arguments to
-\code{\link{draw_plot}}.}
+Student factor contrasts use the joint radial scale, including its
+degrees of freedom. The displayed prior of a partial ordered level
+integrates over the corresponding beta sum of Dirichlet increments.
+The smooth portions of hierarchical shrinkage and allocated SD priors
+are computed by deterministic quadrature over their declared scale laws.
+This display approximation does not enter posterior inference. The
+plot omits flagged singularities at zero and represents atoms separately.
 
-\item{plot_type}{Graphics backend, either \code{"base"} or \code{"ggplot"}.}
+For a scale regression, \code{"log_tau_intercept"} returns the log-SD
+intercept. \code{"exp(intercept)"} and \code{"tau"} display its natural
+scale. With \code{standardized_coefficients = FALSE} the distribution
+includes the shift from centering of Gaussian slopes.
+For random effects, select the quantity by name, e.g.
+\code{"tau(x)"}, \code{"tau2_prop(x)"} or \code{"rho(intercept,x)"}.
+Use \code{component = "random"} to disambiguate a selection.
+Explicit independent SD priors apply to each coefficient axis. With
+several random blocks, qualify the selector, for example
+\code{"study: tau(intercept)"}. For identical independent half-normal
+SD laws, the squared root-mean-square SD has a gamma law. Variance shares
+and multipliers are also available without a declared allocation for
+these axes and for fixed SDs with a positive sum of squares.
+For independently switched random intercepts use \code{tau_total} and
+\code{tau2_total} for the retained SD and variance. Standalone prior
+plots and printing currently show the pre-switch laws for \code{tau}
+and \code{tau2}.
+Prepare an independent plot record with
+\code{prepare_plot(x, "prior", parameter)}. The continuous curve includes its
+probability weight, while point masses appear separately. The location prior
+of a factor uses its fitted contrasts. Linear combinations of untruncated
+Normal and point laws use their exact mixture distribution. A cumulative
+weight prior uses the marginal beta law of a Dirichlet tail sum.
 }
 \value{
 Printing returns the input invisibly. Drawing returns a base result

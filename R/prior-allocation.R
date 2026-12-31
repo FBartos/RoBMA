@@ -52,6 +52,9 @@
 #' 2. Multiply `multiplier` by the component's SD factor. A fixed fraction
 #'    rescales the root. A positive fixed root gives the square-root map of
 #'    the fraction. Either zero gives a point at zero with unchanged mass.
+#'    For a positive fixed root and an unreduced product, `.fraction_density()`
+#'    returns zero at both endpoints even when the one-sided SD or variance
+#'    density is positive or infinite.
 #' 3. For a continuous root and beta product retain the affine root parameters
 #'    for `.beta_product_scale_density()` and both SD and variance limits at
 #'    zero. For other supported paths average over nodes of \eqn{\sqrt U}
@@ -67,7 +70,6 @@
 #' None recorded
 #'
 #' @section Checks:
-#' * `tests/testthat/test-maths-m5.R`
 #' * `tests/testthat/test-hypothesis-allocations.R`
 #'
 #' @param parts Root laws with masses and multipliers.
@@ -313,8 +315,10 @@
 #'
 #' @section Checks:
 #' * `maths/checks/m5.wl`
+#' * `maths/checks/m5-identities.wl`
 #' * `tests/testthat/test-maths-m5.R`
-#' * `tests/testthat/test-explicit-sd.R`
+#' * `tests/testthat/test-maths-m5-identities.R`
+#' * `tests/testthat/test-graphics.R`
 #'
 #' @param law Unit row, share law and correlation law.
 #' @param x Projected fractions.
@@ -454,8 +458,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' * `tests/testthat/test-maths-m5.R`
-#' * `tests/testthat/test-explicit-sd.R`
+#' * `tests/testthat/test-graphics.R`
 #'
 #' @param plan Block covariance declaration.
 #' @param row Original coefficient in fitted coordinates.
@@ -502,6 +505,7 @@
 }
 
 # A split has no prior conditional on a heterogeneity that no model has.
+# Model and estimand in .random_prior().
 .require_heterogeneity <- function(a, conditional) {
   if (conditional && !isFALSE(a$averaged) && .heterogeneity_absent(a)) {
     .density_stop("The requested scalar has no eligible prior state.", kind = "method")
@@ -903,7 +907,6 @@
 #'
 #' @section Checks:
 #' * `tests/testthat/test-explicit-sd.R`
-#' * `tests/testthat/test-maths-m5.R`
 #'
 #' @param a Prepared analysis.
 #' @param parameter Requested axis or summary.
