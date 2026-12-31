@@ -717,6 +717,20 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
   tryCatch(chol2inv(chol(M)), error = function(e) .precision_unavailable(i, rc))
 }
 
+# Solve M x = r for r in the column space of a covariance matrix with the
+# independent blocks of rows `sets`.
+# Model and estimand in `.reconstruct_selection()`.
+.support_solve <- function(M, r, sets) {
+  x <- 0 * r
+  for (rows in sets) {
+    spectrum <- eigen(M[rows, rows, drop = FALSE], symmetric = TRUE)
+    keep <- spectrum$values > 1e-12 * spectrum$values[1L]
+    axes <- spectrum$vectors[, keep, drop = FALSE]
+    x[rows] <- axes %*% (crossprod(axes, r[rows]) / spectrum$values[keep])
+  }
+  x
+}
+
 # Model and estimand in `.covariance_frame()`.
 .case_power <- function(a) {
   if (is.null(a$weights)) rep(1, length(a$se)) else a$weights
@@ -855,7 +869,7 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Joint Gaussian projection of random blocks
 #'
-#' Supplies block contributions for `.blup_draws()` and `ranef.brma()`.
+#' Supplies block contributions for `.blup_draws()` and `.effect_draws()`.
 #'
 #' @section Model and estimand of multivariate conditional means:
 #' At one draw \eqn{y=m+\sum_j u_j+e} with independent centered Gaussian
@@ -877,12 +891,17 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
 #'    \eqn{h\,\mathrm{diag}(t)\,\mathrm{shape}\,\mathrm{diag}(t)x}
 #'    to its owner's result, using that owner's `sd` on both sides.
 #'
+#' 5. With `simulate`, draw \eqn{u'_j\sim N(0,C_j)} and \eqn{e'\sim N(0,V)} and return
+#'    \eqn{u'_j+C_jM^{-1}(r-\sum_k u'_k-e')}. The error \eqn{u'_j-C_jM^{-1}(\sum_k u'_k+e')}
+#'    is independent of \eqn{r} and has the joint conditional covariance
+#'    \eqn{1(j=k)C_j-C_jM^{-1}C_k} of the blocks.
+#'
 #' @section What must not change:
 #' Use the full sampling covariance in every solve. Only random covariance
 #' enters the numerator.
 #'
 #' @section Decisions:
-#' None recorded
+#' 2026-12-31-full-uncertainty-of-random-effects
 #'
 #' @section Checks:
 #' * `tests/testthat/test-maths-prediction.R`
@@ -892,10 +911,21 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
 #' @param a Prepared analysis.
 #' @param delta Draw by estimate residuals.
 #' @param tau Shared or block SD matrices.
+#' @param simulate Draw from the conditional law instead of its mean.
 #' @return Conditional shifts by random block.
 #' @noRd
-.mv_random_shifts <- function(a, delta, tau) {
+.mv_random_shifts <- function(a, delta, tau, simulate = FALSE) {
   blocks <- a$mv$blocks
+  if (simulate) {
+    weights <- .mv_weights(a, a$draws)
+    owner <- .block_owner(a)
+    effects <- lapply(stats::setNames(seq_along(blocks), names(blocks)), function(j) {
+      columns <- owner == j
+      .block_innovation(a$mv$kernel[columns], weights[, columns, drop = FALSE], .block_sd(tau, j))
+    })
+    residual <- delta - Reduce("+", effects) - .gaussian_rows(nrow(delta), .sampling_cov(a))
+    return(Map("+", effects, .mv_random_shifts(a, residual, tau)))
+  }
   plan <- a$mv$rank_one
   if (!is.null(plan)) {
     tau <- .block_sd(tau, 1L)
@@ -923,7 +953,7 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Fitted conditional means
 #'
-#' Computes fixed, cluster or estimate means for fitted values, BLUPs and true effects.
+#' Computes fixed, cluster or estimate means for fitted values, residuals and z-plots.
 #'
 #' @section Model and estimand of Gaussian shrinkage:
 #' For each posterior row, let \eqn{y_i=m_i+b_i\gamma_g+u_i+e_i},
@@ -954,7 +984,7 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
 #'
 #' @section What must not change:
 #' Keep residuals on the observed scale even when removing bias from the
-#' output. Gaussian BLUPs omit conditional simulation noise. The weights enter
+#' output. These means omit the conditional variance, which `.effect_draws()` adds. The weights enter
 #' the cluster effect only, after adding the within-cluster variance.
 #'
 #' @section Decisions:
@@ -1008,6 +1038,80 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
   base + Reduce("+", .mv_random_shifts(a, delta, tau))
 }
 
+# Evaluate `code` with a fixed random number stream and leave the user's stream as it was.
+# Model and estimand in `.effect_draws()`.
+.fixed_stream <- function(code) {
+  # The state records the kinds of the generators too.
+  if (!exists(".Random.seed", .GlobalEnv, inherits = FALSE)) stats::runif(1L)
+  before <- get(".Random.seed", .GlobalEnv, inherits = FALSE)
+  on.exit(assign(".Random.seed", before, .GlobalEnv))
+  # A seed that users are unlikely to set, so that their draws stay independent.
+  set.seed(1828459045L, kind = "Mersenne-Twister", normal.kind = "Inversion", sample.kind = "Rejection")
+  code
+}
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Posterior draws of the fitted random effects
+#'
+#' Supplies the effects of the fitted rows for `blup()`, `true_effects()` and `ranef()`.
+#'
+#' @section Model and estimand of fitted effects:
+#' In \eqn{y=m+\sum_j u_j+e} the target is the joint posterior of the
+#' contributions \eqn{u_j} at the fitted rows and of the true effects
+#' \eqn{m+\sum_j u_j}. It mixes the conditional law of \eqn{u} given \eqn{y}
+#' and the parameters over the posterior draws of the parameters. The
+#' conditional means of `.blup_draws()` have the same expectation, but omit
+#' the conditional variance.
+#'
+#' @section Derivation:
+#' 1. Effects that the model samples enter as sampled. Models with `cluster` or
+#'    without random formulas take the sampled cluster part from
+#'    `.cluster_location()` and draw the rest by `.true_draws()`.
+#' 2. Random formulas draw all blocks jointly by `.mv_random_shifts()`, and models
+#'    with other selection settings by `.reconstruct_selection()`. There the
+#'    selection probabilities cancel given \eqn{y}.
+#' 3. A fixed random number stream gives the same draws in every call, so that
+#'    `blup()` is the fixed location plus the sum of `ranef()` in each draw.
+#'
+#' @section What must not change:
+#' Draw the blocks jointly. Their errors are correlated given the estimates, so
+#' the sum of separate draws would have the wrong variance.
+#'
+#' @section Decisions:
+#' 2026-12-31-full-uncertainty-of-random-effects
+#'
+#' @section Checks:
+#' * `tests/testthat/test-effect-draws.R`
+#'
+#' @param a Prepared analysis.
+#' @param bias_adjusted Remove regression bias from the location.
+#' @return A list with the draws of the fixed location `fixed`, the contributions
+#' `parts` by block and the true effects `total`.
+#' @noRd
+.effect_draws <- function(a, bias_adjusted = FALSE) {
+  fixed <- .blup_draws(a, bias_adjusted, "fixed")
+  blocks <- names(a$mv$blocks)
+  parts <- .fixed_stream(if (!is.null(a$selection) && !length(a$selection$keys)) {
+    list(estimate = 0 * fixed)
+  } else if (!is.null(a$selection)) {
+    .fitted_selection(a, bias_adjusted, simulate = TRUE, decompose = TRUE)
+  } else if (length(blocks) && !.selected(a)) {
+    delta <- sweep(-.observed_location(a, .location(a)), 2L, a$y, "+")
+    .mv_random_shifts(a, delta, .prediction_scales(a), simulate = TRUE)
+  } else {
+    total <- .true_draws(a, bias_adjusted) - fixed
+    between <- if (!is.null(a$mv$between)) blocks[a$mv$between] else if (!is.null(a$cluster)) "cluster"
+    within <- if (length(blocks)) setdiff(blocks, between) else "estimate"
+    if (is.null(between)) stats::setNames(list(total), within) else {
+      effect <- .cluster_location(a, a$draws, 0 * fixed, .tau_draws(a))
+      if (!length(within)) stats::setNames(list(effect), between) else
+        stats::setNames(list(effect, total - effect), c(between, within))
+    }
+  })
+  list(fixed = fixed, parts = parts, total = Reduce("+", parts, fixed))
+}
+
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Posterior means for the fitted rows
@@ -1055,7 +1159,9 @@ NULL
 #' marginal depth for a scale-only request. Scales include the row-specific
 #' loadings and the diagonal of any supplied group covariance. Transformations
 #' apply to location draws before averaging. At estimate depth the location is
-#' the posterior mean of the columns from [blup.brma()]. Scale results are
+#' the posterior mean of the conditional means of the true effects. Without a
+#' transformation the columns of [blup.brma()] have the same means up to Monte
+#' Carlo error. Scale results are
 #' posterior means of marginal SDs on the analysis scale at every depth. With
 #' `component = "all"`, depth and effect transformations apply only to
 #' location.
@@ -1156,12 +1262,13 @@ fitted.brma <- function(object, unit = "estimate", conditioning_depth = "margina
 #' weighted estimate has its own effect. They do change the cluster effects.
 #' A known sampling covariance requires
 #' joint conditioning. For count models the results use the sampled latent
-#' effects. For Gaussian fits the columns contain conditional means at each
-#' posterior draw, so intervals describe variation in those means. Bias
+#' effects. For Gaussian fits each posterior draw of the parameters gives one
+#' draw of the effects from their conditional law, so the intervals include the
+#' full uncertainty about the effects, as in \code{metafor::blup()}. Repeated
+#' calls return the same draws. Bias
 #' adjustment removes the PET or PEESE shift from the reported location. The
 #' residual used for Gaussian shrinkage still refers to the observed-data
-#' location. Conversion and transformation follow conditioning. Use
-#' [predict.brma()] for conditional simulations.
+#' location. Conversion and transformation apply to the draws.
 #'
 #' For an independent Gaussian estimate, multiply the observed minus fitted
 #' location by the shrinkage factor and add the fitted location. In a clustered
@@ -1214,9 +1321,9 @@ blup.brma <- function(object, bias_adjusted = FALSE, output_measure = NULL, tran
                       probs = c(.025, .5, .975), ...) {
   a <- .analysis(object)
   dots <- .postfit_dots(list(...), "blup()", "conditional", depth = "estimate", fixed = TRUE)
-  values <- .est_effect(.blup_draws(a, bias_adjusted), a, output_measure, transform)
+  values <- .est_effect(.effect_draws(a, bias_adjusted)$total, a, output_measure, transform)
   .estimate_result(a, values, paste0("theta[", seq_along(a$se), "]"), "location",
-                   .effect_title("True Effects (BLUP Means)", a$measure, output_measure, transform),
+                   .effect_title("True Effects (BLUPs)", a$measure, output_measure, transform),
                    probs, if ("conditional" %in% names(dots)) dots$conditional else FALSE)
 }
 
@@ -1233,12 +1340,13 @@ blup.brma <- function(object, bias_adjusted = FALSE, output_measure = NULL, tran
 #' weighted estimate has its own effect. They do change the cluster effects.
 #' A known sampling covariance requires
 #' joint conditioning. For count models the results use the sampled latent
-#' effects. For Gaussian fits the columns contain conditional means at each
-#' posterior draw, so intervals describe variation in those means. Bias
+#' effects. For Gaussian fits each posterior draw of the parameters gives one
+#' draw of the effects from their conditional law, so the intervals include the
+#' full uncertainty about the effects, as in \code{metafor::blup()}. Repeated
+#' calls return the same draws. Bias
 #' adjustment removes the PET or PEESE shift from the reported location. The
 #' residual used for Gaussian shrinkage still refers to the observed-data
-#' location. Conversion and transformation follow conditioning. Use
-#' [predict.brma()] for conditional simulations.
+#' location. Conversion and transformation apply to the draws.
 #'
 #' @param object A fitted meta-analysis.
 #'
@@ -1359,17 +1467,15 @@ true_effects.brma <- function(object, bias_adjusted = FALSE, output_measure = NU
 #'
 #' @section Model and estimand of random contributions:
 #' In \eqn{y=m+\sum_j u_j+e} the target for block \eqn{j} is its contribution
-#' on the observation scale, conditionally averaged for integrated Gaussian
-#' effects. The total is their sum.
+#' on the observation scale, drawn from its posterior by `.effect_draws()`.
+#' The total is their sum.
 #' By default keep all draws. The list `conditional` conditions on `effect`,
 #' the intercept inclusion or the union of location terms if there is no
 #' intercept event, on `heterogeneity`, the inclusion of the reported random
 #' effect (any for the total), or on both.
 #'
 #' @section Derivation:
-#' 1. With known covariance use `.mv_random_shifts()` or the decomposition
-#'    from `.fitted_selection()`. Otherwise subtract the fixed part from
-#'    `.blup_draws()`. Subtract the cluster part again for the estimate residual.
+#' 1. Take the joint draws of all blocks from `.effect_draws()`.
 #' 2. With `expand` omitted, random formulas give one representative per
 #'    group and indicator cell. Other fits give observation-level values.
 #'    Varying loadings or scales within a cell and totals across blocks
@@ -1379,7 +1485,7 @@ true_effects.brma <- function(object, bias_adjusted = FALSE, output_measure = NU
 #' Sum aligned rows. The fixed bias adjustment cancels from the difference.
 #'
 #' @section Decisions:
-#' None recorded
+#' 2026-12-31-full-uncertainty-of-random-effects
 #'
 #' @section Checks:
 #' * `tests/testthat/test-estimates.R`
@@ -1406,8 +1512,10 @@ NULL
 #' output. Use `expand = TRUE` when contributions vary within a group or to sum
 #' multiple blocks. Without a random formula, the default is observation order.
 #' Contributions are on the fitted analysis scale. The total is the
-#' estimate-depth location less the fixed location, evaluated draw by draw,
-#' \eqn{u_i = \hat{\theta}_i - \hat{\mu}_i}. Removing the same PET or PEESE
+#' true effect of [blup()] less the fixed location, evaluated draw by draw,
+#' \eqn{u_i = \theta_i - \mu_i}. The draws come from the posterior of the
+#' effects, so the intervals include the full uncertainty about them. Repeated
+#' calls return the same draws. Removing the same PET or PEESE
 #' shift from both leaves the deviation unchanged.
 #'
 #' For a dedicated cluster fit, `"cluster"` selects the common contribution and
@@ -1491,20 +1599,7 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
     component <- .component_key(a$mv, component)
     if (!component %in% c("all", "total", keys)) .invalid("Unknown random-effect component.")
     if (!expand && component == "total" && length(keys) > 1L) .require_expansion()
-    residual <- sweep(-.observed_location(a, .location(a)), 2L, a$y, "+")
-    if (!is.null(a$selection)) {
-      shifts <- .fitted_selection(a, bias_adjusted, decompose = TRUE)
-    } else if (.selected(a)) {
-      fixed <- .blup_draws(a, bias_adjusted, "fixed")
-      total <- .blup_draws(a, bias_adjusted) - fixed
-      shifts <- setNames(list(total), keys[1L])
-      if (length(keys) > 1L) {
-        between <- .blup_draws(a, bias_adjusted, "cluster") - fixed
-        shifts <- setNames(vector("list", 2L), keys)
-        shifts[[a$mv$between]] <- between
-        shifts[[3L - a$mv$between]] <- total - between
-      }
-    } else shifts <- .mv_random_shifts(a, residual, .prediction_scales(a))
+    shifts <- .effect_draws(a, bias_adjusted)$parts
     if (component == "total") {
       if (expand) return(component_draws(Reduce("+", shifts), "u"))
       index <- .group_output(a, a$mv$terms[[1L]], FALSE, 1L)
@@ -1519,8 +1614,8 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
     names(parts) <- .component_labels(a$mv, keys, "id")
     if (component != "all") return(parts[[1L]])
   } else {
-    fixed <- .blup_draws(a, bias_adjusted, "fixed")
-    total <- .blup_draws(a, bias_adjusted) - fixed
+    shifts <- .effect_draws(a, bias_adjusted)$parts
+    total <- Reduce("+", shifts)
     if (component == "total") {
       if (!expand && !is.null(a$cluster)) .require_expansion()
       return(component_draws(total, "u"))
@@ -1528,12 +1623,12 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
     if (is.null(a$cluster)) {
       parts <- list(estimate = component_draws(total, "u"))
     } else {
-      between <- .blup_draws(a, bias_adjusted, "cluster") - fixed
-      if (component == "estimate") return(component_draws(total - between, "u_estimate", key = "estimate"))
+      between <- shifts$cluster
+      if (component == "estimate") return(component_draws(shifts$estimate, "u_estimate", key = "estimate"))
       labels <- if (is.null(a$cluster_label)) a$cluster else a$cluster_label
       index <- .group_output(a, factor(labels, levels = unique(labels)), expand)
       parts <- list(cluster = component_draws(between[, index$rows, drop = FALSE], "u_cluster", index$labels, "cluster"),
-                    estimate = component_draws(total - between, "u_estimate", key = "estimate"))
+                    estimate = component_draws(shifts$estimate, "u_estimate", key = "estimate"))
     }
   }
   if (component != "all") {

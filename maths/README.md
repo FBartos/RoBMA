@@ -141,6 +141,7 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`.covariance_frame()`](functions/dot-covariance_frame.md) | Weighted Gaussian system for diagnostics |
 | [`.mv_random_shifts()`](functions/dot-mv_random_shifts.md) | Joint Gaussian projection of random blocks |
 | [`.blup_draws()`](functions/dot-blup_draws.md) | Fitted conditional means |
+| [`.effect_draws()`](functions/dot-effect_draws.md) | Posterior draws of the fitted random effects |
 | [`fitted.brma()`](functions/fitted.brma.md) | Posterior means for the fitted rows |
 | [`ranef.brma()`](functions/ranef.brma.md) | Fitted contributions by random source |
 | [`.reference_variance()`](functions/dot-reference_variance.md) | Typical sampling variance |

@@ -167,7 +167,7 @@
     return(setNames(if (own$variance) lapply(parts, .square_sd) else parts, parameter))
   }
   if (!is.null(a$component_scale) && component %in% c("scale", "random", "auto")) {
-    if (parameter %in% c("tau", "heterogeneity", "exp(intercept)", "log_tau_intercept")) {
+    if (parameter %in% c("tau", "tau2", "heterogeneity", "exp(intercept)", "log_tau_intercept")) {
       .invalid("Select a component scale by its fitted name.")
     }
     keys <- names(a$mv$blocks)

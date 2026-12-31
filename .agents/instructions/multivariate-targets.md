@@ -170,7 +170,9 @@ Document this wherever those GLMM targets are exposed.
 rows must be rejected unless fitted identities can be validated. Marginal
 matching labels preserve joint new-draw dependence and never reuse fitted BLUPs.
 Response prediction preserves full `V`/`V_new` and joint `ZGZ'` dependence.
-Conditional means remain available through `blup()` and
+`blup()` and `ranef()` return joint draws of the fitted effects from
+`.effect_draws()`, including their conditional uncertainty. Posterior means of
+the conditional means remain available through
 `fitted(..., conditioning_depth = "estimate")`.
 
 For admitted Gaussian selection models, fitted integrated truth is reconstructed

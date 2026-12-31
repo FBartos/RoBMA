@@ -1,14 +1,14 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Joint Gaussian projection of random blocks
 
-Supplies block contributions for [`.blup_draws()`](dot-blup_draws.md) and [`ranef.brma()`](ranef.brma.md).
+Supplies block contributions for [`.blup_draws()`](dot-blup_draws.md) and [`.effect_draws()`](dot-effect_draws.md).
 
 | | |
 | --- | --- |
 | Function | `.mv_random_shifts()` in [R/estimates.R](../../R/estimates.R) |
-| Refers to | [`.blup_draws()`](dot-blup_draws.md), [`ranef.brma()`](ranef.brma.md) |
-| Referred to by | [`.blup_draws()`](dot-blup_draws.md), [`.gaussian_update()`](dot-gaussian_update.md), [`ranef.brma()`](ranef.brma.md) |
-| Name also occurs in | `.blup_draws()`, `ranef.brma()` |
+| Refers to | [`.blup_draws()`](dot-blup_draws.md), [`.effect_draws()`](dot-effect_draws.md) |
+| Referred to by | [`.blup_draws()`](dot-blup_draws.md), [`.effect_draws()`](dot-effect_draws.md), [`.gaussian_update()`](dot-gaussian_update.md), [`.reconstruct_selection()`](dot-reconstruct_selection.md) |
+| Name also occurs in | `.blup_draws()`, `.effect_draws()` |
 
 ## Model and estimand of multivariate conditional means
 
@@ -39,6 +39,11 @@ kernel times `tau` squared belongs to the shift.
 $`h\,\mathrm{diag}(t)\,\mathrm{shape}\,\mathrm{diag}(t)x`$
 to its owner's result, using that owner's `sd` on both sides.
 
+**Step 5.** With `simulate`, draw $`u'_j\sim N(0,C_j)`$ and $`e'\sim N(0,V)`$ and return
+$`u'_j+C_jM^{-1}(r-\sum_k u'_k-e')`$. The error $`u'_j-C_jM^{-1}(\sum_k u'_k+e')`$
+is independent of $`r`$ and has the joint conditional covariance
+$`1(j=k)C_j-C_jM^{-1}C_k`$ of the blocks.
+
 ## What must not change
 
 Use the full sampling covariance in every solve. Only random covariance
@@ -46,7 +51,7 @@ enters the numerator.
 
 ## Decisions
 
-None recorded
+2026-12-31-full-uncertainty-of-random-effects
 
 ## Checks
 

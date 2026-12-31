@@ -6,7 +6,7 @@ Constructs location, scale, latent and response samples for `predict()`.
 | | |
 | --- | --- |
 | Function | `predict.brma()` in [R/predict.R](../../R/predict.R) |
-| Refers to | [`.count_response()`](dot-count_response.md), [`.estimate_rows()`](dot-estimate_rows.md), [`.pooled_scale()`](dot-pooled_scale.md), [`.prediction_random()`](dot-prediction_random.md), [`.selected_prediction()`](dot-selected_prediction.md), [`.selection_predict()`](dot-selection_predict.md) |
+| Refers to | [`.count_response()`](dot-count_response.md), [`.effect_draws()`](dot-effect_draws.md), [`.estimate_rows()`](dot-estimate_rows.md), [`.pooled_scale()`](dot-pooled_scale.md), [`.prediction_random()`](dot-prediction_random.md), [`.selected_prediction()`](dot-selected_prediction.md), [`.selection_predict()`](dot-selection_predict.md) |
 | Referred to by | [`.count_response()`](dot-count_response.md) |
 | Name also occurs in | none |
 
@@ -26,7 +26,7 @@ Gaussian observation or the corrected effect estimator from
 **Step 1.** Evaluate `BayesTools::bt_formula_at()` on the fit and target design.
 Unadjusted prediction includes applicable offsets using the target SE.
 `location` gives the fixed part, fitted cluster draws or fitted
-effects (Gaussian BLUPs or sampled count-model effects) by depth.
+effects of [`.effect_draws()`](dot-effect_draws.md) by depth.
 
 **Step 2.** Explicit rows require marginal depth. Draw fresh random effects,
 sharing them for repeated labels. Missing grouping columns give

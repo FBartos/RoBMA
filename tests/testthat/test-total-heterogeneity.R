@@ -689,6 +689,14 @@ test_that("the prior of the remaining variance does not start at a false zero", 
   # The density has a pole at zero, which a range from zero leaves out.
   pole <- brma(y, v, mods = ~ lat, data = bcg, measure = "RR", prior_effect = effect, prior_mods = prior_R2(), prior_heterogeneity = prior("gamma", list(1.5, 5)), only_priors = TRUE)
   expect_true(all(is.finite(plot_prior(pole, "tau2", prior_range = c(0, .25), as_data = TRUE)$curves$y)))
+  # So does a density that rises far beyond the rest of the range in original units.
+  steep <- brma(y, v, mods = ~ lat, scale = ~ year, data = bcg, measure = "RR", prior_effect = effect, prior_mods = prior_R2(), prior_heterogeneity = prior("uniform", list(.1, .6)), only_priors = TRUE)
+  curve <- plot_prior(steep, "tau2", standardized_coefficients = FALSE, prior_range = c(0, .25), as_data = TRUE)$curves
+  expect_gt(min(curve$x), 0)
+  expect_lt(max(curve$y), 1000)
+  # A share of the moderators whose prior vanishes at one gives a zero.
+  bounded <- brma(y, v, mods = ~ lat, scale = ~ year, data = bcg, measure = "RR", prior_effect = effect, prior_mods = prior_R2(prior("beta", list(3, 3))), prior_heterogeneity = prior("uniform", list(.1, .6)), only_priors = TRUE)
+  expect_equal(plot_prior(bounded, "tau2", prior_range = c(0, .25), as_data = TRUE)$curves$y[1L], 0)
   # The share of a random effect has simulated multiples with a scale regression.
   part <- BMA.mv(y, diag(v), mods = ~ lat, scale = ~ year, random = ~ 1 | kind / lab, data = bcg, measure = "RR", prior_effect = effect, prior_mods = prior_R2(prior("beta", list(1, 2))),
                  prior_heterogeneity = prior("uniform", list(.1, .6)), only_priors = TRUE)

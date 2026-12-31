@@ -6,8 +6,8 @@ Recovers fitted and simulated truth or individual block means after observing th
 | | |
 | --- | --- |
 | Function | `.reconstruct_selection()` in [R/predict.R](../../R/predict.R) |
-| Refers to | [`.conditional_effect_moments()`](dot-conditional_effect_moments.md), [`.gaussian_update()`](dot-gaussian_update.md) |
-| Referred to by | [`.blup_draws()`](dot-blup_draws.md), [`.conditional_effect_moments()`](dot-conditional_effect_moments.md), [`.selection_predict()`](dot-selection_predict.md), [`rm_mv_block_score()`](rm_mv_block_score.md), [`rm_mv_cond_moments()`](rm_mv_cond_moments.md) |
+| Refers to | [`.conditional_effect_moments()`](dot-conditional_effect_moments.md), [`.gaussian_update()`](dot-gaussian_update.md), [`.mv_random_shifts()`](dot-mv_random_shifts.md) |
+| Referred to by | [`.blup_draws()`](dot-blup_draws.md), [`.conditional_effect_moments()`](dot-conditional_effect_moments.md), [`.effect_draws()`](dot-effect_draws.md), [`.selection_predict()`](dot-selection_predict.md), [`rm_mv_block_score()`](rm_mv_block_score.md), [`rm_mv_cond_moments()`](rm_mv_cond_moments.md) |
 | Name also occurs in | `.fitted_selection()`, `.selection_predict()`, `.selection_replication()` |
 
 ## Model and estimand of selection reconstruction
@@ -22,12 +22,15 @@ $`W(y)/E[W(Y)]`$. The target is the law of the truth given $`y`$.
 1. At fixed $`y`$ both weight and normalizer cancel from the conditional
    ratio. Form `residual` $`r=y-c`$ using `frame`'s observed location.
    A retained sampling error is already in $`c`$, so the missing total
-   is exactly $`r`$. Likelihood weights leave the law unchanged, as in
+   is exactly $`r`$, and $`G^+`$ replaces $`(G+V)^{-1}`$ in the blocks. Likelihood weights leave the law unchanged, as in
    [`.conditional_effect_moments()`](dot-conditional_effect_moments.md).
 2. For $`G=\sum G_j`$, the mean contribution of integrated block $`j`$ is
    $`G_j(G+V)^{-1}r`$. Add retained parts unchanged. The compiled scores
    and moments use this same system on active rows. For the total
    use [`.gaussian_update()`](dot-gaussian_update.md) with `base` set to the requested bias scale.
+   To sample the separate blocks, draw $`u'_j\sim N(0,G_j)`$ and
+   $`e'\sim N(0,V)`$ and use $`u'_j+G_j(G+V)^{-1}(r-\sum_k u'_k-e')`$ as in
+   [`.mv_random_shifts()`](dot-mv_random_shifts.md).
 3. For cluster prediction retain a sampled cluster or project only its
    covariance `C` against `N`, the remaining sampling and integrated
    estimate covariance. When `N` vanishes the residual fixes the cluster.

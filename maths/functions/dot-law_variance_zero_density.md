@@ -28,8 +28,11 @@ $`f(\epsilon)/\epsilon`$ with $`\epsilon=\min(10^{-8},10^{-4}h)`$
 for upper bound $`h`$, using `BayesTools::bt_log_density()`. The density of a
 coordinate of a divided total averages over simulated multiples, which do not
 resolve this $`\epsilon`$. Use its 1% quantile there, also if the order of a
-simulated multiple is not known. This value is for displays, since tests refuse a
-coordinate of a divided total at zero.
+simulated multiple is not known. The slope of $`\log f(t)`$ in $`\log t`$ from
+there to the 5% quantile gives the order within the range of a plot. An order
+below 1.25 counts as a pole and an order above 2.75 as a limit of zero. Two factors of
+order two give a density that grows with $`\log(1/v)`$, for which the value is finite
+too. It is for displays only, since tests refuse a coordinate of a divided total at zero.
 
 ## What must not change
 
