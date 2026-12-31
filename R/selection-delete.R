@@ -371,12 +371,16 @@
 #'    `.selection_step()` gives \eqn{B}. `log_normalizer` uses the full
 #'    integrated covariance and the original mean before conditioning on
 #'    \eqn{u_R}. For an independent product factor we can take \eqn{A=B}.
-#' 3. Completing the square gives `given` and `scale` in `.selection_error_integral()`:
+#' 3. The density requires \eqn{a+b>0}. If both variances vanish,
+#'    `.sampling_deletion()` raises `RoBMA_unavailable` before testing
+#'    for cancellation. Completing the square gives
 #'    \deqn{T|X=z\sim N(az/(a+b),ab/(a+b)),\qquad z=s(y_i-o).}
 #'    The sign change has unit absolute Jacobian. With \eqn{\phi_v} the centered
 #'    normal density of variance \eqn{v}, the log score is
 #'    \deqn{\log\phi_{a+b}(z)+\log w(z)+\log E[1/A(T)|X=z]-\log D.}
-#'    The last two terms are `out[1]`. A zero conditional variance denotes an atom.
+#'    The last two terms are `out[1]` from `.selection_error_integral()`.
+#'    If \eqn{a=0}, fix \eqn{T=0} and normalize the step law directly.
+#'    If \eqn{b=0}, mix the point masses \eqn{X=T} over the error law.
 #' 4. Mix the step means \eqn{m_t} and variances \eqn{v_t} with probability
 #'    \eqn{dP_*(t)=B(t)dP_T(t)/(A(t)D)}. For \eqn{c=E_* m_T}, return
 #'    \eqn{o+sc} and \eqn{E_*[v_T+(m_T-c)^2]}. Replace \eqn{B(t)} in
