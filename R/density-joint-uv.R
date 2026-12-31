@@ -180,7 +180,7 @@
   tau_all <- .tau_draws(a)[rows, , drop = FALSE]
   X_loc <- a$design$matrix
   X_sc <- if (!is.null(a$scale)) a$scale$matrix else NULL
-  can_dedup <- integrate_t && identical(a$family, "normal") && is.null(a$V) && is.null(a$bias) && is.null(a$mv) && is.null(a$selection) && is.null(a$cluster)
+  can_dedup <- integrate_t && identical(a$family, "normal") && is.null(a$V) && is.null(a$bias) && is.null(a$mv) && is.null(a$selection) && is.null(a$cluster) && is.null(a$budget)
 
   norm_sub_row <- function(dr, idx) {
     if (!length(idx)) return(numeric(0))
@@ -300,7 +300,7 @@
           eta_q <- sweep(d_e, 2L, eta_b, "+")
           tau_q <- matrix(tau_b, m_p, length(tau_b), byrow = TRUE)
           if (any_sc_split) tau_q <- tau_q * exp(outer(u_v, sc_u) + outer(u_v * v_v, sc_uv))
-          .conditional_loglik(a, rep(r, m_p), eta_q, tau_q)
+          .share_loglik(a, rep(r, m_p), eta_q, tau_q)
         }
 
         eval_res <- function(fine) {
@@ -553,7 +553,7 @@
             tv <- t_vec[ti]
             eta_q <- eta_uv0 + tv * eta_uv1
             tau_q <- if (any_sc_split) tau_base_m * exp(sc_uv0 + tv * sc_uv1) else tau_base_m
-            ll <- .conditional_loglik(a, rep(r, m_uv), eta_q, tau_q)
+            ll <- .share_loglik(a, rep(r, m_uv), eta_q, tau_q)
             lt[ti] <- lw_t[ti] + .logsumexp_w(lw_uv + ll)
           }
           .logsumexp_w(lt)

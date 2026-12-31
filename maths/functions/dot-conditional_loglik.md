@@ -8,7 +8,7 @@ Use the proposed predictors alongside the corresponding posterior rows.
 | Function | `.conditional_loglik()` in [R/evaluate.R](../../R/evaluate.R) |
 | Refers to | [`.target_log_lik()`](dot-target_log_lik.md) |
 | Referred to by | [`.ordered_joint_uv_zero_plan()`](dot-ordered_joint_uv_zero_plan.md), [`.ordered_share_chart_plan()`](dot-ordered_share_chart_plan.md), [`.ordered_shared_zero_log_ratio()`](dot-ordered_shared_zero_log_ratio.md), [`.ordinate_plan()`](dot-ordinate_plan.md), [`.row_pure_gaussian_info()`](dot-row_pure_gaussian_info.md), [`.scalar_plan()`](dot-scalar_plan.md) |
-| Name also occurs in | `.ordered_joint_tu_plan()`, `.ordered_joint_uv_zero_plan()`, `.ordered_joint_wu_zero_eval()`, `.ordered_share_chart_plan()`, `.ordered_shared_zero_log_ratio()`, `.ordinate_plan()`, `.row_pure_gaussian_info()`, `.scalar_plan()` |
+| Name also occurs in | `.division_plan()`, `.ordinate_plan()`, `.scalar_plan()`, `.share_loglik()` |
 
 ## Model and estimand of the likelihood in a conditional update
 

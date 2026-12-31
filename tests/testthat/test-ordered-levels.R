@@ -352,8 +352,10 @@ test_that("ordered posterior ordinates handle gated point offsets, two-sided Reg
   expect_equal(d_all$evaluated_rows, d_all$eligible_rows)
   expect_true(isTRUE(d_all$all_rows_used))
   expect_equal(d_all$active_mass_relative_mcse, 0)
-  expect_equal(d_50$evaluated_rows, 50L)
-  expect_equal(d_50$finite_terms, 50L)
+  # draws with and without the gated offset, 50 of each
+  expect_equal(d_50$evaluated_rows, 100L)
+  expect_equal(d_50$finite_terms, 100L)
+  expect_equal(d_50$sampling_uncertainty_type, "finite_population_stratified")
 
   # 14. Bounded Beta-product endpoint posterior for qCMDE and IWMDE (P2.4)
   fit_ep <- suppressWarnings(brma(yi = y, sei = se, mods = ~ g, data = d, measure = "SMD",

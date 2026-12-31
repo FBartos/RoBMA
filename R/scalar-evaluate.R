@@ -85,6 +85,7 @@
 # Model and estimand in .scalar_target().
 .mixture_choice <- function(a, id, on = TRUE) {
   if (id == "tau" && !is.null(a$mv$shared_sd)) id <- a$mv$shared_sd
+  if (identical(id, a$budget$id)) return(if (on) a$fit$total_component)
   a$fit$choices[[id]][[if (on) "on" else "off"]]
 }
 
@@ -109,6 +110,127 @@
   if (is.na(at)) return(label)
   block <- row(fields)[at]
   paste0(names(a$mv$blocks)[block], ": ", c("tau", "tau2")[col(fields)[at]])
+}
+
+# The total heterogeneity and the share of the moderators, which are independent
+# in the prior. The share is defined by models with heterogeneity.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Tests of the total heterogeneity and of the share of the moderators
+#'
+#' @section Model and estimand of the divided quantities:
+#' In `.total_division()` let \eqn{T} be the total heterogeneity and
+#' \eqn{R^2=\sum_jV_j/T^2} the realized share of the included moderators.
+#' \eqn{R^2} is defined if \eqn{T>0}. It is zero without a moderator.
+#'
+#' @section Derivation:
+#' 1. \eqn{T} has a point at zero with probability one minus `total_inclusion` and
+#'    its prior law otherwise.
+#' 2. `BayesTools::bt_total_budget_share()` gives the law of \eqn{R^2} with an included
+#'    moderator, and the probability of one given \eqn{T>0}. The point at zero has the rest.
+#' 3. Pair each case with the draws of its models. Conditional tests keep models
+#'    with \eqn{T>0} or with a moderator.
+#'
+#' @section What must not change:
+#' Models without heterogeneity do not define the share and are not a zero share.
+#'
+#' @section Decisions:
+#' `2026-12-31-heterogeneity-prior-is-the-total`
+#'
+#' @section Checks:
+#' `tests/testthat/test-total-heterogeneity.R`
+#'
+#' @param a Analysis.
+#' @param label `total_heterogeneity` or `R2`.
+#' @return A target in the form of `.scalar_target()`.
+#' @noRd
+.division_target <- function(a, label) {
+  budget <- a$budget
+  states <- .division_states(a)
+  on <- states[, budget$id]
+  zero <- prior("point", list(0))
+  if (label == "R2") {
+    law <- BayesTools::bt_total_budget_share(budget)
+    p <- law$weight
+    open <- rowSums(states) > 1
+    text <- "inclusion of a moderator"
+    absent <- on & !open
+  } else {
+    law <- budget$total
+    p <- budget$total_inclusion
+    open <- on
+    text <- "inclusion of tau"
+    absent <- !on
+  }
+  case <- .scalar_case(label, law, open, p)
+  case$values <- .total_draws(a)[, label]
+  case$division <- if (label == "R2") "R2" else "total"
+  list(weights = setNames(1, label), gate = label, term = label, component = "random", power = 1L, offset = 0,
+       cases = c(list(case), if (p < 1) list(.scalar_case(label, zero, absent, 1 - p, FALSE))), condition_text = if (p < 1) text)
+}
+
+# The prior of tau and the moderators depends on other parameters if these change
+# the mean variance of the random effects.
+.moves_unit <- function(a, ids) any(ids %in% a$budget$unit_variance$ids)
+
+# Model and estimand in .share_loglik().
+.division_density <- function(a, rows, draws) BayesTools::bt_total_budget_density(a$budget, draws, .division_states(a, rows))
+
+# The likelihood of new log SDs that shares of ordered factors move, and the
+# prior of tau and the moderators, whose unit variance depends on them
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Conditional density of a share that changes the scale regression
+#'
+#' @section Model and estimand of a moved share with a divided total:
+#' A share of an ordered factor in the scale regression changes the slopes \eqn{\gamma} and
+#' the SDs of the estimates. If `.total_division()` applies, it changes \eqn{c(\gamma)} and
+#' so the prior of \eqn{(\beta,\tau)} given \eqn{\gamma} as well.
+#'
+#' @section Derivation:
+#' 1. The posterior of the share given the other fitted parameters is proportional to its
+#'    prior times the likelihood times \eqn{p(\beta,\tau\mid\gamma)}, which is
+#'    `BayesTools::bt_total_budget_density()` at the unit variance of the new slopes.
+#' 2. The new slopes solve \eqn{X\gamma=\log(\tau_i/\tau)}. The unit variance depends
+#'    on \eqn{X\gamma} alone, so that any solution serves.
+#'
+#' @section What must not change:
+#' Hold \eqn{\beta} and \eqn{\tau} fixed. The total heterogeneity then changes.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-total-heterogeneity.R`
+#'
+#' @param a Analysis.
+#' @param rows Source draws.
+#' @param location,tau New locations and SDs of the estimates.
+#' @return Log density of each draw up to a constant.
+#' @noRd
+.share_loglik <- function(a, rows, location, tau) {
+  value <- .conditional_loglik(a, rows, location, tau)
+  ids <- intersect(a$scale$ids, a$budget$unit_variance$ids)
+  if (!length(ids)) return(value)
+  draws <- a$draws[rows, , drop = FALSE]
+  use <- is.finite(value) & draws[, "tau"] > 0
+  if (!any(use)) return(value)
+  draws <- draws[use, , drop = FALSE]
+  X <- a$scale$matrix[, ids, drop = FALSE]
+  # The unit variance needs only the product with the design, so that any
+  # coefficients of redundant columns do.
+  slopes <- qr.coef(qr(X), t(log(tau[use, , drop = FALSE] / draws[, "tau"])))
+  slopes[is.na(slopes)] <- 0
+  draws[, ids] <- t(slopes)
+  value[use] <- value[use] + .division_density(a, rows[use], draws)
+  value
+}
+
+# Which moderators and whether the heterogeneity are part of the model of a draw
+# Model and estimand in .division_target().
+.division_states <- function(a, rows = TRUE) {
+  states <- a$fit$events[rows, c(names(a$budget$terms), a$budget$id), drop = FALSE]
+  states & states[, a$budget$id]
 }
 
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
@@ -157,6 +279,8 @@
 #' 5. `.scalar_case()` folds deterministic factors into `slope` and
 #'    `shift`. `.scalar_prior()` normalizes the state probabilities and
 #'    `.scalar_projection()` uses the matching draws.
+#' 6. With `.total_division()` the root SD is the remaining heterogeneity. `divided`
+#'    lets `.divided_part()` give the prior of its parts.
 #'
 #' @section What must not change:
 #' A closed gate can produce an atom or an undefined quantity depending
@@ -170,6 +294,17 @@
 #' `tests/testthat/test-hypothesis-allocations.R` and `tests/testthat/test-density.R`.
 #' @noRd
 .scalar_target <- function(a, label, standardized, component = "auto") {
+  target <- .scalar_quantity(a, label, standardized, component)
+  if (!is.null(target) && !is.null(a$budget$unit_variance)) target$divided <- list(budget = a$budget, model = a$model, nulls = a$nulls)
+  target
+}
+
+# Model and estimand in .scalar_target().
+.scalar_quantity <- function(a, label, standardized, component) {
+  if (!is.null(a$budget) && label %in% c("total_heterogeneity", "R2")) {
+    if (!component %in% c("auto", "random", "scale")) .invalid("The named quantity belongs to another component.")
+    return(.division_target(a, label))
+  }
   if (is.null(.scale_reference(a, label))) label <- .component_coordinate(a$mv, label)
   if (!is.null(a$component_scale)) {
     cs_local <- .component_scale_local_target(a, label, standardized, component)
@@ -184,14 +319,13 @@
                               plain %in% c("tau_total", "tau2_total") && !length(a$mv$switches) && .total_is_root(a))) {
       return(.scale_total_target(a, plain, standardized, component))
     }
-    if (key %in% names(tree$selectors) && !(plain == "tau" && !is.null(a$scale))) {
+    if (key %in% names(tree$selectors) &&
+        !(plain %in% c("tau", "tau2") && !(.tau_is_realized(a) || is.null(a$scale) && is.null(a$budget)))) {
       if (!component %in% c("auto", "random", if (plain %in% c("tau", "tau2")) "scale")) {
         .invalid("Use the random component for a variance allocation.")
       }
-      if (!tree$selectors[[key]]$proportion && .scale_shifted(a, standardized)) {
-        .stop_shifted_sd()
-      }
-      return(.allocation_cases(a, tree, key))
+      target <- .allocation_cases(a, tree, key)
+      return(if (tree$selectors[[key]]$proportion) target else .shift_cases(a, target, standardized))
     }
   }
   local <- .component_fields(a)[[plain]]
@@ -215,6 +349,7 @@
     }
   }
   if (label == "(log_tau) intercept") label <- "log_tau_intercept"
+  moved <- FALSE
   if (!is.null(a$component_scale)) {
     root <- .scale_reference(a, label)
     if (!is.null(root) && !length(root$root$axis_ids) && root$term == "intercept") {
@@ -240,9 +375,8 @@
          sole && field$key %in% c("tau", "tau2")) && !length(a$mv$switches)) {
       return(.scale_total_target(a, label, standardized, if (sole && component == "scale") "auto" else component))
     }
-    if (!label %in% c("tau", "log_tau_intercept", "exp(intercept)") &&
-        field$key %in% c("tau", "tau2", "tau_common", "tau2_common", "tau_total", "tau2_total") &&
-        .scale_shifted(a, standardized)) .stop_shifted_sd()
+    moved <- !label %in% c("tau", "log_tau_intercept", "exp(intercept)") &&
+      field$key %in% c("tau", "tau2", "tau_common", "tau2_common", "tau_total", "tau2_total")
   }
   if (label %in% .exchangeable_labels(a$mv$structure)) {
     if (!component %in% c("auto", "random")) .invalid("Use the random component for a correlation.")
@@ -285,7 +419,7 @@
   components <- function(id, law, on) {
     if (!inherits(law, "bt_mixture")) return(list(list(law = law, rows = TRUE, probability = 1)))
     choice <- .mixture_choice(a, id, on)
-    if (!length(choice)) .invalid("Missing component membership.")
+    if (!length(choice) && !is.null(a$fit)) .invalid("Missing component membership.")
     lapply(seq_along(law$laws), function(k) list(law = law$laws[[k]], rows = choice == k, probability = law$probability[k]))
   }
   add <- function(id, law, rows, probability, include = TRUE, slope = 1, shift = 0, split = NULL) {
@@ -315,7 +449,7 @@
       }
     }
   }
-  all_rows <- rep(TRUE, nrow(a$draws))
+  all_rows <- if (is.null(a$draws)) logical() else rep(TRUE, nrow(a$draws))
   zero <- prior("point", list(0))
   gates <- a$mv$switches
   plan <- a$mv$structure
@@ -415,13 +549,14 @@
       m <- a$model$inclusion[["tau"]]
       if (m < 1) cond_text <- "inclusion of tau"
       add("tau", root, a$events[, "tau"], m, slope = multiplier, split = proportion)
-      if (m < 1) add("tau", a$nulls$tau, !a$events[, "tau"], 1 - m, FALSE,
+      if (m < 1) add("tau", a$nulls$tau, if (!is.null(a$events)) !a$events[, "tau"], 1 - m, FALSE,
                      slope = multiplier, split = proportion)
     }
   }
   pub_gate <- if (component_type == "random" && !is.null(a$mv)) .component_coordinate(a$mv, label, public = TRUE) else label
-  list(weights = setNames(1, label), gate = pub_gate, term = label, component = component_type,
-       cases = branches, power = power, offset = 0, condition_text = cond_text)
+  target <- list(weights = setNames(1, label), gate = pub_gate, term = label, component = component_type,
+                 cases = branches, power = power, offset = 0, condition_text = cond_text)
+  if (moved) .shift_cases(a, target, standardized) else target
 }
 
 # Model and estimand in .scalar_probability().
@@ -461,62 +596,6 @@
   }
   u <- draws[, split$id]
   if (split$reverse) 1 - u else u
-}
-
-# MODEL AND ESTIMAND: ask the maintainer before changing them.
-# Record the decision in BayesToolsVerse (.agents/decisions/).
-#' Power of a prior density near zero
-#'
-#' Classifies the behavior of a root or a share before taking products.
-#'
-#' @section Model and estimand of prior order at zero:
-#' Write \eqn{f(x)\sim Cx^{a-1}} as \eqn{x\downarrow0}, with
-#' \eqn{0<C<\infty}. Return \eqn{a}, using infinity for support away
-#' from zero or decay faster than any power. `.split_zero_asymptotic()`
-#' also supplies the coefficient needed for a leading share.
-#'
-#' @section Derivation:
-#' 1. Positive finite density gives order one. Gamma shape and the
-#'    first Beta or beta-prime shape give \eqn{a} by factoring out
-#'    \eqn{x^{a-1}}. A moment prior centered at zero contributes
-#'    \eqn{x^{2k}}, hence order \eqn{2k+1}. Lognormal and inverse
-#'    exponential tails vanish faster than powers. The fallback uses
-#'    the finite log density test from `BayesTools::bt_log_density()`.
-#'    An inverse-moment prior vanishes at its location. With another
-#'    location than zero its density at zero is positive and the order is one.
-#' 2. For reversed shares expand \eqn{f(1-u)} at zero, using the
-#'    second Beta shape, a moment zero at one, or the faster decay of an inverse-moment prior located at one. With original Beta
-#'    shapes \eqn{a,b}, or forward Gamma shape and rate \eqn{a,r},
-#'    the respective leading constants recovered at interior `x0` are
-#'    \deqn{C_{\rm B}=\frac{f(x_0)}{x_0^{a-1}(1-x_0)^{b-1}},\qquad C_{\rm G}=\frac{f(x_0)e^{rx_0}}{x_0^{a-1}}.}
-#'    These retain the truncation constant. For a forward beta-prime
-#'    share of scale \eqn{s}, divide the truncated density by
-#'    \eqn{x_0^{a-1}(1+x_0/s)^{-a-b}} to obtain \eqn{C}.
-#'    The fallback returns zero for the other orders above one.
-#'
-#' @section What must not change:
-#' Order and leading coefficient are distinct. A zero placeholder for
-#' the coefficient cannot establish a zero limit when the transformed
-#' order is one.
-#'
-#' @section Decisions:
-#' None recorded
-#'
-#' @section Checks:
-#' `tests/testthat/test-astra-final-fixes.R` and `tests/testthat/test-maths-scalar-tests.R`.
-#' @noRd
-.law_zero_order <- function(law) {
-  if (law$lower > 0) return(Inf)
-  if (law$lower < 0) return(1)
-  switch(law$distribution,
-    gamma = law$parameters$shape,
-    beta = , betaprime = law$parameters$alpha,
-    exponential = , uniform = , normal = , t = , cauchy = 1,
-    lognormal = , invgamma = , invchi = Inf,
-    invmoment = if (law$parameters$location == 0) Inf else 1,
-    moment = if (law$parameters$location == 0) 2 * law$parameters$order + 1 else 1,
-    if (is.finite(BayesTools::bt_log_density(law, 0))) 1 else Inf
-  )
 }
 
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
@@ -578,10 +657,18 @@
 #' @section Derivation:
 #' For \eqn{v>0} the inverse is \eqn{\sqrt v/s}, so
 #' \deqn{f_V(v)=\frac{f(\sqrt v/s)}{2s\sqrt v}\sim\frac{C}{2s^a}v^{a/2-1}.}
-#' `.law_zero_order()` below two gives infinity and above two gives
+#' `BayesTools::bt_zero_order()` below two gives infinity and above two gives
 #' zero. At two, `slope` approximates \eqn{C} by
 #' \eqn{f(\epsilon)/\epsilon} with \eqn{\epsilon=\min(10^{-8},10^{-4}h)}
-#' for upper bound \eqn{h}, using `BayesTools::bt_log_density()`.
+#' for upper bound \eqn{h}, using `BayesTools::bt_log_density()`. The density of a
+#' coordinate of a divided total averages over simulated multiples, which do not
+#' resolve this \eqn{\epsilon}. Use its 1\% quantile there, also if the order of a
+#' simulated multiple is not known. One plus the slope of \eqn{\log f(t)} in
+#' \eqn{\log t} from there to the 5\% quantile gives the order within the range of a
+#' plot. An order below 1.25, or one that doubles do not resolve, counts as a pole and an
+#' order above 2.75 as a limit of zero. Two factors of
+#' order two give a density that grows with \eqn{\log(1/v)}, for which the value is finite
+#' too. It is for displays only, since tests refuse a coordinate of a divided total at zero.
 #'
 #' @section What must not change:
 #' Use the one-sided limit before evaluating the singular derivative.
@@ -594,16 +681,55 @@
 #' @noRd
 .law_variance_zero_density <- function(law, scale = 1) {
   # Density of V = (scale * T)^2 at v = 0+, i.e. lim_{x -> 0+} f_T(x / scale) / (2 * scale * x).
-  order <- .law_zero_order(law)
+  order <- BayesTools::bt_zero_order(law)
   if (order < 2) return(Inf)
-  if (order > 2) return(0)
-  eps <- 1e-8
-  if (is.finite(law$upper)) eps <- min(eps, 1e-4 * law$upper)
-  slope <- exp(BayesTools::bt_log_density(law, eps) - log(eps))
-  slope / (2 * scale^2)
+  divided <- inherits(law, "budget_law")
+  known <- !divided || all(vapply(law$fractions, inherits, NA, "bt_law"))
+  if (law$lower > 0 || order > 2 && known) return(0)
+  eps <- if (divided) c(BayesTools::bt_quantile(law, .01), BayesTools::bt_quantile(law, .05)) else min(1e-8, 1e-4 * law$upper)
+  slope <- BayesTools::bt_log_density(law, eps) - log(eps)
+  if (divided) {
+    local <- 2 + diff(slope) / diff(log(eps))
+    if (!is.finite(local) || local < 1.25) return(Inf)
+    if (local > 2.75) return(0)
+  }
+  exp(slope[1L]) / (2 * scale^2)
 }
 
-# Model and estimand in .law_zero_order().
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Leading power and coefficient of a share near zero
+#'
+#' @section Model and estimand of a leading share:
+#' For a share \eqn{U}, or \eqn{1-U} if reversed, with \eqn{f(u)\sim Cu^{a-1}} as
+#' \eqn{u\downarrow0}, return \eqn{a} and \eqn{C}.
+#'
+#' @section Derivation:
+#' 1. `BayesTools::bt_zero_order()` gives \eqn{a} for a share that is not reversed. For
+#'    reversed shares expand \eqn{f(1-u)} at zero, using the second Beta shape, a
+#'    moment zero at one, or the faster decay of an inverse-moment prior located at one.
+#' 2. With original Beta shapes \eqn{a,b}, or forward Gamma shape and rate \eqn{a,r},
+#'    the respective leading constants recovered at interior `x0` are
+#'    \deqn{C_{\rm B}=\frac{f(x_0)}{x_0^{a-1}(1-x_0)^{b-1}},\qquad C_{\rm G}=\frac{f(x_0)e^{rx_0}}{x_0^{a-1}}.}
+#'    These retain the truncation constant. For a forward beta-prime
+#'    share of scale \eqn{s}, divide the truncated density by
+#'    \eqn{x_0^{a-1}(1+x_0/s)^{-a-b}} to obtain \eqn{C}.
+#' 3. The fallback returns zero for the other orders above one.
+#'
+#' @section What must not change:
+#' Order and leading coefficient are distinct. A zero placeholder for
+#' the coefficient cannot establish a zero limit when the transformed
+#' order is one.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-astra-final-fixes.R` and `tests/testthat/test-maths-scalar-tests.R`.
+#'
+#' @param split A share with its law and direction.
+#' @return `order` and `coeff`.
+#' @noRd
 .split_zero_asymptotic <- function(split) {
   law <- split$law
   rev_flag <- isTRUE(split$reverse)
@@ -630,7 +756,7 @@
         (a + law$parameters$beta) * log1p(x0 / law$parameters$scale)
       return(list(order = a, coeff = exp(log_c)))
     }
-    ord <- .law_zero_order(law)
+    ord <- BayesTools::bt_zero_order(law)
     if (ord == 1) return(list(order = 1, coeff = exp(BayesTools::bt_log_density(law, 0))))
     return(list(order = ord, coeff = 0))
   }
@@ -660,7 +786,7 @@
 #' let \eqn{Y=T^p U^{p/2}}, with `power` \eqn{p=1} for SD and
 #' \eqn{p=2} for variance. Seek \eqn{f_Y(0+)} in a continuous prior
 #' branch. Let the root and share have orders \eqn{a_T,\alpha} as
-#' in `.law_zero_order()`, and share coefficient \eqn{C_U}.
+#' in `BayesTools::bt_zero_order()`, and share coefficient \eqn{C_U}.
 #'
 #' @section Derivation:
 #' 1. With fixed root \eqn{k>0}, substitute \eqn{u=y^{2/p}/k^2} to obtain
@@ -730,7 +856,7 @@
     if (alpha > 0.5) return(0)
     return(2 * coeff / k)
   }
-  a_T <- .law_zero_order(law)
+  a_T <- BayesTools::bt_zero_order(law)
   if (power == 1L) {
     lead <- min(a_T, 2 * alpha)
     if (lead < 1) return(Inf)
@@ -824,7 +950,7 @@
   a_T <- if (state$slope == 0) {
     Inf
   } else if (state$shift == 0) {
-    .law_zero_order(state$law)
+    BayesTools::bt_zero_order(state$law)
   } else {
     r0 <- -state$shift / state$slope
     if (r0 < state$law$lower || r0 > state$law$upper) Inf
@@ -1124,7 +1250,7 @@
     }
     value <- if (s$slope == 0) s$shift else if (!is.null(s$allocation)) {
       .split_values(s$allocation, a$draws[rows, , drop = FALSE])
-    } else s$shift + s$slope * a$draws[rows, s$id]
+    } else if (!is.null(s$values)) s$values[rows] else s$shift + s$slope * a$draws[rows, s$id]
     if (!is.null(s$split)) value <- value * sqrt(.split_values(s$split, a$draws[rows, , drop = FALSE]))
     if (!is.null(s$secondary)) value <- value * sqrt(.split_values(s$secondary, a$draws[rows, , drop = FALSE]))
     for (extra in s$additional) value <- value * sqrt(.split_values(extra, a$draws[rows, , drop = FALSE]))

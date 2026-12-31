@@ -24,6 +24,8 @@
 #'    without conditioning on slope inclusion. `BayesTools::bt_project()`
 #'    takes the fit and same weights to give sampled shifts and atom flags.
 #'    Exponentiate each sampled shift for the posterior `multiplier`.
+#'    With `.total_division()` the slopes and the SD are dependent in the prior,
+#'    and `.divided_part()` averages over both.
 #' 3. For each root gate, multiply its probability by the weights returned
 #'    by `BayesTools::bt_components()` for the corresponding law. Match
 #'    `selected` rows by event and mixture choice. Omit a zero SD only for
@@ -52,15 +54,7 @@
   map <- if (standardized) matrix(numeric(), 1L, 0L) else .scale_origin(d)
   map <- map[, colSums(abs(map)) > 0, drop = FALSE]
   shift <- NULL
-  if (!standardized && ncol(map)) {
-    law <- BayesTools::bt_linear_law(a$model, .contrast_row(map, 1L), conditional = FALSE)
-    z <- bt_project(a$fit, map)
-    shift <- list(prior = law, multiplier = exp(as.numeric(z$values)), fixed = as.logical(z$atom),
-                  weights = .contrast_row(map, 1L))
-    if (any(!is.finite(shift$multiplier) | shift$multiplier <= 0)) {
-      .density_stop("The slope shift at the original origin cannot be represented.", kind = "method")
-    }
-  }
+  if (!standardized && ncol(map)) shift <- .origin_shift(a, map)
   branches <- list()
   for (on in c(TRUE, FALSE)) {
     law <- if (on) a$priors[[id]] else a$nulls[[id]]
@@ -81,6 +75,37 @@
   }
   list(weights = setNames(1, label), gate = id, term = label, component = "scale",
        cases = branches, power = 1L, logged = logged, offset = 0)
+}
+
+# The factor of the SD at the original origin
+# Model and estimand in .scale_target().
+.origin_shift <- function(a, map) {
+  shift <- list(weights = .contrast_row(map, 1L))
+  # The prior of a part of the total averages over draws of the slopes instead.
+  if (is.null(a$budget$unit_variance)) shift$prior <- BayesTools::bt_linear_law(a$model, shift$weights, conditional = FALSE)
+  if (is.null(a$fit)) return(shift)
+  z <- bt_project(a$fit, map)
+  shift$multiplier <- exp(as.numeric(z$values))
+  shift$fixed <- as.logical(z$atom)
+  if (any(!is.finite(shift$multiplier) | shift$multiplier <= 0)) {
+    .density_stop("The slope shift at the original origin cannot be represented.", kind = "method")
+  }
+  shift
+}
+
+# An SD that is a share of tau moves with the scale intercept. Without a
+# divided total, a product of the share and the shift has no prior here.
+# Model and estimand in .divided_part().
+.shift_cases <- function(a, target, standardized) {
+  if (!.scale_shifted(a, standardized)) return(target)
+  if (is.null(a$budget$unit_variance)) .stop_shifted_sd()
+  map <- .scale_origin(a$scale)
+  shift <- .origin_shift(a, map[, colSums(abs(map)) > 0, drop = FALSE])
+  target$cases <- lapply(target$cases, function(s) {
+    if (s$slope != 0) s$scale_shift <- shift
+    s
+  })
+  target
 }
 
 # The total SD or variance of several random effects at the scale intercept.

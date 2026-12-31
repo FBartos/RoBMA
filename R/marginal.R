@@ -49,6 +49,7 @@
 #' `tests/testthat/test-joint-priors.R`
 #' @noRd
 .map_contributions <- function(a, weights, term = NULL) {
+  if (is.null(term) || term == "intercept") weights <- .clean_weights(a, weights)
   modifiers <- a$model$modifiers
   if (!length(modifiers)) return(list(weights = weights))
   dynamic <- character()
@@ -1261,7 +1262,7 @@ summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.
           list(log_bf = NA_real_, error = NA_real_, warning = paste(c(if (!startsWith(reason, "The Bayes factor is not")) "The Bayes factor is not available.", reason), collapse = " "))
         }
         result <- tryCatch(.run_hypothesis(test$hypothesis, source)$tests[[1L]],
-                           RoBMA_density_error = unavailable, BayesTools_hypothesis_unavailable = unavailable,
+                           RoBMA_density_error = unavailable, RoBMA_total_heterogeneity_point = unavailable, BayesTools_hypothesis_unavailable = unavailable,
                            BayesTools_prior_improper = unavailable, RoBMA_improper_prior = unavailable, bt_empty_event = unavailable)
         if (is.na(result$log_bf) && !is.null(result$warning)) failed <- c(failed, rid)
         if (is.null(compared) && !is.null(result$alternative)) compared <- c(result$alternative, result$null)
@@ -1502,6 +1503,14 @@ print.marginal_means.brma <- function(x, ..., digits = NULL, scientific = TRUE) 
   sm <- do.call(summary, c(list(x), sum_dots))
   do.call(print, c(list(sm, digits = digits, scientific = scientific), print_dots))
   invisible(x)
+}
+
+# The mean of a centered predictor is zero apart from rounding, which is small
+# in comparison with the predictor.
+.clean_weights <- function(a, rows) {
+  size <- apply(abs(a$design$matrix), 2L, max)[colnames(rows)]
+  size[is.na(size)] <- 0
+  replace(rows, abs(rows) < rep(1e-12 * size, each = nrow(rows)), 0)
 }
 
 .contrast_row <- function(map, i) setNames(as.numeric(map[i, , drop = FALSE]), colnames(map))

@@ -7,7 +7,7 @@ Resolves the priors and sampling model on the rows retained for analysis.
 | --- | --- |
 | Function | `.resolve()` in [R/request.R](../../R/request.R) |
 | Refers to | [`.attach_variance()`](dot-attach_variance.md), [`.bias_plan()`](dot-bias_plan.md), [`.bind_allocation_gates()`](dot-bind_allocation_gates.md), [`.component_switches()`](dot-component_switches.md), [`.explicit_scale_plan()`](dot-explicit_scale_plan.md), [`.mv_plan()`](dot-mv_plan.md), [`.psma()`](dot-psma.md), [`.scalar_mixture()`](dot-scalar_mixture.md), [`.scale_plan()`](dot-scale_plan.md), [`.selection_plan()`](dot-selection_plan.md), [`.unit_sd()`](dot-unit_sd.md) |
-| Referred to by | [`.fit_request()`](dot-fit_request.md), [`.zero_order()`](dot-zero_order.md) |
+| Referred to by | [`.fit_request()`](dot-fit_request.md) |
 | Name also occurs in | `.fit_request()` |
 
 ## Model and estimand of the resolved prior specification

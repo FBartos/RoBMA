@@ -7,7 +7,7 @@ gates and prior components determine the conditional law.
 | | |
 | --- | --- |
 | Function | `.ordinate_plan()` in [R/density-chart.R](../../R/density-chart.R) |
-| Refers to | [`.conditional_loglik()`](dot-conditional_loglik.md), [`.merge_ordinate_plans()`](dot-merge_ordinate_plans.md), [`.ordered_joint_tu_plan()`](dot-ordered_joint_tu_plan.md), [`.ordered_joint_uv_zero_plan()`](dot-ordered_joint_uv_zero_plan.md), [`.ordered_joint_wu_zero_eval()`](dot-ordered_joint_wu_zero_eval.md), [`.ordered_share_chart_plan()`](dot-ordered_share_chart_plan.md), [`.ordered_unit_proj()`](dot-ordered_unit_proj.md), [`.ordinate_result()`](dot-ordinate_result.md), [`.posterior_direction()`](dot-posterior_direction.md), [`.robma_ordinate_plan()`](dot-robma_ordinate_plan.md), [`.shared_sd_likelihood()`](dot-shared_sd_likelihood.md), [`.study_scales()`](dot-study_scales.md) |
+| Refers to | [`.conditional_loglik()`](dot-conditional_loglik.md), [`.merge_ordinate_plans()`](dot-merge_ordinate_plans.md), [`.ordered_joint_tu_plan()`](dot-ordered_joint_tu_plan.md), [`.ordered_joint_uv_zero_plan()`](dot-ordered_joint_uv_zero_plan.md), [`.ordered_joint_wu_zero_eval()`](dot-ordered_joint_wu_zero_eval.md), [`.ordered_share_chart_plan()`](dot-ordered_share_chart_plan.md), [`.ordered_unit_proj()`](dot-ordered_unit_proj.md), [`.ordinate_result()`](dot-ordinate_result.md), [`.posterior_direction()`](dot-posterior_direction.md), [`.robma_ordinate_plan()`](dot-robma_ordinate_plan.md), [`.shared_sd_likelihood()`](dot-shared_sd_likelihood.md), [`.study_scales()`](dot-study_scales.md), [`.total_division()`](dot-total_division.md) |
 | Referred to by | [`.coordinate_row_laws()`](dot-coordinate_row_laws.md), [`.merge_ordinate_plans()`](dot-merge_ordinate_plans.md), [`.ordered_2val_endpoint_corners()`](dot-ordered_2val_endpoint_corners.md), [`.ordered_joint_tu_plan()`](dot-ordered_joint_tu_plan.md), [`.ordered_joint_uv_zero_plan()`](dot-ordered_joint_uv_zero_plan.md), [`.ordered_joint_wu_zero_eval()`](dot-ordered_joint_wu_zero_eval.md), [`.ordered_share_chart_plan()`](dot-ordered_share_chart_plan.md), [`.ordered_unit_proj()`](dot-ordered_unit_proj.md), [`.ordinate_result()`](dot-ordinate_result.md), [`.posterior_direction()`](dot-posterior_direction.md), [`.robma_ordinate_plan()`](dot-robma_ordinate_plan.md), [`.scalar_plan()`](dot-scalar_plan.md), [`.shared_sd_likelihood()`](dot-shared_sd_likelihood.md), [`rm_mv_gaussian_normal_eq()`](rm_mv_gaussian_normal_eq.md), [`rm_normal_selection_cond_loglik()`](rm_normal_selection_cond_loglik.md) |
 | Name also occurs in | `.ordinate_result()`, `.scalar_plan()` |
 
@@ -144,7 +144,12 @@ share given the total. For three or more distinct mixed-sign weights
 and $`r>1`$, [`.ordered_joint_uv_zero_plan()`](dot-ordered_joint_uv_zero_plan.md) uses the nonzero share
 and the positive fraction within it.
 
-**Step 10.** [`.merge_ordinate_plans()`](dot-merge_ordinate_plans.md) and `.merge_plan_list()` restore source
+**Step 10.** With [`.total_division()`](dot-total_division.md) the prior of moved moderators is that of
+`BayesTools::bt_total_budget_plan()`, joint with the SD and the other moderators, in
+place of independent primitive laws. The direction leaves $`\tau`$ fixed.
+A moved scale slope changes the unit variance and adds `.division_density()`.
+
+**Step 11.** [`.merge_ordinate_plans()`](dot-merge_ordinate_plans.md) and `.merge_plan_list()` restore source
 order across states. For IWMDE, `nuisance` may include fixed draws,
 retained shares, all but the first column of $`z-vx`$,
 bias columns from `.iwmde_bias_nuisance()` and block means of latent

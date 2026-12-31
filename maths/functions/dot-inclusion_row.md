@@ -6,7 +6,7 @@ Supplies inclusion and model probabilities, Bayes factors and their relative sim
 | | |
 | --- | --- |
 | Function | `.inclusion_row()` in [R/summary.R](../../R/summary.R) |
-| Refers to | none |
+| Refers to | [`.total_division()`](dot-total_division.md) |
 | Referred to by | [`summary.brma()`](summary.brma.md), [`summary_models.RoBMA()`](summary_models.RoBMA.md) |
 | Name also occurs in | `summary.brma()`, `summary_models.RoBMA()` |
 
@@ -21,7 +21,10 @@ B_{10}=\frac{p/(1-p)}{\pi/(1-\pi)}.
 
 ## Derivation
 
-1. Estimate $`p`$ by `mean(event)`. Subtract prior log odds from
+1. Estimate $`p`$ by the fraction of `event` among the draws in `scope`, which are all
+   draws by default. With [`.total_division()`](dot-total_division.md) both $`p`$ and $`\pi`$ of a moderator
+   are given a positive total (`.inclusion_scope()`), because models without
+   heterogeneity have no moderators. Subtract prior log odds from
    posterior log odds. Fixed prior states have no odds comparison.
 2. For bounded output with $`n\ge2`$ draws all on one side,
    use one opposite draw for the reporting threshold. At zero this
@@ -29,7 +32,9 @@ B_{10}=\frac{p/(1-p)}{\pi/(1-\pi)}.
    $`(n-1)(1-\pi)/\pi`$ with a greater-than sign. Keep `p` unchanged.
 3. Since $`d\log B_{10}/dp=1/[p(1-p)]`$, the first-order relative
    error in percent is $`100\,\mathrm{MCSE}(p)/[p(1-p)]`$.
-   Pass the indicator column and chain labels to `BayesTools::bt_chain_stats()`.
+   `BayesTools::bt_chain_stats()` receives the chain labels and the influence
+   $`1_S[1_A/p-(1-1_A)/(1-p)]`$ of the log odds, whose error is divided by $`P(S)`$
+   for scope $`S`$. It is proportional to the indicator if $`S`$ has all draws.
 4. For exclusion negate the log ratio, reverse the bound and exchange
    numerator and denominator. Exponentiate only for linear output.
 

@@ -7,7 +7,7 @@ and point-mass comparisons. Posterior projection uses the same case selection.
 | | |
 | --- | --- |
 | Function | `.scalar_prior_cases()` in [R/scalar-case.R](../../R/scalar-case.R) |
-| Refers to | [`.allocation_prior_cases()`](dot-allocation_prior_cases.md), [`.hypothesis_source()`](dot-hypothesis_source.md), [`.point_evidence()`](dot-point_evidence.md), [`.scalar_prior()`](dot-scalar_prior.md) |
+| Refers to | [`.allocation_prior_cases()`](dot-allocation_prior_cases.md), [`.divided_part()`](dot-divided_part.md), [`.hypothesis_source()`](dot-hypothesis_source.md), [`.point_evidence()`](dot-point_evidence.md), [`.scalar_prior()`](dot-scalar_prior.md) |
 | Referred to by | [`.allocation_prior_cases()`](dot-allocation_prior_cases.md), [`.prior_partition_masses()`](dot-prior_partition_masses.md), [`.scalar_prior()`](dot-scalar_prior.md) |
 | Name also occurs in | `.allocation_prior_cases()`, `.prior_partition_masses()`, `.scalar_prior()` |
 
@@ -47,6 +47,7 @@ and exchangeable units retain their own joint maps.
 **Step 3.** For an atom map its location directly to $`wX^p`$ or $`w\log X`$
 using `weights`, `power` and `logged`. Continuous densities require the
 inverse Jacobian in [`.scalar_prior()`](dot-scalar_prior.md). Leave normalization to the caller.
+[`.divided_part()`](dot-divided_part.md) first replaces the splits of a divided total by one law.
 
 **Step 4.** For a region and its complement let $`p`$ and $`q`$ be its prior
 and posterior probabilities under the same event. The Bayes factor

@@ -215,8 +215,9 @@
     .plot_require(.random_coordinate(parameter, a) || !is.null(.random_id(a, parameter)) ||
                   parameter %in% c("tau", "heterogeneity"),
                   "Unknown random-effect target.")
+    if (parameter == "tau2" && .tau_is_realized(a)) parameter <- "tau2_total"
     return(.resolved_selector(if (parameter %in% c("tau", "heterogeneity") &&
-                                  (length(a$mv$switches) || !is.null(a$component_scale))) "tau_total" else .plot_term(parameter),
+                                  (.tau_is_realized(a) || !is.null(a$component_scale))) "tau_total" else .plot_term(parameter),
                               "random"))
   }
   if (component == "auto" && parameter %in% setdiff(a$scale$terms, "intercept") &&
@@ -230,9 +231,10 @@
       (.random_coordinate(parameter, a) || !is.null(.random_id(a, parameter)) || parameter %in% c("tau", "tau2"))) {
     .plot_error(paste0("Ambiguous term '", parameter, "'. Select parameter_mods or component = 'random'."))
   }
-  if (parameter == "tau" && (length(a$mv$switches) || !is.null(a$component_scale))) {
+  if (parameter == "tau" && (.tau_is_realized(a) || !is.null(a$component_scale))) {
     return(.resolved_selector("tau_total", "random"))
   }
+  if (parameter == "tau2" && .tau_is_realized(a)) return(.resolved_selector("tau2_total", "random"))
   if (.random_coordinate(parameter, a) || !is.null(.random_id(a, parameter))) {
     return(.resolved_selector(parameter, "random"))
   }
@@ -699,6 +701,14 @@
 #' @return Coordinate values and masks with continuous bounds.
 #' @noRd
 .random_display <- function(a, parameter, standardized) {
+  if (!is.null(a$budget) && parameter %in% c("total_heterogeneity", "R2")) {
+    cases <- .division_target(a, parameter)$cases
+    open <- cases[[1L]]$rows
+    defined <- Reduce(`|`, lapply(cases, `[[`, "rows"))
+    law <- cases[[1L]]$law
+    return(list(values = matrix(ifelse(defined, cases[[1L]]$values, NA_real_), dimnames = list(NULL, parameter)), labels = parameter, atom = matrix(!open),
+                included = matrix(open), defined = defined, bounds = list(c(law$lower, law$upper))))
+  }
   block <- .block_label(a, parameter)
   if (!is.null(block)) return(.block_display(a, block, standardized))
   if (!is.null(a$component_scale) && !is.null(a$mv$structure)) {
@@ -746,6 +756,7 @@
   }
   if (!is.null(a$component_scale)) return(.component_display(a, parameter, standardized))
   coordinates <- .cluster_variances(a, .random_quantities(a, standardized))
+  if (parameter == "tau2" && !parameter %in% colnames(coordinates)) parameter <- "tau2_total"
   parameter <- .random_column(a, parameter, colnames(coordinates))
   selector <- .allocation_axis(a)$selectors[[parameter]]
   if (!is.null(selector) && !parameter %in% colnames(coordinates)) return(.selector_display(a, parameter, selector, standardized))
@@ -912,7 +923,7 @@
   }
   target <- .scale_reference(fit, parameter)
   if (!is.null(target)) return(.plot_root_values(fit, target, standardized))
-  if (parameter == "tau" && length(fit$mv$switches)) parameter <- "tau_total"
+  if (parameter == "tau" && .tau_is_realized(fit)) parameter <- "tau_total"
   if ((!is.null(.block_label(fit, parameter)) || .random_coordinate(parameter, fit)) && is.null(.random_id(fit, parameter))) {
     return(.random_display(fit, parameter, standardized))
   }
@@ -1021,7 +1032,7 @@
   }
   if (identical(comp, "mods")) return(overlay(parameter, "mods"))
   if (!is.null(.scale_reference(a, parameter)) || parameter == "log_tau_intercept") return(overlay(parameter, "scale"))
-  if (parameter == "tau" && length(.analysis(object, allow_prior = TRUE)$mv$switches)) parameter <- "tau_total"
+  if (parameter == "tau" && .tau_is_realized(.analysis(object, allow_prior = TRUE))) parameter <- "tau_total"
   scale <- startsWith(parameter, "scale:")
   if (scale) parameter <- substring(parameter, 7L)
   resolved_comp <- if (scale) "scale" else if (identical(comp, "bias") || parameter %in% c("PET","PEESE","omega")) "bias" else

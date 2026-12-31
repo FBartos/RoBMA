@@ -6,7 +6,7 @@ Projects location, scale and marginal contrast rows for [`.prior_request()`](dot
 | | |
 | --- | --- |
 | Function | `.linear_prior()` in [R/prior-projection.R](../../R/prior-projection.R) |
-| Refers to | [`.dynamic_prior()`](dot-dynamic_prior.md), [`.prior_request()`](dot-prior_request.md), [`.project_shrinkage()`](dot-project_shrinkage.md) |
+| Refers to | [`.dynamic_prior()`](dot-dynamic_prior.md), [`.prior_request()`](dot-prior_request.md), [`.project_shrinkage()`](dot-project_shrinkage.md), [`.total_division()`](dot-total_division.md) |
 | Referred to by | [`.dynamic_prior()`](dot-dynamic_prior.md), [`.prior_request()`](dot-prior_request.md), [`.project_shrinkage()`](dot-project_shrinkage.md) |
 | Name also occurs in | `.fmt_scale_prior_lines()`, `.prior_request()` |
 
@@ -41,6 +41,7 @@ distribution includes both $`P(Y=y\mid E)`$ and a continuous part.
    `BayesTools::bt_continuous_support()`, `BayesTools::bt_linear_probability()`
    at zero to detect a pole and `BayesTools::bt_linear_density()` at each
    evaluation point divided by $`p_c`$. Restore this weight in the plot.
+   Coordinates of a divided total ([`.total_division()`](dot-total_division.md)) use the same calls.
 5. Where a coefficient contribution has a random multiplier use
    [`.dynamic_prior()`](dot-dynamic_prior.md) with the original contribution weights.
 

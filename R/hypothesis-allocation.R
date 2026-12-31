@@ -369,6 +369,10 @@
   vapply(tree$path[keys], function(path) prod(vapply(path, function(step) step$multiplier, 0)), 0)
 }
 
+# Whether tau is the realized total of gated random effects. With a scale
+# regression it is the SD at the scale intercept, before the gates.
+.tau_is_realized <- function(a) length(a$mv$switches) > 0L && is.null(a$scale)
+
 # Whether the total of the random effects is the SD that an allocation divides
 # Model and estimand in .allocation_cases().
 .total_is_root <- function(a) {

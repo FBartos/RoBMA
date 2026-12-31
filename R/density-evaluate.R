@@ -25,7 +25,8 @@
 #'    \deqn{D_{Qi}(t)=\frac{K_i(g_i(t))|g_i'(t)|}{Z_i},\qquad D_{Ii}(t)=q_i(X_i)\frac{K_i(g_i(t))|g_i'(t)|}{K_i(X_i)}.}
 #'    For fixed proposal, averaging the latter over \eqn{X_i} with law
 #'    \eqn{K_i/Z_i} cancels the denominator and integrates \eqn{q_i}
-#'    to one. Direct rows supply the normalized contribution for either
+#'    to one. With \eqn{q_i=K_i/Z_i}, as for parts of a divided total and for small
+#'    strata, both methods are equal. Direct rows supply the normalized contribution for either
 #'    method. Outside conditional support the contribution is zero.
 #'    At a product endpoint the one-sided limit belongs to the marginal
 #'    density. Averaging at the endpoint with `.scalar_plan()` can miss a
@@ -36,6 +37,8 @@
 #'    likelihood. With \eqn{N} selected rows, \eqn{N_C} active rows and
 #'    evaluated active subset \eqn{I}, its estimate is
 #'    \deqn{\widehat d(t)=\frac{N_C}{N}\frac{1}{|I|}\sum_{i\in I}D_i(t).}
+#'    With strata \eqn{g} of \eqn{N_g} active and \eqn{I_g} evaluated rows the average is
+#'    \eqn{\sum_g(N_g/N_C)|I_g|^{-1}\sum_{i\in I_g}D_i(t)}.
 #'    The sampled model frequencies already carry posterior model weights.
 #'    IWMDE normalization mass is a diagnostic only.
 #' 4. `.ordered_special_point_groups()` and `.select_varying_split()`
@@ -221,7 +224,8 @@
 # Model and estimand in .ordinate_result().
 .misses_component <- function(plan, value, rows, at) {
   if (is.null(plan$component) || length(value$ids) == length(rows)) return(FALSE)
-  use <- plan$lower <= at & plan$upper >= at
+  limits <- if (is.null(plan$limits)) plan[c("lower", "upper")] else plan$limits
+  use <- limits$lower <= at & limits$upper >= at
   needed <- if (anyNA(plan$gaussian[, 1L])) 1L else 10L
   component <- factor(plan$component)
   any(table(component[use & rows %in% value$ids]) < pmin(needed, table(component[use])))
@@ -382,13 +386,15 @@
     if (result$n_weight_fallbacks) notes <- c(notes, "marginal proposal used for an unidentified conditional fit")
     if (length(notes)) paste(notes, collapse = ", ") else ""
   }, "")
+  # Without a fitted proposal IWMDE is the average of normalized densities.
+  own <- !identical(result$n_proposals, 0L)
   grade <- status == "ok" & target & sample_target & !nzchar(warnings) &
     value("uncertainty_scope", "") != "selected_active_rows_with_mass_bound"
   data.frame(
     schema_version = 1L, algorithm_version = "rewrite-2", source_fingerprint = a$source,
     estimator = if (q) "q_grid_cmde" else "iwmde",
     internal_method = if (q) "conditional_density" else "chen_ratio",
-    working_distribution = if (q) NA_character_ else "conditional_normal",
+    working_distribution = if (q) NA_character_ else if (own) "conditional_normal" else "normalized_conditional",
     normalization_basis = if (closed) "exact_gaussian" else if (identical(result$normalization_chart, "logistic")) {
       "logistic_quadrature"
     } else "transformed_quadrature",
@@ -404,10 +410,10 @@
     mixture_mcse_type = value("uncertainty_scope", NA_character_),
     sampling_relative_mcse = sampling, sampling_fraction = if (eligible) evaluated / eligible else NA_real_,
     mcmc_uncertainty_scope = value("uncertainty_scope", NA_character_),
-    sampling_uncertainty_type = "finite_population_srswor",
+    sampling_uncertainty_type = paste0("finite_population_", value("sampling_design", "srswor")),
     ess = value("ess"), max_weight_share = value("max_weight_share"),
     normalization_relative_error = stable,
-    stability_metric = if (q) "ordinate_error_estimate" else "normalization_mass",
+    stability_metric = if (q || !own) "ordinate_error_estimate" else "normalization_mass",
     stability_relative_error = stable, ordinate_relative_change = if (q) quadrature else NA_real_,
     lattice_resolution_relative_error = if (closed) 0 else NA_real_,
     normalization_truncation = if (q && success) 0 else NA_real_,

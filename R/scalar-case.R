@@ -94,6 +94,73 @@
   unname(target$weights[1L]) * report
 }
 
+# The prior of a share of tau if the moderators divide the total with tau
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Prior of an allocated part of a divided total
+#'
+#' @section Model and estimand of a part of the remaining heterogeneity:
+#' If `.total_division()` divides the total heterogeneity \eqn{T}, the SD of a random effect with
+#' shares \eqn{U_k} of \eqn{\tau^2} is
+#' \deqn{S=h(\gamma)\,T\sqrt{\frac{(1-R^2)\prod_kU_k}{c(\psi)}},}
+#' where \eqn{h} moves the scale intercept to the original units (one in fitted units).
+#'
+#' @section Derivation:
+#' 1. For a constant \eqn{c} the shares are independent of \eqn{(T,R^2)}.
+#'    `BayesTools::bt_total_budget_fraction()` multiplies the law of \eqn{\tau} by
+#'    their square roots. Take the complement of a reversed share.
+#' 2. Otherwise \eqn{c} depends on the same shares and slopes. Draw them from their
+#'    priors, set them in the draw, and pass \eqn{\log(h\sqrt{\prod_kU_k})}
+#'    to `BayesTools::bt_total_budget_part()`, which divides by \eqn{\sqrt c}.
+#'
+#' @section What must not change:
+#' Use the same draws of the shares and slopes in \eqn{h}, \eqn{U_k} and \eqn{c}.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-total-heterogeneity.R`
+#'
+#' @param s Scalar case with a law and splits.
+#' @param a Analysis if the unit variance depends on parameters.
+#' @return The case with the law of the part and without splits.
+#' @noRd
+.divided_part <- function(s, a = NULL) {
+  if (!is.null(a) && inherits(s$law, "budget_law") && identical(s$law$id, a$budget$id)) return(.divided_unit_part(s, a))
+  if (!inherits(s$law, "budget_law") || is.null(s$split)) return(s)
+  splits <- Filter(Negate(is.null), c(list(s$split, s$secondary), s$additional))
+  s$law <- BayesTools::bt_total_budget_fraction(s$law, lapply(splits, function(part) if (isTRUE(part$reverse)) .complement_fraction(part$law) else part$law))
+  s$split <- s$secondary <- s$additional <- NULL
+  s
+}
+
+# The same if the unit variance depends on other parameters, by their prior draws
+# Model and estimand in .divided_part().
+.divided_unit_part <- function(s, a) {
+  ids <- a$budget$unit_variance$ids
+  splits <- Filter(Negate(is.null), c(list(s$split, s$secondary), s$additional))
+  if (any(setdiff(ids, names(s$scale_shift$weights)) %in% intersect(names(a$nulls), "rho"))) {
+    .density_stop("The prior of a part of the total has no closed form if the allocation has a null.", kind = "method")
+  }
+  weights <- s$scale_shift$weights
+  part <- function(draws) {
+    n <- nrow(draws)
+    log_share <- numeric(n)
+    for (split in splits) {
+      value <- BayesTools::bt_quantile(if (isTRUE(split$reverse)) .complement_fraction(split$law) else split$law, stats::runif(n))
+      draws <- .replace_share(draws, seq_len(n), split, value)
+      log_share <- log_share + log(value)
+    }
+    if (length(weights)) log_share <- log_share + 2 * drop(draws[, names(weights), drop = FALSE] %*% weights)
+    list(draws = draws, log_factor = log_share / 2)
+  }
+  parameters <- unique(c(unlist(lapply(splits, function(split) split$id)), names(weights)))
+  s$law <- BayesTools::bt_total_budget_part(a$model, part, parameters)
+  s$split <- s$secondary <- s$additional <- s$scale_shift <- NULL
+  s
+}
+
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Prior mixture for a scalar hypothesis
@@ -125,6 +192,7 @@
 #' 3. For an atom map its location directly to \eqn{wX^p} or \eqn{w\log X}
 #'    using `weights`, `power` and `logged`. Continuous densities require the
 #'    inverse Jacobian in `.scalar_prior()`. Leave normalization to the caller.
+#'    `.divided_part()` first replaces the splits of a divided total by one law.
 #' 4. For a region and its complement let \eqn{p} and \eqn{q} be its prior
 #'    and posterior probabilities under the same event. The Bayes factor
 #'    for the region is \eqn{[q/(1-q)]/[p/(1-p)]}. `.hypothesis_source()`
@@ -158,7 +226,7 @@
 #' @return Eligible branches with unnormalized prior weights.
 #' @noRd
 .scalar_prior_cases <- function(target, conditional, expand_scale_shift = FALSE) {
-  branches <- .scalar_case_set(target, conditional)
+  branches <- lapply(.scalar_case_set(target, conditional), .divided_part, target$divided)
   expand_one <- function(s) {
     if (expand_scale_shift && !is.null(s$scale_shift)) {
       mix <- s$scale_shift$prior
