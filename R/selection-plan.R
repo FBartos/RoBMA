@@ -1,8 +1,7 @@
 # Resolve publication identities independently of the statistical sources.
 # A random block is estimate-level iff its grouping key is one-to-one.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Sources and independent blocks of a selection model
 #'
 #' Resolves which Gaussian variation enters the publication denominator for `.selection_graph()`.
@@ -16,16 +15,19 @@
 #' Here \eqn{(e_R,V_I)=(0,V)} when sampling is integrated and \eqn{(e,0)}
 #' when conditioned. The denominator is the conditional expectation of
 #' the product of eligible weights or of one best weight per publication.
+#' It must be positive almost surely. With sampling retained, the plan
+#' rejects fixed zero weights but admits an independent point mass at zero.
 #'
 #' @section Derivation:
-#' 1. Match `levels` to the declared roles. Unclustered variation is
+#' 1. Match `levels` to source roles shared by all selection branches.
+#'    Unclustered variation is
 #'    estimate-level. In a specialized cluster the kernels are the identity
 #'    and shared membership matrix, with variance multipliers
-#'    \eqn{1-\rho,\rho}. In multivariate models a one-to-one grouping
-#'    identifies an estimate source. `owner` keeps every basis kernel
+#'    \eqn{1-\rho,\rho}. Multivariate models allow at most one one-to-one
+#'    (estimate-level) grouping. `owner` keeps every basis kernel
 #'    of a source under the same role.
-#' 2. `ranks` maps common bins to local ranks. Best uses supplied
-#'    publication identities, cluster labels or univariate singletons.
+#' 2. `ranks` maps common bins to local ranks. Best branches share one
+#'    partition from publication IDs, cluster labels or univariate singletons.
 #'    Check that the absolute integrated kernels and integrated sampling
 #'    covariance have no links across best groups.
 #' 3. Independent Gaussian subvectors factor when cross covariance is
@@ -35,9 +37,11 @@
 #'    independent product case can use `.observation_code()` directly.
 #' 4. For singular sampling covariance, positive semidefinite summands
 #'    have \eqn{\ker(A+B)=\ker A\cap\ker B} by their quadratic forms.
-#'    The fixed-support check rescales nonzero kernels by positive constants
-#'    and tests their sum with `known`. Fixed log-scale predictors enter
-#'    as diagonal congruences. Parameter-dependent supports can defer this check.
+#'    An integrated component must restore full support. Only without
+#'    `structure` or `components` does the plan screen multirow blocks
+#'    of fixed support. It applies fixed log-scale predictors by diagonal
+#'    congruence, rescales nonzero kernels by positive constants and tests
+#'    the sum with `known` for positive definiteness.
 #' 5. For retained sources store membership, a group factor, a group and
 #'    coefficient factor, or connected row blocks. `psd_chol_lower` factors
 #'    a scaled matrix and restores the square root of the scale. These
@@ -376,9 +380,8 @@
 # Independent groups that observe only some of their exchangeable coefficients
 # need no innovations for the others. Exchangeable coefficients can be put in
 # any order, so each group has the observed ones first.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Reduced design for exchangeable random coefficients
 #'
 #' Reduces retained innovations in `.selection_plan()` for independent groups.
@@ -429,9 +432,8 @@
   out
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Gaussian auxiliary coordinates
 #'
 #' Allocates standard normal sources for `.selection_graph()`.
@@ -488,9 +490,8 @@
     p$scrambles, p$relative_tolerance, p$seed)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Gaussian graph with vector selection
 #'
 #' Writes the observation graph, using `.selection_plan()` and `.selection_latent()`.
@@ -502,9 +503,11 @@
 #' \eqn{m} and integrated random effects to \eqn{K}. With sampling
 #' covariance \eqn{V} the unselected outcome has law
 #' \deqn{Y\mid U_R\sim N(m,S),\qquad S=V+K,\qquad K=\sum_{q\in I}a_qD_q B_qD_q.}
-#' Publication multiplies its density by \eqn{H(y)/E[H(X)]}, with the
-#' denominator conditional on retained sources. When sampling is retained
-#' use the joint error and outcome construction of `Event::evaluate()`.
+#' For publication weight \eqn{H}, let \eqn{Z(a,C)=E_{X\sim N(a,C)}[H(X)]}.
+#' Integrating sampling error gives density \eqn{\varphi_S(y-m)H(y)/Z(m,S)}.
+#' Retaining it gives the factor \eqn{\varphi_S(y-m)H(y)/Z(m+e,K)} at the
+#' supplied auxiliary normals. The marginal density averages this factor
+#' over the unselected law of \eqn{e\mid y} from `Event::evaluate()`.
 #'
 #' @section Derivation:
 #' 1. `shape` stores \eqn{a_q}. For a membership source use
@@ -515,8 +518,9 @@
 #'    \eqn{L_C L_C^\top=C=\sum_q a_q E_q} in the coefficient basis.
 #'    Taking row design products gives covariance before SD scaling
 #'    \deqn{\operatorname{Cov}(U_i,U_k)=G_{g(i),g(k)} Z_i C Z_k^\top.}
-#' 2. For general retained blocks `rmchol` factors the weighted sum of
-#'    row kernels and `rmapply` maps standard normals through the factor.
+#' 2. For retained blocks map standard normals through the square root
+#'    of the weighted kernel sum (scalar for one row, otherwise `rmchol`
+#'    and `rmapply`).
 #'    Multiply by the owning spread and add each retained effect to `eta`.
 #'    Add the gated PET or PEESE shift of `.observation_code()` to form
 #'    `selectedMean`. These are forward draws with standard normal priors.
@@ -526,9 +530,11 @@
 #'    For independent product rows with sampling integrated, `prec` is
 #'    \eqn{1/S_{ii}}. Dividing a small kernel by a positive scale and
 #'    multiplying its SD by the square root preserves that product.
-#'    Use `drmunisel` with signed data and location and the row powers.
-#' 4. Otherwise `drmselected` uses `M` in both Gaussian density and
-#'    normalizer. `drmconditioned` also receives `V`, `inner` and the
+#'    Use `drmunisel` with signed data, location and row powers, or `dnorm`
+#'    for unit powers when all rows are exempt or there is only one bin.
+#' 4. For vectors `drmselected` uses \eqn{S} in both density and normalizer
+#'    (`V` directly if no random effects are integrated). With sampling
+#'    retained, `drmconditioned` also receives `V`, `inner` and the
 #'    two innovation vectors for a denominator with mean \eqn{m+e} and
 #'    covariance \eqn{K}. Pass branch weights and ranks, zero regions for
 #'    exemptions and publication labels when best spans multiple groups.
