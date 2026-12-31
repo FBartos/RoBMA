@@ -39,7 +39,8 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-maths-m6.R` and `tests/testthat/test-ordered-levels.R`.
+#' `tests/testthat/test-maths-m6.R`, `tests/testthat/test-maths-m6-branches.R`
+#' and `tests/testthat/test-ordered-levels.R`.
 #'
 #' @param plan_a,plan_b Conditional plans for disjoint branches.
 #' @param idx_a,idx_b Their positions in the combined population of active rows.
@@ -215,9 +216,9 @@
 #' @section What must not change:
 #' Use the same share in every consumer. IWMDE nuisance columns must stay
 #' fixed when the share changes. Keep the beta density in the Jacobian once.
-#' Equal weights project to their common value, but rounding the relative
+#' Equal weights within a group project to their common value, but rounding the relative
 #' shares can put an exact endpoint outside the computed support.
-#' With three or more weights, conditioning on proportions above the minimum
+#' With three or more distinct weights, conditioning on proportions above the minimum
 #' can miss a positive marginal density at the opposite extreme.
 #' A singleton IWMDE branch fails because the sample SD of `a_vec` is undefined.
 #'
@@ -225,7 +226,8 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-ordered-levels.R`.
+#' `maths/checks/ordered-density-branches.wl`, `tests/testthat/test-maths-m6-branches.R`
+#' and `tests/testthat/test-ordered-levels.R`.
 #'
 #' @param a Prepared analysis with posterior draws and fitted designs.
 #' @param unit Ordered term with its total and allocation identifiers.
