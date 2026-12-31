@@ -25,8 +25,9 @@ as_zplot(object, ...)
 units.}
 
 \item{max_samples}{Maximum posterior draws for the summary. The default is 10000, or 1000 for selection
-models with estimates that are published together. Unequal correlations of the sampling errors
-together with random slopes can take many minutes. Fewer draws are then faster.}
+models with estimates that are published together. Models with retained sampling errors can
+take several minutes, and unequal correlations of the sampling errors together with random slopes up to an hour.
+Fewer draws are then faster.}
 
 \item{conditioning_depth}{Use \code{"marginal"} for a new literature,
 \code{"cluster"} to retain fitted clusters (models fitted with

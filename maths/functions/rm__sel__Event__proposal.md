@@ -8,7 +8,7 @@ Supplies `Event::proposal_logpdf()` alongside the rank-one and nested variants.
 | Function | `rm::sel::Event::proposal()` in [src/selection_integrals.cpp](../../src/selection_integrals.cpp) |
 | Refers to | [`rm::sel::Event::evaluate()`](rm__sel__Event__evaluate.md), [`rm::sel::Event::factor_integral_ptr()`](rm__sel__Event__factor_integral_ptr.md), [`rm::sel::Event::proposal_dense()`](rm__sel__Event__proposal_dense.md) |
 | Referred to by | [`rm_eval_selection_proposal()`](rm_eval_selection_proposal.md) |
-| Name also occurs in | `.cluster_prior_average()`, `.merge_ordinate_plans()`, `.robma_ordinate_plan()`, `src/mv_postfit.cpp`, `src/paired.cpp`, `src/selection_event.h`, `src/selection_integrals.cpp`, `src/selection_jags.cpp`, `src/selection_paths.h`, `src/selection_types.h` |
+| Name also occurs in | `.cluster_prior_average()`, `.merge_ordinate_plans()`, `.robma_ordinate_plan()`, `.z_unit_rank()`, `src/mv_postfit.cpp`, `src/paired.cpp`, `src/selection_event.h`, `src/selection_integrals.cpp`, `src/selection_jags.cpp`, `src/selection_paths.h`, `src/selection_types.h` |
 
 ## Model and estimand of the surrogate likelihood
 

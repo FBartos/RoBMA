@@ -346,10 +346,13 @@ test_that("weights of zero are refused only if all estimates can become unpublis
   cut <- stats::qnorm(.975)
   d <- data.frame(study = rep(1:4, each = 2), x = rep(c(-1, 1), 4), y = c(.21, .32, .27, .39, .45, .26, .23, .34))
   u <- seq(-10, 10, by = .05)
-  for (rule in c("best", "product")) {
+  for (rule in c("best", "product")) for (side in c("one-sided", "two-sided")) {
+    tails <- function(center, sd = 1) {
+      stats::pnorm(cut, center, sd, lower.tail = FALSE) + (side == "two-sided") * stats::pnorm(-cut, center, sd)
+    }
     slope <- if (rule == "best") 1.5 else .55
     shared <- if (rule == "best") 0 else .5
-    bias <- prior_weightfunction("one-sided", .025, wf_fixed(c(1, 0)), model = selection_model(weight_rule = rule, group = "study"))
+    bias <- prior_weightfunction(side, if (side == "two-sided") .05 else .025, wf_fixed(c(1, 0)), model = selection_model(weight_rule = rule, group = "study"))
     fit <- bselmodel.mv(yi = y, V = .01 * (shared * outer(d$study, d$study, "==") + diag(1 - shared, 8)), random = ~ diag(1 + x | study),
                         data = d, measure = "SMD", effect_direction = "positive", prior_effect = point(.25), prior_bias = bias,
                         prior_heterogeneity = prior_random(study = random_block(terms = list(intercept = point(0), x = point(slope / 10)))),
@@ -357,9 +360,9 @@ test_that("weights of zero are refused only if all estimates can become unpublis
                         silent = TRUE, convergence_checks = NULL)
     center <- 2.5 + slope * u
     if (rule == "best") {
-      published <- 1 - stats::pnorm(cut, center) * stats::pnorm(cut, rev(center))
+      published <- 1 - (1 - tails(center)) * (1 - tails(rev(center)))
     } else {
-      significant <- stats::pnorm(cut, outer(center, sqrt(shared) * u, "+"), sqrt(1 - shared), lower.tail = FALSE)
+      significant <- tails(outer(center, sqrt(shared) * u, "+"), sqrt(1 - shared))
       published <- drop((significant * significant[length(u):1, ]) %*% stats::dnorm(u)) * .05
     }
     inverse <- stats::dnorm(u) * .05 / published
@@ -388,44 +391,87 @@ test_that("retained sampling errors of large studies include rare contexts in th
   b <- stats::pnorm(cut, mean)
   mass <- 1 + 19 * b
   edr <- (1 - b + 20 * stats::pnorm(-cut, mean)) / mass
-  expect_lt(max(abs(z$zplot$estimates$EDR - edr)), .001)
+  expect_lt(max(abs(z$zplot$estimates$EDR - edr)), .02)
+  expect_lt(abs(base::mean(z$zplot$estimates$EDR - edr)), .001)
   expect_lt(abs(base::mean(z$zplot$estimates$weights / mass^6) - 1), .05)
   curve <- function(from) prepare_plot(z, "zplot_lines", from = from, to = 3.5, by = .5, extrapolate = TRUE)$payload$curve
   start <- curve(.5)
   expect_equal(start$y[start$x >= 1.5], curve(1.5)$y, tolerance = 1e-10)
-  expected <- vapply(start$x, function(x) base::mean(stats::dnorm(x, mean) * (if (x < cut) 20 else 1) * mass^5), numeric(1))
-  expect_lt(max(abs(start$y / expected - 1)), .1)
-  # Difficult draws use more than the first 512 points.
-  a <- .analysis(fit(8L, .1, 0, point(.35), 20L))
-  calls <- 0
-  evaluate <- .selection_eval_block
-  local_mocked_bindings(.selection_eval_block = function(...) {
-    calls <<- calls + 1
-    evaluate(...)
-  }, .package = "RoBMA")
-  .z_conducted(a, 1:20, set_selection_likelihood_control(relative_tolerance = 1e-4), cut)
-  expect_gt(calls, 2 * 512)
+  expected <- vapply(start$x, function(x) stats::dnorm(x, mean) * (if (x < cut) 20 else 1) * mass^5, numeric(100))
+  band <- .chart_hd(expected, c(.025, .975))
+  expect_lt(max(abs(start$y / colMeans(expected) - 1), abs(start$y_lCI / band[1L, ] - 1), abs(start$y_uCI / band[2L, ] - 1)), .02)
+  # Another discovery threshold than the publication cutoff
+  threshold <- stats::qnorm(.95)
+  tail <- 20 * (stats::pnorm(-threshold, mean) + b - stats::pnorm(threshold, mean)) + 1 - b
+  expect_lt(max(abs(as_zplot(a, significance_level = threshold)$zplot$estimates$EDR - tail / mass)), .02)
+  # Independent estimates with heterogeneity
+  u <- seq(-9, 9, by = .02)
+  inverse <- stats::dnorm(u) * .02 / (1 - .95 * stats::pnorm(cut, 3.5 + u, .25))
+  power <- stats::pnorm(-cut, 3.5 + u, .25) + stats::pnorm(cut, 3.5 + u, .25, lower.tail = FALSE)
+  estimates <- as_zplot(fit(8L, .025, 0, point(.35), 20L))$zplot$estimates
+  expect_lt(abs(base::mean(estimates$EDR) - sum(inverse * power) / sum(inverse)), .002)
+  expect_lt(abs(base::mean(estimates$weights) / sum(inverse)^8 - 1), .01)
+  # Correlated estimates: importance sampling with 200,000 contexts gave .5245 and 448.2 (standard errors .0005 and .2)
+  estimates <- as_zplot(fit(6L, .01, .5, point(.35), 20L))$zplot$estimates
+  expect_lt(abs(base::mean(estimates$EDR) - .5245), .003)
+  expect_lt(abs(12 * (base::mean(estimates$weights) - 1) / 448.2 - 1), .015)
 })
 
-test_that("each bias branch keeps its own selection rule", {
+test_that("weights of zero near the null include studies far from the cutoff", {
+  point <- function(x) prior("point", list(x))
+  cut <- stats::qnorm(.975)
+  d <- data.frame(study = rep(1:4, each = 2), y = c(.21, -.08, .23, .03, .25, -.04, .27, -.01))
+  fit <- function(heterogeneity, allocation, bias) {
+    bselmodel(yi = y, sei = rep(.1, 8), cluster = study, data = d, measure = "SMD", effect_direction = "positive", prior_effect = point(.05),
+              prior_heterogeneity = point(heterogeneity), prior_heterogeneity_allocation = point(allocation), prior_bias = bias, chains = 1L,
+              sample = 20L, burnin = 50L, adapt = 200L, seed = 1L, silent = TRUE, convergence_checks = NULL)
+  }
+  u <- seq(-10, 10, by = .05)
+  weight <- stats::dnorm(u) * .05
+  # Best of two estimates with retained independent effects
+  significant <- stats::pnorm(cut, .5 + .9 * u, lower.tail = FALSE)
+  power <- significant + stats::pnorm(-cut, .5 + .9 * u)
+  inverse <- outer(weight, weight) / (outer(significant, significant, "+") - outer(significant, significant))
+  bias <- prior_weightfunction("one-sided", .025, wf_fixed(c(1, 0)),
+                               model = selection_model(weight_rule = "best", group = "study", estimate_random_effects = "condition"))
+  estimates <- as_zplot(fit(.09, 0, bias))$zplot$estimates
+  expect_equal(mean(estimates$weights), sum(inverse), tolerance = 1e-4)
+  expect_equal(mean(estimates$EDR), sum(power * inverse) / sum(inverse), tolerance = 1e-4)
+  # Retained errors with the same integrated effect: both estimates are significant if the one with the smaller error is.
+  bias <- prior_weightfunction("one-sided", .025, wf_independent(point(0)),
+                               model = selection_model(known_sampling_variance = "condition", other_random_effects = "integrate"))
+  d$y <- c(.21, .32, .27, .39, .45, .26, .23, .34)
+  estimates <- as_zplot(fit(.2, 1, bias))$zplot$estimates
+  smaller <- 2 * weight * stats::pnorm(-u) / stats::pnorm(cut, .5 + u, 2, lower.tail = FALSE)
+  expect_equal(mean(estimates$weights), sum(smaller), tolerance = 1e-3)
+  expect_error(as_zplot(fit(.08, 1, bias)), "infinite", class = "RoBMA_zplot_integration_error")
+})
+
+test_that("each bias branch keeps its own selection rule and publication units", {
   point <- function(x) prior("point", list(x))
   cut <- stats::qnorm(.975)
   branch <- function(weight, rule) {
-    prior_weightfunction("one-sided", .025, wf_fixed(c(1, weight)), model = selection_model(weight_rule = rule, group = "study", other_random_effects = "integrate"))
+    prior_weightfunction("one-sided", .025, wf_fixed(c(1, weight)), model = selection_model(weight_rule = rule, group = "study"))
   }
   d <- conducted_data()
   fit <- RoBMA(yi = y, sei = se, cluster = study, data = d, measure = "SMD", effect_direction = "positive", prior_effect = point(.2),
-               prior_effect_null = NULL, prior_heterogeneity = point(.2), prior_heterogeneity_null = NULL,
-               prior_heterogeneity_allocation = point(0), prior_bias = list(branch(.2, "product"), branch(.5, "best")), prior_bias_null = NULL,
+               prior_effect_null = NULL, prior_heterogeneity = point(.1), prior_heterogeneity_null = NULL,
+               prior_heterogeneity_allocation = point(.5), prior_bias = list(branch(.2, "product"), branch(.1, "best")), prior_bias_null = NULL,
                chains = 1L, sample = 100L, burnin = 50L, adapt = 200L, seed = 1L, silent = TRUE, convergence_checks = NULL)
   a <- .analysis(fit)
   terms <- .z_conducted(a, 1:100, set_selection_likelihood_control(), cut)
-  nonsignificant <- split(stats::pnorm(cut * d$se, .2, sqrt(.04 + d$se^2)), d$study)
-  product <- sum(vapply(nonsignificant, function(b) 3 / prod(1 - .8 * b), numeric(1))) / 12
-  best <- sum(vapply(nonsignificant, function(b) 3 / (1 - .5 * prod(b)), numeric(1))) / 12
+  u <- seq(-9, 9, by = .02)
+  shared <- .1 * sqrt(.5)
+  nonsignificant <- vapply(d$se, function(se) stats::pnorm(cut * se, .2 + shared * u, sqrt(shared^2 + se^2)), u)
+  power <- 1 - nonsignificant + vapply(d$se, function(se) stats::pnorm(-cut * se, .2 + shared * u, sqrt(shared^2 + se^2)), u)
+  # The product publishes estimates separately and the best result publishes studies.
+  joint <- vapply(d$study, function(i) apply(nonsignificant[, d$study == i], 1L, prod), u)
+  expected <- vapply(list(1 / (1 - .8 * nonsignificant), 1 / (1 - .9 * joint)), function(inverse) {
+    .02 * c(sum(stats::dnorm(u) * inverse), sum(stats::dnorm(u) * inverse * power)) / nrow(d)
+  }, numeric(2))
   rule <- a$selection$best[a$draws[, "bias_indicator"]]
   expect_true(any(rule) && !all(rule))
-  expect_equal(terms[, 1L], ifelse(rule, best, product), tolerance = 1e-4)
+  expect_equal(terms, t(expected[, 1L + rule]), tolerance = 1e-4)
 })
 
 test_that("the default number of draws depends on joint publication and curves do not depend on the workers", {

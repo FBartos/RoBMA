@@ -22,26 +22,34 @@ $`C`$, or its density on a grid.
    It halves the step until the mass and tail change by less than the relative tolerance, and until the
    step in $`C_i`$ is at most 1.5 SDs of $`Z_i`$ given $`C`$, so that the density is smooth. The range covers
    $`\phi(u)/A`$, because $`A`$ is at least the product of the smallest weights.
-2. More dimensions use an additive sequence that doubles from 256 to at most 4096 points. Rare contexts in which no
-   estimate is significant can have a large $`1/A`$. Half of the points have therefore the density
-   $`\phi(u-u^*)`$, where $`u^*`$ is the smallest $`u`$ that moves all $`C_i`$ into the interval with the smallest
-   weight, or an approximation if this is impossible. All points have the importance weight
-   $`2\phi(u)/\{\phi(u)+\phi(u-u^*)\}\le 2`$. Every draw uses another part of the sequence. The average over the
-   draws has therefore a much smaller error than one draw, and the tolerance of one draw is ten times larger.
+   Two dimensions use the same rule on a square grid within a circle if all $`Z_i`$ given $`C`$ have an SD of at
+   least .5.
+2. The other units use an additive sequence that doubles from 64 (products) or 256 to at most 4096 points. $`1/A`$ is large in rare
+   contexts without significant estimates. The points therefore have another density with importance weights.
+   Under product selection $`A\approx\prod_iA_i(C_i)`$ with the publication probability $`A_i`$ of one estimate.
+   The coordinates of a triangular $`L`$ are drawn in turn from densities proportional to
+   $`\phi(u_l)/\tilde A_{i(l)}(C_{i(l)})`$, where $`\tilde A`$ is a step function close to $`A`$. The weight is the
+   product of their normalizing constants and of $`\tilde A`$. The average is thus exact for independent estimates.
+   For the best result half of the points have the density $`\phi(u-u^*)`$. Here $`u^*`$ is the largest value of
+   $`\phi(u)/A`$ on the line to the smallest $`u`$ that moves all $`C_i`$ into the interval with the smallest weight,
+   and the weight is $`2\phi(u)/\{\phi(u)+\phi(u-u^*)\}\le 2`$. Every draw uses another part of the sequence. The
+   average over the draws has therefore a much smaller error than one draw, and the tolerance of one draw is ten times
+   larger.
 3. If selection conditions on the sampling errors, $`Z_i`$ given $`C`$ can have a small SD $`s_i`$. Then
-   $`E_u[h_i(C)/A(C)]=f_{Z_i}(z)E[1/A(C)|Z_i=z]`$ for the density. The mass is the sum of
-   $`P(Z_i\in B)E[1/A(C)|Z_i\in B]`$ for $`B`$ inside and outside of the discovery thresholds, and the tail is the second
-   term. The EDR is therefore a proportion. With $`Z_i=m_i+L_iu+s_ie`$ and independent
-   normal $`u_0,e_0`$, a draw of $`u`$ given $`Z_i=z`$ is
-   $`u_0+L_i'(z-m_i-L_iu_0-s_ie_0)/(L_iL_i'+s_i^2)`$. Half of the $`u_0`$ are shifted by the part of $`u^*`$ orthogonal
-   to $`L_i`$, with the weights of step 2.
+   $`E_u[h_i(C)/A(C)]=f_{Z_i}(z)E[1/A(C)|Z_i=z]`$ for the density. For products the proposal of step 2 is applied to
+   the normal distribution of $`C`$ given $`Z_i=z`$. For the best result a draw of $`u`$ given $`Z_i=z`$ is
+   $`u_0+L_i'(z-m_i-L_iu_0-s_ie_0)/(L_iL_i'+s_i^2)`$ with independent normal $`u_0,e_0`$. Half of the $`u_0`$ are
+   shifted by the part of $`u^*`$ orthogonal to $`L_i`$. The mass is then the sum of
+   $`P(Z_i\in B)E[1/A(C)|Z_i\in B]`$ for $`B`$ inside and outside of the discovery thresholds, and the tail is the
+   second term. The EDR is therefore a proportion.
 4. A weight of zero for estimates far below the cutoffs gives $`1/A`$ that grows as $`\exp(\rho u^2/2)`$. Here
    $`\rho`$ is the largest squared distance to a publishable result over the directions $`|d|=1`$ of $`u`$, relative to
    the integrated covariance $`\Sigma`$. For the best result it is
    $`\max_d\min_i(L_id)^2/\Sigma_{ii}`$ with all $`L_id<0`$, or
    $`\min_\lambda|\sum_i\lambda_iL_i/\Sigma_{ii}^{1/2}|^2`$ over averages of the rows. For products it is $`\max_{\mu\ge0}\mu'LL'\mu/\mu'\Sigma\mu`$. The integral is infinite
    above $`\rho=1`$, and extreme contexts determine it shortly before. The limits of the calculation are .9 in
-   one dimension and .5, where $`1/A`$ has a finite variance, in more.
+   one dimension and .5, where $`1/A`$ has a finite variance, in more. Products of more than eight estimates use the
+   largest eigenvalue, which is an upper bound.
 
 ## What must not change
 
