@@ -144,9 +144,10 @@
 #'    bias slopes. For example, an SD times the square root of a variance
 #'    share gives a component SD. Squaring gives its variance. An absent
 #'    PET or PEESE slope contributes zero to an averaged test.
-#' 3. For standalone draws, `.scalar_hypothesis()` supplies a one-column
-#'    sample. Use `.scalar_case()` with prior weight one and all rows.
-#'    A direct operand has zero offset.
+#' 3. `.scalar_hypothesis()` supplies one sample with prior weight one
+#'    and offset zero. For mixed discrete and continuous priors only the
+#'    prior calculation separates components, so the posterior density
+#'    estimate incorrectly includes spike draws.
 #'
 #' @section What must not change:
 #' Use the declared component and basis. Keep selection weights and the
@@ -573,11 +574,12 @@
 # as .1 * sqrt(.81) and .3 * sqrt(.09), are one.
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
-#' Mass at a repeated support point
+#' Grouped spike masses for display
 #'
-#' @section Model and estimand of coincident atoms:
-#' For discrete measure \eqn{\sum_j m_j\delta_{x_j}}, the mass at
-#' \eqn{a} is \eqn{\sum_{j:x_j=a}m_j}.
+#' @section Model and estimand of displayed atoms:
+#' Display each group \eqn{G} of nearby atoms as one spike of mass
+#' \eqn{\sum_{j\in G}m_j} at its smallest location. Distinct points can
+#' share a spike.
 #'
 #' @section Derivation:
 #' Group adjacent sorted locations separated by at most
@@ -725,6 +727,11 @@
 #'    for identity, positive variance and log SD respectively.
 #'    At zero variance the square map is singular. Use the variance
 #'    coordinate itself with `variance_zero` and \eqn{J=|w|}.
+#'    Require continuous draws. `.check_point_null()` rejects improper
+#'    nulls under singular sampling covariance. With a Jeffreys prior on
+#'    heterogeneity, the data must still inform it under a scale restriction.
+#'    This prior rules out random-effect boundaries except zero correlation
+#'    and rank-preserving endpoints of a two-intercept allocation.
 #' 3. Let \eqn{A} denote continuous membership among eligible draws.
 #'    The required posterior height is
 #' \deqn{f_y(t)=P(A\mid E,y)\,f_{X\mid A,E,y}(x_*)/J.}
@@ -747,7 +754,9 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-density.R` and `tests/testthat/test-maths-m9.R`
+#' `tests/testthat/test-density.R`, `tests/testthat/test-jeffreys.R`,
+#' `tests/testthat/test-maths-m9.R`, `tests/testthat/test-maths-m9-jacobian.R`
+#' and `maths/checks/variance-jacobian.wl`
 #' @noRd
 .point_evidence <- function(a, target, threshold, conditional, method, control, label) {
   prior <- .prior_at(a, target, threshold, conditional, need = "density")
@@ -936,22 +945,32 @@
 #'    closed end. Logical negation, intersection and union apply to the
 #'    same scalar. For separate atoms evaluate each leaf's own weights
 #'    before combining truth values. A lone region compares against its
-#'    complement, giving posterior odds divided by prior odds.
+#'    complement, giving posterior odds divided by prior odds. Every
+#'    compared region, including that complement, needs positive prior mass.
 #' 3. `point` supplies `.point_evidence()`, the negative log of the
 #'    point score. A lone equality or inequality written with `!=`
 #'    tests the point as null against the unrestricted model. With
 #'    explicit `vs` the left side is the alternative. The complement
 #'    of an atom-free point has score one.
-#' 4. For \eqn{K>2} disjoint hypotheses, each alternative faces an
-#'    equally weighted mixture of the others. The main and optional
-#'    pairwise ratios are
+#' 4. For \eqn{K>2} use disjoint points, directions or intervals on the
+#'    same contrast and event. Logical regions, `!=` and `unconstrained`
+#'    are excluded. Compare each to the equal mixture of the others and
+#'    optionally to each competitor separately.
 #' \deqn{BF_{i,-i}=\frac{(K-1)S_i}{\sum_{j\ne i} S_j},\qquad BF_{ij}=\frac{S_i}{S_j}.}
-#' 5. `BayesTools::bt_hypothesis_source()` receives the callbacks,
-#'    chain IDs and labels. `.run_hypothesis()` passes each statement,
-#'    source and pairwise flag to `BayesTools::bt_hypothesis()`.
-#'    It returns log ratios and percentage Monte Carlo errors, accounting
-#'    for joint region indicators and retaining point diagnostics.
-#'    With no posterior support on either side the ratio is undefined.
+#' 5. `BayesTools::bt_hypothesis_source()` binds callbacks, chain IDs and
+#'    labels. `.run_hypothesis()` passes this source, the statement and the
+#'    pairwise flag to `BayesTools::bt_hypothesis()`. An unsupported side
+#'    yields a warning and a ratio of zero or infinity. Two unsupported
+#'    sides yield a warning and `NA`.
+#' 6. For log ratios use weight \eqn{w_j=1} for the numerator and
+#'    \eqn{-1} for a single denominator, or minus each competitor's share
+#'    of their total score. For retained fraction \eqn{r}, sum over regions
+#'    with nonzero weight on each retained draw.
+#' \deqn{Z=\frac{1}{r}\sum_j w_j\left(\frac{\mathbf{1}_{A_j}}{\widehat Q(A_j)}-1\right).}
+#'    Set \eqn{Z=0} elsewhere. With exact prior masses, `BF_error` is 100
+#'    times the sum of the chain-aware MCSE of the mean of \eqn{Z} and
+#'    the relative point MCSEs weighted by \eqn{|w_j|}. A nonzero weight
+#'    on a region with no hits or a point without diagnostics gives `NA`.
 #'
 #' @section What must not change:
 #' Use the same event on both sides. Average competing model scores on the
@@ -1168,9 +1187,10 @@ hypothesis.marginal_means.brma <- function(object, hypothesis, parameter = NULL,
 #'    is known and at least one exceeds one.
 #' 2. The catalogue separately probes each static contrast with
 #'    `BayesTools::bt_linear_probability()` at zero and
-#'    `BayesTools::bt_continuous_support()` using the model, row weights
-#'    and conditional event. It checks for a continuous range and no
-#'    atom at zero. It also checks for defined draws.
+#'    `BayesTools::bt_continuous_support()` with `conditional = TRUE`.
+#'    A row with continuous support and no atom at zero makes the term
+#'    a candidate if the target has defined draws. The actual test averages
+#'    over single-model spikes and can still refuse zero.
 #' 3. For additional scalars inspect included branches for continuous
 #'    variation, distinct fixed shifts and varying scale shifts. Improper
 #'    laws and unsupported density methods limit the tests listed.
