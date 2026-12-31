@@ -1,5 +1,6 @@
 # Invert the posterior mixture, retaining deterministic outcomes as atoms.
 # For selection models normalize each conditional law before averaging.
+# Model and estimand in `.chart_quantile()`.
 .chart_normal_mass <- function(lower, upper, mean, sd) {
   l <- (lower - mean) / sd
   h <- (upper - mean) / sd
@@ -9,6 +10,7 @@
   abs(stats::pnorm(h) - stats::pnorm(l))
 }
 
+# Model and estimand in `.chart_quantile()`.
 .chart_selection <- function(location, sigma, se, cuts, omega) {
   k <- ncol(omega)
   limit <- c(-Inf, cuts * se, Inf)
@@ -21,6 +23,54 @@
   list(mass = mass, limit = limit, norm = norm)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Quantiles for weighted Gaussian contours
+#'
+#' Inverts marginal predictive laws for funnels, regression and forest plots.
+#'
+#' @section Model and estimand of selected mixture quantiles:
+#' Choose component \eqn{d} with probability \eqn{p_d}. Before reporting,
+#' \eqn{Y_d\sim N(\mu_d,\sigma_d^2)} with \eqn{\sigma_d^2=\tau_d^2+s^2}.
+#' Reporting gives weight \eqn{\omega_{dj}} on interval \eqn{(b_{j-1},b_j]}.
+#' Return the generalized inverse of the mixture of individually
+#' normalized distributions.
+#'
+#' @section Derivation:
+#' 1. Sort signed z cuts and align weight columns in increasing effect
+#'    order. Multiply by `cutoff_se` to get `limits`. For positive SD define
+#'    \eqn{H_d(x)=\Phi((x-\mu_d)/\sigma_d)}. Differences of \eqn{H_d} give interval
+#'    mass, reflecting right tails in `.chart_normal_mass()`.
+#' 2. Truncate each interval at \eqn{x} and sum its weighted mass.
+#'    \deqn{B_d(x)=\sum_j\omega_{dj}\left[H_d(\min(x,b_j))-H_d(\min(x,b_{j-1}))\right].}
+#'    Divide by `norm` \eqn{B_d(\infty)}. An ordinary component has unit
+#'    weights. A supported deterministic component gives \eqn{1\{\mu_d\le x\}}.
+#' 3. `C_rm_selected_chart_quantiles` inverts the sum of these CDFs
+#'    weighted by `mass`, retaining the atoms. Equal ordinary components
+#'    use `.mixture_intervals()`. With only atoms, take the first sorted
+#'    location reaching the requested cumulative mass, using exact model
+#'    `counts` when available.
+#'
+#' @section What must not change:
+#' Weights apply within a component. Never renormalize across posterior
+#' draws. A scalar contour needs a supported publication event.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-maths-prediction.R`
+#' * `tests/testthat/test-plots.R`
+#'
+#' @param probs Requested quantiles.
+#' @param mu,tau Component means and latent SDs.
+#' @param se Sampling SD inside the law.
+#' @param mass Mixture probabilities.
+#' @param omega,cuts Reporting weights and z boundaries.
+#' @param cutoff_se Physical sampling SE.
+#' @param counts Optional model frequencies.
+#' @return Predictive quantiles.
+#' @noRd
 .chart_quantile <- function(probs, mu, tau, se = 0, mass = NULL, omega = NULL, cuts = NULL,
                             cutoff_se = se, counts = NULL) {
   n <- length(mu)
@@ -94,6 +144,7 @@
   res$values
 }
 
+# Model and estimand in `.chart_quantile()`.
 .chart_weights <- function(a, rows, sampling_bias) {
   plan <- a$bias
   if (!sampling_bias || is.null(plan) || !"selection" %in% plan$kind) return(NULL)
@@ -103,11 +154,13 @@
   list(cuts = sort(plan$sign * cuts), weights = a$draws[rows, ids, drop = FALSE])
 }
 
+# Model and estimand in `.chart_funnel_bands()`.
 .chart_slope <- function(a, rows, name, sampling_bias) {
   if (sampling_bias && name %in% a$bias$kind) return(a$bias$sign * a$draws[rows, name])
   numeric(length(rows))
 }
 
+# Model and estimand in `.prediction_geometry()`.
 .chart_new_scale <- function(a, newdata) {
   .new_random_scale(a, newdata, .prediction_scales(a, newdata))
 }
@@ -121,6 +174,7 @@
 # A product-rule funnel is for a new independent estimate. Observations
 # sharing sampling error in the original fit do not become siblings of
 # this new estimate. A best-result publication still requires its members.
+# Model and estimand in `.chart_quantile()`.
 .chart_event <- function(a, rows, sampling_bias, funnel = FALSE) {
   selection <- .chart_weights(a, rows, sampling_bias)
   if (is.null(selection) || all(selection$weights == 1)) return(NULL)
@@ -143,6 +197,54 @@
 
 # The ordinary and selected components stay in one mixture. An outer
 # Gaussian source is realized before the reporting law is normalized.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Contours with a retained Gaussian context
+#'
+#' Integrates conditional selection for funnel and regression bands.
+#'
+#' @section Model and estimand of conditional reporting:
+#' At each draw let \eqn{H\sim N(0,1)} and
+#' \eqn{Y\mid H=h\sim N(\mu+c h,t^2+s^2)} before publication.
+#' The target integrates the normalized reported CDF over \eqn{H} before
+#' inversion. The context SD \eqn{c} combines sources outside the reporting law.
+#'
+#' @section Derivation:
+#' 1. `.funnel_sources()` adds variances by declared role. A retained
+#'    sampling error moves \eqn{s^2} into `context` squared while `cutoff_se`
+#'    stays fixed. For a deterministic response the occupied weight
+#'    cancels if positive almost surely over the context. The code rejects
+#'    any zero bin weight even when a fixed context cannot reach that bin.
+#' 2. For ordinary rows convolve the context directly, giving `total`
+#'    \eqn{\sqrt{t^2+c^2}}. For selected rows approximate
+#'    \deqn{\int F^*(x\mid h)\phi(h)\,dh\ \simeq\ \sum_l p_l F^*(x\mid h_l).}
+#'    Each `probability` is the exponentiated log quadrature weight
+#'    times \eqn{\phi(h_l)}. Form `centers` \eqn{\mu+c h_l} and multiply
+#'    `mass` by these probabilities.
+#' 3. Pass ordinary and expanded rows together to `.chart_quantile()`.
+#'    Check successive quantiles under finer rules.
+#'
+#' @section What must not change:
+#' Keep the normalizer inside the context integral. Equal total variances
+#' alone do not establish equal reporting laws.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-maths-prediction.R`
+#' * `tests/testthat/test-plots.R`
+#'
+#' @param probs Quantile probabilities.
+#' @param mu,tau Inner means and latent SDs.
+#' @param se Physical SE.
+#' @param mass Model masses.
+#' @param selection Reporting law.
+#' @param context Outer SDs.
+#' @param sampling_retained Condition on sampling error.
+#' @param counts Model frequencies.
+#' @return Quantiles integrated over the retained context.
+#' @noRd
 .chart_conditioned <- function(probs, mu, tau, se, mass, selection, context = NULL,
                                sampling_retained = FALSE, counts = NULL) {
   # The physical selection cut depends on the reported SE even when
@@ -187,6 +289,7 @@
 # Keep the longer rules for such cases, leaving the early stopping check intact.
 .contour_rules <- c(.paired_rules, lapply(c(171L, 257L, 401L), .hermite_rule))
 
+# Model and estimand in `.chart_conditioned()`.
 .funnel_sources <- function(a, rows, tau) {
   s <- a$selection
   if (is.null(a$mv)) {
@@ -214,6 +317,46 @@
   list(inside = spread("integrate"), outside = spread("condition"))
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Outcome funnel contours
+#'
+#' Constructs model plug-in or posterior predictive bands for `.chart_funnel()`.
+#'
+#' @section Model and estimand of outcome funnel limits:
+#' At SE \eqn{s} a new observation has preselection location
+#' \eqn{m=\mu+s\beta_{\rm PET}+s^2\beta_{\rm PEESE}} with signed slopes
+#' and variance \eqn{s^2+\tau^2}. The contour gives probabilities
+#' \eqn{0.025,0.5,0.975} of the predictive mixture for a common design.
+#' For counts the plug-in law is a descriptive Gaussian approximation.
+#'
+#' @section Derivation:
+#' 1. Select the `rows` for posterior prediction. For a plug-in contour
+#'    group all draws by joint model. Replace locations, slopes and
+#'    reporting weights by their group means and each SD by
+#'    \eqn{\sqrt{\sum_{d\in g}t_d^2/n_g}}. Use `mass` \eqn{n_g/n}.
+#' 2. Set omitted bias terms or heterogeneity to zero. At each `grid`
+#'    value pass the shifted mean and the inner and outer sources to
+#'    `.chart_conditioned()`. Product contours describe one observation.
+#'
+#' @section What must not change:
+#' Plug in within occupied models. Preserve posterior frequencies and the
+#' separate roles of variance sources. A dependent best-result group
+#' cannot be replaced by one selected observation.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-plots.R`
+#'
+#' @param a Prepared analysis.
+#' @param grid Sampling SEs.
+#' @param predictive Mix individual draws.
+#' @param heterogeneity,sampling_bias Include heterogeneity or bias.
+#' @param max_samples Draw limit.
+#' @return Three contour ordinates per SE.
+#' @noRd
 .chart_funnel_bands <- function(a, grid, predictive, heterogeneity, sampling_bias, max_samples) {
   tau <- .row_scale(a)
   if (a$has_mods || !is.null(a$scale) || length(.chart_scale_variables(a)) > 0L || any(tau != tau[, 1L])) {
@@ -261,17 +404,57 @@
   }, numeric(3L))
 }
 
+#' @rdname funnel
+#' @method funnel brma
+#' @order 2
 funnel.brma <- function(x, residual, type = "LOO-PIT", unit = "estimate", conditioning_depth = "marginal",
                         sampling_heterogeneity = TRUE, sampling_bias = TRUE, max_samples = 10000,
                         plot_type = "base", ...) {
   .chart_live(x, "funnel", match.call(expand.dots = FALSE), environment(), list(...))
 }
 
+#' @rdname funnel
+#' @method bfunnel brma
+#' @order 2
 bfunnel.brma <- function(x, sampling_heterogeneity = TRUE, sampling_bias = TRUE,
                          max_samples = 10000, plot_type = "base", ...) {
   .chart_live(x, "bfunnel", match.call(expand.dots = FALSE), environment(), list(...))
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Residual and outcome funnel coordinates
+#'
+#' Prepares funnel data for both rendering paths.
+#'
+#' @section Model and estimand of residual funnels:
+#' Use observed effects and their SEs in outcome mode. For residuals,
+#' the reference at SE \eqn{s} is \eqn{N(0,s^2)} about zero. The observed
+#' quantity follows the selected residual method and unit.
+#'
+#' @section Derivation:
+#' 1. For deletion coordinates take `rstudent`'s normal score \eqn{z} and
+#'    plot \eqn{sz}. For standardized and outcome modes use the returned
+#'    residual and corresponding SE.
+#' 2. Multiply standard normal quantiles by `grid` to obtain residual
+#'    limits. Outcome limits come from `.chart_funnel_bands()`.
+#'
+#' @section What must not change:
+#' LOO-PIT conditions on deletion. A fitted prediction depth does not apply.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-plots.R`
+#'
+#' @param object Fitted analysis.
+#' @param predictive Use posterior prediction.
+#' @param residual,type,unit,conditioning_depth Residual target.
+#' @param sampling_heterogeneity,sampling_bias,max_samples Contour options.
+#' @param xlim,ylim,xlab,ylab,refline Display options.
+#' @return Points and reference contours.
+#' @noRd
 .chart_funnel <- function(object, predictive, residual = NULL, type = "LOO-PIT", unit = "estimate",
                           conditioning_depth = "marginal", sampling_heterogeneity = TRUE,
                           sampling_bias = TRUE, max_samples = 10000, xlim = NULL, ylim = NULL,

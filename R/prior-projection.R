@@ -1,15 +1,18 @@
 # Every reported law is a mixture of scaled scalar components. An exact
 # point is always separate from the continuous density of the same term.
+# Model and estimand in .linear_prior().
 .prior_component <- function(law, mass = 1, multiplier = 1) {
   list(law = law, mass = unname(mass), multiplier = unname(multiplier))
 }
 
 # The prior of the total heterogeneity that the moderators divide
+# Model and estimand in .division_target().
 .total_prior <- function(a) {
   p <- a$budget$total_inclusion
   c(if (p < 1) list(.prior_component(prior("point", list(0)), mass = 1 - p)), list(.prior_component(a$budget$total, mass = p)))
 }
 
+# Model and estimand in .linear_prior().
 .coordinate_prior <- function(a, key, conditional = FALSE, multiplier = 1) {
   alt <- a$priors[[key]]
   null <- a$nulls[[key]]
@@ -30,6 +33,7 @@
 
 # Deterministic integration in prior probability. Each dimension is an
 # independent scalar source. Nodes are used only for the display curve.
+# Model and estimand in .integrated_values().
 .prior_nodes <- function(law, n = 48L) {
   if (is.numeric(law)) return(list(x = law, mass = 1))
   if (law$distribution == "point") return(list(x = law$lower, mass = 1))
@@ -43,10 +47,12 @@
   list(x = BayesTools::bt_quantile(law, p), mass = 6 * u * (1 - u) * rule$vectors[1L, ]^2)
 }
 
+# Model and estimand in .integrated_values().
 .cross_nodes <- function(left, right, fun) {
   list(x = as.vector(outer(left$x, right$x, fun)), mass = as.vector(outer(left$mass, right$mass)))
 }
 
+# Model and estimand in .integrated_values().
 .scale_curve <- function(law, nodes, label, singular = FALSE) {
   if (any(!is.finite(nodes$x) | nodes$x <= 0) || abs(sum(nodes$mass) - 1) > 1e-8) {
     .invalid("The prior scale distribution cannot be represented.")
@@ -56,6 +62,47 @@
        upper = if (law$upper <= 0) 0 else Inf)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' A continuous prior mixed over scales and locations
+#'
+#' Provides deterministic display densities and CDFs for projected priors.
+#'
+#' @section Model and estimand of a scale mixture:
+#' For a continuous base law \eqn{Z} independent of \eqn{(C,S)}, with
+#' \eqn{S>0}, let \eqn{X=C+SZ}. The target is its prior law after
+#' integrating the declared mixing variables.
+#'
+#' @section Derivation:
+#' 1. Use the unit Legendre rule described in `.beta_product_interval_mass()`.
+#'    For a mixing law with quantile \eqn{Q}, set \eqn{p=u^2(3-2u)}.
+#'    `BayesTools::bt_quantile()` supplies \eqn{Q(p)}. Multiply the original
+#'    weight by \eqn{dp/du=6u(1-u)}. A point needs one node of mass one.
+#' 2. `.cross_nodes()` maps each pair of independent nodes through `fun` and
+#'    multiplies their masses. Keep each `centers` entry paired with its
+#'    corresponding scale in `nodes`.
+#' 3. At nodes \eqn{(c_i,s_i)} of weights \eqn{w_i}, invert the affine map
+#'    to \eqn{v_i=(x-c_i)/s_i}. Thus
+#'    \deqn{F_X(x)\approx\sum_i w_i F_Z(v_i),\qquad f_X(x)\approx\sum_i w_i f_Z(v_i)/s_i.}
+#'    Evaluate the base law at these inverses with `BayesTools::bt_cdf()`
+#'    or `BayesTools::bt_log_density()`.
+#'
+#' @section What must not change:
+#' Do not interpret quadrature nodes as prior atoms. The density needs the
+#' reciprocal conditional SD even when centers vary.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-maths-prior-variance.R`
+#' * `tests/testthat/test-prior-display.R`
+#'
+#' @param law Base law with positive scales, node masses and optional centers.
+#' @param x Evaluation points for density or a single CDF threshold.
+#' @param density Whether to evaluate the density.
+#' @return Quadrature approximation to the requested prior function.
+#' @noRd
 .integrated_values <- function(law, x, density) {
   nodes <- law$nodes
   centers <- if (is.null(law$centers)) rep(0, length(nodes$x)) else law$centers
@@ -74,6 +121,7 @@
 
 # Asymptotic behavior f_T(t) ~ coeff * |t - t_end|^(order - 1) at the finite
 # lower or upper support endpoint of T = shift + slope * R.
+# Model and estimand in .beta_product_scale_upper_density().
 .root_endpoint_asymptotic <- function(root, slope, shift, side = c("lower", "upper")) {
   side <- match.arg(side)
   raw_side <- if ((side == "upper") == (slope > 0)) "upper" else "lower"
@@ -127,6 +175,61 @@
 
 # Exact one-sided upper limit lim_{y -> t_hi^-} f_Y(y) for Y = T * sqrt(U),
 # where T ~ C_T (t_hi - t)^(gamma_T - 1) and -log(U) ~ C_S s^(b_sum - 1).
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Upper limit of an allocated SD density
+#'
+#' Supplies one-sided limits for `.beta_product_probability()` and `.allocated_sd()`.
+#'
+#' @section Model and estimand of the upper endpoint density:
+#' Let \eqn{Y=T\sqrt U}, where \eqn{T=b+aR} has finite upper bound
+#' \eqn{H>0} and is independent of the product \eqn{U} of beta fractions
+#' of shapes \eqn{\alpha_i,\beta_i}. We seek \eqn{\lim_{y\uparrow H}f_Y(y)}
+#' to identify a finite boundary ordinate, a zero or a pole.
+#'
+#' @section Derivation:
+#' 1. If the root density at distance \eqn{d} from its relevant endpoint
+#'    behaves as \eqn{C_R d^{g-1}}, then \eqn{f_T(H-d)\sim C_T d^{g-1}}
+#'    with `coeff` \eqn{C_T=C_R/|a|^g}. The inverse distance is \eqn{d/|a|}
+#'    and the Jacobian is \eqn{1/|a|}. A negative slope exchanges endpoints.
+#'    A regular positive density has `order` \eqn{g=1}. At a natural beta
+#'    endpoint or gamma zero use the corresponding shape. The helper also
+#'    handles Weibull zero, though `prior()` rejects Weibull laws. At a
+#'    moment zero of degree \eqn{2k}, \eqn{g=2k+1}. The stored zero
+#'    coefficient denotes a vanishing upper limit here.
+#' 2. To retain truncation constants, subtract the log kernel from
+#'    `BayesTools::bt_log_density()` at an interior `x0`. The kernels are
+#'    \eqn{x^{a_0-1}(1-x)^{b_0-1}}, \eqn{x^{a_0-1}e^{-\lambda x}}
+#'    and \eqn{x^{k-1}e^{-(x/s)^k}} respectively. `.eval_root_log_density_t()`
+#'    uses the inverse distance in the beta kernel near the boundary.
+#' 3. For \eqn{S_i=-\log U_i} the density is
+#'    \eqn{e^{-\alpha_i s}(1-e^{-s})^{\beta_i-1}/B(\alpha_i,\beta_i)}.
+#'    Near zero convolve the leading powers. Each convolution contributes
+#'    \eqn{\int_0^s t^{p-1}(s-t)^{q-1}dt=s^{p+q-1}B(p,q)}.
+#'    With `b_sum` \eqn{B_*=\sum_i\beta_i} and \eqn{S=\sum_i S_i},
+#'    \deqn{f_S(s)\sim \frac{s^{B_*-1}}{\Gamma(B_*)}\prod_i\frac{\Gamma(\alpha_i+\beta_i)}{\Gamma(\alpha_i)}.}
+#' 4. To first order \eqn{H-Y=(H-T)+HS/2}. Scaling the second term
+#'    contributes \eqn{(2/H)^{B_*}}. Convolve once more to obtain
+#'    \deqn{f_Y(H-d)\sim C_T(2/H)^{B_*}\frac{\Gamma(g)}{\Gamma(g+B_*)}\prod_i\frac{\Gamma(\alpha_i+\beta_i)}{\Gamma(\alpha_i)}\,d^{g+B_*-1}.}
+#'    The sign of `expo` selects infinity, the constant `exp(log_lim)`,
+#'    or zero as the exponent goes from negative to positive.
+#'
+#' @section What must not change:
+#' Keep the affine scale power and all beta normalization constants.
+#' A boundary density is distinct from an atom.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `maths/checks/prior-variance.wl`
+#' * `tests/testthat/test-maths-prior-variance.R`
+#'
+#' @param root Law of the primitive SD coordinate.
+#' @param slope,shift Affine coefficients of the root.
+#' @param alpha,beta Shape vectors of the fractions.
+#' @return One-sided density at the finite positive upper bound, zero for an absent bound.
+#' @noRd
 .beta_product_scale_upper_density <- function(root, slope, shift, alpha, beta) {
   t_ends <- sort(shift + slope * c(root$lower, root$upper))
   t_hi <- t_ends[2L]
@@ -148,6 +251,7 @@
 
 # Exact root log density in t = shift + slope * r, avoiding 1 - delta cancellation
 # at Beta endpoints when approaching a finite upper or lower support bound.
+# Model and estimand in .beta_product_scale_upper_density().
 .eval_root_log_density_t <- function(root, slope, shift, t_val, asymp_hi = NULL,
                                      delta_hi = NULL, asymp_lo = NULL, delta_lo = NULL) {
   r_val <- (t_val - shift) / slope
@@ -196,6 +300,7 @@
 
 # Build quantile-anchored, endpoint-split integration panels on s = 2 * log(T / at)
 # shared by both density and CDF integration for Y = T * sqrt(U).
+# Model and estimand in .beta_product_scale_density().
 .beta_product_s_spec <- function(at, root, slope, shift, t_lo, t_hi, t_q_base, t_999) {
   s_lo <- if (t_lo > at) 2 * (log(t_lo) - log(at)) else 0
   s_hi <- if (is.finite(t_hi)) 2 * (log(t_hi) - log(at)) else Inf
@@ -236,6 +341,50 @@
 # roots regardless of total panel span), split when both endpoints are finite so
 # left and right singularities are warped on separate panels, and batched across
 # all evaluation points so the C++20 LogPhiSpline is built once per resolution.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Continuous density of an allocated scale
+#'
+#' Evaluates prior curves and point ordinates for `.beta_product_probability()`.
+#'
+#' @section Model and estimand of the density after independent variance splits:
+#' For an affine continuous root \eqn{T=b+aR\ge0} independent of beta
+#' fractions \eqn{U_i}, the SD is \eqn{Y=T\sqrt{\prod_i U_i}}.
+#' We require its normalized prior density at each requested \eqn{x}.
+#'
+#' @section Derivation:
+#' 1. Put \eqn{S=-\sum_i\log U_i}. At fixed \eqn{s}, invert
+#'    \eqn{x=t e^{-s/2}} to `t_raw` \eqn{=xe^{s/2}}. Hence
+#'    \deqn{f_Y(x)=\int_{s_l}^{s_h}e^{s/2} f_T(xe^{s/2})f_S(s)\,ds,\qquad f_T(t)=f_R((t-b)/a)/|a|.}
+#' 2. For \eqn{x>0} and root support \eqn{[L,H]}, `s_lo` is zero if
+#'    \eqn{L\le x}, otherwise \eqn{2\log(L/x)}. `s_hi` is \eqn{2\log(H/x)}.
+#'    Map root quantiles from `BayesTools::bt_quantile()` through the same
+#'    log ratio for integration cuts. `BayesTools::bt_cdf()` at the inverse
+#'    root cutoff locates extra quantiles in a short tail.
+#' 3. Pass reduced shapes and pooled `s` nodes to
+#'    `BayesTools::bt_beta_product_log_pdf()` with `log_scale` true.
+#'    Add the root log density, \eqn{s/2} and log quadrature weight.
+#'    Endpoint distances \eqn{w u^q} have derivative \eqn{wq u^{q-1}}.
+#'    Beyond `finite_cap` add \eqn{2u/(1-u)} with derivative
+#'    \eqn{2/(1-u)^2}. Sum separately for each evaluation point.
+#' 4. Compare orders and retry unresolved integrals adaptively. At zero use
+#'    the split density limits. At a finite upper bound use
+#'    `.beta_product_scale_upper_density()`.
+#'
+#' @section What must not change:
+#' A density in negative log fraction already includes the fraction's
+#' Jacobian. Keep the separate root Jacobian \eqn{e^{s/2}}.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-maths-prior-variance.R`
+#'
+#' @param law Root prior, affine coefficients and beta shapes.
+#' @param x SD evaluation points.
+#' @return Vector of prior densities.
+#' @noRd
 .beta_product_scale_density <- function(law, x) {
   out <- numeric(length(x))
   if (!length(x)) return(out)
@@ -531,10 +680,12 @@
   out
 }
 
+# Model and estimand in .beta_product_scale_density().
 .beta_product_scale_density_one <- function(law, at) {
   .beta_product_scale_density(law, at)[1L]
 }
 
+# Model and estimand in .curve_range().
 .beta_product_scale_range <- function(law) {
   root <- law$root
   slope <- law$slope
@@ -552,6 +703,7 @@
   c(max(0, lo), hi)
 }
 
+# Model and estimand in .curve_range().
 .bt_linear_curve_range <- function(law) {
   cont_cdf <- function(x) {
     p <- BayesTools::bt_linear_partition(law$model, law$weights, x,
@@ -604,6 +756,7 @@
   c(q_lo, q_hi)
 }
 
+# Model and estimand in .linear_prior().
 .bt_linear_prior_parts <- function(model, active, event, conditional) {
   part <- BayesTools::bt_linear_partition(model, active, numeric(0), conditional = conditional,
                                           event = event, separate_atoms = TRUE,
@@ -653,6 +806,50 @@
   out
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Working interval for a projected prior
+#'
+#' Chooses the source grid for `.prior_density_parts()`.
+#'
+#' @section Model and estimand of prior display limits:
+#' For a continuous component with CDF \eqn{F}, use quantiles
+#' \eqn{Q(p)=\inf\{x:F(x)\ge p\}} or finite bounds to place a plotting
+#' interval. A common probability coverage for all such intervals is
+#' Not stated. These are numerical limits for drawing the law.
+#'
+#' @section Derivation:
+#' 1. For a declared law use `BayesTools::bt_law_range()` with coverage
+#'    0.999 and tail IQR factor four, extending to nearby finite regular
+#'    endpoints. Transform mapped limits and sort. For bounded fractions
+#'    and rotations step inside the endpoints by 0.001.
+#' 2. For a joint linear prior subtract lower atoms from the strict lower
+#'    probability supplied by `BayesTools::bt_linear_partition()` at each
+#'    cut for the same contrast and event. Divide by continuous mass.
+#'    Solve for probabilities 0.001 and 0.999 and prefer finite endpoints
+#'    with resolved `BayesTools::bt_linear_density()`.
+#' 3. For node mixtures bracket using the component quantiles at 0.001
+#'    and 0.999 and invert `.integrated_values()` at 0.01 and 0.99.
+#' 4. For a shifted SD multiply corresponding root and lognormal quantiles.
+#'    For an allocated SD use the upper root quantile and multiply the lower
+#'    root quantile by a low square-root fraction. Use beta or reversed gamma
+#'    quantiles for a reduction, otherwise the product of individual 0.01
+#'    quantiles. `BayesTools::bt_quantile()` supplies root quantiles.
+#'
+#' @section What must not change:
+#' Products of marginal quantiles are grid guides. They need not be quantiles
+#' of the product and must never truncate the prior.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-prior-display.R`
+#' * `tests/testthat/test-explicit-sd.R`
+#'
+#' @param law Continuous prior descriptor.
+#' @return Two source-scale display limits.
+#' @noRd
 .curve_range <- function(law) {
   if (law$distribution == "bt_linear") return(.bt_linear_curve_range(law))
   if (law$distribution == "beta_product_scale") return(.beta_product_scale_range(law))
@@ -703,6 +900,47 @@
   limits
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Prior contrast within a shrinkage unit
+#'
+#' Supplies the continuous structured component of `.linear_prior()`.
+#'
+#' @section Model and estimand of a shrinkage contrast:
+#' For a unit of dimension \eqn{d} with common random scale \eqn{S},
+#' let \eqn{\beta\mid S\sim N_d(0,m^2 S^2 I_d)}. The target is the
+#' marginal law of \eqn{w^\top\beta}, with declared multiplier \eqn{m}.
+#'
+#' @section Derivation:
+#' 1. Conditional variance is \eqn{m^2 S^2\sum_j w_j^2}. Thus `width`
+#'    is \eqn{m\|w\|} and the law is a standard normal times `width` and
+#'    the scale. For ridge use the global scale \eqn{G}. Fixed \eqn{G}
+#'    gives a normal. With \eqn{G=s\sqrt{\nu/\chi^2_\nu}} independent of
+#'    the normal, the ratio gives Student \eqn{t_\nu} with scale \eqn{s m\|w\|}.
+#' 2. For group lasso put \eqn{S=G\sqrt L}, with
+#'    \eqn{L\sim\operatorname{Gamma}((d+1)/2,1/2)} in shape-rate form.
+#'    For horseshoe use \eqn{S=G L} with standard half-Cauchy \eqn{L}.
+#'    With slab variance \eqn{V\sim\operatorname{InvGamma}(\nu/2,\nu s^2/2)}
+#'    the effective SD is \eqn{[1/V+1/(GL)^2]^{-1/2}}.
+#' 3. Cross independent nodes and use `.integrated_values()`. At zero the
+#'    density is \eqn{E[1/S]/(\sqrt{2\pi}m\|w\|)}. A divergent inverse
+#'    moment gives a pole even if a finite grid misses it.
+#'
+#' @section What must not change:
+#' The dimension is that of the whole unit. A shared scale enters once.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-joint-priors.R`
+#' * `tests/testthat/test-prior-display.R`
+#'
+#' @param law Structured prior.
+#' @param unit Coefficients sharing the local scale.
+#' @param weights Nonzero contrast coefficients.
+#' @return Normal, Student or integrated prior.
+#' @noRd
 .project_shrinkage <- function(law, unit, weights) {
   size <- length(unit$ids)
   width <- sqrt(sum(weights^2)) * law$multiplier
@@ -732,12 +970,71 @@
 }
 
 # A contrast of increments whose shares do not matter is a multiple of the total.
+# Model and estimand in .linear_prior().
 .project_ordered <- function(unit, weights) {
   value <- BayesTools::bt_ordered_contrast(unit, weights)$weights
   if (value == 0) return(.prior_component(prior("point", list(0))))
   .prior_component(unit$law$total, multiplier = value)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Prior law of a reported contrast
+#'
+#' Projects location, scale and marginal contrast rows for `.prior_request()`.
+#'
+#' @section Model and estimand of a linear prior projection:
+#' Given fitted coefficients \eqn{\beta} with their joint declared prior,
+#' the quantity in row \eqn{w^\top} of `W` is \eqn{Y=w^\top\beta}.
+#' For conditional display use the selected term event \eqn{E}. The
+#' distribution includes both \eqn{P(Y=y\mid E)} and a continuous part.
+#'
+#' @section Derivation:
+#' 1. Drop zero weights. An empty contrast is a point at zero. For a single
+#'    coordinate, `BayesTools::bt_components()` expands its law. Multiply
+#'    component masses by the owning gate's alternative or null probabilities
+#'    \eqn{\pi,1-\pi}, or use the alternative alone on inclusion. Retain the
+#'    signed weight as the component multiplier.
+#' 2. Within an independent normal or point component the contrast has
+#'    mean \eqn{\sum_j w_j\mu_j} and variance \eqn{\sum_j w_j^2\sigma_j^2}.
+#'    Use a point if variance is zero. For general ordinary contrasts pass
+#'    `active`, model, conditioning flag and event to `BayesTools::bt_linear_law()`
+#'    for component means, SDs and probabilities. For one structured unit
+#'    use its joint law under each gate, including `.project_shrinkage()`.
+#' 3. For ordered increments \eqn{\beta_j=T U_j} the contrast is
+#'    \eqn{T\sum_j w_j U_j}. If this factor is constant,
+#'    `BayesTools::bt_ordered_contrast()` takes the unit and weights to
+#'    obtain it. Otherwise retain the joint law of total and fractions.
+#' 4. For a joint ordered projection `BayesTools::bt_linear_partition()`
+#'    receives model, active weights and event, no cuts and separate atoms
+#'    evaluated at the same weights. Sum coincident atom probabilities.
+#'    Let `cont_mass` \eqn{=p_c=1-\sum_y P(Y=y\mid E)}. The remaining law uses
+#'    `BayesTools::bt_continuous_support()`, `BayesTools::bt_linear_probability()`
+#'    at zero to detect a pole and `BayesTools::bt_linear_density()` at each
+#'    evaluation point divided by \eqn{p_c}. Restore this weight in the plot.
+#'    Coordinates of a divided total (`.total_division()`) use the same calls.
+#' 5. Where a coefficient contribution has a random multiplier use
+#'    `.dynamic_prior()` with the original contribution weights.
+#'
+#' @section What must not change:
+#' Keep the design coding and dependence within each unit. A common gate enters
+#' only once. The continuous curve and the atoms together have mass one.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-prior-display.R`
+#' * `tests/testthat/test-joint-priors.R`
+#' * `tests/testthat/test-ordered-levels.R`
+#'
+#' @param a Prepared analysis.
+#' @param W Matrix of contrasts, one per output.
+#' @param event Term event for conditional display.
+#' @param conditional Whether to condition the law.
+#' @param dynamic Optional map from coefficients to stochastic sources.
+#' @return Named lists of weighted prior components.
+#' @noRd
 .linear_prior <- function(a, W, event, conditional, dynamic = NULL) {
   result <- lapply(seq_len(nrow(W)), function(i) {
     weights <- .contrast_row(W, i)
@@ -803,6 +1100,7 @@
   setNames(result, rownames(W))
 }
 
+# Model and estimand in .mapped_density().
 .square_singular_zero <- function(law) {
   if (identical(law$distribution, "beta_product_scale")) {
     return(isTRUE(is.infinite(law$zero_d2)))
@@ -823,6 +1121,7 @@
 
 # A monotone one-dimensional map has an analytic Jacobian. Keep these
 # descriptors local to display preparation. Plot records remain data only.
+# Model and estimand in .mapped_density().
 .mapped_prior <- function(law, type, multiplier = 1, offset = 0) {
   forward <- switch(type, sqrt = sqrt, exp = exp, log = log, affine = identity, square = function(v) v^2)
   limits <- offset + multiplier * forward(c(law$lower, law$upper))
@@ -842,6 +1141,48 @@
        lower = min(limits), upper = max(limits), label = if (type == "affine") inner else paste(type, "of", inner))
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Density under a monotone prior transformation
+#'
+#' Applies analytic transformations to the continuous components used by `.prior_density_parts()`.
+#'
+#' @section Model and estimand of a mapped scalar:
+#' Let \eqn{X} have the declared component law and \eqn{Y=b+a g(X)}
+#' with nonzero `multiplier` \eqn{a} and `offset` \eqn{b}. Use a nonnegative
+#' source for the square and square root, and a positive source for the log.
+#' The target is the law of \eqn{Y} on the mapped support.
+#'
+#' @section Derivation:
+#' 1. Map both endpoints and sort. A point maps to a point of the same
+#'    mass. For a continuous law put \eqn{u=(y-b)/a}, \eqn{h=g^{-1}}.
+#'    The probability of an infinitesimal interval gives
+#'    \deqn{f_Y(y)=f_X(h(u))|h'(u)|/|a|.}
+#' 2. For identity, square root, exponential, log and square respectively
+#'    the `inverse` and `jacobian` pairs are
+#'    \deqn{(u,1),\quad (u^2,2u),\quad (\log u,1/u),\quad (e^u,e^u),\quad (\sqrt u,1/(2\sqrt u)).}
+#'    `.prior_pdf()` dispatches to the component projection or exponentiates
+#'    `BayesTools::bt_log_density()` at the inverse argument.
+#' 3. For \eqn{f_X(x)\sim C x^{k-1}} as \eqn{x\downarrow0}, the square
+#'    has density asymptotic to \eqn{(C/2)y^{k/2-1}}. Thus a pole occurs
+#'    when \eqn{k<2}. For an allocated beta product use the stored
+#'    variance limit `zero_d2` before dividing by \eqn{|a|}.
+#'
+#' @section What must not change:
+#' Keep the absolute scale Jacobian and enforce the inverse domain.
+#' A singular continuous density carries no atom by itself.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-explicit-sd.R`
+#' * `tests/testthat/test-prior-display.R`
+#'
+#' @param law Mapped prior descriptor.
+#' @param x Points on the output scale.
+#' @return Continuous density on the mapped support.
+#' @noRd
 .mapped_density <- function(law, x) {
   u <- (x - law$offset) / law$multiplier
   y <- numeric(length(u))
@@ -867,6 +1208,7 @@
   y
 }
 
+# Model and estimand in .mapped_density().
 .prior_pdf <- function(law, x) {
   switch(law$distribution,
          bt_linear = BayesTools::bt_linear_density(law$model, law$weights, x,
@@ -885,6 +1227,47 @@
 
 # The log-SD intercept in original predictor units adds the centering
 # shift from the log-linear slopes. Preserve the points of each gate state.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Displayed law of an SD or log SD intercept
+#'
+#' Supplies component and common scale priors to `.prior_request()` and `.random_prior()`.
+#'
+#' @section Model and estimand of the prior at the scale origin:
+#' With root SD \eqn{T} and slope contrast \eqn{S=w^\top\beta}, the target
+#' is \eqn{T e^S} or, conditional on \eqn{T>0}, \eqn{\log T+S}.
+#' The fitted origin has \eqn{S=0}.
+#'
+#' @section Derivation:
+#' 1. Obtain the gated root law with `.coordinate_prior()`. For the original
+#'    origin pass the slope row from `.scale_origin()` and model to
+#'    `BayesTools::bt_linear_law()` without requiring slope inclusion.
+#' 2. Cross each root component with each normal slope component of
+#'    `center` \eqn{\mu} and `width` \eqn{\sigma}, multiplying their masses.
+#'    Fixed shifts multiply by \eqn{e^\mu} or add \eqn{\mu} after logging.
+#'    A positive point or untruncated lognormal root gives a normal log
+#'    intercept with summed means and variances, as in `.scale_shift_law_prob()`.
+#' 3. For other continuous roots retain that integral. On log units evaluate
+#'    \eqn{f_{\log Y}(z)=e^z f_Y(e^z)}. Drop zero atoms only on log units
+#'    and divide retained masses by their sum.
+#'
+#' @section What must not change:
+#' Only the root gate is conditioned here. An all-zero prior has no log intercept.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-astra-final-fixes.R`
+#' * `tests/testthat/test-prior-display.R`
+#'
+#' @param a Prepared analysis.
+#' @param label Natural or log SD name.
+#' @param standardized Whether to retain the fitted origin.
+#' @param conditional Whether to require root inclusion.
+#' @param root Optional component root.
+#' @return Weighted components on the requested scale.
+#' @noRd
 .scale_prior <- function(a, label, standardized, conditional, root = NULL) {
   logged <- label == "log_tau_intercept"
   d <- if (is.null(root)) a$scale else root$design
@@ -926,6 +1309,45 @@
 
 # Separate the coefficient contribution from its state source. Conditional
 # on that source a combination of independent normals is Gaussian.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Prior of a contrast with one stochastic multiplier
+#'
+#' Handles supported contribution rows in `.linear_prior()`.
+#'
+#' @section Model and estimand of a product in a linear predictor:
+#' For independent normal or fixed coefficients and one independent source
+#' \eqn{S}, the target is \eqn{Y=A+SB}, where \eqn{B} sums the weighted
+#' coefficients using the source and \eqn{A} sums the others.
+#'
+#' @section Derivation:
+#' 1. For each disjoint set `moments` computes \eqn{\mu=\sum_j w_j\mu_j}
+#'    and \eqn{v=\sum_j w_j^2\sigma_j^2}, assigning zero variance to points.
+#' 2. Given the source, independence gives
+#'    \deqn{Y\mid S=s\sim N(\mu_A+s\mu_B,v_A+s^2v_B).}
+#'    Use these `centers` and SDs at the source nodes with a standard normal
+#'    base in `.integrated_values()`. If both sums are constant use the
+#'    affine source law or a point when \eqn{\mu_B=0}.
+#' 3. For fixed \eqn{A}, nondegenerate normal \eqn{B} and atom-free
+#'    \eqn{S}, the scale Jacobian gives \eqn{f_Y(A)=f_B(0)E[1/|S|]}.
+#'    The finite node sum can miss a pole at \eqn{A} when this moment
+#'    diverges and distort nearby densities.
+#'
+#' @section What must not change:
+#' Use the same source value throughout the row. A source also entering as
+#' a coefficient, multiple sources or gated products require a different joint law.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-maths-prior-variance.R`
+#'
+#' @param a Prepared analysis.
+#' @param weights Contribution weights.
+#' @param dynamic Map from coefficients to source identifiers.
+#' @return Prior of the contribution sum.
+#' @noRd
 .dynamic_prior <- function(a, weights, dynamic) {
   active <- weights[weights != 0]
   dependent <- intersect(names(active), names(dynamic))

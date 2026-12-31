@@ -8,6 +8,64 @@
 # known. The precision of the other components does not show that
 # this one is imprecise, so that it is reported as "unverified", also if none of
 # its draws covers a value that its priors allow.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Direction for a conditional contrast
+#'
+#' Selects a line within each prior state for `.ordinate_plan()`.
+#'
+#' @section Model and estimand of the conditional direction:
+#' Let \eqn{z} be the moving coefficients in one state, \eqn{w} their
+#' contrast weights and \eqn{X=b+w^\top z} with fixed offset \eqn{b}.
+#' Any fixed direction \eqn{v} with \eqn{w^\top v=1} gives the same
+#' marginal target after averaging conditionals given \eqn{z-vX}.
+#' For an unbounded Normal reference with precision \eqn{P}, seek the
+#' largest conditional variance along such a line.
+#'
+#' @section Derivation:
+#' 1. Substitution of \eqn{z+v(t-X)} in the quadratic form gives precision
+#'    \eqn{v^\top Pv}. The stationary equation \eqn{Pv=\lambda w} gives
+#'    \deqn{v=\frac{P^{-1}w}{w^\top P^{-1}w},\qquad (v^\top Pv)^{-1}=w^\top P^{-1}w.}
+#' 2. At the median heterogeneity draw, `.normal_change()` solves for the
+#'    numerator. For design `X` the reference precision is
+#'    \deqn{P=X^\top D X+\operatorname{diag}(\mathrm{prior}).}
+#'    Location uses diagonal entries \eqn{h_i/(s_i^2+\tau_{wi}^2)} for
+#'    powers \eqn{h_i}, sampling SDs \eqn{s_i} and within SDs \eqn{\tau_{wi}}.
+#'    The dense route whitens by the Cholesky factor of `V` plus
+#'    `.latent_cov()`. For log SD the independent Normal information is
+#'    \eqn{h_i(\partial\log(s_i^2+\tau_i^2)/\partial\log\tau_i)^2/2}
+#'    or \eqn{2h_i(\tau_i^2/(s_i^2+\tau_i^2))^2}.
+#' 3. `.law_precision()` uses inverse squared prior SD or scale when
+#'    available, zero otherwise. The width-adjusted candidate takes at
+#'    least \eqn{12/\mathrm{width}^2}, the inverse uniform variance.
+#'    The empirical candidate uses \eqn{R^\top Rw}, with `residual` \eqn{R}
+#'    after regression on the other predictors' coefficients and a constant
+#'    (also log heterogeneity for scale). The covariance divisor cancels.
+#' 4. With at least two moving coefficients, try the Normal direction for
+#'    a location contrast without selection or when the state has fewer
+#'    than ten rows per column of `cbind(z, others)`. With at least that
+#'    many rows, try the empirical direction if any moving bound is finite
+#'    or no Normal direction is available. If no candidate survives,
+#'    keep the original direction and mark it unverified.
+#' 5. Normalize each `change` by its inner product with `weights`. For
+#'    bounded laws, `covered` counts feasible lines at each requested
+#'    central point (all points if none central), taking the minimum.
+#'    Include the original direction and take the first reaching a quarter
+#'    of the best count, capped at one twentieth of the state size for
+#'    single-point IWMDE. `reachable` checks the full moving box when
+#'    all counts vanish.
+#'
+#' @section What must not change:
+#' Keep the direction fixed within a state. The reference precision
+#' only selects coordinates. Use the actual likelihood and support to
+#' normalize. Propagate `unverified` when the search flags poor coverage.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-maths-scalar-tests.R` and `tests/testthat/test-density.R`.
+#' @noRd
 .posterior_direction <- function(a, rows, z, moving, state, lower, upper, weights, direction, at, laws, method) {
   own <- Filter(function(ids) all(names(weights) %in% ids), list(a$design$ids, a$scale$ids))
   if (!length(own)) return(direction)
@@ -79,6 +137,7 @@
 
 # The precision of the priors of the coefficients 'j' in a draw, at least the one
 # of a uniform distribution over the 'width' between their limits
+# Model and estimand in .posterior_direction().
 .law_precision <- function(laws, row, j, width) {
   precision <- vapply(j, function(column) {
     law <- Filter(function(component) component$column == column && component$use[row], laws)[[1L]]
@@ -92,6 +151,7 @@
 # The covariance of the coefficients of a normal model times 'weights', given the
 # variances and the other coefficients of a draw. The slopes of the scale use the
 # expected information of independent estimates.
+# Model and estimand in .posterior_direction().
 .normal_change <- function(a, row, ids, weights, scale, prior) {
   if (!identical(a$family, "normal") || !is.null(a$component_scale) || any(ids %in% unlist(c(names(a$model$modifiers), Filter(is.character, a$model$modifiers))))) return(NULL)
   one <- if (is.environment(a)) as.list.environment(a, all.names = TRUE) else a
@@ -112,6 +172,141 @@
   tryCatch(solve(precision, weights), error = function(e) NULL)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Conditional posterior of a linear or ordered contrast
+#'
+#' Builds the row kernels for `.ordinate_result()`. The fitted likelihood,
+#' gates and prior components determine the conditional law.
+#'
+#' @section Model and estimand of a contrast ordinate:
+#' In one continuous posterior row let \eqn{z} contain coefficients and
+#' ordered totals. Condition on the model, prior components, retained
+#' scales, shares and remaining nuisance coordinates. The tested value
+#' is \eqn{X=w^\top z}. For ordered increments \eqn{T_j P_{jk}} with
+#' simplex shares \eqn{P_j} and contrast coefficients \eqn{c_j}, the weight
+#' of total \eqn{T_j} is \eqn{S_j=c_j^\top P_j}. The target is the density
+#' of the contrast in the selected posterior population. On each line
+#' with fixed nuisance state \eqn{H} its conditional density is
+#' \deqn{f(t\mid H,y)=\frac{K(t)}{\int_L^U K(u)\,du},\qquad K(t)=p(y\mid z(t),H)\prod_j p_j(z_j(t)\mid H).}
+#' The product uses the moving prior laws. Separate rows can instead
+#' condition on a total or integrate over shares as described below.
+#'
+#' @section Derivation:
+#' 1. `BayesTools::bt_linear_coordinates()` takes the fitted model and
+#'    contrast and returns primitive weights, laws, groups and ordered
+#'    units. `.ordered_contrast_info()` identifies random shares.
+#'    A contrast depending on crossed ordered shares requires KDE or
+#'    a test of the total.
+#'    `.ordered_unit_proj()` supplies their row weights in `W_row`.
+#'    Resolve `active` and mixture choices, keeping point coordinates
+#'    fixed. With \eqn{m} the weights masked by `moving`, set
+#'    \deqn{x=w^\top z,\qquad v=m/(m^\top m),\qquad z(t)=z+v\delta,\qquad \delta=t-x.}
+#'    `.posterior_direction()` can replace `direction` \eqn{v} while
+#'    preserving \eqn{w^\top v=1}. Holding \eqn{z-vx} fixed gives
+#'    \eqn{w^\top z(t)=t}. Dropping a residual coordinate with
+#'    \eqn{w_j\ne0} gives constant absolute Jacobian \eqn{1/|w_j|}
+#'    by solving for \eqn{z_j}. It cancels within the row.
+#' 2. Each nonzero \eqn{v_j} maps the prior endpoints \eqn{a_j,b_j} to
+#'    \eqn{x+(a_j-z_j)/v_j} and \eqn{x+(b_j-z_j)/v_j}. Intersect the
+#'    sorted intervals for `left` and `right`. A sole moving term uses
+#'    the fixed offset plus its weighted endpoints directly.
+#' 3. For location, `theta` is the design times the direction including
+#'    retained multipliers and every ordered increment rate \eqn{v_j P_{jk}}.
+#'    Add \eqn{\delta\,\mathrm{theta}} to location. For log SD, the
+#'    analogous `time` multiplies the SD by \eqn{\exp(\delta\,\mathrm{time})}.
+#'    A root SD becomes \eqn{t/w_1}, rescaling its regression by the new
+#'    to old root ratio. Rebuild changed modifiers with
+#'    `BayesTools::bt_contributions()` on proposed draws, component scales
+#'    with `.study_scales()` and shared axes with `.shared_sd_likelihood()`.
+#' 4. `ordinary_likelihood` uses `.conditional_loglik()` or its cached
+#'    Normal implementation. Keep the candidate-dependent selection
+#'    normalizer, likelihood powers and any Jeffreys correction. Independent
+#'    selection blocks with zero location change cancel. `log_kernel` adds
+#'    `BayesTools::bt_log_density()` at each changed primitive or the
+#'    centered Normal log density with the sampled ridge SD times its
+#'    multiplier. Only factors constant in \eqn{t} cancel.
+#' 5. For Normal location rows write \eqn{r=y-\mathrm{mean\_y}} after
+#'    cluster and bias terms, \eqn{d=\mathrm{theta}} and \eqn{D} for
+#'    response precision. Independent observations use
+#'    \eqn{D_{ii}=h_i/(s_i^2+\tau_{wi}^2)}. Correlated observations use
+#'    \eqn{D=(V+\Sigma_{\rm latent})^{-1}} through `.rank_one_solve()`,
+#'    block normal equations or Cholesky whitening. With Normal prior
+#'    centers \eqn{\mu_j} and SDs \eqn{\sigma_j}, expand the squares
+#'    \eqn{(r-d\delta)^\top D(r-d\delta)} and
+#'    \eqn{(z_j+v_j\delta-\mu_j)^2/\sigma_j^2} to obtain
+#'    \deqn{G=d^\top Dr+\sum_j v_j(\mu_j-z_j)/\sigma_j^2,\qquad Q=d^\top Dd+\sum_j v_j^2/\sigma_j^2.}
+#'    Thus \eqn{\log K(t)-\log K(x)=G\delta-Q\delta^2/2}. Completing
+#'    the square gives `gaussian` mean \eqn{M=x+G/Q} and SD
+#'    \eqn{S=1/\sqrt Q} from `gradient` and `precision`. On support,
+#'    with standard Normal density and CDF \eqn{\varphi,\Phi}, the result is
+#'    \deqn{\frac{\varphi((t-M)/S)}{S\{\Phi((U-M)/S)-\Phi((L-M)/S)\}}.}
+#' 6. For eligible intercept-only selection rows in qCMDE, retain
+#'    \eqn{c_g x+b_g e_g} in each group of one context block, where
+#'    \eqn{e_g} is a standard Normal draw and \eqn{b_g>0} its SD multiplier.
+#'    Then \eqn{e_g(t)=e_g-\delta c_g/b_g}. The change is a shear
+#'    with unit determinant. Both data density and selection probability
+#'    stay fixed. Replace their varying part by
+#'    \deqn{-\tfrac12\sum_g(e_g-\delta c_g/b_g)^2.}
+#'    This adds \eqn{\sum_g e_gc_g/b_g} and \eqn{\sum_g(c_g/b_g)^2}
+#'    to prior gradient and precision, or enters `retained_loc` directly.
+#'    The latter sum must be positive and at most
+#'    \eqn{d^\top V_{\rm sampling}^{-1}d}. Zero scales keep the ordinary law.
+#' 7. For fixed scalar offset \eqn{b}, `BayesTools::bt_exact_sum_prods()`
+#'    evaluates the fixed weighted sum. `.exact_offset_residual()` gives
+#'    \eqn{y_*=t-b}. With one unit, or shared shares and
+#'    \eqn{c_j=k_j c}, write \eqn{X=b+WS}, \eqn{W=\sum_j k_j T_j},
+#'    \eqn{S=c^\top P}. For \eqn{S\ne0} the inverse on the total chart
+#'    is \eqn{W=y_*/S} with log Jacobian \eqn{-\log|S|}. For fixed totals
+#'    on one simplex use `.ordered_share_chart_plan()` with coefficients
+#'    \eqn{\sum_j T_j c_j}. For one unit the four products of the total
+#'    endpoints and extreme coefficients bound \eqn{y_*}. Exterior
+#'    single points have zero density. At finite corners with two or three
+#'    distinct weights, test the endpoint residual exactly and integrate
+#'    the total and shares jointly.
+#' 8. At \eqn{y_*=0}, let \eqn{U} sum the shares of columns used by any
+#'    unit. With unused columns, Dirichlet aggregation gives
+#'    \eqn{U\sim\mathrm{Beta}(A,B)} with concentrations summed over used
+#'    and unused columns respectively. For \eqn{A>1}, \eqn{E[1/U]} exists.
+#'    `.ordered_joint_wu_zero_eval()` integrates \eqn{U} and the total
+#'    weighted by the relative shares of used columns. For several units
+#'    sharing a simplex with moving totals, the proportional fallback
+#'    refuses a share contrast reaching zero outside this regime.
+#' 9. For a single unit let \eqn{r} be the moving total's order from
+#'    `.ordered_law_zero_order()`. When \eqn{r>1}, the inverse absolute
+#'    moment exists. For one-signed weights touching zero with \eqn{A=1},
+#'    evaluate at \eqn{U=0}. For two distinct
+#'    weights \eqn{l<0<h}, the share on \eqn{h} must equal \eqn{-l/(h-l)}.
+#'    In both cases with \eqn{1<r\le 2.5}, `.ordered_joint_tu_plan()`
+#'    integrates the total and share jointly. For \eqn{r>2.5} vary the
+#'    share given the total. For three or more distinct mixed-sign weights
+#'    and \eqn{r>1}, `.ordered_joint_uv_zero_plan()` uses the nonzero share
+#'    and the positive fraction within it.
+#' 10. With `.total_division()` the prior of moved moderators is that of
+#'    `BayesTools::bt_total_budget_plan()`, joint with the SD and the other moderators, in
+#'    place of independent primitive laws. The direction leaves \eqn{\tau} fixed.
+#'    A moved scale slope changes the unit variance and adds `.division_density()`.
+#' 11. `.merge_ordinate_plans()` and `.merge_plan_list()` restore source
+#'    order across states. For IWMDE, `nuisance` may include fixed draws,
+#'    retained shares, all but the first column of \eqn{z-vx},
+#'    bias columns from `.iwmde_bias_nuisance()` and block means of latent
+#'    effects. `.robma_ordinate_plan()` passes the sampled coordinate, bounds,
+#'    kernel, Normal parameters and proposal predictors to BayesTools.
+#'
+#' @section What must not change:
+#' A proposal predictor must stay fixed when the tested coordinate moves.
+#' Only exact quadratic rows admit the Normal shortcut. Keep offsets,
+#' branch identity and all shared increments together. An inverse
+#' Jacobian acts on the normalized density, never on a structural mass.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `maths/checks/density-scalar-tests.wl`, `tests/testthat/test-maths-scalar-tests.R`,
+#' `tests/testthat/test-density.R`, `tests/testthat/test-ordered-levels.R`
+#' and `tests/testthat/test-shared-sd-density.R`.
+#' @noRd
 .ordinate_plan <- function(a, weights, rows, method, at = NULL) {
   .density_check_family(a, method)
   raw_n_weights <- length(weights)
@@ -1191,7 +1386,7 @@
     }
   }
   if (length(divided)) {
-    plan <- BayesTools::bt_total_budget_plan(a$budget, x, a$draws[rows, , drop = FALSE], along, present, log_kernel, gaussian, nuisance, left, right)
+    plan <- BayesTools::bt_total_budget_plan(a$budget, x, a$draws[rows, , drop = FALSE], along, present, log_kernel, gaussian, left, right)
   } else {
     plan <- .robma_ordinate_plan(
       x = x, log_kernel = log_kernel, gaussian = gaussian,
@@ -1204,6 +1399,7 @@
   plan
 }
 
+# Model and estimand in .ordinate_plan().
 .iwmde_bias_nuisance <- function(a, rows, exclude = character()) {
   if (is.null(a$bias)) return(matrix(numeric(), nrow = length(rows), ncol = 0L))
   cn <- colnames(a$draws)

@@ -10,6 +10,44 @@
 # A coefficient may enter the formula multiplied by another quantity.
 # Constant factors can be folded into the projection once. A stochastic
 # factor must remain paired with its own posterior row.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Coefficient products in a location projection
+#'
+#' Distinguishes a reported coefficient from its contribution to the predictor.
+#'
+#' @section Model and estimand of a projected contribution:
+#' Let \eqn{\beta_{sj}} be fitted coefficient \eqn{j} at joint draw \eqn{s},
+#' with declared multiplier \eqn{m_{sj}} (one by default). For a location
+#' row \eqn{W_i} the target is
+#' \deqn{L_{si}=\sum_j W_{ij}m_{sj}\beta_{sj}.}
+#' A coefficient reported in the units of its own multiplier omits that
+#' common factor. See `.term_matrix()` for the change of basis.
+#'
+#' @section Derivation:
+#' 1. For a modified `term`, every incoming coordinate must carry the
+#'    same multiplier to factor it out of the sum. Otherwise refuse the
+#'    centering shift. In contribution units fold each fixed multiplier
+#'    into `weights` and record each variable multiplier's ID in `dynamic`.
+#' 2. `.mapped_projection()` passes the weights, `conditional` and optional
+#'    `event` to `BayesTools::bt_project()` for projected draws, membership
+#'    and structural atoms. For variable multipliers, take `selected` rows
+#'    under that event, multiply each coefficient by its own row's multiplier
+#'    in `adjusted` and apply the weight matrix.
+#' 3. For such products get coordinate atom masks by projecting the identity.
+#'    A product is fixed when both factors are fixed or one is fixed at zero.
+#'    Mark the sum as an atom if all its nonzero terms are fixed.
+#'
+#' @section What must not change:
+#' Keep the pairing of draws. `.require_affine()` refuses an uncancelled
+#' stochastic product for inference without a joint prior.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-joint-priors.R`
+#' @noRd
 .map_contributions <- function(a, weights, term = NULL) {
   if (is.null(term) || term == "intercept") weights <- .clean_weights(a, weights)
   modifiers <- a$model$modifiers
@@ -60,6 +98,45 @@
   }
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Location at a marginal grid cell
+#'
+#' Forms one common design for all draws, including the intercept grid.
+#'
+#' @section Model and estimand of a marginal location:
+#' In a location regression with contributions \eqn{\gamma_j=m_j\beta_j},
+#' hold the term's inputs at setting \eqn{u}. Set other continuous inputs
+#' to training means and cross the other factors' declared levels in
+#' \eqn{\mathcal L}. With fitted design row \eqn{x(u,l)}, the bias-adjusted
+#' mean of true effects at this setting is
+#' \deqn{\mu(u)=W(u)\gamma,\qquad W(u)=\frac{1}{|\mathcal L|}\sum_{l\in\mathcal L}x(u,l).}
+#' The empty product gives one setting. The intercept averages all factors.
+#' There is no random deviation or sampling error in this location.
+#'
+#' @section Derivation:
+#' 1. `BayesTools::bt_grid()` takes `design` and `term` and returns the
+#'    settings in input units. Ordinary numeric settings are the training
+#'    mean and one SD either side. Calls use the design's reference settings.
+#' 2. Pass `data` and `nuisance` factor names to `BayesTools::bt_design_at()`.
+#'    Linearity lets each draw use the same averaged design `X` even with
+#'    interactions. `BayesTools::bt_grid_cells()` identifies the resulting rows.
+#' 3. `.target()` selects rows and calls `.map_contributions()`. The selected
+#'    levels change which means are returned, leaving the averaging weights
+#'    of each mean intact. `marginal_grid()` returns the data and joint
+#'    draws only where no nuisance factor average needs a fictitious row.
+#'
+#' @section What must not change:
+#' Give levels equal weight regardless of their observed frequencies.
+#' Use the complete predictor for a marginal mean and the named term alone
+#' for a coefficient.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-marginal-pi.R` and `tests/testthat/test-maths-marginal-means.R`
+#' @noRd
 .grid <- function(a, term) {
   term <- .term(a, term)
   design <- a$design
@@ -110,6 +187,43 @@
   list(block = tc$block, labels = tc$labels, level = lv_per_row, cells = tc$cells, rows = tc$rows)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' A coefficient or factor cell in the requested basis
+#'
+#' Builds the linear contrasts used for tables, plots and hypotheses.
+#'
+#' @section Model and estimand of a reported term:
+#' Let \eqn{B\beta} be the coefficients in the requested predictor units,
+#' so that \eqn{X_{\rm requested} B\beta=X_{\rm fit}\beta}.
+#' For term \eqn{t}, let \eqn{S_t} select its rows and \eqn{C_t} map its
+#' contrast coordinates to named cells. The reported vector is
+#' \eqn{C_t S_t B\beta} before any contribution multipliers.
+#'
+#' @section Derivation:
+#' 1. Use `basis` equal to the identity for fitted coordinates, otherwise
+#'    `.original_basis()` obtains `BayesTools::bt_basis()` from `d`.
+#'    Selecting `index` gives \eqn{S_t B}. A standalone SD uses weight one.
+#' 2. `.term_cells()` obtains `block` from `BayesTools::bt_term_cells()`
+#'    for the design and term, retaining references when requested or
+#'    needed for centered contrasts. Left multiplication expands cells.
+#'    An absent block leaves the selected coordinates unchanged.
+#' 3. `.target()` uses the appropriate location or log-SD design and its
+#'    coefficient IDs, or selects a direct random coordinate with unit
+#'    weight. `.display()` projects the resulting rows with
+#'    `.mapped_projection()` and marks fixed zero marginal rows included.
+#'
+#' @section What must not change:
+#' A treatment reference may be a structural zero. Keep its label when
+#' testing a whole factor. An interaction can move a lower-order coefficient
+#' on changing the origin.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-restored-behaviour.R`
+#' @noRd
 .term_matrix <- function(a, term, standardized = FALSE, d = a$design, keep_reference = FALSE) {
   if (term == "tau" && identical(d, a$design) && !"tau" %in% d$terms) {
     return(matrix(1, 1L, 1L, dimnames = list("tau", "tau")))
@@ -139,6 +253,44 @@
   NULL
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Correlation coordinates and defined draws
+#'
+#' Checks whether a fitted correlation represents the requested axes.
+#'
+#' @section Model and estimand of a random coefficient correlation:
+#' For random coefficients with covariance \eqn{G}, a change of basis
+#' \eqn{B} gives covariance \eqn{H=BGB^\top}. The correlation of axes
+#' \eqn{i,j} is \eqn{H_{ij}/\sqrt{H_{ii}H_{jj}}} where both variances
+#' are positive. A variance allocation called `rho` instead describes a
+#' fraction of a positive total.
+#'
+#' @section Derivation:
+#' 1. In a two-axis unrestricted block, positive diagonal rescalings cancel
+#'    in the ratio. An off-diagonal entry in the principal part of
+#'    `.random_basis()` mixes coordinates. Flag this case for `.target()`.
+#'    A separate derived intercept does not change the original slope axes.
+#' 2. `.axis_correlation_event()` intersects `.root_positive_event()`
+#'    masks for the two axes of an unrestricted pair, following `sd_index`
+#'    for shared SDs. With no identified pair it checks all axes.
+#'    For a shared structured parameter it uses the union of positive axes.
+#' 3. `.structured_correlation_event()` otherwise checks the component
+#'    root or `.tau_positive_event()`. For a two-block allocation,
+#'    `.correlation_defined()` requires positive total SD and all declared
+#'    switches on. The cluster inclusion condition is supplied separately
+#'    by `.cluster_allocation_event()`.
+#'
+#' @section What must not change:
+#' Use declared zero branches. A correlation outside its domain has no
+#' value. Nonlinear tests in original units go through `.scalar_target()`.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-hypothesis-allocations.R`
+#' @noRd
 .transformed_correlation <- function(a, id) {
   plan <- a$mv$structure
   if (is.null(id) || is.null(plan$cor_id) || !identical(plan$type, "us") ||
@@ -478,6 +630,41 @@ marginal_grid <- function(object, parameter) {
        logical_values = logical_values)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Scale and random design rows at a location setting
+#'
+#' Constructs a row for a model whose coding can differ from the location model.
+#'
+#' @section Model and estimand of a matched design row:
+#' For a location grid setting, retain its active predictors, hold other
+#' numeric inputs at training means and give other factor levels equal weight.
+#' If a numeric logical setting \eqn{x} meets a two-level logical design,
+#' its row is \eqn{(1-x)X_{\rm FALSE}+xX_{\rm TRUE}}.
+#'
+#' @section Derivation:
+#' 1. `.marginal_scale()` splits the location term at colons.
+#'    `.marginal_design_spec()` treats a variable in `d$variables` as active
+#'    only if its name occurs both in that list and in `row_data`.
+#'    It collects nuisance factors in `average` and numeric settings for
+#'    logical factors in `logical_values`.
+#' 2. Expand one such factor at a time. Distributivity gives products
+#'    of the interpolation weights for interactions. At each leaf,
+#'    `BayesTools::bt_design_at()` evaluates `d` at `df` with `average`.
+#'    For an SD regression `.marginal_design_sd()` enumerates nuisance
+#'    levels itself to apply the exponential before averaging.
+#'
+#' @section What must not change:
+#' Match the original inputs across designs. Literal matching can leave
+#' `x` at its mean for a location term `log(x)`, and a transformed scale
+#' term can stop the summary if its input or a single term mean is missing.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-marginal-pi.R`
+#' @noRd
 .marginal_design_matrix <- function(d, df, average = character(), logical_values = list()) {
   if (!length(logical_values)) return(bt_design_at(d, df, average = average))
   v <- names(logical_values)[1L]
@@ -515,6 +702,52 @@ marginal_grid <- function(object, parameter) {
   comps
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Mean heterogeneity SD over nuisance levels
+#'
+#' Evaluates one scale root per posterior draw at the marginal setting.
+#'
+#' @section Model and estimand of a marginal scale regression:
+#' For base SD \eqn{b\ge 0}, log-scale slopes \eqn{\alpha} and design
+#' row \eqn{z_l} at nuisance cell \eqn{l}, the conditional SD is
+#' \eqn{b\exp(z_l^\top\alpha)}. Over the Cartesian product of declared
+#' levels, each cell has weight \eqn{1/N}. The SD used for prediction is
+#' \deqn{\bar\tau=\frac{b}{N}\sum_{l=1}^N \exp(z_l^\top\alpha).}
+#'
+#' @section Derivation:
+#' 1. `.marginal_design_spec()` supplies `avg`. With no averaged factors,
+#'    `.marginal_design_matrix()` gives the single row and `eta` its dot
+#'    product with `draws` in columns `ids`. No slopes leaves `base`.
+#' 2. For factors in `avg`, `.marginal_avg_components()` connects two
+#'    factors if both appear in a column of the predictor. Each column
+#'    is therefore constant over the grid (`fixed_ids`) or belongs to
+#'    one connected component. Write the predictor as
+#'    \eqn{\eta_0+\sum_c\eta_c(l_c)} with \eqn{N=\prod_c N_c}.
+#'    Expanding a product of sums gives
+#' \deqn{\bar\tau=b\exp(\eta_0)\prod_c\left[\frac{1}{N_c}\sum_{l_c}\exp\{\eta_c(l_c)\}\right].}
+#' 3. `strides` enumerates every level tuple once per component.
+#'    For each chunk and draw, subtract the maximum \eqn{m} before
+#'    exponentiating. Then `chunk_lse` is
+#'    \eqn{m+\log\sum_{l_c\ {\rm in\ chunk}}\exp(\eta_c(l_c)-m)}.
+#'    Combine chunk sums on the log scale in `acc_lse`. Subtract
+#'    \eqn{\log N_c} (`log(total_c)`) and add to `log_scale`.
+#' 4. Multiply `base` by the exponential of `log_scale`. Set log shifts
+#'    to zero where the base is structurally zero.
+#'
+#' @section What must not change:
+#' Average SDs after exponentiation. Keep interacting factors together
+#' and preserve zeros. The factorization uses uniform grid weights and
+#' requires no independence assumption on the posterior slopes.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `maths/checks/marginal-variance.wl`
+#' * `tests/testthat/test-maths-marginal-means.R`
+#' * `tests/testthat/test-marginal-pi.R`
+#' @noRd
 .marginal_design_sd <- function(draws, d, base, ids, row_data, active_vars, logical_numeric = character()) {
   if (!length(ids)) return(as.numeric(base))
   spec <- .marginal_design_spec(d, row_data, active_vars, logical_numeric)
@@ -602,6 +835,41 @@ marginal_grid <- function(object, parameter) {
   NULL
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Random coefficient weights for a marginal setting
+#'
+#' Selects the random design to use in the predictive variance.
+#'
+#' @section Model and estimand of the marginal random design:
+#' For a new random vector \eqn{b} with covariance \eqn{G}, the random
+#' contribution at the averaged design is \eqn{q^\top b}. For a formula
+#' design \eqn{q} is the average design row. For indexed coefficients it
+#' averages the coordinates compatible with the active indices.
+#' Not stated for a partially specified multi-axis index with missing
+#' combinations. The implementation weights only matching fitted cells.
+#'
+#' @section Derivation:
+#' 1. For a formula use `.marginal_design_spec()` and
+#'    `.marginal_design_matrix()` with the averaged factors. For an index
+#'    take the set \eqn{A} of fitted cells matching every active axis,
+#'    or all cells if none is active. Average their unit vectors to obtain
+#' \deqn{q_i=\frac{\mathbf{1}\{i\in A\}}{|A|}.}
+#' 2. For a single matched index this selects one coordinate.
+#'    With no match and all axes specified, homogeneous CS, AR and CAR
+#'    have a common diagonal variance, so the first coordinate suffices.
+#'    Other unmatched designs return `NULL`.
+#'
+#' @section What must not change:
+#' The same vector \eqn{b} contributes across the averaged levels.
+#' Their covariances enter `.marginal_scale()`.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-marginal-pi.R`
+#' @noRd
 .marginal_plan_q <- function(plan, spec, row_data, active_vars, logical_numeric = character()) {
   if (!is.null(plan$design)) {
     dspec <- .marginal_design_spec(plan$design, row_data, active_vars, logical_numeric)
@@ -654,6 +922,55 @@ marginal_grid <- function(object, parameter) {
   NULL
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Heterogeneity of one new true effect
+#'
+#' Combines the random blocks for one marginal row, draw by draw.
+#'
+#' @section Model and estimand of the marginal predictive SD:
+#' Given a posterior draw and a grid row, a new true effect has mean
+#' \eqn{\mu} and independent centered Gaussian block contributions
+#' \eqn{q_j^\top b_j}, with
+#' \eqn{\operatorname{Cov}(b_j)=r_j t_j^2 G_j}.
+#' Here \eqn{r_j} is the group kernel diagonal, \eqn{t_j} the block
+#' scale and \eqn{G_j} the remaining covariance shape. Its SD is
+#' \deqn{\tau_*=\sqrt{\sum_j r_j t_j^2 q_j^\top G_j q_j}.}
+#' Without explicit blocks use the common SD at the grid setting.
+#'
+#' @section Derivation:
+#' 1. `.marginal_design_sd()` averages each scale regression. A common
+#'    root supplies `common_sd` and `.mv_weights()` carries the allocation.
+#'    For component roots, use the root SD or, for separate axis SDs,
+#'    \eqn{b=(\sum_{i=1}^k b_i^2/k)^{1/2}}. Multiply the resulting
+#'    `root_sds` by the square root of the block's `.mv_shares()` entry.
+#'    Keep the corresponding shape weights from `.mv_weights()`.
+#' 2. `.marginal_group_scale()` uses one without an active known group.
+#'    For an active fitted group it takes the diagonal of `.group_kernel()`.
+#'    An unseen group has unit diagonal under correlation scaling.
+#'    An unknown diagonal or missing random design leaves the interval
+#'    unavailable.
+#' 3. For each `owner` multiply `shape` by `r_diag` times `block_sd`
+#'    squared. An intercept has unit loading. For a structured block
+#'    use `.marginal_plan_q()` and expand the quadratic form over
+#'    `plan$pairs`, which stores each symmetric pair once.
+#' \deqn{q^\top Gq=\sum_i q_i^2G_{ii}+2\sum_{i<k}q_iq_kG_{ik}.}
+#' 4. Sum columns for each draw. Check negative totals against
+#'    \eqn{10^{-12}\max(1,\sum |\mathrm{shape}|)} before taking the
+#'    square root with negative roundoff set to zero.
+#'
+#' @section What must not change:
+#' Use the covariance of the averaged random design. Omit sampling
+#' variance and retain the draw order for the location's event mask.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `maths/checks/marginal-variance.wl`
+#' * `tests/testthat/test-maths-marginal-means.R`
+#' * `tests/testthat/test-marginal-pi.R`
+#' @noRd
 .marginal_scale <- function(a, term, row_data, mv_weights = NULL, mv_shares = NULL) {
   active_vars <- if (term == "intercept") character() else strsplit(term, ":", fixed = TRUE)[[1L]]
   logical_numeric <- if (!is.null(a$design$logical_numeric)) a$design$logical_numeric else character()
@@ -705,6 +1022,59 @@ marginal_grid <- function(object, parameter) {
   sqrt(pmax(0, variance))
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Marginal estimates, predictive limits and row hypotheses
+#'
+#' Summarizes the settings and test stored by `marginal_means.brma()`.
+#'
+#' @section Model and estimand of a marginal summary:
+#' For one row let \eqn{\mu_s} be the location from `.grid()` and
+#' \eqn{\tau_s} its SD from `.marginal_scale()` at joint draw \eqn{s}.
+#' Estimates use all draws by default. For conditional estimates retain
+#' draws including at least one contributor to this row. An always included
+#' contributor keeps all draws.
+#' For \eqn{n} retained draws, the displayed location has empirical law
+#' \eqn{n^{-1}\sum_s\delta_{g(\mu_s)}} under display conversion \eqn{g}.
+#' The fitted-scale predictive law for one new true effect is
+#' \deqn{P_*=\frac{1}{n}\sum_s \mathrm N(\mu_s,\tau_s^2),\qquad \mathrm N(\mu,0)=\delta_\mu.}
+#' Bayes factors default on for model-averaged fits. The default row test
+#' compares the unrestricted fitted-scale mean with \eqn{\mu=0}, conditional
+#' on inclusion of the final contrast. Both estimates and tests average
+#' over single-model spikes.
+#'
+#' @section Derivation:
+#' 1. `.target()` supplies `X`. For each row `.mapped_projection()`
+#'    gives `x_raw` and `keep`. An all-zero row gives zero on every draw.
+#'    Convert draws with `.effect_transform()`. Pass the resulting `x`
+#'    and `probs` to `BayesTools::bt_summary()` for the arithmetic mean,
+#'    sample SD and R's type-7 interpolated quantiles (`CI`).
+#' 2. Pass `x_raw`, `tau_row[keep]`, `probs` and `conversion` to
+#'    `.mixture_intervals()`. For interior probability \eqn{p}, the
+#'    predictive limit is \eqn{g(\inf\{y:P_*((-\infty,y])\ge p\})}.
+#'    At zero and one use the transformed support limits where defined.
+#'    A missing SD (`NULL`) gives missing `PI` entries.
+#' 3. When `bf` is requested, `.hypothesis_source()` binds the dot to
+#'    the current weight row. `.run_hypothesis()` tests `test$hypothesis`
+#'    under `test$conditional`, independently of the summary's `type`.
+#'    For a comparison with another level, subtract that row before
+#'    selecting the inclusion event.
+#' 4. Keep `raw_log_bf10` and the reported percentage error. Negate the
+#'    log ratio for `BF01` and exponentiate unless `logBF` is requested.
+#'    A fixed mean or self-comparison may have no test. Handled ordinate
+#'    failures leave the estimates and a missing Bayes factor. Attempting
+#'    to estimate a GLMM ordinate with IWMDE stops the summary.
+#'
+#' @section What must not change:
+#' Pair each SD with its own location. Transform draws before summarizing
+#' and transform predictive quantiles after inversion. Test in fitted units.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-marginal-method.R` and `tests/testthat/test-marginal-pi.R`
+#' @noRd
 summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.975), logBF = FALSE,
                                         BF01 = FALSE, bf = NULL, output_measure = NULL, transform = NULL, ...) {
   a <- .analysis(object)
@@ -921,6 +1291,9 @@ summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.
   tbl
 }
 
+#' @rdname as.data.frame.marginal_means.brma
+#' @method [ summary.marginal_means.brma
+#' @order 2
 `[.summary.marginal_means.brma` <- function(x, i, j, ..., drop = TRUE) {
   n_args <- nargs() - !missing(drop)
   if (n_args == 2L && !missing(i)) {
@@ -954,6 +1327,41 @@ as.data.frame.summary.marginal_means.brma <- function(x, row.names = NULL, optio
   }
   df
 }
+
+#' @title Convert Marginal Means to a Data Frame
+#'
+#' @description Summarize marginal means and convert the result to a data
+#' frame. Subsetting a summary preserves its table metadata when the selected
+#' rows and columns form a table. Use `drop = FALSE` to retain a single column
+#' as a table. Conversion summarizes the requested terms using the stored
+#' conditioning and effect transformation unless overridden in `...`.
+#'
+#' @param x Marginal means for conversion or their summary for indexing.
+#'
+#' @param row.names Optional row names.
+#'
+#' @param optional Logical flag for compatibility with the generic.
+#'
+#' @param stringsAsFactors Convert character columns to factors.
+#'
+#' @param ... Summary arguments for conversion or extra indexing arguments.
+#'
+#' @param i Row index, or column selection for one-index subsetting.
+#'
+#' @param j Column index.
+#'
+#' @param drop Allow simplification for one column.
+#'
+#' @return A long data frame with `component` and `parameter` identifiers,
+#' `Mean`, `SD`, posterior quantiles (`CI_`) and predictive quantiles (`PI_`).
+#' Missing predictive scales give missing predictive quantiles. If requested,
+#' the Bayes factor column reflects the chosen direction and log scale.
+#' Indexing returns the selected table or subset.
+#'
+#' @seealso [marginal_means()]
+#' @order 1
+#' @rdname as.data.frame.marginal_means.brma
+#' @method as.data.frame marginal_means.brma
 as.data.frame.marginal_means.brma <- function(x, row.names = NULL, optional = FALSE,
                                               stringsAsFactors = FALSE, ...) {
   as.data.frame(summary(x, ...), row.names = row.names, optional = optional, stringsAsFactors = stringsAsFactors)

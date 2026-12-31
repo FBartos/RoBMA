@@ -32,6 +32,49 @@ struct Pair {
   double y[2], n[2], log_n[2], weight, mean, scale, a, b, constant;
   double inv_b2;
 
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Log integrand for a pair of arms
+  //'
+  //' Compute the gradient and negative Hessian used to place the quadrature nodes.
+  //'
+  //' @section Model and estimand of the local count integrand:
+  //' Given `mean` \eqn{m} and `scale` \eqn{s}, set \eqn{d=m+sz},
+  //' \eqn{z\sim N(0,1)}. For a common midpoint \eqn{x} independent of \eqn{z},
+  //' let \eqn{\eta_j=x+c_j d} with \eqn{c_1=1/2,c_2=-1/2}. Given these,
+  //' the two arms have independent binomial or Poisson masses \eqn{f_j} as in
+  //' `.pair_log_rows()`. For case power \eqn{w}, evaluate
+  //' \deqn{H=\log p(x)+\log\varphi(z)+w\sum_j\log f_j,}
+  //' omitting prior terms for fixed dimensions.
+  //'
+  //' @section Derivation:
+  //' 1. For a beta midpoint probability \eqn{p=\mathrm{logit}^{-1}(x)},
+  //'    \eqn{dp/dx=p(1-p)}. Thus the log density in \eqn{x} is
+  //'    \eqn{a\log p+b\log(1-p)-\log B(a,b)}. Its score and negative
+  //'    second derivative are \eqn{a(1-p)-bp} and \eqn{(a+b)p(1-p)}.
+  //'    A normal log rate contributes \eqn{-u^2/2-\log(b\sqrt{2\pi})}
+  //'    with \eqn{u=(x-a)/b}, score \eqn{-u/b} and curvature \eqn{1/b^2}.
+  //'    A free deviation contributes \eqn{-(z^2+\log(2\pi))/2}, score
+  //'    \eqn{-z} and curvature one.
+  //' 2. `softplus` evaluates \eqn{S(t)=\log(1+e^t)} by factoring out
+  //'    \eqn{\exp(\max(0,t))}. For binomial \eqn{p_j=\mathrm{logit}^{-1}(\eta_j)},
+  //'    the variable log mass is \eqn{-y_j S(-\eta_j)-(n_j-y_j)S(\eta_j)}.
+  //'    Differentiate to obtain `g` \eqn{=w(y_j-n_j p_j)} and `h`
+  //'    \eqn{=w n_j p_j(1-p_j)}. For Poisson \eqn{t_j=\eta_j+\log n_j}
+  //'    the term \eqn{y_j t_j-e^{t_j}} gives \eqn{g=w(y_j-e^{t_j}), h=w e^{t_j}}.
+  //' 3. With \eqn{v=(1,c_js)^\top}, the chain rule adds \eqn{gv} to
+  //'    `gx,gz` and \eqn{hvv^\top} to `hxx,hxz,hzz` on free coordinates.
+  //'
+  //' @section What must not change:
+  //' `constant` already contains the prior normalizer and powered count
+  //' constants. Unit curvature on a fixed axis merely pads the solve.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `maths/checks/sampling-graph.wl` and `tests/testthat/test-maths-sampling-graph.R`
+  //' @noRd
   State evaluate(double x, double z) const {
     // x is logit(p) or log(rate), z the standard Normal deviation.
     State s{constant,0.,0.,0.,0.,0.};
@@ -84,6 +127,45 @@ struct Pair {
     return s;
   }
 
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Adaptive integration of the powered pair
+  //'
+  //' Average over the free coordinates in `Pair::evaluate()`.
+  //'
+  //' @section Model and estimand of the adaptive count score:
+  //' For the log integrand \eqn{H} of the shared midpoint and standard normal
+  //' deviation the target is \eqn{\log\int e^{H(u)}\,du}. A point midpoint
+  //' and a zero within SD each remove one axis.
+  //'
+  //' @section Derivation:
+  //' 1. Near a trial center \eqn{c}, approximate \eqn{H(c+\delta)} by
+  //'    \eqn{H(c)+g^\top\delta-\delta^\top R^\top R\delta/2}, with
+  //'    \eqn{g=\nabla H(c)}, \eqn{R^\top R=-\nabla^2 H(c)}. The upper
+  //'    triangle of \eqn{R} is `rx,cross,rz`. Solve
+  //'    \eqn{R^\top R\delta=g} and backtrack until the increase suffices.
+  //' 2. Substitute \eqn{u=c+R^{-1}t}. Thus `dz` is \eqn{t_z/r_z} and
+  //'    `xi` is \eqn{c_x+(t_x-\mathrm{cross}\,dz)/r_x}. The log absolute
+  //'    Jacobian is \eqn{-\log r_x-\log r_z}, the negative of `log_scale_norm`.
+  //' 3. For product nodes with normal probabilities \eqn{P_j}, `offset`
+  //'    contributes \eqn{\log P_j-\log\varphi(t_j)} per free axis.
+  //'    `logsum` accumulates by factoring out the larger exponential, giving
+  //' \deqn{\log\sum_t\exp\left(H(c+R^{-1}t)+\sum_j\mathrm{offset}(t_j)\right)-\log|\det R|.}
+  //' 4. In the Poisson sum factor \eqn{e^x} out of both rates, leaving
+  //'    `rate_coef` \eqn{=w\sum_j n_j e^{c_j d}} with arm signs \eqn{c_j=\pm1/2}.
+  //'    Accept successive log results differing by less than \eqn{2\,10^{-6}},
+  //'    or signal nonconvergence with a missing value.
+  //'
+  //' @section What must not change:
+  //' Use the actual log integrand at each node. Curvature only sets the grid.
+  //' With both axes fixed return the log mass directly.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `maths/checks/sampling-graph.wl` and `tests/testthat/test-maths-sampling-graph.R`
+  //' @noRd
   double integrate(const RuleView* rules, int n_rules) const {
     double x = fixed ? a : binomial ?
       std::log(a + weight*(y[0]+y[1])) - std::log(b+weight*(n[0]-y[0]+n[1]-y[1])) : a;
@@ -179,6 +261,32 @@ struct Pair {
 
 // Call boundary uses validated rectangular doubles. Refuse a misshapen
 // evaluation before dereferencing any input vector.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
+//' Draw by estimate matrix of paired scores
+//'
+//' Supply normalized constants to `Pair::integrate()` for `.pair_marginal()`.
+//'
+//' @section Model and estimand of the native paired score matrix:
+//' At each `mean` and `sd` return the log prior expectation of the product
+//' of both arm masses raised together to the power in `data` column five.
+//'
+//' @section Derivation:
+//' 1. For two binomial arms the log count constant is
+//'    \eqn{w\sum_j\log{n_j\choose y_j}}. For two Poisson arms it is
+//'    \eqn{-w\sum_j\log(y_j!)}. Use \eqn{\log(k!)=\log\Gamma(k+1)}.
+//' 2. Add this once per pair to `prior`'s log normalizer. Pass each draw's
+//'    location and within SD to the same pair with the supplied `rules`.
+//'
+//' @section What must not change:
+//' Rows index draws, columns index pairs. No continuity correction enters.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' `tests/testthat/test-maths-sampling-graph.R`
+//' @noRd
 extern "C" SEXP rm_pair_scores(SEXP mean, SEXP sd, SEXP data, SEXP prior, SEXP rules) {
   if (TYPEOF(mean)!=REALSXP || !Rf_isMatrix(mean) || TYPEOF(sd)!=REALSXP || !Rf_isMatrix(sd)
       || Rf_nrows(mean)!=Rf_nrows(sd) || Rf_ncols(mean)!=Rf_ncols(sd) ||

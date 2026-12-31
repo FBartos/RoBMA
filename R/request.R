@@ -26,6 +26,37 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 
 .limits <- function(settings) tryCatch(settings, bt_engine_control_error = function(e) .invalid(conditionMessage(e)))
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Unit information for prior scales
+#'
+#' Chooses the scale used to calibrate default effect and heterogeneity priors.
+#'
+#' @section Model and estimand of the unit information SD:
+#' Use the reference SD \eqn{U} of one information unit on the fitted
+#' effect scale. A supplied positive value takes precedence. The declared
+#' reference values are \eqn{\sqrt{2}} for SMD, one for Fisher Z and
+#' two for log OR, RR, IRR and HR.
+#'
+#' @section Derivation:
+#' 1. For a common unit variance \eqn{U^2}, row variance
+#'    \eqn{U^2/n_i} supplies precision \eqn{n_i/U^2}. Equating total
+#'    marginal precisions gives the calibration of Röver et al. (2021,
+#'    equation 6) for measures without a fixed reference.
+#' \deqn{U=\sqrt{\frac{\sum_i n_i}{\sum_i \mathrm{se}_i^{-2}}}.}
+#' 2. Pass retained `se` and complete `ni` to `estimate_unit_information_sd()`.
+#'    Without complete sizes leave the scale unspecified.
+#'
+#' @section What must not change:
+#' This prior calibration uses marginal standard errors even with known
+#' dependence. The likelihood still uses the full sampling covariance.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-maths-declared-priors.R`.
+#' @noRd
 .unit_sd <- function(measure, supplied, se, ni) {
   if (!is.null(supplied)) {
     if (!.positive(supplied)) .invalid("Supply a finite positive unit information SD.")
@@ -38,6 +69,69 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   estimate_unit_information_sd(se,ni)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Analysis model and default priors
+#'
+#' Resolves the priors and sampling model on the rows retained for analysis.
+#'
+#' @section Model and estimand of the resolved prior specification:
+#' For retained rows the unadjusted location is \eqn{\mu_i=x_i^\top\beta}.
+#' Before selection, normal estimates have law \eqn{N(X\beta,V+T)}
+#' without bias terms. Sampling errors and random effects are independent
+#' with covariances \eqn{V,T}. For paired counts the location is a log odds or log rate
+#' contrast. The target is the joint prior specification on the fitted
+#' design, including SD intercepts, term inclusion and bias branches.
+#'
+#' @section Derivation:
+#' 1. `.training_frame()` fixes `use` for outcome, design, both axes of
+#'    `V` and auxiliary columns. `.fixed_design()` determines coefficient
+#'    units. With default options, `unit` \eqn{U} from `.unit_sd()` and
+#'    `multiplier` \eqn{c}, the ordinary continuous defaults are
+#' \deqn{\beta_0\sim N(0,(cU/2)^2),\quad \beta_j\sim N(0,(cU/4)^2),\quad t\sim N^+(0,(cU/4)^2),\quad b_j\sim N(0,(c/2)^2).}
+#' Here \eqn{t} is the heterogeneity SD, \eqn{b_j} a log-SD slope
+#' from `.scale_plan()` and \eqn{N^+} doubles the positive normal density.
+#' `default` reads the corresponding fractions from `RoBMA.get_option()`.
+#' 2. For medicine, pass the subfield (default Cochrane), parameter
+#'    and measure to `BayesTools::prior_informed()`. The lookup also accepts
+#'    van Erp and Oosterwijk, which substitute a psychology SMD law
+#'    for both requested parameters. Medical subgroups use the calibrated
+#'    centered Student law for effects and inverse gamma for SDs
+#'    (half-normal for risk differences). Moderator scales use half
+#'    the effect scale by default. For several centered contrasts
+#'    of one term, with adjusted Student scale \eqn{s} and degrees
+#'    of freedom \eqn{\nu}, pass a shared inverse-chi scale to
+#'    `BayesTools::prior_regularized()` for ridge coefficients.
+#' \deqn{A=cs\sqrt{\nu/Q},\quad Q\sim\chi^2_\nu,\quad \beta_{\rm term}\mid A\sim N(0,A^2 I).}
+#' This gives Student marginals and a rotation-invariant joint law.
+#' 3. `choose` resolves explicit priors before defaults. `.scalar_mixture()`
+#'    handles lists and `.split_spike()` separates a single-model gate.
+#'    Averaging uses separate null laws, ordinarily points at zero.
+#'    Disabling the alternative leaves its null in every model.
+#' 4. `.mv_plan()` fixes random-effect ownership. A shared coefficient
+#'    supplies one prior. Explicit random SD priors keep their units.
+#'    Use `.attach_variance()` for a common scale, `.explicit_scale_plan()`
+#'    for complete separate declarations and `.component_scale_plan()`
+#'    for named scale predictors. `.component_switches()` and `.bind_allocation_gates()`
+#'    apply exclusions after allocation.
+#' 5. The PET and PEESE offsets use \eqn{\mathrm{se}_i} and
+#'    \eqn{\mathrm{se}_i^2}. A change of outcome units cancels in
+#'    the PET slope and inverts in the PEESE slope. Relative to SMD,
+#'    the default positive Cauchy scales are one and \eqn{5\sqrt{2}/U}.
+#'    `.psma()` supplies ensemble alternatives and `.bias_plan()`
+#'    normalizes their masses with the null. `.selection_plan()`
+#'    assigns the sources retained during selection.
+#'
+#' @section What must not change:
+#' Rescale a prior once. The general multiplier does not change bias
+#' mechanisms, point masses or SDs declared in `prior_random()`.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-maths-declared-priors.R` and `tests/testthat/test-model-resolution.R`.
+#' @noRd
 .resolve <- function(kind, call, env) {
   constructor <- kind
   glmm <- endsWith(kind, ".glmm")
@@ -549,14 +643,45 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   spec
 }
 
-# A singular sampling covariance fixes linear combinations of the estimates
-# without a sampling error. If the estimates satisfy k of these constraints for
-# any effects, as all pairwise contrasts of a study with several arms do, the
-# likelihood grows as tau^-k next to zero. Is the posterior certainly improper,
-# because the density of tau does not decrease as fast? FALSE includes the models
-# in which this is unknown. The check covers every state of the effects and the
-# publication bias with a prior probability, also for the null hypothesis
-# sum(null$weights * effects) = null$value.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Redundant estimates at zero heterogeneity
+#'
+#' Screens the fitted model or a point null for a nonintegrable SD density.
+#'
+#' @section Model and estimand of the singular sampling limit:
+#' For \eqn{y\sim N(X\beta,V+t^2 S)} and singular `V`, determine
+#' whether any prior state forces a divergent posterior integral as
+#' \eqn{t\downarrow 0}, optionally under a linear point restriction.
+#' Write \eqn{N} for an orthonormal basis of the null space of `V`.
+#'
+#' @section Derivation:
+#' 1. `.sampling_constraints()` gives `N`. Form the equations
+#'    \eqn{N^\top(y-X\beta)=0}. Check the location model and each
+#'    applicable bias regression with its signed SE or variance column
+#'    zeroed on exempt rows.
+#' 2. `.effect_values()` distinguishes atoms from varying coefficients.
+#'    A coefficient equal to, or multiplied by, `sd` tends to zero
+#'    at fixed primitive parameters. `.joint_states()` enumerates
+#'    choices by term. `.improper_state()` removes the constraints
+#'    explained by varying coefficients.
+#' 3. If \eqn{k} remaining independent constraints have zero residual
+#'    and SD proportional to \eqn{t}, their density supplies
+#'    \eqn{t^{-k}}. For prior order \eqn{a} from `.zero_order()`
+#'    the local integral is proportional to
+#' \deqn{\int_0^\epsilon t^{a-k-1}\,dt.}
+#' This diverges for \eqn{a\le k}, including logarithmically at equality.
+#'
+#' @section What must not change:
+#' A negative screen does not prove propriety. Separate component
+#' scales and state counts beyond `limit` bypass this calculation.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-redundant-estimates.R` and `tests/testthat/test-maths-declared-priors.R`.
+#' @noRd
 .improper_redundancy <- function(spec, null = NULL, limit = 1024) {
   N <- .sampling_constraints(spec$V)
   if (!ncol(N) || !is.null(spec$component_scale)) return(FALSE)
@@ -589,6 +714,31 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 # The eigenvectors of the sampling covariance of each study, or other block of V.
 # A variance below 1e-10 of the largest one of the block is zero: arm variances
 # do not differ that much, and it leaves room for the rounding of V.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Sampling constraints by covariance block
+#'
+#' @section Model and estimand of the sampling null space:
+#' For sampling error \eqn{e\sim N(0,V)}, a contrast \eqn{n^\top e}
+#' vanishes almost surely exactly when \eqn{n^\top Vn=0}.
+#'
+#' @section Derivation:
+#' Diagonalize each `.dependency_blocks()` submatrix separately.
+#' For a unit eigenvector the variance is its eigenvalue. Classify
+#' values at most \eqn{10^{-10}} times the block maximum as zero.
+#' `.sampling_constraints()` selects the matching columns, and
+#' `.constrained_rows()` selects rows with squared norm above \eqn{10^{-16}}.
+#'
+#' @section What must not change:
+#' The threshold applies within each block. `.rotated_graph()` uses
+#' these thresholded eigenvalues when the plan flags singularity.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-redundant-estimates.R` and `tests/testthat/test-maths-declared-priors.R`.
+#' @noRd
 .sampling_eigen <- function(V) {
   vectors <- matrix(0, nrow(V), nrow(V))
   values <- numeric(nrow(V))
@@ -611,6 +761,41 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 
 # Columns that span the constraints varied by the random effects without
 # correlations, for these slopes of the scale and a largest effect of one
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Random variation in sampling constraints
+#'
+#' Supplies the rank tests in `.check_redundant()` and `.improper_state()`.
+#'
+#' @section Model and estimand of the projected random span:
+#' For a basis `N` of sampling constraints and random effect
+#' \eqn{u\sim N(0,t^2 S)}, find columns spanning the variation in
+#' \eqn{N^\top u} at positive SD and the supplied scale slopes.
+#'
+#' @section Derivation:
+#' 1. Use the covariance kernels at zero coefficient correlation,
+#'    retaining active components at the first representative share
+#'    from `.jeffreys_shares()`. On constrained rows with positive
+#'    diagonal write each kernel \eqn{K=DCD}, with SDs `sd`.
+#' 2. Split the correlation `C` into connected blocks after dropping
+#'    entries below \eqn{10^{-12}} in magnitude. Retain eigenvectors
+#'    `U` above \eqn{10^{-12}} of the largest eigenvalue. Positive
+#'    eigenvalue square roots do not affect the span.
+#' 3. For \eqn{r_i=\log D_{ii}+z_i^\top b} (`relative`), concatenate
+#'    the block projections, rescaling each by a common positive number.
+#' \deqn{N_{\rm block}^\top\mathrm{diag}(\exp(r_i-\max r))U.}
+#' `.constraint_rank()` counts singular values above \eqn{10^{-11}}.
+#'
+#' @section What must not change:
+#' These are columns for rank testing only. Their products do not
+#' reconstruct the covariance after rescaling.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-redundant-estimates.R`.
+#' @noRd
 .random_constraints <- function(spec, N, slopes) {
   kernel <- spec$mv$kernel
   covariance <- !grepl("correlation\\^|cpc[0-9]+x[0-9]+", spec$mv$expr) & vapply(kernel, function(K) {
@@ -642,6 +827,46 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 .constraint_rank <- function(M) if (length(M)) sum(svd(M, 0L, 0L)$d > 1e-11) else 0L
 
 # One state of the effects, with missing values for the effects that vary
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Constraints remaining after integration over effects
+#'
+#' Separates equations that fix coefficients from those that give inverse powers of the SD.
+#'
+#' @section Model and estimand of the residual constraint rank:
+#' In one prior state, subtract fixed effects from the outcome to
+#' obtain \eqn{y_0}. For varying design \eqn{X_f} and random span
+#' `random`, count independent sampling constraints that still have
+#' zero residual after fitting \eqn{N^\top X_f\beta_f=N^\top y_0}.
+#'
+#' @section Derivation:
+#' 1. Divide columns by their lengths `size` to form `A`. Append
+#'    any linear null in these coordinates, dividing the equation
+#'    by its normal length and appending a zero random row.
+#' 2. Write \eqn{A=U_r D_r V_r^\top} for singular values above
+#'    \eqn{10^{-8}}. The remaining left vectors `free` annihilate
+#'    `A`. A residual in this space larger than \eqn{10^{-9}} times
+#'    the mean sampling SD rules out exact agreement in this screen.
+#' 3. Integrating a varying coefficient across a constrained direction
+#'    contributes a width of order \eqn{t}, cancelling its inverse
+#'    SD. Thus count only \eqn{k=\mathrm{rank}(\mathrm{free}^\top
+#'    \mathrm{random})} and compare with `constraints$order`.
+#' 4. Map \eqn{V_r D_r^{-1}U_r^\top y} back through `size`, where
+#'    `y` is the projected, augmented right side. A coordinate is
+#'    determined if the matching diagonal of \eqn{V_r V_r^\top}
+#'    is one. Check support under one joint prior state. The code
+#'    tests `.positive_density()` against any law
+#'    per coordinate, so it can combine incompatible choices for one term.
+#'
+#' @section What must not change:
+#' Unknown support and unresolved multipliers can prevent a conclusion.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-redundant-estimates.R`.
+#' @noRd
 .improper_state <- function(constraints, X, y, laws, values, null) {
   N <- constraints$N
   random <- constraints$random
@@ -710,8 +935,34 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   !is.na(value) && value >= law$lower - 1e-9 && value <= law$upper + 1e-9
 }
 
-# Redundant estimates are refused if no value of the parameters has a density or
-# if the posterior is improper. All others give a warning.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Support with singular sampling covariance
+#'
+#' Distinguishes a singular likelihood at positive SD from divergence at zero.
+#'
+#' @section Model and estimand of the joint covariance support:
+#' For positive semidefinite \eqn{V,S} and \eqn{t>0}, a full-dimensional
+#' normal likelihood requires \eqn{V+t^2 S} positive definite.
+#'
+#' @section Derivation:
+#' 1. A zero quadratic form of the sum requires both forms to vanish.
+#'    Hence `.random_constraints()` must span all `ncol(N)` directions
+#'    of `.sampling_constraints()`.
+#' 2. For each enumerated common-scale slope state, refuse if the
+#'    maximum rank over three probes is deficient. Then test the SD
+#'    integral at zero with `.improper_redundancy()` and warn if the
+#'    model passes both screens.
+#' 3. Singular states can pass because the rank screen uses the first
+#'    representative share without testing closed allocation gates,
+#'    and separate component scales skip both screens here.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-redundant-estimates.R`.
+#' @noRd
 .check_redundant <- function(spec) {
   N <- .sampling_constraints(spec$V)
   if (!ncol(N)) return(invisible(NULL))
@@ -740,6 +991,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 }
 
 # The order of the prior probability of an SD below a small value
+# See bt_zero_order() of BayesTools for the model and derivation.
 .zero_order <- function(law) if (is.null(law)) Inf else BayesTools::bt_zero_order(law)
 
 # With a prior_R2() for the moderators, the heterogeneity prior is that of the
@@ -750,6 +1002,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 }
 
 # Is the variance of the random effects tau^2 for every study?
+# Model and estimand in .unit_variance().
 .unit_loadings <- function(random) {
   if (!all(vapply(random$blocks, function(K) all(abs(diag(K) - 1) < 1e-8), NA))) return(FALSE)
   steps <- unlist(unname(random$component_plan$paths), recursive = FALSE)
@@ -762,6 +1015,43 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 # The mean marginal variance of the random effects over the estimates if tau is
 # one. The variance of an estimate is that of its random effects, all included,
 # times the square of its relative SD. NULL if it is one in every model.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Mean marginal variance of the random effects for a unit SD
+#'
+#' @section Model and estimand of the unit variance:
+#' For estimate \eqn{i} the random effects have the marginal variance
+#' \eqn{\tau^2r_i^2\sum_ks_kK_{k,ii}}, with the relative SD \eqn{r_i=\exp(z_i^\top\gamma)} of a
+#' scale regression, the variance \eqn{s_k} of block \eqn{k} relative to \eqn{\tau^2} and its
+#' matrix \eqn{K_k}, which contains the rows of its design. Return
+#' \deqn{c(\psi)=\frac1n\sum_{i=1}^nr_i^2\sum_ks_kK_{k,ii}.}
+#'
+#' @section Derivation:
+#' 1. `expr` states \eqn{s_k} in terms of the fitted shares. Replace every gate by one, so
+#'    that all random effects count as included.
+#' 2. The diagonal of \eqn{K_k} is that of \eqn{ZGZ^\top}, with the full covariance matrix
+#'    of the effects of a block.
+#' 3. Without a scale regression \eqn{c=\sum_ks_k\bar K_k} with the mean diagonal
+#'    \eqn{\bar K_k}. If every diagonal, multiplier and row length is one, the shares
+#'    add up to one and \eqn{c=1} (`.unit_loadings()`).
+#' 4. `.log_unit_variance()` evaluates \eqn{\log c} for draws, taking out the largest
+#'    \eqn{r_i^2} first.
+#'
+#' @section What must not change:
+#' The prior of the total must not depend on the gates of random effects.
+#' The code of the sampler and `log_value` state the same function.
+#'
+#' @section Decisions:
+#' `2026-12-31-heterogeneity-prior-is-the-total`
+#'
+#' @section Checks:
+#' `tests/testthat/test-total-heterogeneity.R`
+#'
+#' @param random Declared random effects.
+#' @param scale Design of the scale regression.
+#' @param n Number of estimates.
+#' @return Parameters, JAGS code, data and a function of draws, or NULL for one.
+#' @noRd
 .unit_variance <- function(random, scale, n) {
   slopes <- scale$ids[scale$terms != "intercept"]
   constant <- .unit_loadings(random)
@@ -783,6 +1073,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
        log_value = .log_unit_variance(str2expression(code), diagonal, X))
 }
 
+# Model and estimand in .unit_variance().
 .log_unit_variance <- function(shares, diagonal, X) {
   force(shares)
   function(draws) {
@@ -796,6 +1087,49 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   }
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Division of the total heterogeneity by `prior_R2()`
+#'
+#' Binds `prior_heterogeneity` and `prior_mods = prior_R2()` to the design and the random effects.
+#'
+#' @section Model and estimand of the divided total heterogeneity:
+#' Let \eqn{\beta} be the slopes of the moderators, centered over the estimates, and
+#' \eqn{c(\psi)\tau^2} the mean marginal variance of the random effects over the
+#' estimates, all of them included. The total heterogeneity is
+#' \deqn{T^2=\sum_j\mathrm{Var}_i(x_{ij}^\top\beta_j)+c(\psi)\tau^2.}
+#' \eqn{T} has the prior `prior_heterogeneity`, and `prior_R2()` is the prior of the share
+#' of the first part and of its division between the moderators
+#' (`BayesTools::bt_total_budget()`). Estimates have equal weights. Under removal the
+#' variance of an excluded moderator belongs to the random effects. Zero total
+#' heterogeneity leaves neither moderators nor random effects.
+#'
+#' @section Derivation:
+#' 1. \eqn{T}, the share, its division and the directions of the slopes are independent.
+#'    They give \eqn{\beta} and then \eqn{\tau=\sqrt{(T^2-\sum_jV_j)/c(\psi)}}.
+#' 2. The null of \eqn{T} is a point at zero, and `total_inclusion` its weight
+#'    against `weight` of the alternative.
+#' 3. `.unit_variance()` gives \eqn{c(\psi)}, which is one with one SD for all estimates.
+#' 4. The columns of a factor without an intercept contain the mean of the estimates, whose
+#'    variance over them is zero. The division has no prior for it and refuses this coding.
+#'
+#' @section What must not change:
+#' The prior of the total does not depend on the moderators. Likelihood weights do not weight
+#' the variance over the estimates.
+#'
+#' @section Decisions:
+#' `2026-12-31-heterogeneity-prior-is-the-total`
+#'
+#' @section Checks:
+#' `tests/testthat/test-total-heterogeneity.R`
+#'
+#' @param design Design of the moderators.
+#' @param division A `prior_R2()`.
+#' @param total,null Priors of the total heterogeneity.
+#' @param averaged Use inclusion probabilities of one half by default.
+#' @param unit Value of `.unit_variance()`.
+#' @return A `BayesTools::bt_total_budget()` with the code of the unit variance.
+#' @noRd
 .total_division <- function(design, division, total, null, averaged, unit = NULL) {
   if (.improper_law(total)) .improper_prior("prior_R2() in 'prior_mods' divides the total heterogeneity, which needs a proper prior.")
   if (total$distribution == "point") .invalid("prior_R2() in 'prior_mods' divides the total heterogeneity, which needs a continuous 'prior_heterogeneity'.")
@@ -862,6 +1196,29 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 
 # The active priors by term, and the nulls of the marked ones. The weights keep
 # the stated inclusion probability.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Term inclusion from a spike prior
+#'
+#' @section Model and estimand of the term spike:
+#' For one term use \eqn{(1-p)\delta_0+pF} with the same inclusion
+#' indicator for all its coefficients. Single-model results average
+#' over this indicator.
+#'
+#' @section Derivation:
+#' 1. `.mark_spike()` passes the law to `BayesTools::bt_spike_gate()`
+#'    and its inclusion probability to `BayesTools::bt_gate_mean()`
+#'    for the marginal `p`. `.mark_spikes()` applies this by declaration.
+#' 2. After term assignment give the active law weight `p` and the
+#'    zero null weight `1-p`. At either endpoint retain only the
+#'    certain law. `.split_spike()` applies the same steps to a scalar.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-restored-behaviour.R`.
+#' @noRd
 .take_spikes <- function(laws) {
   nulls <- list()
   for (term in names(laws)) {
@@ -889,6 +1246,25 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 .averages_spikes <- function(a) isFALSE(a$averaged) && length(a$nulls) > 0L
 
 # A mixture has the truncation in each of its components.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Restriction of an SD prior
+#'
+#' @section Model and estimand of nonnegative heterogeneity:
+#' Each proper continuous component with density \eqn{f} restricted to
+#' nonnegative SDs has density \eqn{1_{\{t\ge0\}} f(t)/P_f(t\ge0)}.
+#'
+#' @section Derivation:
+#' Set each eligible unbounded lower limit to zero for normalization
+#' by BayesTools, retaining the original mixture probabilities and
+#' any admissible atoms.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-restored-behaviour.R`.
+#' @noRd
 .nonnegative_law <- function(law, note) {
   truncate <- function(x) {
     if (x$lower >= 0) return(x)
@@ -910,6 +1286,29 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
            BayesTools_invalid_law = function(e) .invalid(paste("'rescale_priors' does not apply to a prior.", conditionMessage(e))))
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Scalar prior alternatives
+#'
+#' @section Model and estimand of the prior mixture:
+#' For positive weights \eqn{a_j} and component laws \eqn{F_j}, use
+#' \eqn{P(X\in A)=\sum_j a_j F_j(A)/\sum_j a_j} on the fitted scale.
+#'
+#' @section Derivation:
+#' 1. For `tau` apply `.nonnegative_law()` first. `.rescale_law()`
+#'    delegates to `BayesTools::bt_rescale()`. A multiplier \eqn{c}
+#'    scales normal SDs and Student scales at fixed location, multiplies
+#'    uniform endpoints, divides gamma and exponential rates and adds
+#'    \eqn{\log c} to lognormal `meanlog`. Point values stay fixed.
+#' 2. Keep a single law directly. Otherwise pass the component list
+#'    with its relative weights to `BayesTools::bt_mixture()`.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-mixture-membership.R`.
+#' @noRd
 .scalar_mixture <- function(laws, key, multiplier) {
   if (!length(laws) || !all(vapply(laws,inherits,logical(1),"bt_law"))) {
     .invalid("Specify one or more scalar prior laws.")

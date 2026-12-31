@@ -2,6 +2,58 @@
 # deviate. All its members share that deviate even when the row SDs differ.
 # Across clusters each univariate integral is independent. A column per
 # cluster lets a single native call evaluate every pair at a given node.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Deleting a count cluster
+#'
+#' `log_lik.brma()` uses this integral for a new cluster of pairs.
+#'
+#' @section Model and estimand of the cluster score:
+#' Given global parameters, draw \eqn{Z_g\sim N(0,1)} independently per cluster.
+#' For total SD \eqn{\tau_i} and between share \eqn{\rho}, the mean of pair \eqn{i} is
+#' \eqn{m_i+b_i Z_g} with \eqn{b_i=\tau_i\sqrt\rho} and its within SD is
+#' \eqn{\tau_i\sqrt{1-\rho}}. Let \eqn{l_i(z)} be `.pair_marginal()` at this
+#' mean, integrating the pair's midpoint and deviation. The target is
+#' \deqn{\ell_g=\log\int\varphi(z)\exp\left[\sum_{i\in g}l_i(z)\right]\,dz.}
+#'
+#' A direct Gaussian call instead uses `.normal_conditional()`. Given
+#' \eqn{z}, write \eqn{f_i=N(m_i+b_i z,v_i)} for the observation law
+#' and \eqn{h_i} for its reporting weight (one for exempt or unselected
+#' rows). Normalizing before raising to the power gives
+#' \deqn{l_i(z)=w_i[\log f_i(y_i)+\log h_i(y_i)-\log E_{f_i}h_i(Y_i)].}
+#' The integral averages products of powered factors over a fresh effect.
+#' Public selection scores use `.selection_cluster_score()`. The default
+#' product rule holds the fitted cluster effect fixed and sums the powered
+#' row log scores. Other plans condition on or integrate random sources
+#' as declared. Crossing best-rule events retain outside ranks, and
+#' sampling-conditioned deletion integrates the deleted sampling errors.
+#'
+#' @section Derivation:
+#' 1. To choose nodes, approximate the effect summaries `y` by independent
+#'    normals given \eqn{z}, with `variance` \eqn{v_i=(1-\rho)\tau_i^2+se_i^2}.
+#'    The quadratic in \eqn{z} is \eqn{z^2+\sum_i w_i(y_i-m_i-b_i z)^2/v_i}.
+#'    Equating coefficients with \eqn{q(z-c)^2} gives `precision` and `mode`
+#'    \deqn{q=1+\sum_{i\in g}w_i b_i^2/v_i,\qquad c=q^{-1}\sum_{i\in g}w_i b_i(y_i-m_i)/v_i.}
+#' 2. With `width` \eqn{d=1/\sqrt q}, substitute \eqn{z=c+dt}. At each node
+#'    `score` adds the true conditional log scores and \eqn{\log\varphi(z)}.
+#'    Add the `.hermite_rule()` log offset, sum on the probability scale
+#'    and add \eqn{\log d} to the log sum for the Jacobian.
+#' 3. Accept when successive rules agree within \eqn{10^{-5}} log units for
+#'    every draw and cluster. Otherwise signal integration failure.
+#'
+#' @section What must not change:
+#' A single node applies to all members. The approximate effect summaries
+#' only locate the nodes. Selection and ordinary Gaussian scores have separate dispatch.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-cluster.R`
+#'
+#' @param a Prepared analysis with cluster indices.
+#' @return Log scores by draw and cluster in order of first appearance.
+#' @noRd
 .new_cluster_scores <- function(a) {
   group <- a$cluster
   accumulate <- function(x) t(rowsum(t(x), group, reorder = FALSE))

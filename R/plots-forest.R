@@ -12,6 +12,46 @@
 # The display convolution leaves reported quantiles untouched. Its exact CDF
 # gives the mass in every plotting interval, including narrow components
 # and point masses blurred by the plotting bandwidth.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Forest predictive density and output scale
+#'
+#' Prepares a smoothed density for `.chart_forest()` and maps it to display units.
+#'
+#' @section Model and estimand of the forest density:
+#' Draw \eqn{d} predicts \eqn{Y\sim N(\mu_d,\tau_d^2)} including point laws.
+#' The display is the density of \eqn{Y+hZ}, with independent \eqn{Z\sim N(0,1)}.
+#' Numerical interval limits belong to \eqn{Y}.
+#'
+#' @section Derivation:
+#' 1. Total variance gives `sd` squared as
+#'    \eqn{\overline{\tau^2}+\overline{(\mu-\bar\mu)^2}}. For positive
+#'    interquartile range use \eqn{h=0.9\min(\mathrm{sd},\mathrm{IQR}/1.34)n^{-1/5}}.
+#'    Otherwise use `sd` alone in place of the minimum. Zero total spread
+#'    gives no density.
+#' 2. Convolution adds \eqn{h^2} to each variance. For `spread` \eqn{s_d} this gives
+#'    \deqn{f(x)=n^{-1}\sum_d\phi((x-\mu_d)/s_d)/s_d,\qquad F(x)=n^{-1}\sum_d\Phi((x-\mu_d)/s_d).}
+#'    Refine intervals where trapezoid area differs from the CDF increment.
+#' 3. For \eqn{u=g(x)} preserve \eqn{f_U(u)\,du=f(x)\,dx}. Divide by `jac`,
+#'    respectively \eqn{1,u,1-u^2,u(1-u),\phi(x)} for identity,
+#'    exponential, hyperbolic tangent, logistic and normal CDF.
+#'
+#' @section What must not change:
+#' Keep both the unsmoothed endpoints and the density Jacobian. A label
+#' map changes neither. An arbitrary callback has no supplied Jacobian.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-plots.R`
+#' * `tests/testthat/test-plotting-core-migration.R`
+#'
+#' @param mu,tau Predictive means and SDs.
+#' @param interval Unsmoothed endpoints.
+#' @param level Interval coverage in percent.
+#' @return Density grid and interval metadata or NULL.
+#' @noRd
 .forest_mixture <- function(mu, tau, interval, level) {
   n <- length(mu)
   sd <- sqrt(mean(tau^2 + (mu - mean(mu))^2))
@@ -101,6 +141,7 @@
 # Forest coordinate transformations change the actual horizontal units.
 # Keep the study SEs on their fitted scale for weighting, and explicitly
 # project the estimated effects and the already computed interval endpoints.
+# Model and estimand in `.forest_mixture()`.
 .forest_transform <- function(p, fun, targs) {
   key <- .forest_axis(fun, targs)
   convert <- function(x) {
@@ -168,6 +209,50 @@
 
 # Detach both the study intervals and the pooled overlay. The optional
 # metafor renderer receives explicit limits so it does not refit the model.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Observed intervals and forest overlays
+#'
+#' Supplies the study and summary rows for both forest backends.
+#'
+#' @section Model and estimand of forest intervals:
+#' Use \eqn{Y_i\sim N(\theta_i,s_i^2)} as the study reference, descriptive
+#' for count estimates. For posterior draw \eqn{d} let \eqn{m_d} be the pooled
+#' or single-design location. Summarize \eqn{m_d} and optionally a new
+#' true effect \eqn{T_d\sim N(m_d,t_d^2)}.
+#'
+#' @section Derivation:
+#' 1. For lower probability \eqn{p} from `.chart_probs()`, the pivot
+#'    \eqn{(Y_i-\theta_i)/s_i} gives `studies` limits \eqn{y_i\pm\Phi^{-1}(1-p)s_i}.
+#' 2. Use `pooled_effect.brma()` or terms at `newdata`. Compute the mean
+#'    and empirical quantiles of `mu`. Pair it with `tau` from the pooled
+#'    mixture or the new design SD, applying the same inclusion mask.
+#' 3. `.chart_quantile()` inverts the mixture at \eqn{p,1-p} without sampling
+#'    error. `.forest_mixture()` supplies the optional density. Transform
+#'    estimates and endpoints after summarizing and reorder the endpoint pair.
+#'
+#' @section What must not change:
+#' Study SEs retain their original units and case powers do not rescale them.
+#' Keep the single-row prediction distinct from the pooled summary.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-plots.R`
+#' * `tests/testthat/test-plotting-core-migration.R`
+#' * `tests/testthat/test-estimates.R`
+#'
+#' @param object Fitted analysis.
+#' @param level Coverage.
+#' @param addpred,newdata Prediction request and row.
+#' @param bias_adjusted,conditional Bias and inclusion choices.
+#' @param addfit,predstyle,mlab,row Overlay controls.
+#' @param transf,atransf,targs Coordinate or label map and arguments.
+#' @param slab,ylim,xlim,ilab,ilab.lab,ilab.xpos,ilab.pos,header,alim,at,top,rows,cex Study layout.
+#' @param predlim,border,constarea Density display controls.
+#' @return Study table and summary overlays.
+#' @noRd
 .chart_forest <- function(object, level = 95, addpred = FALSE, newdata = NULL, bias_adjusted = TRUE,
                           conditional = FALSE, addfit = TRUE, predstyle = "line", mlab = NULL,
                           row = -1, transf = NULL, atransf = NULL, targs = NULL, slab = NULL, ylim = NULL, xlim = NULL,
@@ -317,6 +402,9 @@
   invisible(NULL)
 }
 
+#' @rdname as_metafor_forest
+#' @method as_metafor_forest brma
+#' @order 2
 as_metafor_forest.brma <- function(x, level = 95, addpred = FALSE, newdata = NULL,
                                    bias_adjusted = TRUE, conditional = FALSE, ...) {
   opts <- list(...)
@@ -338,6 +426,118 @@ as_metafor_forest.brma <- function(x, level = 95, addpred = FALSE, newdata = NUL
   structure(out, class = c("metafor_forest.brma","list"))
 }
 
+#' @name forest
+#' @title Forest plots for fitted meta-analyses
+#'
+#' @description Draw observed estimates and intervals with a pooled or
+#' row-specific posterior summary. Call `metafor::forest()` on the fit or on a
+#' result of [as_metafor_forest()].
+#'
+#' @details A forest prediction density smooths the mixture of Gaussian
+#' components with a common normal kernel, including point components. The
+#' numerical interval endpoints come from the unsmoothed mixture. Both pooled and
+#' one-row predictions use this deterministic display procedure.
+#'
+#' Use \code{prepare_plot(fit, "forest", addpred = TRUE)} for a portable record.
+#' The study table retains the original SEs and any likelihood weights.
+#' \code{transf} projects estimates and interval endpoints during preparation.
+#' For \code{exp}, \code{tanh}, \code{plogis} and \code{pnorm} the predictive
+#' density also includes the change of variables. For other coordinate transforms
+#' use an interval style without a density. \code{atransf} changes labels only.
+#' Provide explicit ticks in \code{at} for custom label callbacks. The record
+#' retains a lookup table so the callback can be discarded. Use [draw_plot()] on
+#' the portable record for either backend. [as_metafor_forest()] keeps R
+#' callbacks.
+#'
+#' A prediction interval requires a summary row. Supply `addpred = TRUE` when
+#' using `newdata`. The center, credible limits and predictive limits then use
+#' the same single prediction row. Without that row the summary uses
+#' [pooled_effect()]. The center is the posterior mean location. The credible
+#' interval uses equal-tailed quantiles of that location. The predictive
+#' interval uses the distribution of a new true effect. When conditioning on
+#' inclusion, the location and heterogeneity draws are both selected by the
+#' location event. Study intervals use normal quantiles and the reported
+#' sampling SEs, regardless of case weights.
+#'
+#' @param x A fitted model or a `metafor_forest.brma` object.
+#'
+#' @param addfit Show the summary overlay.
+#'
+#' @param addpred Include a prediction interval for a new true effect.
+#'
+#' @param newdata Optional single prediction row. The default uses the pooled
+#' effect.
+#'
+#' @param predstyle Choose `"line"`, `"bar"`, `"polygon"`, `"shade"` or `"dist"`.
+#' Non-line styles require `addpred = TRUE`. Shading and density require a
+#' nondegenerate predictive distribution.
+#'
+#' @param mlab Label for the summary row.
+#'
+#' @param row Vertical position of the summary.
+#'
+#' @param level Interval level. Values between zero and one are proportions, values from one
+#' to below 100 are percentages, so `0.95` and `95` both give 95% intervals.
+#'
+#' @param bias_adjusted Remove PET or PEESE shifts from the summary.
+#'
+#' @param conditional Condition the summary on effect inclusion in a model
+#' average.
+#'
+#' @param as_data Return the computed data without drawing. For a forest plot
+#' this applies numeric transformations to the panel and stores the axis
+#' transformation by name or as values on supplied ticks. To obtain the R
+#' callback arguments explicitly use \code{as_metafor_forest()}.
+#'
+#' @param predlim Prediction limits for the base metafor renderer.
+#'
+#' @param border Border settings for the base metafor renderer.
+#'
+#' @param constarea Constant-area setting for base metafor polygons.
+#'
+#' @param ... Named forest arguments include `rows`, `top`, `ilab`, `ilab.lab`,
+#' `ilab.xpos`, `ilab.pos`, `header`, `at`, `alim` and `cex`. Use `plot_type =
+#' "ggplot"` for the ggplot backend.
+#'
+#' @return The metafor result invisibly for base graphics, a ggplot, or a
+#' `metafor_forest.brma` data record with `as_data = TRUE`.
+#'
+#' @seealso [as_metafor_forest()], [pooled_effect()]
+#'
+#' @examples
+#' \dontrun{
+#' if (requireNamespace("metadat", quietly = TRUE) &&
+#'     requireNamespace("metafor", quietly = TRUE)) {
+#'   data(dat.bcg, package = "metadat")
+#'   dat <- metafor::escalc(
+#'     measure = "RR",
+#'     ai      = tpos,
+#'     bi      = tneg,
+#'     ci      = cpos,
+#'     di      = cneg,
+#'     data    = dat.bcg
+#'   )
+#'
+#'   fit <- brma(yi = yi, vi = vi, data = dat, measure = "RR")
+#'   metafor::forest(fit)
+#'   metafor::forest(fit, addpred = TRUE, atransf = exp)
+#'
+#'   count_columns <- as.matrix(dat[, c("tpos", "tneg", "cpos", "cneg")])
+#'   metafor::forest(
+#'     fit,
+#'     addpred   = TRUE,
+#'     slab      = paste(dat$author, dat$year),
+#'     ilab      = count_columns,
+#'     ilab.lab  = c("T+", "T-", "C+", "C-"),
+#'     ilab.xpos = c(-8.5, -7.5, -6.5, -5.5),
+#'     xlim      = c(-10, 4),
+#'     atransf   = exp
+#'   )
+#' }
+#' }
+#' @order 1
+#' @rdname forest
+#' @method forest brma
 forest.brma <- function(x, addfit = TRUE, addpred = FALSE, newdata = NULL, predstyle = "line",
                         mlab = NULL, row = -1, level = 95, bias_adjusted = TRUE, conditional = FALSE,
                         as_data = FALSE, predlim, border, constarea, ...) {
@@ -367,6 +567,9 @@ forest.brma <- function(x, addfit = TRUE, addpred = FALSE, newdata = NULL, preds
 }
 
 
+#' @rdname forest
+#' @method forest metafor_forest.brma
+#' @order 2
 forest.metafor_forest.brma <- function(x, addfit = TRUE, predstyle = "line", mlab = NULL, row = -1,
                                        predlim, border, constarea, ...) {
   if (missing(addfit)) addfit <- x$plot_defaults$addfit

@@ -554,8 +554,26 @@ test_that("tests in original units accept heavy tails of the total", {
   heavy <- random_variance_allocation("split", terms = c("kind", "lab_kind"), sd = prior("cauchy", list(0, .5), list(0, Inf)))
   fit <- brma.mv(y, v, mods = ~ lat, scale = ~ year, data = bcg, measure = "RR", prior_effect = effect, prior_mods = prior_R2(), random = ~ 1 | kind / lab,
                  prior_heterogeneity = prior_random(heavy), sample = 400L, seed = 1L, silent = TRUE, convergence_checks = NULL)
-  test <- suppressWarnings(as.data.frame(hypothesis(fit, "tau(kind) = .1", standardized_coefficients = FALSE)))
-  expect_true(is.finite(test$BF10))
+  test <- function(method) suppressWarnings(as.data.frame(hypothesis(fit, "tau(kind) = .1", standardized_coefficients = FALSE, density_method = method)))$BF10
+  expect_equal(test("IWMDE"), test("qCMDE"), tolerance = .15)
+})
+
+test_that("IWMDE follows the scale of a divided total", {
+  # Rare models with a scale moderator have most of the density at a small SD in original units.
+  set.seed(1)
+  data <- data.frame(x = rnorm(30), age = round(rnorm(30, 65, 5), 1), v = runif(30, .02, .06))
+  data$y <- .35 + .35 * data$x + rnorm(30, 0, sqrt(.15^2 + data$v))
+  fit <- suppressWarnings(BMA(y, v, mods = ~ x, scale = ~ age, prior_mods = prior_R2(), data = data, measure = "SMD", prior_effect = prior("normal", list(0, 1)),
+                              prior_heterogeneity = prior("normal", list(0, .5), list(0, Inf)), prior_scale = prior("normal", list(.3, .1), prior_weights = .05),
+                              sample = 2000L, burnin = 500L, adapt = 500L, chains = 2L, seed = 1L, silent = TRUE, convergence_checks = NULL))
+  test <- function(method) suppressWarnings(as.data.frame(hypothesis(fit, "tau = .005", density_method = method, density_control = list(samples = Inf))))$BF10
+  # 2.184 by integration over the parameters and models
+  expect_equal(test("IWMDE"), 2.184, tolerance = .1)
+  expect_equal(test("qCMDE"), 2.184, tolerance = .1)
+  # A concentrated share ties the remaining SD to the effects.
+  fit <- fitted_model(brma, mods = ~ lat + year, prior_mods = prior_R2(prior("beta", list(10, 10))), sample = 1800L, data = weak)
+  test <- function(method) as.data.frame(hypothesis(fit, "tau = .1", density_method = method, density_control = list(samples = Inf)))$BF10
+  expect_equal(test("IWMDE"), test("qCMDE"), tolerance = .05)
 })
 
 test_that("parts of tau keep the draws of an unscaled random effect", {

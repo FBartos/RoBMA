@@ -1,7 +1,41 @@
-# The total heterogeneity of the estimates divides into the variance of the
-# fitted moderator part over the estimates and the mean marginal variance of the
-# random effects. Every estimate has the same weight. A likelihood weight applies
-# to the observed estimate, not to its true effect.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Variance of the true effects explained by moderators and random effects
+#'
+#' Supplies `summary_R2()` for any prior.
+#'
+#' @section Model and estimand of the realized division of the heterogeneity:
+#' For a draw of the parameters let \eqn{m_i=x_i^\top\beta} be the fitted location of
+#' estimate \eqn{i} and \eqn{\sigma_i^2=z_i^\top\Sigma z_i} the marginal variance of its random
+#' effects, with their full covariance matrix. Return
+#' \deqn{M=\frac1n\sum_i(m_i-\bar m)^2,\qquad W=\frac1n\sum_i\sigma_i^2,\qquad T=\sqrt{M+W},\qquad R^2=\frac{M}{M+W}.}
+#'
+#' @section Derivation:
+#' 1. For an estimate drawn at random, the law of total variance gives
+#'    \eqn{\mathrm{Var}(\theta)=\mathrm{Var}_i(m_i)+E_i(\sigma_i^2)}, where the random
+#'    effects have mean zero.
+#' 2. `BayesTools::bt_explained_variance()` gives \eqn{M} with the covariances between the
+#'    moderators, and the variance of every moderator on its own.
+#' 3. `.prediction_variances()` gives \eqn{\sigma_i^2} of each block of random effects. Blocks
+#'    are independent, so that they add up to \eqn{W}. Slopes of one block are correlated and
+#'    have one row. For clusters split \eqn{\tau_i^2} by `rho`.
+#' 4. The prior total of `.total_division()` differs in two ways. It adds the variances of
+#'    the moderators without their covariances, and counts excluded random effects as included.
+#'    Report both if they differ.
+#'
+#' @section What must not change:
+#' Every estimate has the same weight. A likelihood weight applies to the observed estimate,
+#' not to its true effect. Variances of single moderators do not add up to \eqn{M}.
+#'
+#' @section Decisions:
+#' `2026-12-31-heterogeneity-prior-is-the-total`
+#'
+#' @section Checks:
+#' `tests/testthat/test-total-heterogeneity.R`
+#'
+#' @param a Analysis.
+#' @return Draws of \eqn{M}, of the variance of each moderator and of each block.
+#' @noRd
 .heterogeneity_split <- function(a) {
   coefficients <- BayesTools::bt_contributions(a$model, a$draws)
   explained <- BayesTools::bt_explained_variance(a$design, coefficients)
@@ -20,6 +54,7 @@
 
 .column_list <- function(x) lapply(setNames(nm = colnames(x)), function(id) x[, id])
 
+# Model and estimand in .heterogeneity_split().
 summary_R2.brma <- function(object, probs = c(.025, .5, .975), conditional = FALSE, ...) {
   a <- .analysis(object)
   .no_dots(...)

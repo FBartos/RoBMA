@@ -2,7 +2,155 @@
 # Extrapolation suppresses the PET/PEESE offset and the numerator's selection
 # weight. For independent product selection its integral is the inverse
 # reporting weight. Only the EDR normalizes that extrapolation to unit mass.
+#' @name as_zplot.brma
+#' @title Replicability summaries on the z scale
+#'
+#' @description Average design-specific predictive distributions on the z scale.
+#' Summarize the expected discovery rate, Soric false discovery rate and the
+#' missing count convention where applicable.
+#'
+#' @details Each retained estimate contributes one design point with equal
+#' initial weight, regardless of likelihood powers or cluster size. For each
+#' posterior draw, the expected discovery rate is the total reference mass
+#' beyond the two thresholds divided by the total reference mass. Thus, for
+#' univariate extrapolation, the design-specific tail probabilities are
+#' weighted by their extrapolated masses. The reference removes the PET or
+#' PEESE shift. On the z scale the standard error is absorbed into the normal
+#' mean and standard deviation. For random coefficients each observation uses
+#' its marginal variance at the fitted design row. A Gaussian cluster model
+#' uses the fitted cluster mean and a new within-cluster deviation at cluster
+#' depth. At estimate depth it uses the conditional mean of each fitted latent
+#' effect and integrates uncertainty from both its cluster and estimate
+#' deviations. Likelihood weights enter these conditional updates. Replication
+#' adds the original sampling variance. Selection-adjusted predictions retain
+#' the reporting event. For product weights, only outcomes connected by
+#' integrated covariance enter a given marginal normalizer. For best-result
+#' selection, all eligible siblings in the same publication compete to
+#' determine the weight. Under product selection, an eligible outcome has zero
+#' fitted density in a zero-weight interval of that weight function. Exempt
+#' outcomes and other publication bias models can still contribute to the
+#' displayed curve. Under the best rule, a sibling may win. Where the Gaussian
+#' event has a supported single-factor or nested structure, the projection
+#' reuses its normalizer across displayed outcomes and grid points during
+#' Gauss-Hermite refinement. Remaining cases use direct Gaussian conditioning
+#' and numerical integration. For ordinary marginal product selection, including the
+#' specialized cluster model, the extrapolated density omits the numerator
+#' weight and need not integrate to one. Conditional cluster selection at
+#' marginal depth averages the normalized law over a fresh Gaussian context.
+#' For multivariate selection, grouped best-result selection, other vector
+#' events, and conditional (\code{"cluster"} or \code{"estimate"}) selection
+#' targets, the reference is the normalized pre-selection Gaussian predictive
+#' law at the requested depth, and no missing count is reported. This also
+#' holds for a univariate product model fitted with \code{other_random_effects =
+#' "integrate"}, even without other random effects. The element
+#' \code{target$reference} of the summary names the reference used. The expected
+#' discovery rate normalizes this reference. The missing-count statistic
+#' depends on an assumed reference-bin reporting probability and does not
+#' identify a literal number of missing studies. Plot limits do not truncate
+#' these summary integrals.
+#'
+#' The observed z value is the effect divided by its sampling SE. A significant
+#' estimate has an absolute z value strictly above `significance_level`. The
+#' threshold defines discovery for the summary, whereas the vertical lines on the
+#' histogram mark selection cutoffs. With `max_samples` below the number of
+#' draws, the summary selects evenly spaced rows, or the middle row for a budget
+#' of one.
+#'
+#' @param object A fitted Gaussian meta-analysis.
+#'
+#' @param ... Unused.
+#'
+#' @param significance_level Positive two-sided threshold in standard-normal
+#' units.
+#'
+#' @param max_samples Maximum posterior draws for the summary.
+#'
+#' @param conditioning_depth Use \code{"marginal"} for a new literature,
+#' \code{"cluster"} to retain fitted clusters (models fitted with
+#' \code{cluster}), or \code{"estimate"} to replicate the fitted latent effects
+#' with their conditional uncertainty and new sampling error. For weight-function
+#' selection models, the default displayed curve is the fitted selected
+#' predictive density at the requested depth.
+#'
+#' @param integration_control Numerical projection settings from
+#' \code{set_selection_likelihood_control()}. The stored controls apply to curves
+#' unless overridden.
+#'
+#' @return A `zplot_brma` record retaining the analysis. Its `zplot` field holds
+#' discovery probabilities and applicable extrapolation weights in `estimates`,
+#' observed z values, counts and controls in `data`, and reporting and reference
+#' populations in `target`.
+#'
+#' @seealso [summary.zplot_brma()], [plot.zplot_brma()], [zplot()]
+#'
+#' @examples
+#' \dontrun{
+#' if (requireNamespace("metadat", quietly = TRUE)) {
+#'   data(dat.lehmann2018, package = "metadat")
+#'   fit <- bPET(yi = yi, vi = vi, data = dat.lehmann2018, measure = "SMD")
+#'
+#'   zfit <- as_zplot(fit)
+#'   summary(zfit)
+#'   plot(zfit)
+#' }
+#' }
+#' @order 1
+#' @rdname as_zplot.brma
 as_zplot <- function(object, ...) UseMethod("as_zplot")
+
+#' @name zplot.brma
+#' @title Plot observed and predicted z values
+#'
+#' @description Convenience wrapper for creating and plotting zplot diagnostics
+#' from a fitted \code{brma} object.
+#'
+#' @details Use [as_zplot()] to store estimates for a replicability summary.
+#' Direct plotting evaluates the requested layers without computing discovery
+#' or missing-count summaries. A failure confined to a summary integral need
+#' not prevent plotting. Density integration must still succeed. For a stored
+#' z-plot, the method calls [plot.zplot_brma()] without recomputing the
+#' summaries. The fitted density retains the reporting event. See [as_zplot()]
+#' for how the extrapolated reference depends on the selection model and
+#' conditioning depth.
+#'
+#' @param object A fitted normal model or a zplot result.
+#'
+#' @param ... Named settings for [plot.zplot_brma()], including `as_data` and
+#' `plot_type`.
+#'
+#' @param significance_level Positive two-sided threshold in standard-normal
+#' units.
+#'
+#' @param summary_max_samples Validated summary budget for compatibility. Use
+#' `max_samples` to control the density calculations.
+#'
+#' @param conditioning_depth Use \code{"marginal"} for a new literature,
+#' \code{"cluster"} to retain fitted clusters (models fitted with
+#' \code{cluster}), or \code{"estimate"} to replicate the fitted latent effects
+#' with their conditional uncertainty and new sampling error. For weight-function
+#' selection models, the default displayed curve is the fitted selected
+#' predictive density at the requested depth.
+#'
+#' @param integration_control Numerical projection settings from
+#' \code{set_selection_likelihood_control()}. The stored controls apply to curves
+#' unless overridden.
+#'
+#' @return An invisible base graphics result or a ggplot. With `as_data = TRUE`,
+#' a list of the computed plot data.
+#'
+#' @seealso [plot.zplot_brma()], [hist.zplot_brma()], [lines.zplot_brma()]
+#'
+#' @examples
+#' \dontrun{
+#' if (requireNamespace("metadat", quietly = TRUE)) {
+#'   data(dat.lehmann2018, package = "metadat")
+#'   fit <- bPET(yi = yi, vi = vi, data = dat.lehmann2018, measure = "SMD")
+#'
+#'   zplot(fit)
+#' }
+#' }
+#' @order 1
+#' @rdname zplot.brma
 zplot <- function(object, ...) UseMethod("zplot")
 
 .z_control <- function(control) {
@@ -12,6 +160,7 @@ zplot <- function(object, ...) UseMethod("zplot")
   do.call(set_selection_likelihood_control, control)
 }
 
+# Model and estimand in `as_zplot.brma()`.
 .z_vector_target <- function(a) {
   if (!is.null(a$selection)) return(.selection_z_target(a))
   if (!.selected(a) || is.null(a$mv)) return(NULL)
@@ -23,6 +172,7 @@ zplot <- function(object, ...) UseMethod("zplot")
        sampling_structure = "diagonal", source_roles = setNames(source, names(a$mv$terms)))
 }
 
+# Model and estimand in `as_zplot.brma()`.
 .z_design <- function(object, threshold, depth, control) {
   a <- .analysis(object)
   .plot_require(identical(a$family, "normal"), "Zplot requires normal outcomes.")
@@ -40,6 +190,7 @@ zplot <- function(object, ...) UseMethod("zplot")
        z = observed, N_significant = sum(abs(observed) > threshold), N_observed = length(observed))
 }
 
+# Model and estimand in `.chart_hist()`.
 .z_thresholds <- function(a) {
   if (!"selection" %in% a$bias$kind) return(numeric())
   sort(a$bias$sign * a$bias$z[is.finite(a$bias$z)])
@@ -49,6 +200,7 @@ zplot <- function(object, ...) UseMethod("zplot")
 # a new within-cluster deviation. For the fitted estimate, conditioning
 # first on the shared deviation leaves independent scalar updates. The
 # variance of their conditional means supplies the remaining uncertainty.
+# Model and estimand in `.z_population()`.
 .z_cluster_variance <- function(a, depth) {
   tau <- .tau_draws(a)
   within <- .within(a, a$draws, tau)^2
@@ -68,6 +220,7 @@ zplot <- function(object, ...) UseMethod("zplot")
   variance
 }
 
+# Model and estimand in `.z_slices()`.
 .z_bin <- function(grid, side, bias, branch = NULL) {
   cuts <- bias$z[is.finite(bias$z)]
   k <- length(cuts)
@@ -90,6 +243,7 @@ zplot <- function(object, ...) UseMethod("zplot")
 # Build per-draw grid weight multipliers, preserving branch-specific reflected
 # cutoff ownership when multiple selection branches share a boundary with
 # different inclusion conventions.
+# Model and estimand in `.z_slices()`.
 .z_grid_weights <- function(grid, side, bias, draws_branch, weights_mat) {
   m <- nrow(weights_mat)
   k <- length(grid)
@@ -108,6 +262,53 @@ zplot <- function(object, ...) UseMethod("zplot")
   out
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Gaussian prediction on the z scale
+#'
+#' Provides the row laws for fitted z curves and extrapolation.
+#'
+#' @section Model and estimand of replicated z statistics:
+#' Given one posterior row let latent effect \eqn{T_i\sim N(m_i,v_i)}.
+#' Replicate \eqn{Y_i=T_i+e_i} with fresh independent marginal error
+#' \eqn{e_i\sim N(0,s_i^2)}. The target is \eqn{Z_i=Y_i/s_i} at the chosen depth.
+#'
+#' @section Derivation:
+#' 1. Marginal prediction takes `.row_scale()` squared. For unselected
+#'    clusters use `.blup_draws()` and the following variance calculation.
+#'    Other fitted cases use `.conditional_effect_moments()`.
+#' 2. Let \eqn{h_i} and \eqn{b_i^2} be within and between variances and
+#'    \eqn{d_i=s_i^2/w_i}. At cluster depth fix the cluster BLUP and use
+#'    \eqn{v_i=h_i}. At estimate depth the working projection uses precision
+#'    \eqn{q=1+\sum_{j\in g}b_j^2/(h_j+d_j)} for the shared standard normal.
+#'    With nonunit powers and within-cluster variation this can differ from
+#'    the fitted precision \eqn{1+\sum_{j\in g}w_j b_j^2/(h_j+s_j^2)}.
+#'    At fixed cluster effect the conditional variance is \eqn{h_i f_i}
+#'    with `fraction` \eqn{f_i=d_i/(h_i+d_i)}. The conditional mean has
+#'    cluster loading \eqn{b_i f_i} after shrinkage. Total variance gives
+#'    \deqn{v_i=h_i f_i+b_i^2 f_i^2/q.}
+#' 3. The change \eqn{y=s_i z} gives \eqn{f_Z(z)=s_i f_Y(s_i z)}, hence
+#'    `mu` \eqn{=m_i/s_i} and `sd` \eqn{=\sqrt{1+v_i/s_i^2}}.
+#'    Store reciprocal reporting mass in `inverse` where required.
+#'
+#' @section What must not change:
+#' The sampling variance in the replication is unpowered. The cluster
+#' reference fixes the fitted mean at cluster depth.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-zplot-conditioning.R`
+#' * `tests/testthat/test-zplot.R`
+#'
+#' @param a Prepared analysis.
+#' @param rows Posterior indices.
+#' @param reference Remove regression bias.
+#' @param depth Retained effects.
+#' @param pre_selection Omit inverse reporting weights.
+#' @return Normal means, SDs and selection factors.
+#' @noRd
 .z_population <- function(a, rows, reference, depth, pre_selection) {
   if (depth == "marginal") {
     mu <- .location(a)
@@ -140,10 +341,60 @@ zplot <- function(object, ...) UseMethod("zplot")
 # reporting normalizer. A new cluster must be integrated after weighting.
 # This projection is univariate even when many estimates share a cluster:
 # the other normalized conditional laws integrate to one for every context.
+# Model and estimand in `.z_cluster()`.
 .z_retained <- function(a) {
   is.null(a$selection) && .selected(a) && isTRUE(a$multilevel)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Integrating selected z densities
+#'
+#' Supplies independent product selection curves and marginal discovery integrals.
+#'
+#' @section Model and estimand of a conditional reporting context:
+#' For \eqn{H\sim N(0,1)} let \eqn{f_h} be the normal z density with
+#' mean \eqn{m+c h} and SD \eqn{s}. Define \eqn{A(h)=\int W(z)f_h(z)\,dz}.
+#' For reporting weights \eqn{W} the fitted row density is
+#' \deqn{\int\phi(h) W(z) f_h(z)/A(h)\,dh.}
+#' Exempt rows take \eqn{W=1}. The ordinary marginal extrapolation drops
+#' the numerator weight and removes regression bias.
+#'
+#' @section Derivation:
+#' 1. For a new cluster evaluate `BayesTools::bt_contributions()` on
+#'    the model and selected draws and multiply by the design transpose.
+#'    Apply the requested offset. Divide location and between SD by
+#'    the SE for `center` and `outer`. Set `inner` to the square root
+#'    of one plus within variance divided by sampling variance.
+#' 2. At cluster depth keep the fitted cluster draw. Normalize the fresh
+#'    within-cluster observation via `.chart_selection()`. At estimate
+#'    depth set \eqn{k=h/(h+d)} for within variance \eqn{h} and powered sampling
+#'    variance \eqn{d}. For fitted center \eqn{b}, use
+#'    \deqn{m=[b+k(y-b)]/\mathrm{SE},\quad c=\sqrt{k d}/\mathrm{SE},\quad s=1.}
+#' 3. `C_rm_z_cluster` integrates over the outer normal. For a threshold
+#'    it integrates \eqn{1/A(H)} and the two-sided normal tail divided by
+#'    \eqn{A(H)}. For a grid it uses `w_grid` where requested. Other
+#'    normalized product rows integrate to one given the context.
+#'
+#' @section What must not change:
+#' Keep the normalizer inside the integral. The retained posterior cluster
+#' already incorporates its observed reporting event.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-zplot-conditioning.R`
+#' * `tests/testthat/test-milestone7-zplot.R`
+#'
+#' @param a Prepared analysis.
+#' @param rows Draw indices.
+#' @param reference Use extrapolation.
+#' @param control Integration settings.
+#' @param grid,side Z coordinates and one-sided limits.
+#' @param threshold Discovery cutoff.
+#' @return Per-draw density grid or mass and tail integral.
+#' @noRd
 .z_cluster <- function(a, rows, reference, control, grid = NULL, side = NULL, threshold = NULL) {
   selection <- .chart_weights(a, rows, TRUE)
   draws <- a$draws[rows, , drop = FALSE]
@@ -182,6 +433,7 @@ zplot <- function(object, ...) UseMethod("zplot")
 # while an integrated within-cluster or study effect has an exact Gaussian
 # conditional posterior whose uncertainty is integrated through the fresh
 # replicate's selection normalizer.
+# Model and estimand in `.z_cluster()`.
 .z_conditional_selected <- function(a, rows, depth, control, grid, side) {
   selection <- .chart_weights(a, rows, TRUE)
   draws <- a$draws[rows, , drop = FALSE]
@@ -240,6 +492,57 @@ zplot <- function(object, ...) UseMethod("zplot")
   res$values
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Discovery probability in the reference literature
+#'
+#' Computes expected discovery rates for `summary.zplot_brma()`.
+#'
+#' @section Model and estimand of expected discovery:
+#' With threshold \eqn{t>0}, observed discoveries have \eqn{|y_i/s_i|>t}.
+#' For each posterior draw let \eqn{r_i} be the bias-removed reference
+#' density or extrapolated intensity for estimate \eqn{i}. The estimand is
+#' \deqn{D=\frac{\sum_i\int_{|z|>t}r_i(z)\,dz}{\sum_i\int r_i(z)\,dz}.}
+#'
+#' @section Derivation:
+#' 1. With `.z_population()` compute the tail for each normal law,
+#'    \eqn{\Phi((-t-m_i)/s_i^*)+\Phi((m_i-t)/s_i^*)} for z mean \eqn{m_i}
+#'    and z SD \eqn{s_i^*}. Ordinary marginal product selection divides
+#'    the Gaussian density by its reporting probability. Vector and
+#'    conditional selection use the unit-mass preselection law.
+#'    `other_random_effects = "integrate"` can trigger the vector
+#'    convention even for an ordinary product with no such effects.
+#' 2. For a fresh retained cluster integrate the weighted tails and
+#'    masses separately with `.z_cluster()`.
+#' 3. Divide the mean tail integral by `weight`, the mean total mass.
+#'    Store `edr` for each draw. Only the univariate convention retains
+#'    the mass for a missing-count summary.
+#'
+#' @section What must not change:
+#' Give estimates equal initial weight. Normalize within each draw and
+#' integrate over the full line, independently of plot limits.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-zplot.R`
+#' * `tests/testthat/test-zplot-conditioning.R`
+#'
+#' @param object Fitted Gaussian analysis.
+#' @param significance_level Two-sided z cutoff.
+#' @param max_samples Draw limit.
+#' @param conditioning_depth Retained effects.
+#' @param integration_control Numerical controls.
+#' @param ... Method options.
+#' @return Z plot record with per-draw reference summaries.
+#' @name as_zplot.brma
+#' @noRd
+NULL
+
+#' @rdname as_zplot.brma
+#' @method as_zplot brma
+#' @order 2
 as_zplot.brma <- function(object, significance_level = stats::qnorm(.975), max_samples = 10000,
                           conditioning_depth = "marginal",
                           integration_control = set_selection_likelihood_control(), ...) {
@@ -304,6 +607,80 @@ as_zplot.brma <- function(object, significance_level = stats::qnorm(.975), max_s
            integration_control = old$data$integration_control)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Discovery and missing-count summaries
+#'
+#' Converts the reference statistics of `as_zplot.brma()` to posterior summaries.
+#'
+#' @section Model and estimand of the Soric diagnostic:
+#' Let \eqn{D} be discovery probability, \eqn{\alpha=2\Phi(-t)} the null
+#' discovery rate and \eqn{N} the observed count. The Soric bound assigns
+#' all nondiscoveries to nulls. The conventional missing count compares
+#' the extrapolated total at unit reference-bin reporting with \eqn{N}.
+#'
+#' @section Derivation:
+#' 1. A null fraction \eqn{\pi_0} contributes \eqn{\pi_0(1-\alpha)} to
+#'    nondiscoveries, at most \eqn{1-D}. Multiplying its upper bound by
+#'    \eqn{\alpha/D} gives `fdr` \eqn{=\alpha(1-D)/[(1-\alpha)D]}.
+#' 2. For mean extrapolation mass \eqn{w} the excess is \eqn{Nw-N}.
+#'    Pass these draw-wise columns with `edr` and `probs` to
+#'    `BayesTools::bt_summary()` for means, SDs and quantiles.
+#'
+#' @section What must not change:
+#' A relative reporting law alone cannot identify an absolute missing
+#' count. Omit it for vector and conditional selection targets.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-zplot.R`
+#' * `tests/testthat/test-zplot-conditioning.R`
+#'
+#' @param object Z plot record.
+#' @param probs Summary probabilities.
+#' @param ... Method options.
+#' @return Summary and reference metadata.
+#' @name summary.zplot_brma
+#' @noRd
+NULL
+
+#' @title Summarize discovery and false discovery rates
+#'
+#' @description Creates summary tables for zplot estimates including EDR, Soric
+#' FDR, and the conventional missing-count diagnostic when applicable.
+#'
+#' @details The expected discovery rate (EDR) is the normalized reference
+#' probability beyond the two-sided threshold. For two-sided null probability
+#' `alpha`, the Soric false discovery rate `(1 - EDR) / EDR * alpha / (1 -
+#' alpha)` is the upper bound that attributes all nondiscoveries to null
+#' effects. Zero EDR prevents this calculation. Where available, Missing N
+#' multiplies the observed count by the mean extrapolated mass minus one. It is
+#' negative if relative weights above one bring this mass below one. It depends on the assumed reference-bin reporting probability. The calculation
+#' uses the number of retained estimates, including multiple estimates from a
+#' single study. With unit extrapolation weights, Missing N is zero. All three
+#' statistics are calculated within draws before summarizing across draws.
+#'
+#' @param object,x A `zplot_brma` object.
+#'
+#' @param probs Distinct probabilities from zero to one. Printing uses the
+#' summary defaults when omitted.
+#'
+#' @param ... Table display options for printing. Leave empty when computing the
+#' summary.
+#'
+#' @param digits Number of decimal places for printed values.
+#'
+#' @return A `summary.zplot_brma` list with an `estimates` data frame and
+#' `target` metadata. The table contains `Mean`, `SD` and the requested
+#' quantiles. Its `observed` attribute gives the observed and significant
+#' estimate counts. Printing a z-plot returns the summary invisibly.
+#'
+#' @seealso [as_zplot()], [as.data.frame.zplot_brma()]
+#' @order 1
+#' @rdname summary.zplot_brma
+#' @method summary zplot_brma
 summary.zplot_brma <- function(object, probs = c(.025, .5, .975), ...) {
   .no_dots(...)
   z <- .z_record(object)
@@ -323,6 +700,19 @@ summary.zplot_brma <- function(object, probs = c(.025, .5, .975), ...) {
   structure(list(estimates = estimates, target = z$target), class = "summary.zplot_brma")
 }
 
+#' @title Print a z-plot summary
+#'
+#' @description Show counts of significant estimates, conditioning depth, summary
+#' statistics and the reason for an unavailable missing count.
+#'
+#' @param x A z-plot summary.
+#'
+#' @param digits Number of decimal places for printed values.
+#'
+#' @param ... Table display options.
+#'
+#' @return The print method returns its input invisibly.
+#' @method print summary.zplot_brma
 print.summary.zplot_brma <- function(x, digits = 3L, ...) {
   digits <- .validate_digits(digits)
   dots <- .check_print_dots(list(...), summary_args = "probs", extra_display = "scientific")
@@ -336,16 +726,46 @@ print.summary.zplot_brma <- function(x, digits = 3L, ...) {
                          default_row_names = TRUE, dots = dots)
   invisible(x)
 }
+
+#' @rdname summary.zplot_brma
+#' @method print zplot_brma
+#' @order 2
 print.zplot_brma <- function(x, probs = NULL, digits = 3L, ...) {
   digits <- .validate_digits(digits)
   dots <- .check_print_dots(list(...), extra_display = "scientific")
   sm <- if (is.null(probs)) summary(x) else summary(x, probs = probs)
   do.call(print, c(list(sm, digits = digits), dots))
 }
+
+#' @title Convert Z-Plot Summaries to a Data Frame
+#'
+#' @description Converts the table displayed for a \code{zplot_brma} or
+#' \code{summary.zplot_brma} object to a component-aware long data frame. Printed
+#' quantile labels are returned as syntactic \code{CI_} column names.
+#'
+#' @param x A z-plot or its summary.
+#'
+#' @param row.names Optional row names.
+#'
+#' @param optional Accepted for compatibility.
+#'
+#' @param stringsAsFactors Convert character columns to factors.
+#'
+#' @param ... Summary arguments for a z-plot. Leave empty for a computed summary.
+#'
+#' @return A plain \code{data.frame} with leading \code{component} and
+#' \code{parameter} columns.
+#' @order 1
+#' @rdname as.data.frame.zplot_brma
+#' @method as.data.frame zplot_brma
 as.data.frame.zplot_brma <- function(x, row.names = NULL, optional = FALSE, stringsAsFactors = FALSE, ...) {
   as.data.frame(summary(x, ...), row.names = row.names, optional = optional,
                 stringsAsFactors = stringsAsFactors)
 }
+
+#' @rdname as.data.frame.zplot_brma
+#' @method as.data.frame summary.zplot_brma
+#' @order 2
 as.data.frame.summary.zplot_brma <- function(x, row.names = NULL, optional = FALSE,
                                             stringsAsFactors = FALSE, ...) {
   .no_dots(...)
@@ -371,6 +791,38 @@ as.data.frame.summary.zplot_brma <- function(x, row.names = NULL, optional = FAL
   unique(c(grid[grid < to], to))
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Observed z histogram
+#'
+#' Prepares histogram bars for the z plot.
+#'
+#' @section Model and estimand of observed z density:
+#' Each observed \eqn{z_i=y_i/s_i} has empirical mass \eqn{1/N}.
+#' A bar represents its interval's share of all observations.
+#'
+#' @section Derivation:
+#' 1. For each interior signed cutoff replace the nearest grid value,
+#'    appending the cutoff instead if the index is first, last or already
+#'    used. Sort the unique breaks and count displayed observations in
+#'    right-closed bins, including the lowest endpoint.
+#' 2. Divide `counts` by \eqn{N} and the actual bin widths. The sum of
+#'    areas is \eqn{1-N_{\rm outside}/N}.
+#'
+#' @section What must not change:
+#' Keep observations outside the displayed range in the denominator.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-zplot.R`
+#'
+#' @param object Fitted analysis.
+#' @param from,to,by,length.out Histogram grid.
+#' @param plot_thresholds,dots_thresholds,dots_hist,dots_all Layer options.
+#' @return Bars, thresholds and counts.
+#' @noRd
 .chart_hist <- function(object, from = -6, to = 6, by = .5, length.out = NULL,
                         plot_thresholds = TRUE, dots_thresholds = NULL, dots_hist = NULL,
                         dots_all = NULL) {
@@ -402,6 +854,58 @@ as.data.frame.summary.zplot_brma <- function(x, row.names = NULL, optional = FAL
        style = list(histogram = dots_hist, thresholds = dots_thresholds, all = dots_all))
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Fitted and extrapolated z curves
+#'
+#' Computes density draws and pointwise summaries for z plot lines.
+#'
+#' @section Model and estimand of z density ordinates:
+#' At each grid value \eqn{z} and posterior draw the curve is the arithmetic
+#' mean of the row densities or extrapolated intensities. For joint
+#' selection at fixed retained context the selected row density is
+#' \deqn{f_i(z)\frac{E[W(Y)\mid Z_i=z]}{E[W(Y)]}.}
+#' Here \eqn{f_i} is the preselection density and \eqn{W} uses the entire
+#' publication event. Average normalized densities over retained contexts.
+#'
+#' @section Derivation:
+#' 1. Integrate the weighted joint law over the other outcomes.
+#'    `.selection_z_density()` retains correlated siblings and any
+#'    best-result competition. Conditional scalar selection uses
+#'    `.z_conditional_selected()` and fresh retained clusters use `.z_cluster()`.
+#'    At estimate depth the scalar update reconstructs integrated truth
+#'    with \eqn{s_i^2/w_i} and replicates with \eqn{s_i^2}, but the joint
+#'    projection uses the original covariance for both, losing case powers.
+#' 2. Otherwise `C_rm_z_slices` averages normal densities from
+#'    `.z_population()` times `inverse` and, on eligible fitted rows,
+#'    the bin weights. Compare signed z with each cut. At equality
+#'    use the requested side or the branch's reflected boundary rule.
+#' 3. Extrapolation removes numerator weights. The vector and conditional
+#'    targets of `as_zplot.brma()` also omit inverse weights. `.chart_zlines()`
+#'    takes column means and `.chart_hd()` limits over posterior rows.
+#'
+#' @section What must not change:
+#' Preserve both one-sided limits. Conditional selection must normalize
+#' before averaging over latent uncertainty. Marginal extrapolation can
+#' integrate to more than one.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-zplot.R`
+#' * `tests/testthat/test-milestone7-zplot.R`
+#' * `tests/testthat/test-zplot-conditioning.R`
+#'
+#' @param rows Posterior indices.
+#' @param a Prepared analysis.
+#' @param grid,side Points and boundary sides.
+#' @param control Integration controls.
+#' @param depth Conditioning depth.
+#' @param extrapolate Use reference law.
+#' @param vector Use vector-event convention.
+#' @return A draw by grid matrix.
+#' @noRd
 .z_slices <- function(rows, a, grid, side, control, depth, extrapolate, vector) {
   conditional_selected <- depth != "marginal" && .selected(a)
   if (!extrapolate && !is.null(a$selection)) {
@@ -432,6 +936,7 @@ as.data.frame.summary.zplot_brma <- function(x, row.names = NULL, optional = FAL
   .Call(C_rm_z_slices, as.double(grid), mu_m, sd_m, inv_m, w_grid, studies)
 }
 
+# Model and estimand in `.z_slices()`.
 .chart_zlines <- function(object, probs = c(.025, .975),
                           max_samples = if (inherits(object, "brma.mv")) 1000 else 10000, plot_ci = TRUE,
                           extrapolate = FALSE, from = -6, to = 6, by = .05, length.out = NULL,
@@ -577,6 +1082,9 @@ as.data.frame.summary.zplot_brma <- function(x, row.names = NULL, optional = FAL
   invisible(NULL)
 }
 
+#' @rdname zplot.brma
+#' @method zplot brma
+#' @order 2
 zplot.brma <- function(object, significance_level = stats::qnorm(.975),
                        summary_max_samples = 10000, conditioning_depth = "marginal",
                        integration_control = set_selection_likelihood_control(), ...) {
@@ -586,6 +1094,9 @@ zplot.brma <- function(object, significance_level = stats::qnorm(.975),
     integration_control = integration_control), list(...))
 }
 
+#' @rdname zplot.brma
+#' @method zplot zplot_brma
+#' @order 2
 zplot.zplot_brma <- function(object, ...) plot.zplot_brma(object, ...)
 
 .z_live <- function(object, kind, supplied, dots, plot_type = "base", add = FALSE) {
@@ -612,6 +1123,77 @@ zplot.zplot_brma <- function(object, ...) plot.zplot_brma(object, ...)
           quote = TRUE)
 }
 
+#' @title Plot z densities and a histogram
+#'
+#' @description Plots a zplot visualization showing the histogram of observed
+#' z-statistics overlaid with model-implied densities.
+#'
+#' @details The mean density and pointwise Harrell-Davis quantiles use the
+#' selected posterior draws. See [as_zplot()] for the fitted and extrapolated
+#' populations. Each interior selection cutoff appears twice in the fitted
+#' curve, once for each one-sided limit. Local colour, line type and line width
+#' override global aliases. The fitted and extrapolated curves can specify
+#' their own integration controls, \code{probs}, \code{plot_ci},
+#' \code{max_samples}, parallel settings and grid arguments \code{from},
+#' \code{to}, \code{by} and \code{length.out}. The prepared panel records the
+#' number of draws, predictive reference and interval probabilities separately
+#' for each layer. Histogram counts include only the displayed range, with a
+#' separate count of omitted observations. Use [prepare_plot()] and
+#' [draw_plot()] to save and redraw a plot without the fit.
+#'
+#' @param x A result of [as_zplot()].
+#'
+#' @param plot_type Graphics backend, `"base"` or `"ggplot"`.
+#'
+#' @param probs Two increasing probabilities strictly between zero and one for
+#' the pointwise bands.
+#'
+#' @param max_samples Maximum posterior draws for each density.
+#'
+#' @param plot_fit Show the fitted reporting distribution.
+#'
+#' @param plot_extrapolation Show the extrapolated reference.
+#'
+#' @param plot_ci Display pointwise credible bands.
+#'
+#' @param plot_thresholds Mark interior selection cutoffs.
+#'
+#' @param from Lower z limit.
+#'
+#' @param to Upper z limit.
+#'
+#' @param by.hist Histogram break spacing.
+#'
+#' @param length.out.hist Alternative histogram grid length.
+#'
+#' @param by.lines Density grid spacing.
+#'
+#' @param length.out.lines Alternative density grid length.
+#'
+#' @param dots_hist Histogram settings.
+#'
+#' @param dots_fit Fitted curve settings.
+#'
+#' @param dots_extrapolation Reference curve settings.
+#'
+#' @param dots_thresholds Selection cutoff settings.
+#'
+#' @param integration_control Numerical projection settings from
+#' \code{set_selection_likelihood_control()}. The stored controls apply to curves
+#' unless overridden.
+#'
+#' @param parallel Use a socket cluster to evaluate disjoint posterior row ranges
+#' in their original order. Serial by default.
+#'
+#' @param cores Maximum workers when parallel evaluation is enabled.
+#'
+#' @param ... Named display arguments. Use `as_data = TRUE` for numerical values.
+#'
+#' @return An invisible base graphics result or a ggplot. With `as_data = TRUE`,
+#' a list of the computed plot data.
+#'
+#' @seealso [hist.zplot_brma()], [lines.zplot_brma()]
+#' @method plot zplot_brma
 plot.zplot_brma <- function(x, plot_type = "base", probs = c(.025, .975),
                             max_samples = if (inherits(x, "brma.mv")) 1000 else 10000,
                             plot_fit = TRUE, plot_extrapolation = FALSE, plot_ci = TRUE,
@@ -625,6 +1207,47 @@ plot.zplot_brma <- function(x, plot_type = "base", probs = c(.025, .975),
   .z_live(x, "zplot", options, list(...), plot_type)
 }
 
+#' @title Histogram of observed z values
+#'
+#' @description Plots a histogram of observed z-values from the meta-analysis.
+#'
+#' @details Breaks align with selection thresholds. Bins count only the
+#' displayed range. Density divides the count by the full number of
+#' observations and bin width. A value on an interior break belongs to the bin
+#' on its left. Both outer limits are included. Prepared data retain the number
+#' outside the range.
+#'
+#' @param x A result of [as_zplot()].
+#'
+#' @param plot_type Graphics backend, `"base"` or `"ggplot"`.
+#'
+#' @param from Lower z limit.
+#'
+#' @param to Upper z limit.
+#'
+#' @param by Spacing of the grid.
+#'
+#' @param length.out Optional grid length of at least two, overriding spacing.
+#'
+#' @param add Add to an existing base plot.
+#'
+#' @param plot_thresholds Mark interior selection cutoffs.
+#'
+#' @param dots_thresholds Threshold settings.
+#'
+#' @param dots_hist Histogram settings. Local colour, line type and line width
+#' override global aliases.
+#'
+#' @param dots_all Shared style settings.
+#'
+#' @param ... Named display arguments. Use `as_data = TRUE` for numerical values.
+#'
+#' @return \code{NULL} invisibly for base graphics, a ggplot2 object, or a data
+#' frame with columns \code{x}, \code{density}, and \code{breaks} (bin widths)
+#' when \code{as_data = TRUE}.
+#'
+#' @seealso [plot.zplot_brma()], [lines.zplot_brma()]
+#' @method hist zplot_brma
 hist.zplot_brma <- function(x, plot_type = "base", from = -6, to = 6, by = .5, length.out = NULL,
                             add = FALSE, plot_thresholds = TRUE, dots_thresholds = NULL,
                             dots_hist = NULL, dots_all = NULL, ...) {
@@ -634,6 +1257,58 @@ hist.zplot_brma <- function(x, plot_type = "base", from = -6, to = 6, by = .5, l
     dots_hist = dots_hist, dots_all = dots_all), list(...), plot_type, add)
 }
 
+#' @title Add model-implied z densities
+#'
+#' @description Adds model-implied density lines to an existing zplot.
+#'
+#' @details The mean density and pointwise Harrell-Davis quantiles use the
+#' selected posterior draws. See [as_zplot()] for the fitted and extrapolated
+#' populations.
+#'
+#' @param x A result of [as_zplot()].
+#'
+#' @param plot_type Graphics backend, `"base"` or `"ggplot"`.
+#'
+#' @param probs Two increasing probabilities strictly between zero and one for
+#' the pointwise bands.
+#'
+#' @param max_samples Maximum posterior draws for each density.
+#'
+#' @param plot_ci Display pointwise credible bands.
+#'
+#' @param extrapolate Display the reference curve defined in [as_zplot()]. The
+#' univariate extrapolation can have total mass other than one. At each
+#' interior selection cutoff the fitted curve retains both one-sided limits.
+#'
+#' @param from Lower z limit.
+#'
+#' @param to Upper z limit.
+#'
+#' @param by Spacing of the grid.
+#'
+#' @param length.out Optional grid length of at least two, overriding spacing.
+#'
+#' @param col Line colour.
+#'
+#' @param as_data Return the numerical curve.
+#'
+#' @param integration_control Numerical projection settings from
+#' \code{set_selection_likelihood_control()}. The stored controls apply to curves
+#' unless overridden.
+#'
+#' @param parallel Use a socket cluster to evaluate disjoint posterior row ranges
+#' in their original order. Serial by default.
+#'
+#' @param cores Maximum workers when parallel evaluation is enabled.
+#'
+#' @param ... Additional display options.
+#'
+#' @return \code{NULL} invisibly for base graphics, ggplot2 layers for ggplot, or
+#' a data frame with columns \code{x}, \code{y}, \code{y_lCI}, \code{y_uCI} if
+#' \code{as_data = TRUE}.
+#'
+#' @seealso [hist.zplot_brma()], [plot.zplot_brma()]
+#' @method lines zplot_brma
 lines.zplot_brma <- function(x, plot_type = "base", probs = c(.025, .975),
                              max_samples = if (inherits(x, "brma.mv")) 1000 else 10000,
                              plot_ci = TRUE, extrapolate = FALSE, from = -6, to = 6,

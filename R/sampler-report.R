@@ -42,6 +42,54 @@
   }))
 }
 
+#' @title Inspect selection sampler activity
+#'
+#' @description Inspect correction counts in the current process or the sampler
+#' record of a fitted model.
+#'
+#' @details Without a fit, the sampler report counts process-local corrections
+#' since the last reset. With a fit it aggregates corrected samplers over chains
+#' and extensions. Counts for sampling exclude adaptation and include burn-in and
+#' iterations between thinned draws. For a block of d directions the judged rate
+#' is the acceptance fraction raised to `1 / min(d, 4)`. Elliptical slice updates
+#' use the raw rate. The overall rate weights these rates by proposal counts. The
+#' minimum covers samplers with at least 1,000 proposals. Undefined rates are
+#' missing. The \code{requested}, \code{effective} and \code{assignments}
+#' attributes separate settings from actual sampler ownership. \code{details}
+#' records the individual samplers, adaptation outcomes, exact updates and prior
+#' refreshes. \code{probabilities} contains the requested transition-time
+#' probabilities aligned with the retained draws. The \code{nested_weights}
+#' attribute describes any shared weight coordinates.
+#'
+#' For fits with discrete model choices the `movement` attribute contains
+#' `component`, `chain`, `state`, `draws`, `switches`, `visited` and
+#' `constant`. Each state's row repeats the switch count for the whole chain
+#' and component. The draw counts include unvisited states with zero draws.
+#' Without discrete choices the attribute is absent. A constant chain can
+#' reflect overwhelming evidence or poor mixing. Inspect the other chains and
+#' try alternative parameterizations before interpreting a boundary estimate.
+#'
+#' The `sampling_proposed` and `sampling_accepted` fields give raw counts for
+#' corrected updates. Each row of `details` identifies the run, chain, method,
+#' nodes and dimension, separating warm-up counts (`warm` and `warm_accepted`)
+#' from `proposed` and `accepted`. The `fallback` and `corrected` flags
+#' distinguish the adaptation decision from assignment to a corrected update.
+#' Both `fallback_samplers` and `fallback_low_acceptance` count rows marked as
+#' fallbacks. The `sampling_judged` field sums each judged rate times its
+#' proposal count. A fit with at least 1000 proposals can trigger
+#' `RoBMA_selection_sampler_low_acceptance` when the overall or minimum judged
+#' rate falls below `min_acceptance`. A missing rate indicates that no
+#' qualifying proposals were available.
+#'
+#' @param clear Reset process counters. Use `FALSE` with a fit.
+#'
+#' @param fit A fitted analysis. Omit \code{fit} for process information.
+#'
+#' @return A data frame of proposals, acceptances, correction rejections and the
+#' raw acceptance rate for the process. With a fit, a one-row summary of the
+#' corrected samplers, acceptance checks and record completeness.
+#'
+#' @seealso [selection_cache_info()]
 selection_sampler_info <- function(clear = FALSE, fit = NULL) {
   .flag(clear,"clear")
   if (is.null(fit)) {
