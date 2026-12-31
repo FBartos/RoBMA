@@ -57,8 +57,16 @@
 #'    density is positive or infinite.
 #' 3. For a continuous root and beta product retain the affine root parameters
 #'    for `.beta_product_scale_density()` and both SD and variance limits at
-#'    zero. For other supported paths average over nodes of \eqn{\sqrt U}
-#'    by `.integrated_values()`.
+#'    zero. With one other fraction \eqn{U}, split the integral over the fraction at \eqn{m},
+#'    \deqn{f_{T\sqrt U}(y)=\int_{u>m}\frac{f_T(y/\sqrt u)}{\sqrt u}dF_U(u)+\int_{t>y/\sqrt m}f_{\sqrt U}(y/t)\frac{dF_T(t)}{t}.}
+#'    `.allocated_density()` integrates each part in the quantiles of its measure, with panels bounded by
+#'    quantiles of both laws, so that a narrow or unbounded law is resolved. The limit at zero is that of
+#'    `.split_zero_density()`. At a finite upper bound \eqn{H\sqrt h}, with densities
+#'    \eqn{C_Td^{g-1}} of the total and \eqn{C_Ud^{b-1}} of the fraction at distance \eqn{d} from their
+#'    bounds \eqn{H} and \eqn{h}, the density of \eqn{T\sqrt U} is of order \eqn{g+b-1} in the distance. The limit is zero for
+#'    \eqn{g+b>1}, infinite for \eqn{g+b<1}, and otherwise
+#'    \eqn{C_TC_U(2\sqrt h/H)^b h^{-g/2}\mathrm B(g,b)} (`.allocated_upper_density()`). For other
+#'    supported paths, and for probabilities, average over nodes of \eqn{\sqrt U} by `.integrated_values()`.
 #' 4. `.square_sd()` squares the external multiplier and the nonnegative
 #'    coordinate, cancelling an inner unshifted square root when present.
 #'    For \eqn{v>0}, \eqn{f_{Y^2}(v)=f_Y(\sqrt v)/(2\sqrt v)}.
@@ -90,15 +98,15 @@
       return(.prior_component(.mapped_prior(share, "sqrt", multiplier * total$lower), part$mass))
     }
     shapes <- .product_beta_shapes(share)
+    root_law <- total
+    root_slope <- 1
+    root_shift <- 0
+    if (identical(total$distribution, "mapped") && identical(total$type, "affine")) {
+      root_law <- total$law
+      root_slope <- total$multiplier
+      root_shift <- total$offset
+    }
     if (!is.null(shapes)) {
-      root_law <- total
-      root_slope <- 1
-      root_shift <- 0
-      if (identical(total$distribution, "mapped") && identical(total$type, "affine")) {
-        root_law <- total$law
-        root_slope <- total$multiplier
-        root_shift <- total$offset
-      }
       if (inherits(root_law, "bt_law") && !identical(root_law$distribution, "point")) {
         red <- .reduce_beta_shapes(shapes$alpha, shapes$beta)
         splits_0 <- Map(function(a, b) list(law = prior("beta", list(a, b)), reverse = FALSE), red$alpha, red$beta)
@@ -140,8 +148,88 @@
       .cross_nodes(.prior_nodes(share$left), .prior_nodes(share$right), "*")
     } else .prior_nodes(share, 128L)
     nodes$x <- sqrt(nodes$x)
-    .prior_component(.scale_curve(total, nodes, "allocated standard deviation"), part$mass, multiplier)
+    curve <- .scale_curve(total, nodes, "allocated standard deviation")
+    if (inherits(share, "bt_law") && inherits(root_law, "bt_law") && root_slope > 0) {
+      curve$split <- list(fixed = FALSE, law = root_law, slope = root_slope, shift = root_shift, split = list(law = share, reverse = FALSE))
+      curve$singular <- identical(.allocated_zero_density(curve), Inf)
+      curve$upper <- (root_shift + root_slope * root_law$upper) * sqrt(share$upper)
+      curve$upper_density <- .allocated_upper_density(curve$split)
+      curve$singular_upper <- identical(curve$upper_density, Inf)
+    }
+    .prior_component(curve, part$mass, multiplier)
   })
+}
+
+# Model and estimand in .allocated_sd().
+.allocated_zero_density <- function(curve, power = 1L) {
+  split <- curve$split
+  if (split$shift != 0) return(NA_real_)
+  tryCatch(.split_zero_density(split, power), error = function(e) NA_real_)
+}
+
+# Limit of the density of T * sqrt(U) at its finite upper bound
+# Model and estimand in .allocated_sd().
+.allocated_upper_density <- function(split) {
+  share <- split$split$law
+  top <- split$shift + split$slope * split$law$upper
+  if (!is.finite(top)) return(0)
+  total <- .root_endpoint_asymptotic(split$law, split$slope, split$shift, "upper")
+  part <- .root_endpoint_asymptotic(share, 1, 0, "upper")
+  order <- total$order + part$order
+  if (!is.finite(order) || order > 1 + 1e-12 || total$coeff == 0 || part$coeff == 0) return(0)
+  if (order < 1 - 1e-12) return(Inf)
+  root <- sqrt(share$upper)
+  total$coeff * part$coeff * (2 * root / top)^part$order / root^total$order * beta(total$order, part$order)
+}
+
+# Density of T * sqrt(U) for one share U without a closed form. Shares above 'middle' are
+# integrated in the quantiles of U and the others, which need large T, in those of T. Each
+# rule absorbs a pole of its own law, and the quantiles of both laws bound the panels.
+# Model and estimand in .allocated_sd().
+.allocated_density <- function(curve, x) {
+  split <- curve$split
+  root <- split$law
+  share <- split$split$law
+  rule <- .prior_nodes(prior("uniform", list(0, 1)), 16L)
+  probs <- c(0, 1e-6, 1e-4, .01, .1, .25, .5, .75, .9, .99, 1 - 1e-4, 1 - 1e-6, 1)
+  share_at <- BayesTools::bt_quantile(share, probs)
+  total_at <- split$shift + split$slope * BayesTools::bt_quantile(root, probs)
+  # The integral of 'value' over the probabilities of a law between two of its values
+  panels <- function(cdf, quantile, from, to, at, value) {
+    edges <- cdf(c(from, sort(at[at > from & at < to]), to))
+    width <- diff(edges)
+    edges <- edges[-length(edges)][width > 0]
+    width <- width[width > 0]
+    if (!length(width)) return(0)
+    sum(as.numeric(outer(rule$mass, width)) * value(quantile(as.numeric(outer(rule$x, width)) + rep(edges, each = length(rule$x)))))
+  }
+  lower <- function(x, from, to, at) {
+    panels(function(total) BayesTools::bt_cdf(root, (total - split$shift) / split$slope),
+           function(p) split$shift + split$slope * BayesTools::bt_quantile(root, p), from, to, at,
+           # Quantiles at probabilities that round to one can be infinite, where the density of the SD is zero.
+           function(total) ifelse(total == Inf, 0, exp(.split_log_density_combined(split$split, rep(x, length(total)), total))))
+  }
+  vapply(x, function(x) {
+    if (x < 0) return(0)
+    if (is.finite(curve$upper) && abs(x - curve$upper) <= 1e-15 * curve$upper) return(curve$upper_density)
+    if (x == 0) {
+      zero <- .allocated_zero_density(curve)
+      if (!is.na(zero)) return(zero)
+      if (share_at[1L] > 0) return(0)
+      return(lower(0, total_at[1L], total_at[length(probs)], total_at))
+    }
+    shares <- c(share_at, ifelse(total_at > 0, (x / total_at)^2, Inf))
+    from <- max(share_at[1L], (x / total_at[length(probs)])^2)
+    to <- min(share_at[length(probs)], if (total_at[1L] > 0) (x / total_at[1L])^2)
+    if (from >= to) return(0)
+    middle <- min(max(share_at[7L], from), to)
+    if (middle == from || middle == to) middle <- (from + to) / 2
+    upper <- panels(function(u) BayesTools::bt_cdf(share, u), function(p) BayesTools::bt_quantile(share, p), middle, to, shares, function(u) {
+      total <- x / sqrt(u)
+      exp(BayesTools::bt_log_density(root, (total - split$shift) / split$slope)) / (split$slope * sqrt(u))
+    })
+    upper + lower(x, x / sqrt(middle), x / sqrt(from), x / sqrt(shares))
+  }, 0)
 }
 
 # Distinct splits along an allocation path are independent. If the
@@ -290,6 +378,8 @@
 #'    \deqn{(u-b^2-\delta q)^2\le C^2 q(1-q).}
 #'    Put `h` \eqn{=\sqrt{q(1-q)}} and \eqn{u=b^2+\delta q+|C|h(2x-1)}.
 #'    Then `density` integrates \eqn{2h f_U(u)f_R(r)/v} over \eqn{0<x<1}.
+#'    A bound of the share, or of the correlation (the roots of step 3),
+#'    inside this interval splits it, since the integrand jumps there.
 #' 2. For uniform priors on the share and correlation the integral is
 #'    \eqn{[\arcsin(2u-1)]_{u_-}^{u_+}/(2|C|)}. With
 #'    \eqn{\theta=\arccos |2q-1|} and \eqn{\phi=\arccos|\delta|},
@@ -364,19 +454,48 @@
     return(result)
   }
   nodes <- .prior_nodes(prior("uniform", list(0,1)), 96L)
-  u <- as.numeric(law$b^2 + delta*q + outer(abs(cross)*h, 2*nodes$x-1))
+  # Positions where the share or the correlation reaches a bound inside its range
+  breaks <- matrix(0, length(q), 0L)
+  add <- function(u, ok = TRUE) {
+    x <- ((u - law$b^2 - delta*q) / (abs(cross)*h) + 1) / 2
+    breaks <<- cbind(breaks, ifelse(ok & is.finite(x) & x > 0 & x < 1, x, 1))
+  }
+  for (bound in c(share$lower, share$upper)) if (bound > 0 && bound < 1) add(bound)
+  for (bound in c(cor$lower, cor$upper)) if (abs(bound) < 1) {
+    value <- 2*q - 1
+    norm <- delta^2 + (cross*bound)^2
+    root <- sqrt(pmax(0, norm - value^2))
+    for (sign in c(-1, 1)) {
+      z <- (delta*value + sign*cross*bound*root) / norm
+      add((z + 1) / 2, norm > value^2 & (value - delta*z) * cross*bound >= 0)
+    }
+  }
+  if (ncol(breaks)) {
+    breaks <- cbind(0, t(matrix(apply(breaks, 1L, sort), ncol(breaks))), 1)
+    width <- breaks[, -1L, drop = FALSE] - breaks[, -ncol(breaks), drop = FALSE]
+    width[width < 1e-12] <- 0
+    x <- do.call(cbind, lapply(seq_len(ncol(width)), function(i) breaks[, i] + outer(width[, i], nodes$x)))
+    mass <- do.call(cbind, lapply(seq_len(ncol(width)), function(i) outer(width[, i], nodes$mass)))
+  } else {
+    x <- matrix(nodes$x, length(q), length(nodes$x), byrow = TRUE)
+    mass <- matrix(nodes$mass, length(q), length(nodes$x), byrow = TRUE)
+  }
+  # Panels between equal positions are empty.
+  use <- as.numeric(mass) > 0
+  u <- as.numeric(law$b^2 + delta*q + abs(cross)*h * (2*x-1))[use]
   v <- sqrt(u * (1-u))
   if (any(!is.finite(v) | v <= 0)) .unsupported("A numerically unresolved rotation of random axes")
   # Expanded numerator eliminates subtraction of nearly coincident slopes.
-  r <- as.numeric(cross*(q-.5) - outer(sign(cross)*delta*h, 2*nodes$x-1)) / v
-  density <- .prior_pdf(share, u) * .prior_pdf(cor, r) * (2*h/v)
-  result[inside] <- drop(matrix(density, nrow = length(q)) %*% nodes$mass)
+  r <- as.numeric(cross*(q-.5) - sign(cross)*delta*h * (2*x-1))[use] / v
+  density <- matrix(0, nrow(mass), ncol(mass))
+  density[use] <- .prior_pdf(share, u) * .prior_pdf(cor, r) * (2*matrix(h, nrow(mass), ncol(mass))[use]/v)
+  result[inside] <- rowSums(density * mass)
   result
 }
 
 # Model and estimand in .direction_density().
 .uniform_direction <- function(law) {
-  law$share$parameters$alpha == 1 && law$share$parameters$beta == 1 &&
+  law$share$parameters$alpha == 1 && law$share$parameters$beta == 1 && law$share$lower == 0 && law$share$upper == 1 &&
     law$correlation$distribution == "uniform" && law$correlation$lower == -1 && law$correlation$upper == 1
 }
 

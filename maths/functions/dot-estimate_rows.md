@@ -8,7 +8,7 @@ Selects the posterior population for fitted, pooled and random effects.
 | Function | `.estimate_rows()` in [R/estimates.R](../../R/estimates.R) |
 | Refers to | none |
 | Referred to by | [`fitted.brma()`](fitted.brma.md), [`pooled_effect.brma()`](pooled_effect.brma.md), [`predict.brma()`](predict.brma.md) |
-| Name also occurs in | `.chart_forest()`, `.estimate_result()`, `fitted.brma()`, `predict.brma()` |
+| Name also occurs in | `.chart_forest()`, `.estimate_result()`, `.random_condition()`, `fitted.brma()`, `predict.brma()` |
 
 ## Model and estimand of conditional estimates
 

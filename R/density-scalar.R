@@ -96,9 +96,8 @@
 #' 3. Collect like powers before evaluating `t1` and `t2`:
 #'    \deqn{J_{\rm SD}=(2C/B)r^{2a-1}h(r^2),\qquad J_{\rm var}=(C/B)r^{a-1}h(r).}
 #'    A zero exponent gives log factor zero even at the boundary.
-#'    For a forward beta-prime share with \eqn{a=1/2}, the generic
-#'    log formula adds opposite infinities at zero and returns `NaN`
-#'    despite the finite SD limit \eqn{2C/B}.
+#'    A forward beta-prime share of scale \eqn{s} has
+#'    \eqn{h(u)=(1+u/s)^{-a-b}}.
 #'
 #' @section What must not change:
 #' Keep the truncation probability and combine cancelling powers before
@@ -138,19 +137,25 @@
     }
     return(out)
   }
-  if (identical(law$distribution, "gamma") && !rev_flag) {
-    a <- law$parameters$shape
-    rate <- law$parameters$rate
+  if (law$distribution %in% c("gamma", "betaprime") && !rev_flag) {
+    # The log density without its power at zero
+    if (law$distribution == "gamma") {
+      a <- law$parameters$shape
+      kernel <- function(u) -law$parameters$rate * u
+    } else {
+      a <- law$parameters$alpha
+      kernel <- function(u) -(a + law$parameters$beta) * log1p(u / law$parameters$scale)
+    }
     x0 <- 0.5 * (law$lower + law$upper)
-    log_c <- BayesTools::bt_log_density(law, x0) - (a - 1) * log(x0) + rate * x0
+    log_c <- BayesTools::bt_log_density(law, x0) - (a - 1) * log(x0) - kernel(x0)
     if (variance_scale) {
       u <- p[in_dom]
       t1 <- if (abs(a - 1) <= 1e-12) rep(0, length(u)) else ifelse(u == 0, if (a > 1) -Inf else Inf, (a - 1) * log(u))
-      out[in_dom] <- log_c + t1 - rate * u - log(total[in_dom])
+      out[in_dom] <- log_c + t1 + kernel(u) - log(total[in_dom])
     } else {
       r <- value[in_dom] / total[in_dom]
       t1 <- if (abs(2 * a - 1) <= 1e-12) rep(0, length(r)) else ifelse(r == 0, if (2 * a > 1) -Inf else Inf, (2 * a - 1) * log(r))
-      out[in_dom] <- log_c + log(2 / total[in_dom]) + t1 - rate * (r^2)
+      out[in_dom] <- log_c + log(2 / total[in_dom]) + t1 + kernel(r^2)
     }
     return(out)
   }

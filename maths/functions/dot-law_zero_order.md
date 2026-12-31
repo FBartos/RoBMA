@@ -25,14 +25,11 @@ $`x^{a-1}`$. A moment prior centered at zero contributes
 $`x^{2k}`$, hence order $`2k+1`$. Lognormal and inverse
 exponential tails vanish faster than powers. The fallback uses
 the finite log density test from `BayesTools::bt_log_density()`.
-An inverse-moment prior vanishes at its location. The code gives
-every inverse-moment prior with lower bound zero infinite order,
-which is right for location zero only. With another location the
-density at zero is positive and the order is one, so the returned
-ordinate of a split SD or a variance at zero can be wrong.
+An inverse-moment prior vanishes at its location. With another
+location than zero its density at zero is positive and the order is one.
 
 **Step 2.** For reversed shares expand $`f(1-u)`$ at zero, using the
-second Beta shape or a moment zero at one. With original Beta
+second Beta shape, a moment zero at one, or the faster decay of an inverse-moment prior located at one. With original Beta
 shapes $`a,b`$, or forward Gamma shape and rate $`a,r`$,
 the respective leading constants recovered at interior `x0` are
 
@@ -43,8 +40,7 @@ C_{\rm B}=\frac{f(x_0)}{x_0^{a-1}(1-x_0)^{b-1}},\qquad C_{\rm G}=\frac{f(x_0)e^{
 These retain the truncation constant. For a forward beta-prime
 share of scale $`s`$, divide the truncated density by
 $`x_0^{a-1}(1+x_0/s)^{-a-b}`$ to obtain $`C`$.
-The fallback instead returns zero for orders other than one,
-losing the finite SD density at $`a=1/2`$.
+The fallback returns zero for the other orders above one.
 
 ## What must not change
 

@@ -80,9 +80,7 @@ marginal depth averages the normalized law over a fresh Gaussian context.
 For multivariate selection, grouped best-result selection, other vector
 events, and conditional (\code{"cluster"} or \code{"estimate"}) selection
 targets, the reference is the normalized pre-selection Gaussian predictive
-law at the requested depth, and no missing count is reported. This also
-holds for a univariate product model fitted with \code{other_random_effects =
-"integrate"}, even without other random effects. The element
+law at the requested depth, and no missing count is reported. The element
 \code{target$reference} of the summary names the reference used. The expected
 discovery rate normalizes this reference. The missing-count statistic
 depends on an assumed reference-bin reporting probability and does not

@@ -52,12 +52,12 @@ test_that("new rows keep the effects of fitted groups and draw those of new grou
   expect_law(.2 + .linked_effects(a, geometry, tau) + .prediction_random(a, geometry$fresh, tau), law$mean, law$cov)
 
   # the public interface, whose variance shares vary over draws
-  expect_error(predict(fit, new, type = "estimate"), "Use NA for a new group", class = "RoBMA_input_error")
+  expect_error(predict(fit, new, type = "estimate", conditioning_depth = "estimate"), "Use NA for a new group", class = "RoBMA_input_error")
   expect_error(predict(fit, new_groups = "Z", type = "estimate"), "newdata", class = "RoBMA_input_error")
   set.seed(1)
   fitted <- as.matrix(predict(fit, type = "estimate", conditioning_depth = "estimate"))
   set.seed(2)
-  again <- as.matrix(predict(fit, groups_data, type = "estimate"))
+  again <- as.matrix(predict(fit, groups_data, type = "estimate", conditioning_depth = "estimate"))
   expect_lt(max(abs(colMeans(fitted) - colMeans(again))), .02)
   expect_lt(max(abs(stats::cov(fitted) - stats::cov(again))), .004)
   # marginal predictions ignore the fitted effects
@@ -66,7 +66,7 @@ test_that("new rows keep the effects of fitted groups and draw those of new grou
   expect_lt(max(abs(colMeans(marginal) - .2)), .04)
   # a response adds new sampling errors
   set.seed(4)
-  response <- as.matrix(predict(fit, groups_data, type = "response", V_new = diag(.04, 8L)))
+  response <- as.matrix(predict(fit, groups_data, type = "response", conditioning_depth = "estimate", V_new = diag(.04, 8L)))
   expect_lt(max(abs(apply(response, 2L, stats::var) - apply(again, 2L, stats::var) - .04)), .01)
 })
 
@@ -93,11 +93,11 @@ test_that("coefficients, scales and relatives of fitted groups enter new rows", 
   id <- c(groups_data$study, "B", "E", "E")
   law <- groups_law(.25 * unname(R[id, id]))
   set.seed(1)
-  expect_law(predict(related, data.frame(study = c("B", "E", "E")), type = "estimate"), law$mean, law$cov)
-  expect_error(predict(related, data.frame(study = "F"), type = "estimate"), "no row for", class = "RoBMA_input_error")
-  expect_error(predict(related, data.frame(study = NA), type = "estimate"), "Known R", class = "RoBMA_input_error")
-  expect_error(predict(related, data.frame(study = "A"), type = "estimate", new_groups = "A"), "in the fitted data", class = "RoBMA_input_error")
-  expect_no_error(predict(related, data.frame(study = "E"), type = "estimate", new_groups = "E"))
+  expect_law(predict(related, data.frame(study = c("B", "E", "E")), type = "estimate", conditioning_depth = "estimate"), law$mean, law$cov)
+  expect_error(predict(related, data.frame(study = "F"), type = "estimate", conditioning_depth = "estimate"), "no row for", class = "RoBMA_input_error")
+  expect_error(predict(related, data.frame(study = NA), type = "estimate", conditioning_depth = "estimate"), "Known R", class = "RoBMA_input_error")
+  expect_error(predict(related, data.frame(study = "A"), type = "estimate", conditioning_depth = "estimate", new_groups = "A"), "in the fitted data", class = "RoBMA_input_error")
+  expect_no_error(predict(related, data.frame(study = "E"), type = "estimate", conditioning_depth = "estimate", new_groups = "E"))
 
   # Elapsed times are compared in the units of the fitted groups.
   timed <- groups_data
@@ -106,9 +106,9 @@ test_that("coefficients, scales and relatives of fitted groups enter new rows", 
   fit <- suppressWarnings(brma.mv(yi = y, V = diag(v), random = ~ 1 | study, R = list(study = R), data = timed, measure = "SMD", sample = 60L,
                                   chains = 1L, adapt = 50L, burnin = 10L, seed = 1L, silent = TRUE, convergence_checks = NULL))
   new <- data.frame(study = as.difftime(c(60, 1), units = "mins"))
-  expect_no_error(predict(fit, new, type = "estimate", new_groups = new$study[2L]))
-  expect_error(predict(fit, new, type = "estimate", new_groups = new$study[1L]), "in the fitted data", class = "RoBMA_input_error")
-  expect_no_error(predict(fit, new, type = "estimate", new_groups = new$study[0L]))
+  expect_no_error(predict(fit, new, type = "estimate", conditioning_depth = "estimate", new_groups = new$study[2L]))
+  expect_error(predict(fit, new, type = "estimate", conditioning_depth = "estimate", new_groups = new$study[1L]), "in the fitted data", class = "RoBMA_input_error")
+  expect_no_error(predict(fit, new, type = "estimate", conditioning_depth = "estimate", new_groups = new$study[0L]))
 })
 
 test_that("new estimates of fitted clusters use the sampled cluster effects", {
@@ -122,8 +122,8 @@ test_that("new estimates of fitted clusters use the sampled cluster effects", {
   cluster <- fit()
   set.seed(1)
   # the chain has fewer effective draws than independent ones
-  expect_law(predict(cluster, new, type = "estimate", new_groups = "Z"), law$mean, law$cov, z = 7)
-  expect_error(predict(cluster, new, type = "estimate"), "Use NA for a new group", class = "RoBMA_input_error")
+  expect_law(predict(cluster, new, type = "estimate", conditioning_depth = "cluster", new_groups = "Z"), law$mean, law$cov, z = 7)
+  expect_error(predict(cluster, new, type = "estimate", conditioning_depth = "cluster"), "Use NA for a new group", class = "RoBMA_input_error")
 
   # publication does not change the law of a fitted cluster given its estimates when it is integrated
   selected <- lapply(c("integrate", "condition"), function(role) {
@@ -131,32 +131,59 @@ test_that("new estimates of fitted clusters use the sampled cluster effects", {
         model = selection_model(other_random_effects = role)))
   })
   set.seed(1)
-  expect_law(predict(selected[[1L]], new, type = "estimate", new_groups = "Z"), law$mean, law$cov)
+  expect_law(predict(selected[[1L]], new, type = "estimate", conditioning_depth = "cluster", new_groups = "Z"), law$mean, law$cov)
   for (one in selected) {
     set.seed(1)
-    adjusted <- as.matrix(predict(one, new, type = "estimate", new_groups = "Z"))
-    published <- as.matrix(predict(one, new, type = "estimate", new_groups = "Z", bias_adjusted = FALSE))
+    adjusted <- as.matrix(predict(one, new, type = "estimate", conditioning_depth = "cluster", new_groups = "Z"))
+    published <- as.matrix(predict(one, new, type = "estimate", conditioning_depth = "cluster", new_groups = "Z", bias_adjusted = FALSE))
     expect_true(all(colMeans(published) > colMeans(adjusted)))
     # the cluster of the first two rows is that of the fitted study
     expect_lt(abs(mean(adjusted[, 1L]) - mean(as.matrix(predict(one, type = "cluster"))[, 1L])), .02)
   }
 })
 
-test_that("predictions without new data are for new groups by default", {
-  fit <- groups_fit(random = ~ 1 | study, samples = 500L)
-  for (type in c("estimate", "response")) {
-    set.seed(1)
-    default <- predict(fit, type = type)
-    set.seed(1)
-    expect_identical(default, predict(fit, type = type, conditioning_depth = "marginal"))
+test_that("the depth decides before the labels of new rows", {
+  same <- function(x, y) {
+    s <- sqrt((apply(x, 2L, stats::var) + apply(y, 2L, stats::var)) / 2)
+    expect_lt(max(abs(colMeans(x) - colMeans(y)) / s), 6 * sqrt(2 / nrow(x)))
+    expect_lt(max(abs(apply(x, 2L, stats::sd) / apply(y, 2L, stats::sd) - 1)), 6 / sqrt(nrow(x)))
+    expect_lt(max(abs(stats::cor(x) - stats::cor(y))), 6 * sqrt(2 / nrow(x)))
   }
-  expect_identical(attr(predict(fit), "RoBMA_target")$conditioning_depth, "marginal")
-  uses_fitted <- function(...) attr(predict(fit, groups_data[1:2, ], type = "estimate", ...), "RoBMA_target")$fitted_groups
-  expect_true(uses_fitted())
-  expect_false(uses_fitted(conditioning_depth = "marginal"))
+  rows <- data.frame(study = groups_data$study, est = groups_data$est, sei = sqrt(groups_data$v))
+  fits <- list(estimate = groups_fit(random = ~ 1 | study/est), cluster = suppressWarnings(brma(
+    yi = y, vi = v, cluster = study, data = groups_data, measure = "SMD", prior_effect = prior("point", list(.2)),
+    prior_heterogeneity = prior("point", list(.5)), prior_heterogeneity_allocation = prior("point", list(.6)),
+    sample = 4000L, chains = 1L, adapt = 200L, burnin = 200L, seed = 1L, silent = TRUE, convergence_checks = NULL)))
+  for (depth in names(fits)) for (level in c("marginal", depth)) for (type in c("estimate", "response")) {
+    draw <- function(...) as.matrix(predict(fits[[depth]], ..., type = type, conditioning_depth = level))
+    set.seed(1)
+    fitted <- draw()
+    explicit <- if (type == "response" && depth == "estimate") draw(rows, V_new = groups_data$v) else draw(rows)
+    same(fitted, explicit)
+  }
+  for (depth in names(fits)) {
+    fit <- fits[[depth]]
+    set.seed(1)
+    marginal <- predict(fit, rows, type = "estimate", conditioning_depth = "marginal")
+    set.seed(1)
+    expect_message(default <- predict(fit, rows, type = "estimate"), sprintf('conditioning_depth = "%s"', depth))
+    expect_identical(default, marginal)
+    expect_silent(predict(fit, rows, type = "estimate", quiet = TRUE))
+    expect_silent(predict(fit, rows, type = "estimate", conditioning_depth = "marginal"))
+    # an unknown label is a new group at marginal depth
+    expect_silent(predict(fit, data.frame(study = c("Z", "Z", NA), est = 1), type = "estimate"))
+    expect_error(predict(fit, rows, type = "estimate", new_groups = "Z"), "new_groups", class = "RoBMA_input_error")
+    expect_error(predict(fit, rows, type = "blup"), "fitted location", class = "RoBMA_unavailable")
+    expect_error(predict(fit, TRUE, type = "estimate", conditioning_depth = depth), "newdata = TRUE", class = "RoBMA_input_error")
+  }
+  expect_message(predict(fits$estimate, data.frame(study = "A", est = NA), type = "estimate"), "new effects")
+  expect_error(predict(fits$cluster, rows, type = "estimate", conditioning_depth = "estimate"), 'depth = "cluster"', class = "RoBMA_unavailable")
+  expect_error(predict(fits$estimate, rows, type = "estimate", conditioning_depth = "cluster"), "fitted with cluster", class = "RoBMA_input_error")
   simple <- suppressWarnings(brma(yi = y, vi = v, data = groups_data, measure = "SMD", sample = 50L, chains = 1L, adapt = 50L, burnin = 50L,
                                   seed = 1L, silent = TRUE, convergence_checks = NULL))
-  expect_error(predict(simple, groups_data, type = "estimate", new_groups = "Z"), "no grouping variable", class = "RoBMA_input_error")
+  expect_silent(predict(simple, rows, type = "estimate"))
+  expect_error(predict(simple, rows, type = "estimate", new_groups = "Z"), "no grouping variable", class = "RoBMA_input_error")
+  expect_error(predict(simple, rows, type = "estimate", conditioning_depth = "estimate"), "omit 'newdata'", class = "RoBMA_unavailable")
 })
 
 test_that("the fitted rows as new data reproduce the fitted effects in selection models", {
@@ -203,7 +230,7 @@ test_that("the law of a new row does not depend on the other new rows", {
   fits <- list(slope(), slope(bselmodel.mv, prior_bias = biased("condition"), effect_direction = "positive"))
   for (fit in fits) for (study in list("A", c("A", "A"), c("A", "A", "B"))) {
     set.seed(1)
-    draws <- as.matrix(predict(fit, data.frame(study = study, x = 1), type = "estimate"))
+    draws <- as.matrix(predict(fit, data.frame(study = study, x = 1), type = "estimate", conditioning_depth = "estimate"))
     expect_lt(abs(stats::sd(draws[, 1L]) - .5), .02)
     if (length(study) > 1L) expect_lt(max(abs(draws[, 1L] - draws[, 2L])), 1e-6)
   }
@@ -215,18 +242,18 @@ test_that("the law of a new row does not depend on the other new rows", {
   related <- function(...) groups_fit(random = ~ 1 | study, R = list(study = R), ...)
   exact <- groups_law(.25 * unname(R[c(groups_data$study, "A", "E", "E", "F", "F"), c(groups_data$study, "A", "E", "E", "F", "F")]))
   set.seed(1)
-  expect_law(predict(related(), data.frame(study = c("A", "E", "E", "F", "F")), type = "estimate"), exact$mean, exact$cov)
+  expect_law(predict(related(), data.frame(study = c("A", "E", "E", "F", "F")), type = "estimate", conditioning_depth = "estimate"), exact$mean, exact$cov)
   for (role in c("integrate", "condition")) {
     fit <- related(fun = bselmodel.mv, prior_bias = biased(role), effect_direction = "positive")
     set.seed(1)
-    alone <- as.matrix(predict(fit, data.frame(study = c("F", "F")), type = "estimate"))
-    joint <- as.matrix(predict(fit, data.frame(study = c("A", "E", "F", "F")), type = "estimate"))
+    alone <- as.matrix(predict(fit, data.frame(study = c("F", "F")), type = "estimate", conditioning_depth = "estimate"))
+    joint <- as.matrix(predict(fit, data.frame(study = c("A", "E", "F", "F")), type = "estimate", conditioning_depth = "estimate"))
     expect_lt(abs(stats::sd(alone[, 1L]) - .5), .02)
     expect_lt(abs(stats::sd(joint[, 3L]) - .5), .02)
     expect_lt(max(abs(joint[, 3L] - joint[, 4L])), 1e-6)
     expect_lt(abs(stats::cor(joint[, 1L], joint[, 3L])), .05)
     # Given the effect of A, a new publication selects on the rest of the effect of E if it integrates that effect.
-    published <- as.matrix(predict(fit, data.frame(study = c("A", "E", "F")), type = "estimate", V_new = diag(.04, 3L), bias_adjusted = FALSE))
+    published <- as.matrix(predict(fit, data.frame(study = c("A", "E", "F")), type = "estimate", conditioning_depth = "estimate", V_new = diag(.04, 3L), bias_adjusted = FALSE))
     selected_mean <- function(mean, variance) {
       sd <- sqrt(variance + .04)
       z <- (.2 * stats::qnorm(.975) - mean) / sd
@@ -244,7 +271,7 @@ test_that("fitted effects are known when the sampling errors are", {
   set.seed(1)
   fitted <- as.matrix(predict(fit, type = "estimate", conditioning_depth = "estimate"))
   set.seed(1)
-  again <- as.matrix(predict(fit, groups_data["study"], type = "estimate"))
+  again <- as.matrix(predict(fit, groups_data["study"], type = "estimate", conditioning_depth = "estimate"))
   expect_lt(max(abs(colMeans(fitted) - colMeans(again))), .05)
   expect_lt(max(abs(apply(fitted, 2L, stats::sd) - apply(again, 2L, stats::sd))), .03)
   expect_lt(max(abs(again[, 1L] - again[, 2L])), 1e-6)
@@ -259,13 +286,13 @@ test_that("new rows find the fitted groups by any form of their labels", {
   for (cluster in expression(study, data$study, data[["study"]], data[, "study"])) {
     one <- fit(cluster)
     expect_identical(match(one, groups_data), id)
-    expect_error(predict(one, data.frame(study = "typo", sei = .2), type = "estimate"), "Use NA for a new group", class = "RoBMA_input_error")
+    expect_error(predict(one, data.frame(study = "typo", sei = .2), type = "estimate", conditioning_depth = "cluster"), "Use NA for a new group", class = "RoBMA_input_error")
   }
   computed <- fit(quote(as.integer(factor(data$study))))
   expect_message(expect_identical(match(computed, groups_data), 5:12), "column 'cluster'")
   expect_identical(match(computed, data.frame(cluster = 3)), 3L)
-  expect_message(predict(computed, data.frame(sei = .2), type = "estimate"), "column 'cluster'")
-  expect_silent(predict(computed, data.frame(sei = .2), type = "estimate", quiet = TRUE))
+  expect_message(predict(computed, data.frame(sei = .2), type = "estimate", conditioning_depth = "cluster"), "column 'cluster'")
+  expect_silent(predict(computed, data.frame(sei = .2), type = "estimate", conditioning_depth = "cluster", quiet = TRUE))
   labels <- list(as.Date("2024-01-14") + id, as.POSIXct("2024-01-14 10:00", tz = "UTC") + 60 * id,
                  as.difftime(id, units = "mins"), id * 1e5, 1234567890123450 + id)
   for (label in labels) {
@@ -280,7 +307,7 @@ test_that("new rows find the fitted groups by any form of their labels", {
   dimnames(R) <- rep(list(as.character(1:4 * 1e5)), 2L)
   related <- suppressWarnings(brma.mv(yi = y, V = diag(v), random = ~ 1 | study, R = list(study = R), data = data, measure = "SMD",
     sample = 50L, chains = 1L, adapt = 50L, burnin = 50L, seed = 1L, silent = TRUE, convergence_checks = NULL))
-  withr::with_options(list(scipen = 20), expect_identical(dim(as.matrix(predict(related, data, type = "estimate"))), c(50L, 8L)))
+  withr::with_options(list(scipen = 20), expect_identical(dim(as.matrix(predict(related, data, type = "estimate", conditioning_depth = "estimate"))), c(50L, 8L)))
   # Another form of a fitted label, also if its digits are those of another group
   time <- as.POSIXct("2024-01-14 10:00", tz = "UTC")
   forms <- list(list(as.difftime(c(1, 60, 2, 3), units = "mins"), as.difftime(60, units = "secs")),

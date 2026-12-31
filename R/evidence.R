@@ -300,7 +300,7 @@ add_loo <- function(object, ...) UseMethod("add_loo")
 .integrate_heterogeneity <- function(likelihood, law, y, se) {
   if (law$lower < 0) .unsupported("Marginal likelihood with negative heterogeneity support")
   if (law$distribution == "point") return(likelihood(law$parameters$location))
-  if (.improper_law(law)) .unsupported("Deterministic quadrature with an improper prior of the heterogeneity. Use the bridge of add_marglik()")
+  if (.improper_law(law)) .unsupported("Deterministic quadrature with an improper prior of the heterogeneity", "Use the bridge of add_marglik().")
 
   # Partition at prior and observation scales. The full support, including
   # an infinite upper tail, enters the integral. The pilot maximum is only
@@ -415,7 +415,7 @@ add_loo <- function(object, ...) UseMethod("add_loo")
     if (is.character(multiplier)) {
       source <- laws[[multiplier]]
       if (source$distribution != "point") {
-        .unsupported("Deterministic quadrature with stochastic coefficient multipliers. Use add_marglik()")
+        .unsupported("Deterministic quadrature with stochastic coefficient multipliers", "Use add_marglik().")
       }
       multiplier <- source$lower
     }
@@ -463,7 +463,7 @@ add_loo <- function(object, ...) UseMethod("add_loo")
   if ((!is.null(analysis$family) && analysis$family != "normal") || !is.null(analysis$bias) ||
       !is.null(analysis$scale) || !is.null(analysis$V) || !is.null(analysis$weights) ||
       isTRUE(analysis$multilevel) || !is.null(analysis$cluster)) {
-    .unsupported("Gaussian quadrature for this model. Use add_marglik() where a joint bridge is available")
+    .unsupported("Gaussian quadrature for this model", "Use add_marglik() where a joint bridge is available.")
   }
   model <- analysis$fit$model
   ids <- analysis$design$ids

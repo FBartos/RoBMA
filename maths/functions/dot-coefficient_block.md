@@ -26,9 +26,8 @@ use the same function and the same draw support.
    supplies the design's coefficient map $`B`$. In the unexpanded original
    basis set $`a=B(0,\gamma^\top)^\top`$ and return
    $`(t\exp a_1,a_2,\ldots)`$. Zero SD remains zero.
-   For explicit plans, the unexpanded scale block keeps only the
-   first SD per multi-SD root and the empty expanded block causes
-   default scale DFBETAS to fail.
+   For random effects with SD priors of their own, `.explicit_sds()`
+   returns each of these SDs once.
 3. For random effects take `.random_quantities()` in the requested basis.
    Require a defined column for every draw. Unrequested incomplete shares
    can be omitted from the collection with a note.

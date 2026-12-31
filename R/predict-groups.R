@@ -1,5 +1,29 @@
-# Groups of new rows in `predict(newdata = )`. A fitted group keeps its effect.
-# NA, a missing column and the labels in `new_groups` are new groups.
+# Groups of new rows in `predict(newdata = )` at cluster or estimate depth. A fitted
+# group keeps its effect. NA, a missing column and the labels in `new_groups` are new groups.
+
+# New rows can keep only effects that their labels identify.
+# Model and estimand in `predict.brma()`.
+.check_linked <- function(a, data, type, depth) {
+  if (isTRUE(data)) .invalid("newdata = TRUE requires conditioning_depth = \"marginal\".")
+  if (type == "location") .unsupported("A fitted location with 'newdata'", "Use type = \"estimate\".")
+  if (depth == "estimate" && !length(a$mv$blocks)) {
+    .unsupported("Estimate depth with 'newdata'", c("The estimates of this model have no labels that 'newdata' could name.",
+                 if (a$multilevel) "Use conditioning_depth = \"cluster\"." else "Use conditioning_depth = \"marginal\", or omit 'newdata'."))
+  }
+}
+
+# Does a label in the new rows name a fitted group?
+.names_fitted_groups <- function(a, data) {
+  if (!length(a$mv$blocks)) {
+    ids <- if (a$multilevel) .cluster_identifiers(a, data)
+    return(!is.null(ids) && any(BayesTools::bt_group_text(ids) %in% a$cluster_key))
+  }
+  any(vapply(a$mv$prediction_groups[names(a$mv$blocks)], function(spec) {
+    if (!all(spec$columns %in% intersect(names(data), names(a$raw_data)))) return(FALSE)
+    keys <- lapply(list(data, a$raw_data), BayesTools::bt_group_key, columns = spec$columns)
+    any(keys[[1L]] %in% keys[[2L]])
+  }, NA))
+}
 
 # Kernels of one block for the design rows `Z`, one per coefficient pair.
 # Model and estimand in `.prediction_geometry()`.

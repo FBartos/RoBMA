@@ -42,7 +42,8 @@ cluster effects. The estimate-level effect of the row
 uses `s^2`, never `s^2/w`. In count models each repetition also has its own
 midpoint. The graph samples the effect and midpoint of one repetition, and
 `drmpairs` adds `(w - 1)` times the marginal log likelihood of the pair.
-Selection with a conditioned estimate-level effect shares it among the repetitions.
+Selection that conditions on the estimate-level effect samples the effect of one repetition too,
+and `drmselrepeat` adds `(w - 1)` times the log density of a repetition with this effect integrated out.
 Decision: 2026-12-31-weights-repeat-estimate-effects. Positive fractional likelihood powers remain supported. Each original retained
 row remains one observation for estimate-level diagnostics; do not expand it into
 copies or multiply its residual or Q-Q contribution by its likelihood weight.
@@ -165,9 +166,15 @@ estimate depth uses fitted posterior `pi`/`phi`; marginal and cluster depths
 draw a new nuisance rate from its prior and are partly prior predictive.
 Document this wherever those GLMM targets are exposed.
 
-`newdata` selects design and identity, not conditioning. Non-marginal explicit
-rows must be rejected unless fitted identities can be validated. Marginal
-matching labels preserve joint new-draw dependence and never reuse fitted BLUPs.
+`newdata` selects design and identity, not conditioning. `conditioning_depth`
+decides first which levels can keep fitted effects. At marginal depth, matching
+labels preserve joint new-draw dependence and never reuse fitted effects. At cluster
+and estimate depth, the labels in `newdata` then decide per row: a fitted group keeps
+its effect, `NA` or a missing column is a new group, rows with a label from
+`new_groups` share a new group, and other labels are an error. The original data as
+`newdata` have the law of `newdata = NULL` at every depth. Reject a depth whose
+effects have no labels, such as estimate depth in models without a random formula.
+Decisions: 2026-12-31-conditioning-depth-before-labels, 2026-12-31-groups-in-new-data.
 Response prediction preserves full `V`/`V_new` and joint `ZGZ'` dependence.
 Conditional means remain available through `blup()` and
 `fitted(..., conditioning_depth = "estimate")`.

@@ -19,7 +19,7 @@ log_lik(object, ...)
 
 \method{predict}{brma}(object, newdata = NULL, type = "terms", as_measure = TRUE, output_measure = NULL,
     transform = NULL, probs = c(0.025, 0.5, 0.975), bias_adjusted = TRUE, quiet = FALSE,
-    conditional = FALSE, V_new = NULL, new_groups = NULL, conditioning_depth = NULL, ...)
+    conditional = FALSE, V_new = NULL, new_groups = NULL, conditioning_depth = "marginal", ...)
 
 marginal_grid(object, parameter)
 
@@ -49,7 +49,7 @@ hypothesis(object, ...)
     parallel = NULL, cores = NULL, silent = NULL, evaluate = TRUE)
 }
 \arguments{
-\item{object}{Current fitted analysis or marginal result. A vector or single-column matrix of posterior draws can be used with a matching scalar prior.}
+\item{object}{Current fitted analysis or marginal result.}
 \item{unit}{Estimate-level scores or, with the cluster argument, joint scores for deleting a whole cluster. Gaussian cluster scores use analytic integration. For counts the cluster score integrates a fresh common deviation over the product of conditional likelihoods. Selection scores retain sources declared conditional and integrate the declared population sources. Deleting a sampling-conditioned observation also removes its realized error. Refined count quadrature must agree within 1e-5 log units. An unresolved score raises an integration error.}
 \item{newdata}{A new data frame or TRUE to average the design rows.}
 \item{type}{Choose terms, terms.scale, scale, location, cluster, estimate or response for prediction. For marginal results select averaged or conditional. For a single model with a spike-and-slab prior both average over the spike.}
@@ -59,8 +59,8 @@ hypothesis(object, ...)
 \item{quiet}{Suppress optional messages.}
 \item{conditional}{Condition on the effect for prediction or on the final contrast event for inference. For a single model with a spike-and-slab prior, inference averages over the spike with either setting, and conditional prediction is not available.}
 \item{V_new}{Sampling covariance for new Gaussian responses.}
-\item{new_groups}{Labels of new groups or clusters in \code{newdata} that several rows share.}
-\item{conditioning_depth}{Fitted effects to keep in predictions of the fitted rows: \code{"estimate"}, \code{"cluster"} or \code{"marginal"} for none. By default none. With \code{newdata}, the default keeps the effects of fitted groups and \code{"marginal"} treats all groups as new.}
+\item{new_groups}{Labels of new groups or clusters in \code{newdata} that several rows share, if \code{conditioning_depth} keeps fitted effects.}
+\item{conditioning_depth}{Fitted effects to keep: \code{"marginal"} for none, \code{"cluster"} for the effects of \code{cluster} or \code{"estimate"} for all effects. See Details for its use with \code{newdata}.}
 \item{parameter}{Term to evaluate or name of a standalone sample.}
 \item{hypothesis_control}{Options of the test in the summary of the marginal means, a list of any of
 \code{hypothesis}, a single hypothesis in which \code{.} is the marginal mean of the row (\code{". = 0"} by default),
@@ -93,9 +93,7 @@ fit in turn or in parallel threads. Without \code{sample_extend},
 settings changes leave the draws and existing results intact. Partial
 control lists override only the named settings. Keep \code{formula.}
 null and \code{evaluate} true.}
-\item{...}{Arguments passed to the specific method. For standalone posterior draws,
-supply a scalar law via \code{prior} and the name via \code{parameter}.
-These tests use KDE or a Normal approximation.}
+\item{...}{Arguments passed to the specific method.}
 }
 \details{
 For predictions, \code{type = "terms"} evaluates fixed location effects.
@@ -108,31 +106,41 @@ simulate observations. \code{newdata = TRUE} evaluates a pooled target
 and excludes responses. A pooled random-effect scale can contain several
 components. Explicit prediction data can be a data frame or a named list.
 
-Without \code{newdata}, \code{type = "estimate"} and \code{type = "response"}
-predict new studies with the moderators of the fitted rows. Use
-\code{conditioning_depth = "estimate"} for the fitted effects. Group labels are
-used only in \code{newdata}:
+With \code{type = "estimate"} and \code{type = "response"},
+\code{conditioning_depth} decides which fitted effects a prediction can keep:
 \itemize{
-\item A group in the fitted data keeps its fitted effect. In nested groups,
-such as \code{~ 1 | study/estimate}, a fitted study with \code{NA} as the
-estimate is a new estimate of that study.
+\item \code{"marginal"}, the default, predicts new studies. All effects are drawn
+anew, also if a label in \code{newdata} matches a fitted group. Rows with the
+same label share an effect. The prediction interval of
+\code{metafor::predict.rma()} is for a new study too.
+\item \code{"cluster"} keeps the effects of \code{cluster} and draws new estimates
+within the clusters.
+\item \code{"estimate"} keeps all fitted effects. With \code{newdata} it needs a
+model with a random formula, whose groups have labels.
+}
+The original data as \code{newdata} give the same prediction as no \code{newdata}.
+The default of glmmBMA differs: its predictions keep the effects of all fitted groups.
+
+At cluster and estimate depth, the labels in \code{newdata} decide which rows
+have a fitted effect:
+\itemize{
+\item A group in the fitted data keeps its fitted effect.
+In nested groups, such as \code{~ 1 | study/estimate}, a fitted study with
+\code{NA} as the estimate is a new estimate of that study.
 \item With \code{NA}, or without the grouping column, each row has a new
 group, whose effect is drawn from its fitted distribution.
 \item Rows with the same label from \code{new_groups} share one new group.
 \item Any other label is an error.
 }
 A model without a grouping column, such as \code{brma(yi, sei)}, has no labels
-of its estimates, so each row of \code{newdata} is a new estimate. If the
+of its estimates, so \code{newdata} cannot name them. If the
 value of \code{cluster} was not a column of the data, supply the labels as the
 column \code{cluster}. Supply all group
 labels for known \code{R}. A group of \code{R} without estimates is
 predicted from its relatives. Use fitted levels of an indexed covariance.
 
-\code{conditioning_depth = "marginal"} draws all effects anew. Rows with the same
-label then share an effect, also when the label matches a fitted group. Cluster depth keeps the fitted cluster
-effect and draws a new estimate within it. \code{type = "cluster"} returns
-posterior draws of the location of each fitted cluster.
-Cluster and estimate depth require fitted rows. Use \code{blup()} for
+\code{type = "cluster"} returns posterior draws of the location of each fitted
+cluster and, like \code{type = "blup"}, requires fitted rows. Use \code{blup()} for
 conditional means. Conditional inclusion filters posterior draws and
 flattens the retained draws to one chain.
 

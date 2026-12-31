@@ -1038,7 +1038,7 @@
   if (explicit && selected && all(bias$exempt)) selected <- FALSE
   joint <- selected && (!is.null(a$selection) || (explicit && !is.null(a$V)))
   list(data = data, bias = bias, se = se, V = V, selected = selected, joint = joint, shift = shift,
-       new_groups = new_groups, fresh = fresh || !explicit, quiet = quiet)
+       new_groups = new_groups, fresh = fresh, quiet = quiet)
 }
 
 # Model and estimand in `predict.brma()`.
@@ -1502,7 +1502,6 @@
 .prediction_target <- function(a, context, type, depth, V_new) {
   has_blocks <- length(a$mv$blocks) > 0L
   list(type = type, conditioning_depth = depth, known_v = !is.null(a$V),
-       fitted_groups = !context$fresh && type %in% c("estimate", "response") && (has_blocks || a$multilevel),
        random_formula = has_blocks, v_new = !is.null(V_new),
        mean_target = switch(depth, marginal = "fixed_location", cluster = "cluster_location",
                             estimate = "fitted_latent_effect"),
@@ -1533,12 +1532,13 @@
 #'    Unadjusted prediction includes applicable offsets using the target SE.
 #'    `location` gives the fixed part, fitted cluster draws or fitted
 #'    effects (Gaussian BLUPs or sampled count-model effects) by depth.
-#' 2. Without `newdata`, `estimate` and `response` draw new effects at the fitted
-#'    rows, as marginal depth does. Explicit rows keep the effects of their fitted groups, drawn by
-#'    `.linked_effects()` or from the fitted clusters. `NA` or a missing
-#'    grouping column gives an independent new group per row and a label in
-#'    `new_groups` one new group for its rows. Marginal depth draws fresh
-#'    random effects for all rows, shared by equal labels.
+#' 2. The depth decides first. Marginal depth, the default, draws new
+#'    random effects for all rows, shared by equal labels, with and without
+#'    `newdata`. Cluster depth can keep the cluster effects and estimate depth
+#'    all effects of a random formula. In `newdata` the labels then decide: a
+#'    fitted group keeps its effect, drawn by `.linked_effects()` or from the
+#'    fitted clusters. `NA` or a missing grouping column gives an independent
+#'    new group per row and a label in `new_groups` one new group for its rows.
 #'    For a cluster model the contribution is
 #'    \deqn{u_i=\tau_i[\sqrt{\rho}\gamma_{g_i}+\sqrt{1-\rho}\epsilon_i],}
 #'    with independent standard normals. Cluster depth keeps the fitted
@@ -1555,13 +1555,15 @@
 #'    or component events for separate SDs.
 #'
 #' @section What must not change:
-#' Design identity, conditioning depth and model inclusion are separate.
+#' Design identity, conditioning depth and model inclusion are separate. The
+#' fitted rows as `newdata` have the law of `newdata = NULL` at every depth.
 #' Preserve full sampling dependence and original response variance.
 #'
 #' @section Decisions:
-#' 2026-12-31-groups-in-new-data
+#' 2026-12-31-groups-in-new-data, 2026-12-31-conditioning-depth-before-labels
 #'
 #' @section Checks:
+#' * `tests/testthat/test-prediction-groups.R`
 #' * `tests/testthat/test-prediction-parity.R`
 #' * `tests/testthat/test-selection-predictions.R`
 #'
@@ -1583,7 +1585,8 @@
 predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TRUE,
                          output_measure = NULL, transform = NULL, probs = c(.025, .5, .975),
                          bias_adjusted = TRUE, quiet = FALSE, conditional = FALSE, V_new = NULL,
-                         new_groups = NULL, conditioning_depth = NULL, ...) {
+                         new_groups = NULL, conditioning_depth = "marginal", ...) {
+  specified <- !missing(conditioning_depth)
   a <- .analysis(object)
   if (...length()) {
     warning(warningCondition("Additional prediction arguments are ignored.",
@@ -1599,17 +1602,8 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
                "outcome", "location", "blup", "cluster", "true")
   type <- choices[pmatch(type, choices)]
   if (is.na(type)) .invalid("Select a unique prediction type.")
-  specified <- !is.null(conditioning_depth)
   newdata <- .prediction_data(newdata)
-  # Fitted rows predict new studies unless requested otherwise. The labels in `newdata` can name fitted groups.
-  conditioning_depth <- if (!specified) "marginal" else
-    .postfit_choice(conditioning_depth, c("marginal", "cluster", "estimate"), "conditioning_depth")
-  if (!is.null(new_groups)) {
-    if (specified || !is.data.frame(newdata)) {
-      .invalid("'new_groups' needs a data frame 'newdata' and the default 'conditioning_depth'.")
-    }
-    if (!a$multilevel && !length(a$mv$blocks)) .invalid("The model has no grouping variable for 'new_groups'.")
-  }
+  conditioning_depth <- .postfit_choice(conditioning_depth, c("marginal", "cluster", "estimate"), "conditioning_depth")
   components <- type == "terms.scale" && (length(a$mv$blocks) > 0L || (isTRUE(newdata) && !is.null(a$V)))
   pooled_cluster <- type == "cluster" && isTRUE(newdata)
   if (type %in% c("blup", "cluster", "true")) {
@@ -1634,10 +1628,15 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
   if ((conditioning_depth == "cluster" || pooled_cluster) && (!a$multilevel || !is.null(a$mv))) {
     .invalid("Cluster depth requires a model fitted with cluster.")
   }
-  if (conditioning_depth != "marginal" && !is.null(newdata)) {
-    .unsupported("Conditional predictions without fitted row identities")
+  # The depth decides which effects can stay fitted, then the labels in `newdata` decide which rows have them.
+  linked <- conditioning_depth != "marginal" && !is.null(newdata)
+  if (linked) .check_linked(a, newdata, type, conditioning_depth)
+  if (!is.null(new_groups)) {
+    if (!is.data.frame(newdata)) .invalid("'new_groups' needs a data frame 'newdata'.")
+    if (!a$multilevel && !length(a$mv$blocks)) .invalid("The model has no grouping variable for 'new_groups'.")
+    if (!linked) .invalid("'new_groups' needs conditioning_depth = \"cluster\" or \"estimate\". By default all groups of 'newdata' are new.")
   }
-  context <- .prediction_context(a, newdata, type, bias_adjusted, V_new, new_groups, fresh = specified, quiet = quiet)
+  context <- .prediction_context(a, newdata, type, bias_adjusted, V_new, new_groups, fresh = !linked, quiet = quiet)
   newdata <- context$data
   keep <- .estimate_rows(a, conditional, if (type == "scale") "tau" else "intercept")
   if (!quiet && conditional) message("Conditional predictions are returned as one chain.")
@@ -1667,8 +1666,13 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
       value <- .blup_draws(a, bias_adjusted, "all")
     } else if (type %in% c("terms", "location")) value <- mu
     else {
-      value <- .prediction_draws(a, context, mu, .prediction_scales(a, newdata), conditioning_depth,
+      # Only fitted rows have a depth here. New rows take their fitted effects from `context`.
+      value <- .prediction_draws(a, context, mu, .prediction_scales(a, newdata), if (linked) "marginal" else conditioning_depth,
                                  type == "response", bias_adjusted, as_measure)
+      if (!quiet && !specified && is.data.frame(newdata) && .names_fitted_groups(a, newdata)) {
+        message(sprintf("The groups in 'newdata' get new effects. Use conditioning_depth = \"%s\" to keep the effects of fitted groups.",
+                        if (length(a$mv$blocks)) "estimate" else "cluster"))
+      }
     }
     if (as_measure) value <- .effect_transform(value, a$measure, output_measure, transform)
   }

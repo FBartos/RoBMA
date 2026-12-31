@@ -6,8 +6,8 @@ Used by `.joint_log_lik()`. `.selection_log_norm()` also exposes the log masses 
 | | |
 | --- | --- |
 | Function | `.selection_joint()` in [R/selection-evaluate.R](../../R/selection-evaluate.R) |
-| Refers to | [`.selection_frame()`](dot-selection_frame.md), [`rm::reconstruct_sampling_block_batch()`](rm__reconstruct_sampling_block_batch.md) |
-| Referred to by | [`.normal_log_rows()`](dot-normal_log_rows.md), [`.target_log_lik()`](dot-target_log_lik.md), [`rm::reconstruct_sampling_block_batch()`](rm__reconstruct_sampling_block_batch.md) |
+| Refers to | [`.selection_frame()`](dot-selection_frame.md), [`.selection_repetitions()`](dot-selection_repetitions.md), [`rm::reconstruct_sampling_block_batch()`](rm__reconstruct_sampling_block_batch.md) |
+| Referred to by | [`.normal_log_rows()`](dot-normal_log_rows.md), [`.selection_repetitions()`](dot-selection_repetitions.md), [`.target_log_lik()`](dot-target_log_lik.md), [`rm::reconstruct_sampling_block_batch()`](rm__reconstruct_sampling_block_batch.md) |
 | Name also occurs in | `.target_log_lik()` |
 
 ## Model and estimand of the joint selected likelihood
@@ -54,7 +54,9 @@ A deterministic candidate coordinate retains the exact observed bin.
 $`\log A`$ at the supplied candidate law. `.selection_log_norm()`
 leaves inactive draws at zero. Sum block log densities over `parts`,
 applying the observation power to the entire normalized log density
-for an independently weighted singleton.
+for an independently weighted singleton. If the draws contain its estimate-level
+effect, the power is one, and [`.selection_repetitions()`](dot-selection_repetitions.md) adds
+$`(w_i-1)\log L_i`$ for the repetitions with this effect integrated out.
 
 ## What must not change
 

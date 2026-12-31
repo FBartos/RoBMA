@@ -6,7 +6,7 @@ Provides [`log_lik.brma()`](log_lik.brma.md) and deletion diagnostics with a row
 | | |
 | --- | --- |
 | Function | `.selection_deletion()` in [R/selection-delete.R](../../R/selection-delete.R) |
-| Refers to | [`.sampling_deletion()`](dot-sampling_deletion.md), [`.selection_parts()`](dot-selection_parts.md), [`log_lik.brma()`](log_lik.brma.md), [`rm_mv_terms()`](rm_mv_terms.md) |
+| Refers to | [`.sampling_deletion()`](dot-sampling_deletion.md), [`.selection_parts()`](dot-selection_parts.md), [`.selection_repetitions()`](dot-selection_repetitions.md), [`log_lik.brma()`](log_lik.brma.md), [`rm_mv_terms()`](rm_mv_terms.md) |
 | Referred to by | [`.loo_predictive_normal()`](dot-loo_predictive_normal.md), [`.sampling_deletion()`](dot-sampling_deletion.md), [`log_lik.brma()`](log_lik.brma.md) |
 | Name also occurs in | `.gaussian_cdf()`, `.gaussian_density()`, `.loo_predictive_normal()`, `log_lik.brma()` |
 
@@ -47,7 +47,8 @@ result directly. Batches concatenate draws in their input order.
 
 Use the original SE for thresholds. Rank by p-value even for nonmonotone
 weights. Permitted case powers multiply the complete log score in
-[`log_lik.brma()`](log_lik.brma.md) and leave predictive moments and tails unpowered.
+[`log_lik.brma()`](log_lik.brma.md), or add [`.selection_repetitions()`](dot-selection_repetitions.md) if the draws contain the
+estimate-level effect. They leave predictive moments and tails unpowered.
 
 ## Decisions
 
