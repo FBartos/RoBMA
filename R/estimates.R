@@ -103,7 +103,8 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
 #' None recorded
 #'
 #' @section Checks:
-#' * `tests/testthat/test-estimates.R`
+#' * `tests/testthat/test-prediction-parity.R`
+#' * `tests/testthat/test-draws.R`
 #'
 #' @param a Prepared analysis.
 #' @param conditional Restrict to inclusion.
@@ -185,8 +186,10 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
 #'    with these extremes of `location` plus `scale` times \eqn{\Phi^{-1}(p)}.
 #'    Between jumps its derivative is \eqn{D^{-1}\sum_{t_d>0}\phi((x-m_d)/t_d)/t_d}.
 #'    With atoms only, take sorted position \eqn{\lceil Dp\rceil}.
-#' 3. Apply the increasing output map to the quantiles, using limits at
-#'    infinity. A quantile transformation needs no density Jacobian.
+#' 3. Transform quantiles without a Jacobian or truncation. Conversion
+#'    from `COR` requires each quantile in \eqn{(-1,1)}, excluding infinite
+#'    limits. Otherwise `EXP` maps those limits to zero and infinity,
+#'    and conversion to `COR` maps them to \eqn{-1} and \eqn{1}.
 #'
 #' @section What must not change:
 #' Keep ties and jumps. The average of component quantiles need not invert the CDF.
@@ -407,10 +410,7 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
 #' @param conditional Restrict to location inclusion.
 #' @param ... Method options.
 #' @return Posterior draws with a predictive mixture.
-#' @name pooled_effect.brma
 #' @noRd
-NULL
-
 pooled_effect.brma <- function(object, bias_adjusted = TRUE, output_measure = NULL,
                                transform = NULL, probs = c(.025, .5, .975), conditional = FALSE, ...) {
   a <- .analysis(object)
@@ -462,10 +462,7 @@ pooled_effect.brma <- function(object, bias_adjusted = TRUE, output_measure = NU
 #' @param component Group, all groups or total.
 #' @param ... Method options.
 #' @return A posterior sample matrix or a list of matrices.
-#' @name pooled_heterogeneity.brma
 #' @noRd
-NULL
-
 pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditional = FALSE,
                                       component = "all", ...) {
   a <- .analysis(object)
@@ -535,7 +532,9 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
 #' None recorded
 #'
 #' @section Checks:
-#' * `tests/testthat/test-estimates.R`
+#' * `tests/testthat/test-influence.R`
+#' * `tests/testthat/test-target-kernels.R`
+#' * `maths/checks/m4.wl`
 #'
 #' @param a Prepared analysis.
 #' @param i Posterior row.
@@ -714,7 +713,10 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
 #' \eqn{h_i=(1-\rho)\tau_i^2}, \eqn{b_i=\sqrt{\rho}\tau_i} and sampling variance
 #' \eqn{s_i^2}. The target adds the conditional mean of the requested random
 #' terms to `base`, the fixed location with or without the bias shift.
-#' Use the normalized Gaussian update with effective error variance \eqn{s_i^2/w_i}.
+#' The unselected cluster BLUP uses working error variance \eqn{s_i^2/w_i}.
+#' Its cluster precision can differ from the fitted posterior precision
+#' \eqn{1+\sum_{i\in g}w_i b_i^2/(h_i+s_i^2)}, which powers each row
+#' after integrating its within-cluster deviation.
 #'
 #' @section Derivation:
 #' 1. Always form `delta` as \eqn{r_i=y_i-m_i} using `observed`.
@@ -739,6 +741,7 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
 #'
 #' @section Checks:
 #' * `tests/testthat/test-estimates.R`
+#' * `tests/testthat/test-zplot-conditioning.R`
 #' * `tests/testthat/test-selection-predictions.R`
 #'
 #' @param a Prepared analysis.
@@ -820,10 +823,7 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
 #' @param conditional Condition on inclusion.
 #' @param ... Method options.
 #' @return Named means by row or component.
-#' @name fitted.brma
 #' @noRd
-NULL
-
 fitted.brma <- function(object, unit = "estimate", conditioning_depth = "marginal",
                         component = "location", bias_adjusted = FALSE, output_measure = NULL,
                         transform = NULL, conditional = FALSE, ...) {
@@ -886,6 +886,7 @@ true_effects.brma <- function(object, bias_adjusted = FALSE, output_measure = NU
                       class = c("RoBMA_ranef_expand_required", "RoBMA_unsupported_request"), call = NULL))
 }
 
+# Model and estimand in `ranef.brma()`.
 .group_output <- function(a, group, expand, block = NULL) {
   plan <- if (!is.null(block)) .effect_plan(a, block)
   scale <- if (is.null(a$component_scale)) a$scale else {
@@ -956,16 +957,18 @@ true_effects.brma <- function(object, bias_adjusted = FALSE, output_measure = NU
 #' In \eqn{y=m+\sum_j u_j+e} the target for block \eqn{j} is its contribution
 #' on the observation scale, conditionally averaged for integrated Gaussian
 #' effects. The total is their sum.
-#' Which model event should condition a random contribution is Not stated.
-#' The current default keeps draws with location inclusion.
+#' By default keep all draws. With `conditional = TRUE`, condition every
+#' contribution and the total on intercept inclusion, or the union of
+#' location terms if there is no intercept event.
 #'
 #' @section Derivation:
 #' 1. With known covariance use `.mv_random_shifts()` or the decomposition
 #'    from `.fitted_selection()`. Otherwise subtract the fixed part from
 #'    `.blup_draws()`. Subtract the cluster part again for the estimate residual.
-#' 2. Select group representatives only when their loadings agree, or expand
-#'    to fitted rows and add corresponding columns for a total. Conditional
-#'    output passes the default location event to `.estimate_result()`.
+#' 2. With `expand` omitted, random formulas give one representative per
+#'    group and indicator cell. Other fits give observation-level values.
+#'    Varying loadings or scales within a cell and totals across blocks
+#'    require expansion. Sum aligned contributions before `.estimate_result()`.
 #'
 #' @section What must not change:
 #' Sum aligned rows. The fixed bias adjustment cancels from the difference.
@@ -984,10 +987,7 @@ true_effects.brma <- function(object, bias_adjusted = FALSE, output_measure = NU
 #' @param expand Return every observation.
 #' @param ... Conditional options.
 #' @return One sample matrix or a list of matrices.
-#' @name ranef.brma
 #' @noRd
-NULL
-
 ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
                        component = "all", simplify = TRUE, expand = TRUE, ...) {
   a <- .analysis(object)
@@ -1115,8 +1115,9 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
 #'    `residual_space` divided rowwise by `a`'s SEs.
 #'
 #' @section What must not change:
-#' Use the sampling SEs without case powers. Omit the reference for
-#' general covariance or zero residual degrees of freedom.
+#' Use sampling SEs without case powers. A supplied sampling covariance,
+#' invalid SEs or any represented design with zero residual degrees of
+#' freedom makes every reference missing and omits `I2` and `H2` throughout.
 #'
 #' @section Decisions:
 #' None recorded
@@ -1196,7 +1197,7 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
 #'
 #' @section Checks:
 #' * `tests/testthat/test-estimates.R`
-#' * `tests/testthat/test-maths-m4.R`
+#' * `tests/testthat/test-round2-architecture.R`
 #'
 #' @param a Prepared analysis.
 #' @param tau Block scale matrix.
@@ -1548,10 +1549,7 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
 #' @param component Requested block or total.
 #' @param ... Method options.
 #' @return One summary table or a set of tables.
-#' @name summary_heterogeneity.brma
 #' @noRd
-NULL
-
 summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), component = "all", ...) {
   a <- .analysis(object)
   .no_dots(...)
