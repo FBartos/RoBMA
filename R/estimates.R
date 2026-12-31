@@ -222,14 +222,13 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
 }
 
 # The draws of `ranef(conditional = list(effect = , heterogeneity = ))`, or NULL
-# for all of them. Heterogeneity is the inclusion of the reported random effect,
+# for all of them. Other values, such as TRUE and FALSE, are errors. Heterogeneity is the inclusion of the reported random effect,
 # as in `pooled_heterogeneity()`.
 # Model and estimand in `.estimate_rows()`.
 .random_condition <- function(a, conditional, key = NULL) {
-  if (identical(conditional, FALSE)) return(NULL)
   if (!is.list(conditional) || !length(conditional) || is.null(names(conditional)) || anyDuplicated(names(conditional)) ||
       !all(names(conditional) %in% c("effect", "heterogeneity"))) {
-    .invalid("State what 'ranef()' conditions on, such as conditional = list(effect = TRUE, heterogeneity = TRUE).")
+    .invalid("State what 'ranef()' conditions on as a list, such as conditional = list(effect = TRUE, heterogeneity = TRUE).")
   }
   on <- vapply(names(conditional), function(name) .flag(conditional[[name]], name), logical(1L))
   if (!any(on)) return(NULL)
@@ -1425,11 +1424,14 @@ NULL
 #' a fitted random formula is one contribution per observed group and indicator
 #' combination. Use \code{TRUE} for varying slopes or scales.
 #'
-#' @param ... For model averaging, use
-#' `conditional = list(effect = TRUE, heterogeneity = TRUE)` to retain draws that
-#' include both, or name one of them. `effect` is the location intercept, or any
-#' location term when there is no intercept event. `heterogeneity` is the reported
-#' random effect, or any random effect for the total.
+#' @param conditional A list that states for model averaging which draws to
+#' retain: those that include the `effect`, the `heterogeneity`, or both. An
+#' entry that is left out is `FALSE`, and `TRUE` or `FALSE` instead of the list is
+#' an error. `effect` is the location intercept, or any location term when there
+#' is no intercept event. `heterogeneity` is the reported random effect, or any
+#' random effect for the total.
+#'
+#' @param ... Not used.
 #'
 #' @return A \code{brma_samples} object for a single selected/simplified
 #' component, or a named list of \code{brma_samples} objects for decomposed
@@ -1458,10 +1460,10 @@ NULL
 #' }
 #' @method ranef brma
 ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
-                       component = "all", simplify = TRUE, expand = TRUE, ...) {
+                       component = "all", simplify = TRUE, expand = TRUE,
+                       conditional = list(effect = FALSE, heterogeneity = FALSE), ...) {
   a <- .analysis(object)
-  dots <- .postfit_dots(list(...), "ranef()", "conditional")
-  conditional <- if ("conditional" %in% names(dots)) dots$conditional else FALSE
+  .postfit_dots(list(...), "ranef()", character())
   if (missing(expand)) expand <- !length(a$mv$blocks)
   .flag(expand, "expand")
   .flag(simplify, "simplify")

@@ -341,7 +341,7 @@ test_that("random effects are conditioned on the stated components", {
   expect_equal(rows(ranef(f, component = "total", expand = TRUE, conditional = list(heterogeneity = TRUE))),
                rows(ranef(f, component = "total", expand = TRUE))[.heterogeneity_event(a)], ignore_attr = TRUE)
   expect_equal(ranef(f, conditional = list(effect = FALSE)), every)
-  for (wrong in list(TRUE, list(), list(TRUE), list(scale = TRUE), NA)) {
+  for (wrong in list(TRUE, FALSE, list(), list(TRUE), list(scale = TRUE), NA)) {
     expect_error(ranef(f, conditional = wrong), "list(effect = TRUE, heterogeneity = TRUE)", fixed = TRUE, class = "RoBMA_input_error")
   }
 })

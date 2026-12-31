@@ -30,11 +30,14 @@ such as \code{"cluster"} or \code{"estimate"} in a clustered model.}
 a fitted random formula is one contribution per observed group and indicator
 combination. Use \code{TRUE} for varying slopes or scales.}
 
-\item{...}{For model averaging, use
-\code{conditional = list(effect = TRUE, heterogeneity = TRUE)} to retain draws that
-include both, or name one of them. \code{effect} is the location intercept, or any
-location term when there is no intercept event. \code{heterogeneity} is the reported
-random effect, or any random effect for the total.}
+\item{...}{Not used.}
+
+\item{conditional}{A list that states for model averaging which draws to
+retain: those that include the \code{effect}, the \code{heterogeneity}, or both. An
+entry that is left out is \code{FALSE}, and \code{TRUE} or \code{FALSE} instead of the list is
+an error. \code{effect} is the location intercept, or any location term when there
+is no intercept event. \code{heterogeneity} is the reported random effect, or any
+random effect for the total.}
 }
 \value{
 A \code{brma_samples} object for a single selected/simplified
