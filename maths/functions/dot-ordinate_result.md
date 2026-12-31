@@ -42,7 +42,8 @@ D_{Qi}(t)=\frac{K_i(g_i(t))|g_i'(t)|}{Z_i},\qquad D_{Ii}(t)=q_i(X_i)\frac{K_i(g_
 
 For fixed proposal, averaging the latter over $`X_i`$ with law
 $`K_i/Z_i`$ cancels the denominator and integrates $`q_i`$
-to one. Direct rows supply the normalized contribution for either
+to one. With $`q_i=K_i/Z_i`$, as for parts of a divided total and for small
+strata, both methods are equal. Direct rows supply the normalized contribution for either
 method. Outside conditional support the contribution is zero.
 At a product endpoint the one-sided limit belongs to the marginal
 density. Averaging at the endpoint with [`.scalar_plan()`](dot-scalar_plan.md) can miss a
@@ -58,6 +59,8 @@ evaluated active subset $`I`$, its estimate is
 \widehat d(t)=\frac{N_C}{N}\frac{1}{|I|}\sum_{i\in I}D_i(t).
 ```
 
+With strata $`g`$ of $`N_g`$ active and $`I_g`$ evaluated rows the average is
+$`\sum_g(N_g/N_C)|I_g|^{-1}\sum_{i\in I_g}D_i(t)`$.
 The sampled model frequencies already carry posterior model weights.
 IWMDE normalization mass is a diagnostic only.
 

@@ -7,7 +7,7 @@ of the comparison.
 | | |
 | --- | --- |
 | Function | `.point_evidence()` in [R/hypothesis.R](../../R/hypothesis.R) |
-| Refers to | [`.check_point_null()`](dot-check_point_null.md), [`.ordinate_result()`](dot-ordinate_result.md), [`.project_target()`](dot-project_target.md), [`.scalar_bounds()`](dot-scalar_bounds.md) |
+| Refers to | [`.check_point_null()`](dot-check_point_null.md), [`.ordinate_result()`](dot-ordinate_result.md), [`.project_target()`](dot-project_target.md), [`.scalar_bounds()`](dot-scalar_bounds.md), [`.total_division()`](dot-total_division.md) |
 | Referred to by | [`.hypothesis_source()`](dot-hypothesis_source.md), [`.robma_ordinate_plan()`](dot-robma_ordinate_plan.md), [`.scalar_prior()`](dot-scalar_prior.md), [`.scalar_prior_cases()`](dot-scalar_prior_cases.md), [`.several_values()`](dot-several_values.md) |
 | Name also occurs in | `.hypothesis_source()` |
 
@@ -30,6 +30,9 @@ f_y(t)=\frac{p(y\mid M_0,E)}{p(y\mid M_1,E)}f(t),\qquad \log BF_{10}=\log f(t)-\
 
 `.prior_at()` supplies `prior$density` in requested units.
 Require a positive finite height and no prior atom at the null.
+With [`.total_division()`](dot-total_division.md) a moderator or the remaining SD at zero has no test.
+Such a zero can come from the total, from the share or, for a term with several
+coefficients, from its direction, and the null does not state which.
 
 **Step 2.** [`.project_target()`](dot-project_target.md) supplies retained draws `z`. For linear targets
 use their projected values and `jacobian` one. For a scalar
@@ -60,6 +63,8 @@ For KDE or a Normal approximation, `BayesTools::bt_draws_log_density()`
 takes the active sample `x`, raw threshold, method and bounds.
 KDE uses [`.scalar_bounds()`](dot-scalar_bounds.md) or `BayesTools::bt_continuous_support()`.
 The Normal approximation uses unbounded support. Add `log(mean(active))`.
+If the support of a contrast has several parts, use the draws and limits of the part
+with the point, times their fraction.
 
 **Step 4.** For qCMDE or IWMDE, [`.ordinate_result()`](dot-ordinate_result.md) passes the evaluation plan,
 point, active row IDs, chains and eligible population to

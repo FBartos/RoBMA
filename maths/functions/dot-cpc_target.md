@@ -8,7 +8,7 @@ Builds the conditional coordinate for posterior density estimation and the margi
 | Function | `.cpc_target()` in [R/scalar-correlations.R](../../R/scalar-correlations.R) |
 | Refers to | [`.scalar_probability()`](dot-scalar_probability.md) |
 | Referred to by | [`.block_correlation()`](dot-block_correlation.md), [`.random_prior()`](dot-random_prior.md), [`.scalar_probability()`](dot-scalar_probability.md), [`.scalar_projection()`](dot-scalar_projection.md), [`.scalar_target()`](dot-scalar_target.md) |
-| Name also occurs in | `.block_correlation()`, `.scalar_target()` |
+| Name also occurs in | `.block_correlation()`, `.scalar_quantity()` |
 
 ## Model and estimand of a pairwise correlation
 

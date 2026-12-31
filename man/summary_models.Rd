@@ -23,7 +23,7 @@
 \item{object}{A fitted model-averaged analysis.}
 
 \item{type}{Use \code{"marginal"} for probabilities within each component or
-\code{"individual"} for the Cartesian product of the declared component
+\code{"individual"} for all possible combinations of the declared component
 states.}
 
 \item{include_mcmc_diagnostics}{Include Monte Carlo errors for inclusion
@@ -56,7 +56,9 @@ RoBMA-class product-space objects.
 Marginal tables show prior and posterior probabilities and
 inclusion Bayes factors for the states of each varying component. Individual
 tables use the product of the component prior masses and retain combinations
-without posterior draws. With all components fixed, the marginal set is
+without posterior draws. A joint prior of the components replaces the product, as with
+\code{prior_mods = prior_R2()}, whose moderators need heterogeneity. Impossible
+combinations are left out. With all components fixed, the marginal set is
 empty and the individual table shows a single model. A marginal row compares
 one state to the union of the other states of that component. An individual
 row compares one model to all other models. The \code{Hypothesis} column in a

@@ -66,7 +66,8 @@
 #'    inclusion event. A single model averaging its own spikes keeps both states.
 #' 2. With gated random totals, `tau_slab` precedes switching and `tau_total`
 #'    and `tau2_total` report retained SD and variance. `tau` and `tau2`
-#'    are the retained totals, as in tests and summaries.
+#'    are the retained totals, as in tests and summaries. With a scale
+#'    regression they are the SD and variance at the scale intercept, before switching.
 #'    A realized total or share uses `.allocation_prior_cases()`
 #'    or `.random_prior()`. Explicit axes use `.axis_prior()` and a scale
 #'    intercept uses `.scale_prior()`. A paired midpoint takes its declared law.
@@ -127,13 +128,6 @@
   if (is.null(parameter)) parameter <- if (component == "scale") "tau" else "mu"
   if (length(parameter) != 1L) .invalid("Select one prior for a single panel.")
   parameter <- .scale_name(a, parameter, component)
-  # The SD of random effects with separate gates is their total, as in summary() and hypothesis().
-  if (length(a$mv$switches) && parameter %in% c("tau", "heterogeneity", "tau2") &&
-      (component %in% c("scale", "random") || (component == "auto" && !parameter %in% a$design$terms))) {
-    total <- if (parameter == "tau2") "tau2_total" else "tau_total"
-    parts <- .prior_request(object, total, "random", standardized, conditional)
-    return(setNames(parts, if (parameter == "tau2") "tau2" else "tau"))
-  }
   if (startsWith(parameter, "omega[")) .invalid("Use parameter = 'omega' for the prior of the selection weights.")
   if (identical(parameter, "random") &&
       (component == "random" || (component == "auto" && !"random" %in% c(a$design$terms, a$scale$terms)))) {
@@ -173,7 +167,8 @@
     return(setNames(if (own$variance) lapply(parts, .square_sd) else parts, parameter))
   }
   if (!is.null(a$component_scale) && component %in% c("scale", "random", "auto")) {
-    if (parameter %in% c("tau", "heterogeneity", "exp(intercept)", "log_tau_intercept")) {
+    if (parameter %in% c("tau", "heterogeneity", "exp(intercept)", "log_tau_intercept") ||
+        parameter == "tau2" && !(component == "auto" && parameter %in% a$design$terms)) {
       .invalid("Select a component scale by its fitted name.")
     }
     keys <- names(a$mv$blocks)
@@ -221,14 +216,24 @@
     if (!component %in% c("auto", "scale", "random")) .invalid("Heterogeneity is not a location term.")
     return(setNames(list(.coordinate_prior(a, "tau", conditional)), "tau_slab"))
   }
+  # The SD of random effects with separate gates is their total, as in summary() and hypothesis().
+  if (parameter %in% c("tau", "tau2", "heterogeneity") && .tau_is_realized(a) &&
+      component %in% c("auto", "random", "scale") && !(component == "auto" && parameter %in% a$design$terms)) {
+    label <- if (parameter == "heterogeneity") "tau" else parameter
+    return(setNames(list(.random_prior(a, paste0(label, "_total"), standardized, conditional)), label))
+  }
   if (parameter %in% c("tau", "heterogeneity", "log_tau_intercept", "exp(intercept)")) {
     if (!component %in% c("auto", "scale", "random")) .invalid("Heterogeneity is not a location term.")
     label <- if (parameter == "heterogeneity") "tau" else parameter
     return(setNames(list(.scale_prior(a, label, standardized, conditional)), label))
   }
+  if (parameter == "tau2" && component == "scale" && !parameter %in% a$scale$terms) {
+    return(setNames(list(.square_sd(.scale_prior(a, "tau", standardized, conditional))), parameter))
+  }
   if (component %in% c("random", "auto") &&
       (component == "random" || !parameter %in% c(a$design$terms, a$scale$terms)) &&
-      (startsWith(parameter, "tau") || startsWith(parameter, "rho") || parameter == "correlation" || grepl(": tau2?(_common)?$", parameter))) {
+      (startsWith(parameter, "tau") || startsWith(parameter, "rho") || parameter == "correlation" ||
+       !is.null(a$budget) && parameter %in% c("total_heterogeneity", "R2") || grepl(": tau2?(_common)?$", parameter))) {
     label <- sub("^(.*): (tau2?)(_common)?$", "\\2(\\1)", parameter)
     if (label != parameter && .names_coefficient(a, label)) label <- .common_sd(a, sub("\\(.*", "", label))
     parts <- if (label == "tau") .scale_prior(a, "tau", standardized, conditional) else .random_prior(a, label, standardized, conditional)
@@ -1412,7 +1417,9 @@
 #' allocation for these axes and for fixed SDs with a positive sum of squares.
 #' For independently switched random intercepts, `tau` and `tau2` are the SD and
 #' variance of the total over the included components, as are `tau_total` and
-#' `tau2_total`. Use `tau_slab` for the SD before switching. For
+#' `tau2_total`. With a scale regression
+#' `tau` and `tau2` are instead the SD and variance at the scale intercept, before
+#' switching. Use `tau_slab` for the SD before switching. For
 #' component-specific scale models, select the scale by its fitted name. An
 #' unqualified `tau` does not identify a component.
 #'
@@ -1513,7 +1520,9 @@ print_prior <- function(x, ...) UseMethod("print_prior")
 #' allocation for these axes and for fixed SDs with a positive sum of squares.
 #' For independently switched random intercepts, `tau` and `tau2` are the SD and
 #' variance of the total over the included components, as are `tau_total` and
-#' `tau2_total`. Use `tau_slab` for the SD before switching. For
+#' `tau2_total`. With a scale regression
+#' `tau` and `tau2` are instead the SD and variance at the scale intercept, before
+#' switching. Use `tau_slab` for the SD before switching. For
 #' component-specific scale models, select the scale by its fitted name. An
 #' unqualified `tau` does not identify a component. Prepare an independent plot
 #' record with \code{prepare_plot(x, "prior", parameter)}. The continuous curve
@@ -2093,6 +2102,10 @@ print_prior.brma <- function(x, parameter, parameter_mods, parameter_scale, comp
         owner["rho"] <- "random"
       }
     }
+    if (!is.null(a$budget)) {
+      requests[c("total_heterogeneity", "R2")] <- c("total_heterogeneity", "R2")
+      owner[c("total_heterogeneity", "R2")] <- "scale"
+    }
     if (!is.null(a$midpoint)) {
       id <- if (a$family == "binomial") "pi" else "phi"
       requests[[id]] <- id
@@ -2123,6 +2136,12 @@ print_prior.brma <- function(x, parameter, parameter_mods, parameter_scale, comp
     }
     if (.is_random_spec_request(a, term, owner[i])) {
       return(.print_prior_random(a, standardized_coefficients, settings))
+    }
+    if (!is.null(a$budget) && term %in% c("tau", "total_heterogeneity", "R2") && owner[i] != "mods") {
+      parts <- switch(term, tau = .prior_request(x, term, "auto", standardized_coefficients, FALSE)[[1L]], total_heterogeneity = .total_prior(a), list(.prior_component(a$budget$share)))
+      # The declared share is that of all moderators.
+      if (term == "R2" && (any(a$budget$terms < 1) || a$budget$total_inclusion < 1)) term <- "R2 (all moderators included)"
+      return(.print_measure(setNames(list(parts), term), settings$silent, settings$digits))
     }
     if (identical(term, "bias") && owner[i] %in% c("auto", "bias") && !is.null(a$bias)) {
       return(.print_prior_bias(a$bias, settings$silent, settings$digits))

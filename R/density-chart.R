@@ -282,7 +282,11 @@
 #'    share given the total. For three or more distinct mixed-sign weights
 #'    and \eqn{r>1}, `.ordered_joint_uv_zero_plan()` uses the nonzero share
 #'    and the positive fraction within it.
-#' 10. `.merge_ordinate_plans()` and `.merge_plan_list()` restore source
+#' 10. With `.total_division()` the prior of moved moderators is that of
+#'    `BayesTools::bt_total_budget_plan()`, joint with the SD and the other moderators, in
+#'    place of independent primitive laws. The direction leaves \eqn{\tau} fixed.
+#'    A moved scale slope changes the unit variance and adds `.division_density()`.
+#' 11. `.merge_ordinate_plans()` and `.merge_plan_list()` restore source
 #'    order across states. For IWMDE, `nuisance` may include fixed draws,
 #'    retained shares, all but the first column of \eqn{z-vx},
 #'    bias columns from `.iwmde_bias_nuisance()` and block means of latent
@@ -915,6 +919,8 @@
       use <- active[, j] == state
       if (!any(use)) next
       law <- if (state) chart$priors[[ids[j]]] else chart$nulls[[ids[j]]]
+      # A moderator without a gate is zero when the total heterogeneity is.
+      if (is.null(law) && ids[j] %in% a$budget$ids) next
       indicator <- a$fit$choices[[ids[j]]][[if (state) "on" else "off"]]
       components <- if (inherits(law,"bt_mixture")) law$laws else list(law)
       selected <- use
@@ -922,7 +928,7 @@
         law <- components[[k]]
         if (length(indicator)) use <- selected & indicator[rows]==k
         if (!any(use)) next
-        if (inherits(law, "structured_law")) {
+        if (inherits(law, "structured_law") && !inherits(law, "budget_law")) {
           .density_stop("The active shrinkage law requires joint prior integration.", kind = "method")
         }
         if (law$distribution != "point") {
@@ -1298,6 +1304,15 @@
     }
   }
 
+  # Coordinates that divide the total heterogeneity have one joint prior.
+  divided <- intersect(ids, a$budget$ids)
+  if (length(divided)) {
+    present <- .division_states(a, rows)
+    along <- matrix(0, n, length(a$budget$ids), dimnames = list(NULL, a$budget$ids))
+    along[, divided] <- if (length(ids) == 1L) 1 / weights[1L] else direction[, match(divided, ids)]
+    along <- along * present[, a$budget$id]
+  }
+  moves_unit <- !length(divided) && .moves_unit(a, c(ordinary, unlist(lapply(chart$ordered, `[[`, "ids"), use.names = FALSE)))
   log_kernel <- function(i, candidate) {
     if (change_tau && .jeffreys_tau(a)) candidate <- .positive_scale(a, candidate)
     delta <- candidate - x[i]
@@ -1308,9 +1323,21 @@
       }
       .shared_sd_likelihood(a, proposed, shared, chart$ordered)
     }
+    if (moves_unit) {
+      moved <- a$draws[rows[i], , drop = FALSE]
+      new <- if (length(ids) == 1L && is.null(W_row)) matrix(candidate / weights[1L], length(i), 1L) else {
+        z[i, , drop = FALSE] + delta * direction[i, , drop = FALSE]
+      }
+      moved[, ordinary] <- new[, match(ordinary, ids)]
+      # An ordered total moves all increments of its factor.
+      for (unit in chart$ordered) moved[, unit$ids] <- new[, match(unit$total, ids)] * .ordered_unit_shares(moved, unit)
+      # A likelihood of zero stays zero where the unit variance overflows.
+      use <- is.finite(value)
+      if (any(use)) value[use] <- value[use] + .division_density(a, rows[i[use]], moved[use, , drop = FALSE])
+    }
     for (component in laws) {
       use <- component$use[i]
-      if (!any(use)) next
+      if (!any(use) || inherits(component$law, "budget_law")) next
       j <- component$column
       changed <- if (length(ids) == 1L && is.null(W_row)) candidate[use] / weights[1L] else {
         moved <- z[i[use], j] + delta[use] * direction[i[use], j]
@@ -1358,11 +1385,15 @@
       }
     }
   }
-  plan <- .robma_ordinate_plan(
-    x = x, log_kernel = log_kernel, gaussian = gaussian,
-    lower = left, upper = right, nuisance = nuisance,
-    log_link = !is.null(time) || component_slope
-  )
+  if (length(divided)) {
+    plan <- BayesTools::bt_total_budget_plan(a$budget, x, a$draws[rows, , drop = FALSE], along, present, log_kernel, gaussian, left, right)
+  } else {
+    plan <- .robma_ordinate_plan(
+      x = x, log_kernel = log_kernel, gaussian = gaussian,
+      lower = left, upper = right, nuisance = nuisance,
+      log_link = !is.null(time) || component_slope
+    )
+  }
   plan$component <- state
   plan$unverified <- isTRUE(attr(direction, "unverified"))
   plan

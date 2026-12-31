@@ -28,6 +28,8 @@
 - Report the coefficients of reference levels that a formula such as `~ f + f:x` fixes at zero in a message.
 - Refuse priors of factor interactions that depend on the order of the levels.
 - Apply `rescale_priors` to uniform, gamma, exponential, lognormal and ordered priors.
+- Divide the prior of the total heterogeneity between the moderators and the random effects with `prior_mods = prior_R2()`.
+- Show how the moderators and the random effects of any meta-regression divide the heterogeneity with `summary_R2()`.
 - Accept mixture and spike-and-slab priors in `brma()` and the other single-model functions, with the inclusion of the parameter in `summary()`.
 - Average `marginal_means()` with equal weight across the levels of the other factors under every contrast.
 - Compute the Bayes factors of `marginal_means()` with qCMDE by default. Plots still use KDE.

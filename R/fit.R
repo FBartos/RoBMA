@@ -54,8 +54,8 @@
   bias <- spec$bias_graph
   latent <- spec$latent
   jeffreys <- .jeffreys_code(spec)
-  code <- c(bias$code, jeffreys$code)
-  data <- c(bias$data, jeffreys$data)
+  code <- c(bias$code, jeffreys$code, spec$budget$likelihood$code)
+  data <- c(bias$data, jeffreys$data, spec$budget$likelihood$data)
   improper <- if (!is.null(jeffreys)) c(tau = jeffreys$prior)
   for (key in names(latent$indices)) {
     ids <- latent$indices[[key]]
@@ -75,7 +75,7 @@
     model <- BayesTools::bt_regression(spec$design, c(code, sel_code), c(data, graph$data),
       spec$priors, spec$nulls, c(bias$monitor, coordinates$monitor), scale = spec$scale,
       auxiliary = latent$laws, component_scales = spec$component_scale$roots,
-      auxiliary_charts = coordinates$charts, aliases = aliases, expanded = TRUE, improper = improper)
+      auxiliary_charts = coordinates$charts, aliases = aliases, expanded = TRUE, improper = improper, budget = spec$budget)
     model <- BayesTools::bt_model_modules(model, "RoBMA")
     return(list(model=model, working=graph$working))
   }
@@ -190,7 +190,7 @@
   }
   model <- BayesTools::bt_regression(spec$design, code, data, spec$priors, spec$nulls, bias$monitor,
                             scale = spec$scale, auxiliary = latent$laws, component_scales = spec$component_scale$roots,
-                            aliases = aliases, expanded = TRUE, improper = improper)
+                            aliases = aliases, expanded = TRUE, improper = improper, budget = spec$budget)
   if (!is.null(jeffreys) || any(grepl("\\b(drm[a-z0-9_]*|rm[a-z0-9_]*)\\(", code))) {
     model <- BayesTools::bt_model_modules(model, "RoBMA")
   }
@@ -1244,6 +1244,8 @@
   graph <- .compile(spec)
   spec$.cached_random_graph <- NULL
   spec$model <- graph$model
+  # The model averages the prior of tau over the parameters of its unit variance.
+  if (!is.null(spec$budget$unit_variance)) spec$priors$tau <- spec$model$priors$tau
   if (length(spec$bias_graph$odds)) {
     spec$bias$odds <- spec$bias_graph$odds
     spec$bias$odds_by_branch <- spec$bias_graph$odds_by_branch

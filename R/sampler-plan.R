@@ -162,7 +162,7 @@
   groups <- list()
   # The moves along constant cluster effects take priors of tau and rho that do
   # not depend on each other.
-  if (.jeffreys_tau(spec) && !is.null(working)) working$scale_share_mode <- -1L
+  if ((.jeffreys_tau(spec) || !is.null(spec$budget$unit_variance)) && !is.null(working)) working$scale_share_mode <- -1L
   assign_group <- function(method, nodes, coarse=corrected, scale_share_mode=-1L) {
     keys <- intersect(nodes,available)
     if (!length(keys)) return()
@@ -438,7 +438,7 @@
 # the normal model 'working'.
 .random_effect_moves <- function(spec, working = NULL) {
   model <- spec$model
-  if (!is.null(spec$random_backend) || !is.null(spec$component_scale) || !is.null(spec$scale) ||
+  if (!is.null(spec$random_backend) || !is.null(spec$component_scale) || !is.null(spec$scale) || !is.null(spec$budget$unit_variance) ||
       length(model$modifiers) || length(model$aliases)) return(NULL)
   # The moves take priors of the variances that do not depend on each other.
   free <- function(id) !.jeffreys_tau(spec) && .free_parameter(model, id)

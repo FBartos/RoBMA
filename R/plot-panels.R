@@ -353,7 +353,8 @@
   target <- if (use) tryCatch(.scalar_target(fit, parameter, standardized), RoBMA_shifted_sd = function(e) NULL,
                               RoBMA_density_method_unavailable = function(e) {
                                 if (!parameter %in% names(.allocation_axis(fit)$selectors)) stop(e)
-                              })
+                              },
+                              RoBMA_unavailable = function(e) if (is.null(fit$budget)) stop(e))
   if (is.null(target)) return(.plot_values(object, fit, parameter, standardized, component = comp))
   projection <- .scalar_projection(fit, target, conditional)
   bounds <- if (!all(projection$atom)) .scalar_bounds(projection)^target$power
@@ -487,6 +488,10 @@
   id <- .random_id(fit, parameter)
   if (!.random_coordinate(parameter, fit) && is.null(id)) {
     return(.plot_values(object, fit, parameter, component = component))
+  }
+  if (parameter == "tau2" && !is.null(fit$scale)) {
+    # The square of the SD at the scale intercept
+    return(list(labels = parameter, values = .diagnostic_values(object, fit, "tau", component)$values^2))
   }
   coordinates <- .cluster_variances(fit, .random_quantities(fit))
   label <- if (is.null(id) || is.null(fit$mv$structure$cor_label)) parameter else fit$mv$structure$cor_label

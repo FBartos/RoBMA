@@ -7,7 +7,7 @@ likelihood term.
 | | |
 | --- | --- |
 | Function | `.scalar_plan()` in [R/density-scalar.R](../../R/density-scalar.R) |
-| Refers to | [`.conditional_loglik()`](dot-conditional_loglik.md), [`.law_variance_zero_density()`](dot-law_variance_zero_density.md), [`.ordinate_plan()`](dot-ordinate_plan.md), [`.ordinate_result()`](dot-ordinate_result.md), [`.robma_ordinate_plan()`](dot-robma_ordinate_plan.md), [`.rotation_probability()`](dot-rotation_probability.md), [`.select_varying_split()`](dot-select_varying_split.md), [`.shared_sd_likelihood()`](dot-shared_sd_likelihood.md), [`.split_log_density_combined()`](dot-split_log_density_combined.md), [`.study_scales()`](dot-study_scales.md) |
+| Refers to | [`.conditional_loglik()`](dot-conditional_loglik.md), [`.law_variance_zero_density()`](dot-law_variance_zero_density.md), [`.ordinate_plan()`](dot-ordinate_plan.md), [`.ordinate_result()`](dot-ordinate_result.md), [`.robma_ordinate_plan()`](dot-robma_ordinate_plan.md), [`.rotation_probability()`](dot-rotation_probability.md), [`.select_varying_split()`](dot-select_varying_split.md), [`.shared_sd_likelihood()`](dot-shared_sd_likelihood.md), [`.split_log_density_combined()`](dot-split_log_density_combined.md), [`.study_scales()`](dot-study_scales.md), [`.total_division()`](dot-total_division.md) |
 | Referred to by | [`.ordinate_result()`](dot-ordinate_result.md) |
 | Name also occurs in | `.ordinate_result()` |
 
@@ -89,6 +89,18 @@ and, for moving modifiers, the predictor from
 [`.conditional_loglik()`](dot-conditional_loglik.md) or [`.shared_sd_likelihood()`](dot-shared_sd_likelihood.md) to the log
 prior factor. [`.robma_ordinate_plan()`](dot-robma_ordinate_plan.md) receives this `kernel`,
 support, inverse and, for IWMDE, unchanged prior and bias columns.
+
+**Step 6.** With [`.total_division()`](dot-total_division.md) a moved root SD changes the joint prior of the
+moderators and the SD. `BayesTools::bt_total_budget_plan()` moves $`\tau`$
+by $`1/m`$ per unit. `.division_plan()` moves the total or the share.
+A share or slope that changes the unit variance adds `.division_density()`.
+
+**Step 7.** In original units $`m`$ contains the exponential shift, whose terms differ
+between models of the scale. A model with few draws can have most of the
+density at a small SD. `.scale_strata()` makes these models strata, so that
+`BayesTools::bt_ordinate()` uses draws of each and its error shows how few they are.
+A proposal fitted within such a stratum has too few draws and shifts the density,
+so that IWMDE averages normalized conditional densities, as qCMDE does.
 
 ## What must not change
 

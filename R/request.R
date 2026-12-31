@@ -279,6 +279,12 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   # The priors of the base rate have no null and are checked with the counts.
   if (averaged) .refuse_spikes(setdiff(names(args)[startsWith(names(args), "prior_")], c("prior_bias", "prior_baserate", "prior_lograte")), get_arg)
   moderator <- get_arg("prior_mods")
+  # An R-squared prior of the moderators divides the total heterogeneity.
+  division <- if (inherits(moderator, "bt_r2")) moderator
+  if (!is.null(division)) {
+    .check_division(names(args), length(variables) > 0L)
+    moderator <- NULL
+  }
   if (!length(variables) && !is.null(moderator) && !"intercept" %in% names(moderator)) {
     .invalid("Specify moderators before assigning their priors.")
   }
@@ -390,7 +396,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     .invalid("A location model without an intercept cannot use an effect prior.")
   }
   reserved <- intersect(design$variables, c("bias", "effect", "mu", "mu_intercept", "heterogeneity",
-                                           "tau", "PET", "PEESE", "omega", "bias_indicator"))
+                                           "tau", if (!is.null(division)) c("total_heterogeneity", "R2"), "PET", "PEESE", "omega", "bias_indicator"))
   if (length(reserved)) .invalid(paste("Rename reserved moderator names:", paste(reserved, collapse = ", ")))
   scale <- if (!separate) .scale_plan(scale_formula, scale_data, multiplier, get_arg, get_arg("standardize_continuous_predictors", TRUE),
                        contrast, averaged)
@@ -444,6 +450,8 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     if (!is.null(argument)) get_arg(argument)
   }
   choose <- function(key, null = FALSE) {
+    # The division below states the priors of the moderators.
+    if (!is.null(division) && !key %in% c("tau", "intercept")) return(if (!null) prior("point", list(0)))
     # An SD prior stated in prior_random() keeps its scale.
     by <- if (key == "tau" && !null && isTRUE(random$stated)) 1 else multiplier
     if (null && !averaged) {
@@ -515,6 +523,10 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   if (!is.null(random$shared_sd) && !is.null(nulls[[random$shared_sd]])) {
     .unsupported("An inclusion probability of a moderator that supplies the SD of the random effects")
   }
+  if (!is.null(division) && (separate || isTRUE(random$complete) || !is.null(random$shared_sd) || (mv && !length(random$blocks)))) {
+    .unsupported("prior_R2() for moderators without one common heterogeneity of the random effects")
+  }
+  model_averaged <- averaged
   component_scale <- NULL
   if (separate) {
     base <- if (!is.null(unit) || !is.null(field) || !is.null(random$root)) choose("tau")
@@ -566,6 +578,13 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     plan <- .component_switches(random, variance)
     random <- plan$mv
     variance <- plan$variance
+  }
+  budget <- NULL
+  if (!is.null(division)) {
+    budget <- .total_division(design, division, variance$priors$tau, variance$nulls$tau, model_averaged, .unit_variance(random, scale$design, length(y)))
+    variance$priors[budget$ids] <- budget$priors[budget$ids]
+    nulls <- c(variance$nulls[setdiff(names(variance$nulls), budget$ids)], budget$nulls)
+    variance$nulls <- nulls[intersect(names(variance$priors), names(nulls))]
   }
   if (kind %in% c("bPET","bPEESE","bselmodel") && is.null(get_arg("prior_bias"))) args$prior_bias <- NULL
   if (kind == "RoBMA") .check_bias_type(get_arg("model_type","PSMA"))
@@ -624,7 +643,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
        cluster_key = if (!is.null(raw_cluster)) BayesTools::bt_group_text(raw_cluster),
        cluster_variable = .column_name(args$cluster),
        midpoint = midpoint, latent = latent, scale = scale$design, unit = unit, ni = ni,
-       component_scale = component_scale,
+       component_scale = component_scale, budget = budget,
        parallel = parallel, cores = get_arg("cores"), autofit = autofit,
        autofit_control = if (autofit) get_arg("autofit_control", set_autofit_control()),
        only_priors = get_arg("only_priors", FALSE), only_data = get_arg("only_data", FALSE),
@@ -985,33 +1004,179 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 }
 
 # The order of the prior probability of an SD below a small value
+# See bt_zero_order() of BayesTools for the model and derivation. With a singular
+# sampling covariance and full joint support, a sampling-null direction has the
+# generalized eigenvalue one for the Jeffreys trace, which leaves dt/t and order zero.
+# .resolve() excludes a common SD of zero before this calculation.
+.zero_order <- function(law) if (is.null(law)) Inf else BayesTools::bt_zero_order(law)
+
+# With a prior_R2() for the moderators, the heterogeneity prior is that of the
+# total heterogeneity, which the moderators and the random effects divide.
+.check_division <- function(args, moderators) {
+  if (!moderators) .invalid("prior_R2() in 'prior_mods' needs moderators.")
+  if ("prior_mods_null" %in% args) .invalid("State the inclusion of the moderators by 'inclusion' of prior_R2(), not by 'prior_mods_null'.")
+}
+
+# Is the variance of the random effects tau^2 for every study?
+# Model and estimand in .unit_variance().
+.unit_loadings <- function(random) {
+  if (!all(vapply(random$blocks, function(K) all(abs(diag(K) - 1) < 1e-8), NA))) return(FALSE)
+  steps <- unlist(unname(random$component_plan$paths), recursive = FALSE)
+  if (!all(vapply(steps, function(step) step$multiplier == 1, NA))) return(FALSE)
+  plans <- Filter(function(plan) !is.null(plan$Z), c(list(random$structure), random$components))
+  one_sd <- c("id", "cs", "ar", "car")
+  all(vapply(plans, function(plan) (ncol(plan$Z) == 1L || plan$type %in% one_sd) && all(abs(rowSums(plan$Z^2) - 1) < 1e-8), NA))
+}
+
+# The mean marginal variance of the random effects over the estimates if tau is
+# one. The variance of an estimate is that of its random effects, all included,
+# times the square of its relative SD. NULL if it is one in every model.
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
-#' Order of prior mass near zero
+#' Mean marginal variance of the random effects for a unit SD
 #'
-#' @section Model and estimand of the SD prior order:
-#' For a continuous SD with polynomial mass \eqn{P(t<\epsilon)\asymp
-#' \epsilon^a}, use exponent \eqn{a}. With singular sampling covariance
-#' and full joint support, a sampling-null direction has generalized
-#' eigenvalue one for the Jeffreys trace, leaving order \eqn{dt/t}.
+#' @section Model and estimand of the unit variance:
+#' For estimate \eqn{i} the random effects have the marginal variance
+#' \eqn{\tau^2r_i^2\sum_ks_kK_{k,ii}}, with the relative SD \eqn{r_i=\exp(z_i^\top\gamma)} of a
+#' scale regression, the variance \eqn{s_k} of block \eqn{k} relative to \eqn{\tau^2} and its
+#' matrix \eqn{K_k}, which contains the rows of its design. Return
+#' \deqn{c(\psi)=\frac1n\sum_{i=1}^nr_i^2\sum_ks_kK_{k,ii}.}
 #'
 #' @section Derivation:
-#' Take the minimum `.law_zero_order()` over mixture components, zero
-#' for the improper kernel and infinity for absent or unassessed
-#' structured laws. Infinity is a screen flag. `.resolve()` excludes
-#' a common SD atom at zero for singular sampling covariance before
-#' this calculation, which would assign that atom order one.
+#' 1. `expr` states \eqn{s_k} in terms of the fitted shares. Replace every gate by one, so
+#'    that all random effects count as included.
+#' 2. The diagonal of \eqn{K_k} is that of \eqn{ZGZ^\top}, with the full covariance matrix
+#'    of the effects of a block.
+#' 3. Without a scale regression \eqn{c=\sum_ks_k\bar K_k} with the mean diagonal
+#'    \eqn{\bar K_k}. If every diagonal, multiplier and row length is one, the shares
+#'    add up to one and \eqn{c=1} (`.unit_loadings()`).
+#' 4. `.log_unit_variance()` evaluates \eqn{\log c} for draws, taking out the largest
+#'    \eqn{r_i^2} first.
+#'
+#' @section What must not change:
+#' The prior of the total must not depend on the gates of random effects.
+#' The code of the sampler and `log_value` state the same function.
 #'
 #' @section Decisions:
-#' None recorded
+#' `2026-12-31-heterogeneity-prior-is-the-total`
 #'
 #' @section Checks:
-#' `tests/testthat/test-redundant-estimates.R`.
+#' `tests/testthat/test-total-heterogeneity.R`
+#'
+#' @param random Declared random effects.
+#' @param scale Design of the scale regression.
+#' @param n Number of estimates.
+#' @return Parameters, JAGS code, data and a function of draws, or NULL for one.
 #' @noRd
-.zero_order <- function(law) {
-  if (inherits(law, "bt_mixture")) return(min(vapply(law$laws, .zero_order, 0)))
-  if (is.null(law) || inherits(law, "structured_law")) return(Inf)
-  if (.improper_law(law)) 0 else .law_zero_order(law)
+.unit_variance <- function(random, scale, n) {
+  slopes <- scale$ids[scale$terms != "intercept"]
+  constant <- .unit_loadings(random)
+  if (constant && !length(slopes)) return(NULL)
+  code <- if (constant) "1" else random$expr
+  for (gate in unique(c(names(random$component_plan$gates), unname(random$switches)))) {
+    code <- gsub(paste0("\\b", gate, "\\b"), "1", code)
+  }
+  diagonal <- if (constant) matrix(1, n, 1L) else vapply(random$kernel, diag, numeric(n))
+  X <- if (length(slopes)) scale$matrix[, slopes, drop = FALSE]
+  terms <- if (is.null(X)) sprintf("(%s) * %.17g", code, colMeans(diagonal)) else {
+    sprintf("(%s) * inprod(relativeVariance[], unitDiagonal[,%d])", code, seq_along(code))
+  }
+  ids <- unique(c(all.vars(str2expression(code)), slopes))
+  list(ids = ids, node = "unitVariance",
+       code = c(if (!is.null(X)) sprintf("for(i in 1:%d){ relativeVariance[i] <- pow(relative[i], 2) }", n),
+                paste("unitVariance <-", paste(terms, collapse = " + "))),
+       data = if (!is.null(X)) list(unitDiagonal = unname(diagonal) / n),
+       log_value = .log_unit_variance(str2expression(code), diagonal, X))
+}
+
+# Model and estimand in .unit_variance().
+.log_unit_variance <- function(shares, diagonal, X) {
+  force(shares)
+  function(draws) {
+    scope <- as.list(as.data.frame(draws[, intersect(all.vars(shares), colnames(draws)), drop = FALSE], optional = TRUE))
+    shares <- vapply(shares, function(share) rep_len(as.numeric(eval(share, scope, baseenv())), nrow(draws)), numeric(nrow(draws)))
+    shares <- matrix(shares, nrow(draws))
+    if (is.null(X)) return(log(drop(shares %*% colMeans(diagonal))))
+    log_ratio <- 2 * draws[, colnames(X), drop = FALSE] %*% t(X)
+    largest <- log_ratio[cbind(seq_len(nrow(log_ratio)), max.col(log_ratio, "first"))]
+    largest + log(rowMeans(exp(log_ratio - largest) * tcrossprod(shares, diagonal)))
+  }
+}
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Division of the total heterogeneity by `prior_R2()`
+#'
+#' Binds `prior_heterogeneity` and `prior_mods = prior_R2()` to the design and the random effects.
+#'
+#' @section Model and estimand of the divided total heterogeneity:
+#' Let \eqn{\beta} be the slopes of the moderators, centered over the estimates, and
+#' \eqn{c(\psi)\tau^2} the mean marginal variance of the random effects over the
+#' estimates, all of them included. The total heterogeneity is
+#' \deqn{T^2=\sum_j\mathrm{Var}_i(x_{ij}^\top\beta_j)+c(\psi)\tau^2.}
+#' \eqn{T} has the prior `prior_heterogeneity`, and `prior_R2()` is the prior of the share
+#' of the first part and of its division between the moderators
+#' (`BayesTools::bt_total_budget()`). Estimates have equal weights. Under removal the
+#' variance of an excluded moderator belongs to the random effects. Zero total
+#' heterogeneity leaves neither moderators nor random effects.
+#'
+#' @section Derivation:
+#' 1. \eqn{T}, the share, its division and the directions of the slopes are independent.
+#'    They give \eqn{\beta} and then \eqn{\tau=\sqrt{(T^2-\sum_jV_j)/c(\psi)}}.
+#' 2. The null of \eqn{T} is a point at zero. `total_inclusion` is the prior probability
+#'    of a positive total, `weight` of the alternative divided by the sum of both weights.
+#' 3. `.unit_variance()` gives \eqn{c(\psi)}, which is one with one SD for all estimates.
+#' 4. The columns of a factor without an intercept contain the mean of the estimates, whose
+#'    variance over them is zero. The division has no prior for it and refuses this coding.
+#'
+#' @section What must not change:
+#' The prior of the total does not depend on the moderators. Likelihood weights do not weight
+#' the variance over the estimates.
+#'
+#' @section Decisions:
+#' `2026-12-31-heterogeneity-prior-is-the-total`
+#'
+#' @section Checks:
+#' `tests/testthat/test-total-heterogeneity.R`
+#'
+#' @param design Design of the moderators.
+#' @param division A `prior_R2()`.
+#' @param total,null Priors of the total heterogeneity.
+#' @param averaged Use inclusion probabilities of one half by default.
+#' @param unit Value of `.unit_variance()`.
+#' @return A `BayesTools::bt_total_budget()` with the code of the unit variance.
+#' @noRd
+.total_division <- function(design, division, total, null, averaged, unit = NULL) {
+  if (.improper_law(total)) .improper_prior("prior_R2() in 'prior_mods' divides the total heterogeneity, which needs a proper prior.")
+  if (total$distribution == "point") .invalid("prior_R2() in 'prior_mods' divides the total heterogeneity, which needs a continuous 'prior_heterogeneity'.")
+  if (!is.null(null) && !(null$distribution == "point" && null$lower == 0)) {
+    .invalid("prior_R2() in 'prior_mods' needs a null of zero total heterogeneity.")
+  }
+  # The levels of a factor without an intercept contain their average, which has no variance.
+  if (!"intercept" %in% design$terms) for (term in unique(design$terms)) {
+    X <- design$matrix[, design$terms == term, drop = FALSE]
+    if (ncol(X) > 1L && qr(cbind(1, X))$rank <= ncol(X)) {
+      .invalid(paste0("prior_R2() in 'prior_mods' is a prior of the differences between the levels of '", term,
+                      "', and their average needs a prior of its own. Keep the intercept in 'mods', whose prior is 'prior_effect'. ",
+                      "marginal_means() then gives the mean of every level."))
+    }
+  }
+  weight <- total$weight
+  total$weight <- 1
+  invalid <- function(e) .invalid(paste("prior_R2() in 'prior_mods':", conditionMessage(e)))
+  unavailable <- function(e) {
+    stop(errorCondition(paste("prior_R2() in 'prior_mods':", conditionMessage(e)), class = c("RoBMA_unavailable", "RoBMA_error"), call = NULL))
+  }
+  tryCatch(
+    {
+      budget <- BayesTools::bt_total_budget(design, division, total, if (averaged) .5 else 1, if (is.null(null)) 1 else weight / (weight + null$weight),
+                                            unit_variance = unit[c("ids", "node", "log_value")])
+      budget$likelihood <- unit[c("code", "data")]
+      budget
+    },
+    BayesTools_total_budget_unavailable = unavailable, BayesTools_gate_prior_unavailable = unavailable,
+    BayesTools_total_budget_error = invalid, BayesTools_gate_prior_error = invalid, BayesTools_r2_error = invalid
+  )
 }
 
 # Model-averaged analyses need separate null and alternative priors, which

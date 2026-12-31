@@ -351,15 +351,15 @@
 
 .affine_sum <- function(a, b) {
   if (!length(a$weights)) {
-    b$offset <- b$offset + a$offset
+    b$offset <- BayesTools::bt_add_constants(b$offset, a$offset)
     return(b)
   }
   if (!length(b$weights)) {
-    a$offset <- a$offset + b$offset
+    a$offset <- BayesTools::bt_add_constants(a$offset, b$offset)
     return(a)
   }
   if (!identical(names(a$weights), names(b$weights))) .invalid("These targets use different coordinate systems.")
-  a$offset <- a$offset + b$offset
+  a$offset <- BayesTools::bt_add_constants(a$offset, b$offset)
   if (!is.null(a$declared_base) && !is.null(b$declared_base)) {
     if (!length(a$declared_base)) {
       a$declared_base <- b$declared_base
@@ -719,6 +719,9 @@
 #' \deqn{f_y(t)=\frac{p(y\mid M_0,E)}{p(y\mid M_1,E)}f(t),\qquad \log BF_{10}=\log f(t)-\log f_y(t).}
 #'    `.prior_at()` supplies `prior$density` in requested units.
 #'    Require a positive finite height and no prior atom at the null.
+#'    With `.total_division()` a moderator or the remaining SD at zero has no test.
+#'    Such a zero can come from the total, from the share or, for a term with several
+#'    coefficients, from its direction, and the null does not state which.
 #' 2. `.project_target()` supplies retained draws `z`. For linear targets
 #'    use their projected values and `jacobian` one. For a scalar
 #'    \eqn{T=w h(X)}, put \eqn{u=t/w}. The raw evaluation point
@@ -739,6 +742,8 @@
 #'    takes the active sample `x`, raw threshold, method and bounds.
 #'    KDE uses `.scalar_bounds()` or `BayesTools::bt_continuous_support()`.
 #'    The Normal approximation uses unbounded support. Add `log(mean(active))`.
+#'    If the support of a contrast has several parts, use the draws and limits of the part
+#'    with the point, times their fraction.
 #' 4. For qCMDE or IWMDE, `.ordinate_result()` passes the evaluation plan,
 #'    point, active row IDs, chains and eligible population to
 #'    `BayesTools::bt_ordinate()`. This height already includes the
@@ -764,6 +769,14 @@
     stop(errorCondition("A point mass at this null precludes a Savage-Dickey comparison. Resolve inclusion first.",
       class = c("BayesTools_point_mass_at_null", "BayesTools_linear_target_unavailable", "BayesTools_hypothesis_ordinate",
                 "BayesTools_hypothesis_unavailable"), call = NULL))
+  }
+  at_zero <- if (is.null(target$cases)) is.na(prior$density) && any(names(target$weights) %in% a$budget$ids) else {
+    threshold == 0 && !isTRUE(target$logged) && any(vapply(target$cases, function(s) inherits(s$law, "budget_law") && s$law$id == a$budget$id, NA))
+  }
+  if (at_zero) {
+    stop(errorCondition(paste("Parts of the total heterogeneity have no Bayes factor of a point at zero, because a zero can come from the total, from the share of the part or from the direction of several coefficients.",
+                              "Compare models with and without the term by BMA(), or test a region."),
+      class = c("RoBMA_total_heterogeneity_point", "BayesTools_hypothesis_ordinate", "BayesTools_hypothesis_unavailable"), call = NULL))
   }
   if (is.infinite(prior$density)) {
     stop(errorCondition("A point test needs a finite prior ordinate. Test an interior point or an interval.",
@@ -815,7 +828,16 @@
       .density_stop("Continuous density estimation requires varying draws.")
     }
     bounds <- if (!is.null(target$cases)) .scalar_bounds(z) else {
-      BayesTools::bt_continuous_support(a$fit$model, target$weights, conditional, target$gate)
+      BayesTools::bt_continuous_support(a$fit$model, target$weights, conditional, target$gate, at = threshold)
+    }
+    share <- mean(active)
+    if (is.null(target$cases)) {
+      # Only the part of the support around the point contributes.
+      x <- BayesTools::bt_on_bounds(x, bounds)
+      inside <- x >= bounds[1L] & x <= bounds[2L]
+      if (sum(inside) < 2L) .density_stop("The posterior has no draws around the point.")
+      share <- share * mean(inside)
+      x <- x[inside]
     }
     if (variance_zero) bounds <- pmax(0, bounds)^2
     x_range <- range(x)
@@ -835,7 +857,7 @@
     if (method == "KDE" && (threshold < bounds[1L] || threshold > bounds[2L])) {
       .density_stop("The posterior density is unavailable at the point.")
     }
-    log_density <- log(mean(active)) +
+    log_density <- log(share) +
       BayesTools::bt_draws_log_density(x, threshold, method, if (method == "KDE") bounds else c(-Inf, Inf))
     if (!is.finite(log_density)) .density_stop("The posterior density is unavailable at the point.")
     density <- exp(log_density)
@@ -1262,7 +1284,7 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
       tau_unavail <- tryCatch({
         .allocation_cases(a, .allocation_axis(a), "tau_total")
         NULL
-      }, RoBMA_density_method_unavailable = function(e) conditionMessage(e))
+      }, RoBMA_density_method_unavailable = function(e) conditionMessage(e), RoBMA_unavailable = function(e) NULL)
     }
     if (!is.null(tau_unavail)) {
       return(data.frame(alias = alias, parameter = term, component = "random", term = term,
@@ -1281,7 +1303,7 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
       if (any(names(w)[w != 0] %in% names(target$dynamic))) return(FALSE)
       tryCatch({
         law <- BayesTools::bt_linear_probability(a$fit$model, w, 0, TRUE, target$gate)
-        bounds <- BayesTools::bt_continuous_support(a$fit$model, w, TRUE, target$gate)
+        bounds <- BayesTools::bt_continuous_support(a$fit$model, w, TRUE, target$gate, connected = FALSE)
         all(!is.na(bounds)) && law$atom == 0
       }, error = function(e) FALSE)
     }, logical(1))

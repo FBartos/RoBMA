@@ -154,8 +154,8 @@ test_that("beta-prime shares and shifted inverse-moment SDs keep their density a
 
   # The density of T sqrt(U) at zero is twice the one of T for a uniform U.
   shifted <- prior("invmoment", list(location = .5, mode = .25, df = 3), list(0, Inf))
-  expect_identical(.law_zero_order(shifted), 1)
-  expect_identical(.law_zero_order(prior("invmoment", list(location = 0, mode = .25, df = 3), list(0, Inf))), Inf)
+  expect_identical(BayesTools::bt_zero_order(shifted), 1)
+  expect_identical(BayesTools::bt_zero_order(prior("invmoment", list(location = 0, mode = .25, df = 3), list(0, Inf))), Inf)
   expect_identical(.law_variance_zero_density(shifted), Inf)
 
   # The variance T^2 (1 - U) of a prior of U that vanishes at one

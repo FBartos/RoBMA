@@ -6,7 +6,7 @@ Screens the fitted model or a point null for a nonintegrable SD density.
 | | |
 | --- | --- |
 | Function | `.improper_redundancy()` in [R/request.R](../../R/request.R) |
-| Refers to | [`.improper_state()`](dot-improper_state.md), [`.zero_order()`](dot-zero_order.md) |
+| Refers to | [`.improper_state()`](dot-improper_state.md) |
 | Referred to by | [`.check_point_null()`](dot-check_point_null.md), [`.check_redundant()`](dot-check_redundant.md) |
 | Name also occurs in | `.check_point_null()`, `.check_redundant()` |
 
@@ -32,7 +32,7 @@ explained by varying coefficients.
 
 **Step 3.** If $`k`$ remaining independent constraints have zero residual
 and SD proportional to $`t`$, their density supplies
-$`t^{-k}`$. For prior order $`a`$ from [`.zero_order()`](dot-zero_order.md)
+$`t^{-k}`$. For prior order $`a`$ from `.zero_order()`
 the local integral is proportional to
 
 ```math

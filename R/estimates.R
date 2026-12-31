@@ -2239,7 +2239,7 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), compon
         base_sc$values * sqrt(shares[, j])
       }), block_keys)
       scales <- if (identical(component, "total")) {
-        list(total = base_sc$values)
+        list(total = sqrt(Reduce("+", lapply(base_blocks, function(x) x^2))))
       } else {
         grp <- .scale_groups(a)
         sel_names <- .resolve_het_group(a, component, grp)
@@ -2297,8 +2297,8 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), compon
       public <- .component_labels(a$mv, id, "id")
       extra_fn <- block_notes[[id]]
       if (id != "total" && !is.na(j) && !is.null(.effect_plan(a, j))) {
-        return(.heterogeneity_table(.random_measures(a, scales[[id]], block = j), probs, public,
-                                    extra_footnotes = extra_fn))
+        measures <- .random_measures(a, scales[[id]], block = j)
+        return(.heterogeneity_table(measures, probs, public, extra_footnotes = extra_fn))
       }
       projected <- !is.null(a$mv$structure) || any(!vapply(a$mv$components, is.null, logical(1)))
       variance <- if (id == "total" && projected && !has_global_scale && !has_comp_scale) .row_scale(a)^2 else scales[[id]]^2
@@ -2367,7 +2367,8 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), compon
 }
 
 # Model and estimand in `summary_heterogeneity.brma()`.
-.heterogeneity_table <- function(measures, probs, component, extra_footnotes = character(0)) {
+.heterogeneity_table <- function(measures, probs, component, extra_footnotes = character(0), title = NULL,
+                                 role = "sd", omitted = "with zero variance") {
   prob_chr <- as.character(probs)
   prob_cols <- make.unique(prob_chr)
   distinct <- unique(probs)
@@ -2389,7 +2390,8 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), compon
     )
   }
 
-  roles <- vapply(param_names, .infer_param_role, character(1L), fallback = "sd")
+  roles <- vapply(param_names, .infer_param_role, character(1L), fallback = role)
+  roles[param_names %in% c("R2", "R2 (prior)")] <- "share"
   rows_df <- data.frame(
     id = paste0(component, ":", seq_along(param_names)),
     component = rep(component, length(param_names)),
@@ -2403,12 +2405,12 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), compon
   undefined <- vapply(measures, function(x) sum(is.na(x)), integer(1L))
   if (any(undefined > 0L)) {
     ids <- names(undefined)[undefined > 0L]
-    reason <- ifelse(grepl("^[IH]2", ids), "of models with as many coefficients as estimates.", "with zero variance.")
+    reason <- ifelse(grepl("^[IH]2", ids), "of models with as many coefficients as estimates.", paste0(omitted, "."))
     fn <- c(fn, paste(ids, "omits", undefined[ids], "draws", reason))
   }
   fn <- unique(c(fn, extra_footnotes[nzchar(extra_footnotes)]))
 
-  hdr <- if (!is.null(component) && !identical(component, "heterogeneity")) {
+  hdr <- if (!is.null(title)) title else if (!is.null(component) && !identical(component, "heterogeneity")) {
     paste0("Heterogeneity Estimates (", component, ")")
   } else {
     "Heterogeneity Estimates"
@@ -2543,6 +2545,23 @@ as.data.frame.summary_heterogeneity.brma_list <- function(x, row.names = NULL, o
     for (id in names(df)) if (is.character(df[[id]])) df[[id]] <- factor(df[[id]])
   }
   df
+}
+
+# The total heterogeneity and the share of its variance that prior_R2() describes
+# Model and estimand in .division_target().
+.total_draws <- function(a) {
+  parts <- BayesTools::bt_total_budget_draws(a$budget, a$draws)
+  cbind(total_heterogeneity = parts$total, R2 = parts$R2)
+}
+
+# The draws of models that define them. A share is conditional on a moderator.
+# Model and estimand in .division_target().
+.conditional_total_draws <- function(a) {
+  states <- .division_states(a)
+  draws <- .total_draws(a)
+  draws[!states[, a$budget$id], ] <- NA_real_
+  draws[rowSums(states) < 2, "R2"] <- NA_real_
+  draws
 }
 
 # Model and estimand in `.estimate_rows()`.

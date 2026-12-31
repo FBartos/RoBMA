@@ -186,7 +186,7 @@
 #' @section Derivation:
 #' 1. If a positive variable has density proportional near zero to
 #'    \eqn{x^{a-1}}, raising it to power \eqn{b>0} changes its order
-#'    to \eqn{a/b} by the inverse derivative. `.law_zero_order()` and
+#'    to \eqn{a/b} by the inverse derivative. `BayesTools::bt_zero_order()` and
 #'    `.split_zero_asymptotic()` give the initial orders. Hence compare
 #'    root order \eqn{a_T/p} and share orders \eqn{2a_j/p}.
 #' 2. As in `.multi_split_zero_density()`, a unique order one with
@@ -224,7 +224,7 @@
     return(1L)
   }
   if (at_zero && is.null(s$correlation) && is.null(s$scale_shift) && is.null(s$rotation)) {
-    a_T <- if (s$shift == 0) .law_zero_order(s$law) else {
+    a_T <- if (s$shift == 0) BayesTools::bt_zero_order(s$law) else {
       r0 <- -s$shift / s$slope
       if (r0 < s$law$lower || r0 > s$law$upper) Inf
       else if (is.finite(BayesTools::bt_log_density(s$law, r0))) 1 else Inf
@@ -308,6 +308,16 @@
 #'    `.conditional_loglik()` or `.shared_sd_likelihood()` to the log
 #'    prior factor. `.robma_ordinate_plan()` receives this `kernel`,
 #'    support, inverse and, for IWMDE, unchanged prior and bias columns.
+#' 6. With `.total_division()` a moved root SD changes the joint prior of the
+#'    moderators and the SD. `BayesTools::bt_total_budget_plan()` moves \eqn{\tau}
+#'    by \eqn{1/m} per unit. `.division_plan()` moves the total or the share.
+#'    A share or slope that changes the unit variance adds `.division_density()`.
+#' 7. In original units \eqn{m} contains the exponential shift, whose terms differ
+#'    between models of the scale. A model with few draws can have most of the
+#'    density at a small SD. `.scale_strata()` makes these models strata, so that
+#'    `BayesTools::bt_ordinate()` uses draws of each and its error shows how few they are.
+#'    A proposal fitted within such a stratum has too few draws and shifts the density,
+#'    so that IWMDE averages normalized conditional densities, as qCMDE does.
 #'
 #' @section What must not change:
 #' Keep `display` on the raw target scale. Do not recover a physical
@@ -329,6 +339,8 @@
   draws <- a$draws[rows, , drop = FALSE]
   n <- length(rows)
   index <- projection$index[rows]
+  division <- projection$branches[[index[1L]]]$division
+  if (!is.null(division)) return(.division_plan(a, division, rows))
   x <- projection$raw[!as.logical(projection$atom)]
   branches <- projection$branches
   active <- branches[unique(index)]
@@ -411,10 +423,10 @@
         shift[use] <- s$correlation$lower[rows[use]]
         scale[use] <- s$correlation$upper[rows[use]] - shift[use]
       }
-      if (!is.null(s$scale_shift)) scale[use] <- scale[use] * s$scale_shift$multiplier[rows[use]]
       if (!is.null(s$split)) {
         scale[use] <- s$slope * sqrt(.split_values(s$split, draws[use, , drop = FALSE]))
       }
+      if (!is.null(s$scale_shift)) scale[use] <- scale[use] * s$scale_shift$multiplier[rows[use]]
       scale[use] <- scale[use] * secondary
       bounds <- sort(s$slope * c(s$law$lower, s$law$upper))
       lo_sd <- shift[use] + bounds[1L] * (scale[use] / s$slope)
@@ -442,7 +454,12 @@
     if (any(moving %in% unlist(Filter(is.character, a$model$modifiers), use.names = FALSE))) {
       eta <- BayesTools::bt_contributions(a$model, sel) %*% t(a$design$matrix)
     }
-    .conditional_loglik(a, rows[row_idx], eta, .study_scales(a, sel), draws = sel)
+    value <- .conditional_loglik(a, rows[row_idx], eta, .study_scales(a, sel), draws = sel)
+    use <- is.finite(value)
+    if (!"tau" %in% moving && .moves_unit(a, moving) && any(use)) {
+      value[use] <- value[use] + .division_density(a, rows[row_idx[use]], sel[use, , drop = FALSE])
+    }
+    value
   }
   kernel <- function(i, candidate) {
     selected <- draws[i, , drop = FALSE]
@@ -528,8 +545,47 @@
     if (ncol(bias_cols)) out_n <- cbind(out_n, bias_cols)
     out_n
   }
+  strata <- .scale_strata(a, rows, active)
+  if (!is.null(a$budget) && a$budget$id %in% moving) {
+    # The prior of the residual depends on the coefficients of the moderators.
+    along <- matrix(0, n, length(a$budget$ids), dimnames = list(NULL, a$budget$ids))
+    along[, a$budget$id] <- 1 / scale
+    return(BayesTools::bt_total_budget_plan(
+      a$budget, x, draws, along, .division_states(a, rows), lower = lower, upper = upper,
+      log_kernel = function(i, value) {
+        moved <- draws[i, , drop = FALSE]
+        moved[, a$budget$id] <- value / scale[i]
+        eval_loglik(moved, i)
+      }, stratum = strata
+    ))
+  }
   .robma_ordinate_plan(x = x, log_kernel = kernel, gaussian = NULL, lower = lower, upper = upper,
-                       nuisance = nuisance, inverse = inverse,
-                       display = projection$raw[!as.logical(projection$atom)])
+                       nuisance = nuisance, inverse = inverse, stratum = strata,
+                       display = projection$raw[!as.logical(projection$atom)], proposal = is.null(strata))
+}
+
+# Models with different terms of the scale, of those that move its origin. The
+# scale at the original origin can differ by orders of magnitude between them.
+# Model and estimand in .scalar_plan().
+.scale_strata <- function(a, rows, branches) {
+  ids <- unique(unlist(lapply(branches, function(s) names(s$scale_shift$weights))))
+  gates <- intersect(unlist(a$model$groups[ids]), colnames(a$events))
+  if (!length(gates)) return(NULL)
+  key <- do.call(paste, unname(as.data.frame(a$events[rows, gates, drop = FALSE] + 0L)))
+  if (length(unique(key)) > 1L) match(key, unique(key))
+}
+
+# The conditional density of the total heterogeneity or of the share of the
+# moderators, which move the coefficients of the moderators and tau together
+# Model and estimand in .scalar_plan().
+.division_plan <- function(a, part, rows) {
+  draws <- a$draws[rows, , drop = FALSE]
+  ids <- a$budget$ids
+  BayesTools::bt_total_budget_polar(a$budget, part, draws, .division_states(a, rows), log_likelihood = function(i, moved) {
+    selected <- draws[i, , drop = FALSE]
+    selected[, ids] <- moved[, ids]
+    location <- BayesTools::bt_contributions(a$model, selected) %*% t(a$design$matrix)
+    .conditional_loglik(a, rows[i], location, .study_scales(a, selected), draws = selected)
+  })
 }
 

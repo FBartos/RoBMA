@@ -67,6 +67,9 @@
   upper <- numeric(n)
   upper[idx_a] <- rep_len(plan_a$upper, length(idx_a))
   upper[idx_b] <- rep_len(plan_b$upper, length(idx_b))
+  proposal <- logical(n)
+  proposal[idx_a] <- plan_a$proposal
+  proposal[idx_b] <- plan_b$proposal
   gaussian <- matrix(NA_real_, n, 2L)
   if (!is.null(plan_a$gaussian)) gaussian[idx_a, ] <- plan_a$gaussian
   if (!is.null(plan_b$gaussian)) gaussian[idx_b, ] <- plan_b$gaussian
@@ -153,7 +156,7 @@
   .robma_ordinate_plan(
     x = x, log_kernel = log_kernel, gaussian = gaussian, lower = lower, upper = upper,
     nuisance = nuisance, inverse = inverse, direct = direct, stratum = stratum,
-    log_link = log_link, display = disp, two_sided_zero = two_sided
+    log_link = log_link, display = disp, two_sided_zero = two_sided, proposal = proposal
   )
 }
 
@@ -309,7 +312,7 @@
     }
     tau_mat <- tau_all[idx, , drop = FALSE]
     if (has_sc) tau_mat <- tau_mat * exp(sc_log)
-    .conditional_loglik(a, rows[idx], eta_mat, tau_mat)
+    .share_loglik(a, rows[idx], eta_mat, tau_mat)
   }
   log_kernel <- function(i, q_vec) {
     u_vec <- stats::qbeta(pmin(1, pmax(0, q_vec)), A, B)

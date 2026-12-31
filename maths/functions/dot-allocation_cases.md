@@ -8,7 +8,7 @@ Builds the prior branches and posterior row sets used in scalar hypotheses and p
 | Function | `.allocation_cases()` in [R/hypothesis-allocation.R](../../R/hypothesis-allocation.R) |
 | Refers to | [`.allocation_share()`](dot-allocation_share.md), [`.scalar_prior()`](dot-scalar_prior.md) |
 | Referred to by | [`.block_target()`](dot-block_target.md), [`.scalar_target()`](dot-scalar_target.md) |
-| Name also occurs in | `.allocation_state()`, `.block_target()`, `.scalar_target()`, `hypothesis_quantities.brma()` |
+| Name also occurs in | `.allocation_state()`, `.block_target()`, `.scalar_quantity()`, `hypothesis_quantities.brma()` |
 
 ## Model and estimand of a retained variance allocation
 

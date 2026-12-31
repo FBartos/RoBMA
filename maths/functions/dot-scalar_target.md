@@ -6,8 +6,8 @@ Pairs each eligible prior state with the posterior rows that realize it.
 | | |
 | --- | --- |
 | Function | `.scalar_target()` in [R/scalar-evaluate.R](../../R/scalar-evaluate.R) |
-| Refers to | [`.allocation_cases()`](dot-allocation_cases.md), [`.block_target()`](dot-block_target.md), [`.cpc_target()`](dot-cpc_target.md), [`.scalar_prior()`](dot-scalar_prior.md), [`.scalar_projection()`](dot-scalar_projection.md), [`.scale_target()`](dot-scale_target.md) |
-| Referred to by | [`.allocation_prior_cases()`](dot-allocation_prior_cases.md), [`.block_target()`](dot-block_target.md), [`.declared_operand()`](dot-declared_operand.md), [`.scalar_projection()`](dot-scalar_projection.md), [`.transformed_correlation()`](dot-transformed_correlation.md) |
+| Refers to | [`.allocation_cases()`](dot-allocation_cases.md), [`.block_target()`](dot-block_target.md), [`.cpc_target()`](dot-cpc_target.md), [`.divided_part()`](dot-divided_part.md), [`.scalar_prior()`](dot-scalar_prior.md), [`.scalar_projection()`](dot-scalar_projection.md), [`.scale_target()`](dot-scale_target.md), [`.total_division()`](dot-total_division.md) |
+| Referred to by | [`.allocation_prior_cases()`](dot-allocation_prior_cases.md), [`.block_target()`](dot-block_target.md), [`.declared_operand()`](dot-declared_operand.md), [`.division_target()`](dot-division_target.md), [`.scalar_projection()`](dot-scalar_projection.md), [`.transformed_correlation()`](dot-transformed_correlation.md) |
 | Name also occurs in | `.allocation_prior_cases()`, `.block_target()`, `.declared_operand()`, `.density_values()`, `.posterior_density()`, `hypothesis_quantities.brma()` |
 
 ## Model and estimand of a scalar branch
@@ -55,6 +55,8 @@ V_k=G_k T^2 U_k,\qquad V=\sum_k V_k,\qquad P_k=V_k/V\quad(V>0).
 5. `.scalar_case()` folds deterministic factors into `slope` and
    `shift`. [`.scalar_prior()`](dot-scalar_prior.md) normalizes the state probabilities and
    [`.scalar_projection()`](dot-scalar_projection.md) uses the matching draws.
+6. With [`.total_division()`](dot-total_division.md) the root SD is the remaining heterogeneity. `divided`
+   lets [`.divided_part()`](dot-divided_part.md) give the prior of its parts.
 
 ## What must not change
 

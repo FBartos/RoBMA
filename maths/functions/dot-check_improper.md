@@ -6,7 +6,7 @@ Checks the use of improper laws before the model is fitted.
 | | |
 | --- | --- |
 | Function | `.check_improper()` in [R/jeffreys.R](../../R/jeffreys.R) |
-| Refers to | [`.check_informed()`](dot-check_informed.md), [`.jeffreys_factor()`](dot-jeffreys_factor.md), [`.selection_propriety()`](dot-selection_propriety.md), [`.tail_index()`](dot-tail_index.md) |
+| Refers to | [`.check_informed()`](dot-check_informed.md), [`.jeffreys_factor()`](dot-jeffreys_factor.md), [`.selection_propriety()`](dot-selection_propriety.md) |
 | Referred to by | none |
 | Name also occurs in | `.resolve()` |
 
@@ -29,7 +29,7 @@ remaining priors, including [`.jeffreys_factor()`](dot-jeffreys_factor.md) for a
    over effects of order $`t`$. Setting $`\beta=t b`$
    contributes the volume factor $`t^p`$.
 3. Thus the tail needs the moment of order $`p-\sum_i w_i`$
-   below `tau_tail` from [`.tail_index()`](dot-tail_index.md). A weight counts repetitions of an
+   below `tau_tail` from `.tail_index()`. A weight counts repetitions of an
    estimate with their own estimate-level effects. If publication conditions on
    these effects, one repetition has its effect $`u`$ in the draws, and
    $`L_i=\int f(y_i\mid u)\omega_{k(y_i)}/Z_i(u)\,\varphi(u)\,du`$ is the density
