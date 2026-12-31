@@ -106,7 +106,7 @@
     .density_stop("The prior of a part of the total has no closed form if the allocation has a null.", kind = "method")
   }
   weights <- s$scale_shift$weights
-  log_factor <- function(draws) {
+  part <- function(draws) {
     n <- nrow(draws)
     log_share <- numeric(n)
     for (split in splits) {
@@ -115,10 +115,10 @@
       log_share <- log_share + log(value)
     }
     if (length(weights)) log_share <- log_share + 2 * drop(draws[, names(weights), drop = FALSE] %*% weights)
-    log_share / 2
+    list(draws = draws, log_factor = log_share / 2)
   }
   parameters <- unique(c(unlist(lapply(splits, function(split) split$id)), names(weights)))
-  s$law <- BayesTools::bt_total_budget_part(a$model, log_factor, parameters)
+  s$law <- BayesTools::bt_total_budget_part(a$model, part, parameters)
   s$split <- s$secondary <- s$additional <- s$scale_shift <- NULL
   s
 }

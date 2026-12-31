@@ -243,7 +243,7 @@ A random-only factor defaults to treatment coding. Set
 \code{random_block(contrasts = ...)} to change that block explicitly.
 The wrappers \code{random()} and \code{re()} accept a block name.
 Compound symmetry can index observed cells of multiple columns with
-\code{cs(outcome + arm | study)} or \code{hcs(outcome + arm | study)}. In averaging, two separate intercept formulas are switched independently after allocation. Nested terms share one switch. In a model with two separate switches, tau_slab denotes the common SD before switching and tau_total the realized SD. Hypotheses, plots and displays of priors of tau use tau_total. A requested point comparison on the gated total requires an explicit alternative model.}
+\code{cs(outcome + arm | study)} or \code{hcs(outcome + arm | study)}. In averaging, two separate intercept formulas are switched independently after allocation. Nested terms share one switch. In a model with two separate switches, tau_slab denotes the common SD before switching and tau_total the realized SD. Hypotheses, plots and displays of priors of tau and tau2 use the realized SD. With a scale regression, exp(intercept) is the SD before switching. A requested point comparison on the gated total requires an explicit alternative model.}
 \item{R, Rscale}{Known group covariances by block and whether to standardize them to correlations.}
 \item{known_v_parameterization}{Sampling representation. For centered and mean-centered random effects, directly sampled SDs without an inclusion gate start at their prior median. Use auto for a marginal Gaussian calculation, block_mvn for independent covariance blocks, whitened for an orthogonal rotation of the outcome, mean and covariance blocks without scale regression, or latent for an explicit sampling factor.}
 \item{weights}{Positive likelihood powers per estimate. With a weight function, they need estimates
@@ -255,7 +255,8 @@ additive predictor table as for \code{mods},
 slope laws and optional null laws. The intercept uses the heterogeneity
 SD prior. A named \code{intercept} in \code{prior_scale} supplies that
 positive SD law directly. For a common scale, omit the global
-heterogeneity declarations when supplying the intercept this way.
+heterogeneity declarations when supplying the intercept this way. With
+\code{prior_mods = prior_R2()} both are the prior of the total heterogeneity.
 
 For multivariate models, a named list of formulas or tables assigns separate SDs
 to random components, for example

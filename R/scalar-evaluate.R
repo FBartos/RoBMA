@@ -149,12 +149,17 @@
 .share_loglik <- function(a, rows, location, tau) {
   value <- .conditional_loglik(a, rows, location, tau)
   ids <- intersect(a$scale$ids, a$budget$unit_variance$ids)
+  if (!length(ids)) return(value)
   draws <- a$draws[rows, , drop = FALSE]
   use <- is.finite(value) & draws[, "tau"] > 0
-  if (!length(ids) || !any(use)) return(value)
+  if (!any(use)) return(value)
   draws <- draws[use, , drop = FALSE]
   X <- a$scale$matrix[, ids, drop = FALSE]
-  draws[, ids] <- t(qr.coef(qr(X), t(log(tau[use, , drop = FALSE] / draws[, "tau"]))))
+  # The unit variance needs only the product with the design, so that any
+  # coefficients of redundant columns do.
+  slopes <- qr.coef(qr(X), t(log(tau[use, , drop = FALSE] / draws[, "tau"])))
+  slopes[is.na(slopes)] <- 0
+  draws[, ids] <- t(slopes)
   value[use] <- value[use] + .division_density(a, rows[use], draws)
   value
 }
@@ -185,13 +190,15 @@
   tree <- .allocation_axis(a)
   if (!is.null(tree)) {
     key <- if (plain %in% c("tau", "tau2")) paste0(plain, "_total") else plain
+    # With gated random effects tau is their realized total, unless the scale intercept is requested.
+    realized <- length(a$mv$switches) && !(component == "scale" && !is.null(a$scale))
     # tau2 is the square of tau at the scale intercept. So is the total without multipliers and gates.
-    if (!is.null(a$scale) && (plain == "tau2" ||
+    if (!is.null(a$scale) && (plain == "tau2" && !realized ||
                               plain %in% c("tau_total", "tau2_total") && !length(a$mv$switches) && .total_is_root(a))) {
       return(.scale_total_target(a, plain, standardized, component))
     }
     if (key %in% names(tree$selectors) &&
-        !(plain %in% c("tau", "tau2") && !(is.null(a$scale) && (is.null(a$budget) || length(a$mv$switches))))) {
+        !(plain %in% c("tau", "tau2") && !(realized || is.null(a$scale) && is.null(a$budget)))) {
       if (!component %in% c("auto", "random", if (plain %in% c("tau", "tau2")) "scale")) {
         .invalid("Use the random component for a variance allocation.")
       }

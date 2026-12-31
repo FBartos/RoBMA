@@ -491,3 +491,61 @@ test_that("alternatives of the total have their own model probabilities", {
   bf <- function(statement) as.data.frame(hypothesis(fit, statement, conditional = TRUE))$BF10
   expect_equal(bf("R2 = 0"), bf("R2 = .00001"), tolerance = .01)
 })
+
+test_that("a share of zero has its Bayes factor with several moderators", {
+  fit <- fitted_model(BMA, mods = ~ lat + year, prior_mods = prior_R2(prior("beta", list(2, 2))), data = weak, sample = 4000L)
+  bf <- function(method) suppressWarnings(as.data.frame(hypothesis(fit, "R2 = 0", conditional = TRUE, density_method = method)))$BF10
+  # By integration over 320000 draws of the prior, with an error of .0003
+  expect_equal(bf("qCMDE"), .9973, tolerance = .02)
+  expect_equal(bf("IWMDE"), .9973, tolerance = .03)
+})
+
+test_that("parts of tau keep the draws of an unscaled random effect", {
+  known <- 9 * diag(5)
+  dimnames(known) <- rep(list(as.character(1:5)), 2L)
+  fit <- fitted_model(brma.mv, mods = ~ lat, prior_mods = prior_R2(), random = list(~ 1 | lab, ~ 1 | kind), R = list(lab = known), Rscale = "none",
+                      only_priors = TRUE)
+  # By integration over the uniform share of 'kind'
+  below <- vapply(c("tau(lab)", "tau(kind)"), function(part) BayesTools::bt_cdf(print_prior(fit, part, silent = TRUE), .1), 0)
+  expect_equal(unname(below), c(.7033, .6761), tolerance = .003)
+})
+
+test_that("tests of ordered moderators need no common SD and no unique scale slopes", {
+  bf <- function(fit, statement, method) suppressWarnings(as.data.frame(hypothesis(fit, statement, density_method = method, density_control = list(samples = 200L))))$BF10
+  separate <- brma.mv(y, v, mods = ~ kind, data = transform(bcg, kind = factor(kind, ordered = TRUE)), measure = "RR", prior_effect = effect,
+                      prior_mods = list(kind = prior_ordered(prior("point", list(.5)))), random = list(~ 1 | lab, ~ 1 | year),
+                      prior_heterogeneity = prior_random(sd = total), sample = 400L, adapt = 1000L, seed = 1L, silent = TRUE, convergence_checks = NULL)
+  expect_true(is.finite(bf(separate, "kind[b] = .2", "qCMDE")))
+
+  # The levels of 'kind' are sums of the levels of 'lab'.
+  nested <- transform(weak, kind = ordered(c("a", "b", "b", "c", "c")[lab]), lab = factor(lab))
+  fit <- suppressWarnings(fitted_model(brma, mods = ~ lat, scale = ~ kind + lab, prior_mods = prior_R2(), data = nested, sample = 1000L,
+                      prior_scale = list(kind = prior_ordered(prior("point", list(.5))), lab = prior("normal", list(0, .3)))))
+  expect_lt(abs(log(bf(fit, "log_tau_kind[b] = .2", "qCMDE"))), .1)
+})
+
+test_that("gated random effects have one meaning of tau and tau2", {
+  gated <- prior_random(random_variance_allocation("split", terms = c("kind", "lab_kind"), sd = total, inclusion = list(kind = .5, lab_kind = .5)))
+  bf <- function(fit, statement, ...) as.data.frame(hypothesis(fit, statement, standardized_coefficients = TRUE, ...))$BF10
+  for (law in list(prior_R2(), prior("normal", list(0, .5)))) {
+    fit <- brma.mv(y, v, mods = ~ lat, scale = ~ year, data = bcg, measure = "RR", prior_effect = effect, prior_mods = law, random = ~ 1 | kind / lab,
+                   prior_heterogeneity = gated, sample = 1000L, seed = 1L, silent = TRUE, convergence_checks = NULL)
+    mass <- function(name) sum(vapply(.prior_request(fit, name, "auto", TRUE, FALSE)[[1L]], function(part) if (part$law$distribution == "point") part$mass else 0, 0))
+    expect_equal(vapply(c("tau", "tau2", "tau_total", "tau2_total", "exp(intercept)"), mass, 0, USE.NAMES = FALSE), c(.25, .25, .25, .25, 0))
+    expect_equal(bf(fit, "tau < .1"), bf(fit, "tau_total < .1"))
+    expect_equal(bf(fit, "tau2 < .01"), bf(fit, "tau < .1"), tolerance = 1e-4)
+    expect_equal(bf(fit, "tau < .1", component = "scale"), bf(fit, "exp(intercept) < .1"))
+    shown <- function(name) sum(.density_values(fit, .analysis(fit), .plot_selector(.analysis(fit), name), FALSE, TRUE)$atom)
+    expect_equal(shown("tau2"), shown("tau"))
+    expect_gt(shown("tau"), 0)
+    expect_equal(shown("exp(intercept)"), 0)
+  }
+})
+
+test_that("a mixture of the total is the only difference between models", {
+  fit <- BMA(y, v, mods = ~ lat, data = weak, measure = "RR", prior_effect = effect, prior_effect_null = NULL, prior_heterogeneity_null = NULL,
+             prior_mods = prior_R2(inclusion = 1), prior_heterogeneity = list(total, prior("normal", list(0, .1), list(0, Inf))),
+             sample = 400L, burnin = 300L, adapt = 500L, chains = 2L, seed = 1L, silent = TRUE, convergence_checks = NULL)
+  indicator <- unclass(posterior::as_draws_matrix(fit))[, "tau_indicator"]
+  expect_equal(as.numeric(table(factor(indicator, 1:2))) / length(indicator), as.data.frame(summary_models(fit))$post_prob)
+})

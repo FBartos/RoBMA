@@ -164,13 +164,16 @@
     if (!component %in% c("auto", "scale", "random")) .invalid("Heterogeneity is not a location term.")
     return(setNames(list(.coordinate_prior(a, "tau", conditional)), "tau_slab"))
   }
+  # With gated random effects tau is their realized total, as in the posterior.
+  if (parameter %in% c("tau", "tau2", "heterogeneity") && length(a$mv$switches) &&
+      (component %in% c("auto", "random") && !parameter %in% a$design$terms || component == "scale" && is.null(a$scale))) {
+    label <- if (parameter == "heterogeneity") "tau" else parameter
+    return(setNames(list(.random_prior(a, paste0(label, "_total"), standardized, conditional)), label))
+  }
   if (parameter %in% c("tau", "heterogeneity", "log_tau_intercept", "exp(intercept)")) {
     if (!component %in% c("auto", "scale", "random")) .invalid("Heterogeneity is not a location term.")
     label <- if (parameter == "heterogeneity") "tau" else parameter
-    # With gated random effects tau is their realized total, as in the posterior.
-    parts <- if (label == "tau" && length(a$mv$switches) && is.null(a$scale)) .random_prior(a, "tau_total", standardized, conditional) else
-      .scale_prior(a, label, standardized, conditional)
-    return(setNames(list(parts), label))
+    return(setNames(list(.scale_prior(a, label, standardized, conditional)), label))
   }
   if (component %in% c("random", "auto") &&
       (component == "random" || !parameter %in% c(a$design$terms, a$scale$terms)) &&

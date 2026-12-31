@@ -82,7 +82,8 @@ A single two-sided weight function reports its two-sided p-value intervals
 once each. Model-averaged weights use the common one-sided p-value grid.
 Empty events give missing estimates. The default summaries always
 include all retained draws. The model probabilities use the declared
-independent gates and the mutually exclusive publication bias branches. If
+gates and the mutually exclusive publication bias branches. Gates are
+independent unless a prior on the inclusion probability or a dilution joins them. If
 \code{\link[=brma]{prior_mods = prior_R2()}} divides the total heterogeneity, models
 without heterogeneity have no moderators. The tables then compare moderators among the models
 with heterogeneity, while \code{coef()} gives their inclusion probability among all models.

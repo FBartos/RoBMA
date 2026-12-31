@@ -214,6 +214,7 @@
     .plot_require(.random_coordinate(parameter, a) || !is.null(.random_id(a, parameter)) ||
                   parameter %in% c("tau", "heterogeneity"),
                   "Unknown random-effect target.")
+    if (parameter == "tau2" && length(a$mv$switches)) parameter <- "tau2_total"
     return(.resolved_selector(if (parameter %in% c("tau", "heterogeneity") &&
                                   (length(a$mv$switches) || !is.null(a$component_scale))) "tau_total" else .plot_term(parameter),
                               "random"))
@@ -232,6 +233,7 @@
   if (parameter == "tau" && (length(a$mv$switches) || !is.null(a$component_scale))) {
     return(.resolved_selector("tau_total", "random"))
   }
+  if (parameter == "tau2" && length(a$mv$switches)) return(.resolved_selector("tau2_total", "random"))
   if (.random_coordinate(parameter, a) || !is.null(.random_id(a, parameter))) {
     return(.resolved_selector(parameter, "random"))
   }
@@ -768,7 +770,9 @@
   }
   target <- .scale_reference(fit, parameter)
   if (!is.null(target)) return(.plot_root_values(fit, target, standardized))
-  if (parameter == "tau" && length(fit$mv$switches)) parameter <- "tau_total"
+  # The SD before the switches is the scale intercept.
+  before <- identical(comp, "scale") && !is.null(fit$scale)
+  if (parameter == "tau" && length(fit$mv$switches) && !before) parameter <- "tau_total"
   if ((!is.null(.block_label(fit, parameter)) || .random_coordinate(parameter, fit)) && is.null(.random_id(fit, parameter))) {
     return(.random_display(fit, parameter, standardized))
   }
@@ -836,7 +840,10 @@
   }
   if (identical(comp, "mods")) return(overlay(parameter, "mods"))
   if (!is.null(.scale_reference(a, parameter)) || parameter == "log_tau_intercept") return(overlay(parameter, "scale"))
-  if (parameter == "tau" && length(.analysis(object, allow_prior = TRUE)$mv$switches)) parameter <- "tau_total"
+  if (parameter == "tau" && length(.analysis(object, allow_prior = TRUE)$mv$switches)) {
+    if (identical(comp, "scale") && !is.null(a$scale)) return(overlay("exp(intercept)", "scale"))
+    parameter <- "tau_total"
+  }
   scale <- startsWith(parameter, "scale:")
   if (scale) parameter <- substring(parameter, 7L)
   resolved_comp <- if (scale) "scale" else if (identical(comp, "bias") || parameter %in% c("PET","PEESE","omega")) "bias" else

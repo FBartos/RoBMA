@@ -350,7 +350,8 @@
   }
   if (!is.null(block) && !length(plan$axis_ids) && !is.null(fit$scale)) use <- FALSE
   # Without a prior of closed form, the quantity is displayed from its draws.
-  target <- if (use) tryCatch(.scalar_target(fit, parameter, standardized), RoBMA_shifted_sd = function(e) NULL,
+  part <- if (parameter == "tau" && identical(comp, "scale") && !is.null(fit$scale)) "scale" else "auto"
+  target <- if (use) tryCatch(.scalar_target(fit, parameter, standardized, part), RoBMA_shifted_sd = function(e) NULL,
                               RoBMA_density_method_unavailable = function(e) {
                                 if (!parameter %in% names(.allocation_axis(fit)$selectors)) stop(e)
                               },
