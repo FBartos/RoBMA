@@ -168,7 +168,8 @@
 }
 
 # See `.midpoint_rule()` for refinement.
-.midpoint_grid <- function(law, bin, location, within, input, rules = .midpoint_rules) {
+.midpoint_grid <- function(law, bin, location, within, input, rules = .midpoint_rules,
+                           failed = function(j, draws, changes) .midpoint_failure(bin, j, draws[1L], changes[1L, ])) {
   result <- matrix(NA_real_, nrow(location), ncol(location))
   rows <- seq_len(nrow(location))
   # Reuse prior quantiles across observations. Focus subsequent refinements
@@ -204,7 +205,7 @@
       }
       if (!length(active)) break
     }
-    if (length(active)) .midpoint_failure(bin, j, active[1L], changes[which(!accepted)[1L], ])
+    if (length(active)) result[active, j] <- failed(j, active, changes[!accepted, , drop = FALSE])
     if (constant) result[,j] <- result[1L,j]
   }
   result
@@ -239,6 +240,7 @@
 #'    \eqn{-(x-a)^2/(2b^2)-\log b-\log(2\pi)/2} for mean \eqn{a} and SD \eqn{b}.
 #'    Other laws, including truncated beta and normal priors, use normalized
 #'    prior quantiles in `.midpoint_grid()` with the midpoint fixed at each node.
+#'    Draws at which that grid does not converge use `.pair_profile()`.
 #' 2. Add \eqn{-(Z^2+\log(2\pi))/2} if \eqn{s>0}. Omit fixed dimensions.
 #'    For the resulting log integrand \eqn{h}, center at its numerical mode \eqn{c}.
 #'    Factor the negative Hessian there as \eqn{R^\top R} with upper triangular
@@ -275,12 +277,16 @@
   input <- as.matrix(a$counts[c("x1", "x2", "n1", "n2")])
   storage.mode(input) <- "double"
   parameters <- .midpoint_parameters(law, bin)
-  if (is.null(parameters)) return(.weight_rows(a, .midpoint_grid(law, bin, location, within, input)))
+  profile <- function(j, draws, changes = NULL) {
+    .Call(C_rm_pair_profile_scores, location[draws, j, drop = FALSE], within[draws, j, drop = FALSE], list(.pair_profile(a, j)))
+  }
+  # The product of a midpoint far from the counts and a wide prior may not converge at a node.
+  if (is.null(parameters)) return(.weight_rows(a, .midpoint_grid(law, bin, location, within, input, failed = profile)))
   scores <- .Call(C_rm_pair_scores, location, within, input, parameters, .paired_rules)
   # The adaptive rule may not converge if both arms have only events or none and the prior is infinite there.
   for (j in which(colSums(!is.finite(scores)) > 0)) {
     draws <- which(!is.finite(scores[, j]))
-    scores[draws, j] <- .Call(C_rm_pair_profile_scores, location[draws, j, drop = FALSE], within[draws, j, drop = FALSE], list(.pair_profile(a, j)))
+    scores[draws, j] <- profile(j, draws)
   }
   if (any(!is.finite(scores))) {
     index <- which(!is.finite(scores),arr.ind=TRUE)[1L,]

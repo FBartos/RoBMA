@@ -14,6 +14,12 @@ namespace rm {
 struct PairProfile {
   const double* knot;
   int m;
+  // A proper prior with polynomial tails gives a likelihood that is not log concave.
+  bool concave() const {
+    const double* rate = knot + 2 * m;
+    for (int i = 1; i < m; ++i) if (rate[i] > rate[i - 1] + 1e-8 * (1. + std::abs(rate[i]))) return false;
+    return true;
+  }
   double evaluate(double d, double& slope, double& curvature) const {
     const double *value = knot + m, *rate = value + m;
     if (d <= knot[0] || d >= knot[m - 1]) {
@@ -44,6 +50,55 @@ double pair_profile_average(const PairProfile& profile, double mean, double sd, 
   for (std::size_t k = 0; k < M; ++k) sum += rule[k][1] * std::exp(exponent[k] - largest);
   return largest + std::log(sum * width / sd);
 }
+// Gauss-Legendre panels inside the intervals of the knots, for an integrand with several modes.
+// See `pair_profile_integral()` for the derivation.
+inline double pair_profile_panels(const PairProfile& profile, double mean, double sd) {
+  static constexpr double node[4] = {.1834346424956498, .5255324099163290, .7966664774136267, .9602898564975363};
+  static constexpr double weight[4] = {.3626837833783620, .3137066458778873, .2223810344533745, .1012285362903763};
+  const double *knot = profile.knot, *value = knot + profile.m, infinity = std::numeric_limits<double>::infinity();
+  double slope, curvature;
+  const auto exponent = [&](double d) {
+    const double z = (d - mean) / sd;
+    return profile.evaluate(d, slope, curvature) - .5 * z * z;
+  };
+  double largest = exponent(mean);
+  int top = 0;
+  for (int i = 0; i < profile.m; ++i) {
+    const double z = (knot[i] - mean) / sd;
+    largest = std::max(largest, value[i] - .5 * z * z);
+    if (value[i] > value[top]) top = i;
+  }
+  // Both factors decline outside this range, and beyond `reach` the normal density alone is negligible.
+  const double reach = std::sqrt(2. * (std::max(0., value[top] - largest) + 45.));
+  const double lower = mean + sd * std::max(-reach, std::min(0., (knot[top] - mean) / sd) - 10.);
+  const double upper = mean + sd * std::min(reach, std::max(0., (knot[top] - mean) / sd) + 10.);
+  double sum = 0.;
+  int next = static_cast<int>(std::upper_bound(knot, knot + profile.m, lower) - knot);
+  for (double left = lower; left < upper; ++next) {
+    const double right = next < profile.m ? std::min(knot[next], upper) : upper;
+    const double nearest = std::min(std::max(mean, left), right), z = (nearest - mean) / sd;
+    const double top_value = std::max(profile.evaluate(left, slope, curvature), profile.evaluate(right, slope, curvature));
+    // The spline rises by little inside an interval whose ends are far below the largest exponent.
+    if (top_value - .5 * z * z > largest - 60.) {
+      double bend = 0.;
+      for (const double d : {left + 1e-9 * (right - left), right - 1e-9 * (right - left)}) {
+        profile.evaluate(d, slope, curvature);
+        bend = std::max(bend, std::abs(curvature));
+      }
+      const double local = std::sqrt(1. / (sd * sd) + bend);
+      const int panels = 1 + static_cast<int>(std::min(1e5, (right - left) * local));
+      const double half = .5 * (right - left) / panels;
+      for (int p = 0; p < panels; ++p) {
+        const double middle = left + (2 * p + 1) * half;
+        for (int k = 0; k < 4; ++k) {
+          sum += half * weight[k] * (std::exp(exponent(middle - half * node[k]) - largest) + std::exp(exponent(middle + half * node[k]) - largest));
+        }
+      }
+    }
+    left = right;
+  }
+  return sum > 0. ? largest + std::log(sum / sd) - .91893853320467274178 : -infinity;
+}
 // MODEL AND ESTIMAND: ask the maintainer before changing them.
 // Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Normal average of a pair likelihood profile
@@ -55,12 +110,17 @@ double pair_profile_average(const PairProfile& profile, double mean, double sd, 
 //' \deqn{\log\int\exp[l(d)]\,N(d;c,u^2)\,dd.}
 //'
 //' @section Derivation:
-//' 1. The integrand is log concave if the midpoint prior is. Find its mode \eqn{m} by Newton steps inside
+//' 1. If \eqn{l} is log concave, so is the integrand. Find its mode \eqn{m} by Newton steps inside
 //'    a bracket of the root of the derivative and set \eqn{v^{-2}=u^{-2}-l''(m)}.
 //' 2. Substitute \eqn{d=m+vt}. With normal probabilities \eqn{P_k} at the
 //'    nodes \eqn{t_k} the integral is
 //'    \deqn{\frac{v}{u}\sum_kP_k\exp\left[l(m+vt_k)+\frac{t_k^2}{2}-\frac{(m+vt_k-c)^2}{2u^2}\right].}
 //' 3. Larger rules follow while successive values differ. At \eqn{u=0} return \eqn{l(c)}.
+//' 4. A midpoint prior with polynomial tails makes \eqn{l} not log concave, and the
+//'    integrand can have one mode near \eqn{c} and one near the maximum of \eqn{l}. Then, and if the rules
+//'    of step 3 still differ, `pair_profile_panels()` integrates between the knots. In each panel, no wider than
+//'    \eqn{(u^{-2}+|l''|)^{-1/2}}, it uses eight Gauss-Legendre nodes. It covers \eqn{c} and the
+//'    maximum of \eqn{l} with \eqn{10u} on both sides, outside of which both factors decline.
 //'
 //' @section What must not change:
 //' The result is the unpowered likelihood of one repetition.
@@ -74,6 +134,7 @@ double pair_profile_average(const PairProfile& profile, double mean, double sd, 
 inline double pair_profile_integral(const PairProfile& profile, double mean, double sd) {
   double slope, curvature;
   if (sd == 0.) return profile.evaluate(mean, slope, curvature);
+  if (!profile.concave()) return pair_profile_panels(profile, mean, sd);
   // Keep the root of the derivative of the log integrand bracketed.
   double lower = -std::numeric_limits<double>::infinity(), upper = std::numeric_limits<double>::infinity(), d = mean, width = sd;
   const double precision = 1. / (sd * sd);
@@ -100,6 +161,9 @@ inline double pair_profile_integral(const PairProfile& profile, double mean, dou
   if (std::abs(value - previous) < 1e-5) return value;
   previous = value;
   value = pair_profile_average(profile, mean, sd, d, width, gh67);
-  return std::abs(value - previous) < 1e-4 ? value : pair_profile_average(profile, mean, sd, d, width, gh105);
+  if (std::abs(value - previous) < 1e-5) return value;
+  previous = value;
+  value = pair_profile_average(profile, mean, sd, d, width, gh105);
+  return std::abs(value - previous) < 1e-5 ? value : pair_profile_panels(profile, mean, sd);
 }
 } // namespace rm

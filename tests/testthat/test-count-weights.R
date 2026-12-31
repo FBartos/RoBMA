@@ -183,3 +183,25 @@ test_that("a hypothesis test of weighted counts agrees with the evidence", {
   test <- hypothesis(free, "mu = 0.45", density_method = "qCMDE")
   expect_lt(abs(log(as.data.frame(test)$BF10[1L]) - logml(add_marglik(free)) + null), .15)
 })
+
+test_that("the normal average finds every mode of a likelihood with a heavy-tailed midpoint prior", {
+  # Sum over the log mean of the first arm and the log ratio on fine grids.
+  exact <- function(row, location, scale, mu, sd) {
+    t <- seq(log(row[1L]) - 14 / sqrt(row[1L]), log(row[1L]) + 8 / sqrt(row[1L]), length.out = 401L)
+    d <- seq(mu - 9 * sd, mu + 9 * sd, by = .004)
+    terms <- function(t) stats::dpois(row[1L], exp(t)) * stats::dpois(row[2L], row[4L] / row[3L] * exp(t - d)) *
+      stats::dcauchy(t - log(row[3L]) - d / 2, location, scale) * stats::dnorm(d, mu, sd)
+    log(sum(vapply(t, function(t) sum(terms(t)), 0)) * (t[2L] - t[1L]) * .004)
+  }
+  cases <- list(list(row = c(1000, 0, 10000, 50), location = log(.1), scale = .05, sd = 1.5, mu = c(-1, 0, 1, 2)),
+                # a node of the midpoint grid far from the counts fails for the second draw
+                list(row = c(3, 0, 50, 50), location = -2, scale = 1, sd = .5, mu = c(0, .98386390867, 3)))
+  for (case in cases) {
+    a <- list(family = "poisson", midpoint = prior("cauchy", list(case$location, case$scale)),
+              counts = as.data.frame(as.list(stats::setNames(case$row, c("x1", "x2", "n1", "n2")))))
+    mu <- matrix(case$mu)
+    reference <- vapply(case$mu, function(mu) exact(case$row, case$location, case$scale, mu, case$sd), 0)
+    expect_lt(max(abs(.Call(C_rm_pair_profile_scores, mu, 0 * mu + case$sd, list(.pair_profile(a, 1L))) - reference)), 1e-4)
+    expect_lt(max(abs(.pair_marginal(a, mu, 0 * mu + case$sd) - reference)), 1e-4)
+  }
+})
