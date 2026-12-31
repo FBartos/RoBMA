@@ -30,8 +30,8 @@ heterogeneity leaves neither moderators nor random effects.
 
 1. $`T`$, the share, its division and the directions of the slopes are independent.
    They give $`\beta`$ and then $`\tau=\sqrt{(T^2-\sum_jV_j)/c(\psi)}`$.
-2. The null of $`T`$ is a point at zero, and `total_inclusion` its weight
-   against `weight` of the alternative.
+2. The null of $`T`$ is a point at zero. `total_inclusion` is the prior probability
+   of a positive total, `weight` of the alternative divided by the sum of both weights.
 3. [`.unit_variance()`](dot-unit_variance.md) gives $`c(\psi)`$, which is one with one SD for all estimates.
 4. The columns of a factor without an intercept contain the mean of the estimates, whose
    variance over them is zero. The division has no prior for it and refuses this coding.

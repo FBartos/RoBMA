@@ -563,13 +563,25 @@ test_that("IWMDE follows the scale of a divided total", {
   set.seed(1)
   data <- data.frame(x = rnorm(30), age = round(rnorm(30, 65, 5), 1), v = runif(30, .02, .06))
   data$y <- .35 + .35 * data$x + rnorm(30, 0, sqrt(.15^2 + data$v))
-  fit <- suppressWarnings(BMA(y, v, mods = ~ x, scale = ~ age, prior_mods = prior_R2(), data = data, measure = "SMD", prior_effect = prior("normal", list(0, 1)),
-                              prior_heterogeneity = prior("normal", list(0, .5), list(0, Inf)), prior_scale = prior("normal", list(.3, .1), prior_weights = .05),
-                              sample = 2000L, burnin = 500L, adapt = 500L, chains = 2L, seed = 1L, silent = TRUE, convergence_checks = NULL))
+  scaled <- function(weight) {
+    suppressWarnings(BMA(y, v, mods = ~ x, scale = ~ age, prior_mods = prior_R2(), data = data, measure = "SMD", prior_effect = prior("normal", list(0, 1)),
+                         prior_heterogeneity = prior("normal", list(0, .5), list(0, Inf)), prior_scale = prior("normal", list(.3, .1), prior_weights = weight),
+                         sample = 2000L, burnin = 500L, adapt = 500L, chains = 2L, seed = 1L, silent = TRUE, convergence_checks = NULL))
+  }
+  fit <- scaled(.05)
   test <- function(method) suppressWarnings(as.data.frame(hypothesis(fit, "tau = .005", density_method = method, density_control = list(samples = Inf))))$BF10
   # 2.184 by integration over the parameters and models
   expect_equal(test("IWMDE"), 2.184, tolerance = .1)
   expect_equal(test("qCMDE"), 2.184, tolerance = .1)
+  # Few draws with the moderator have most of this density. The error shows that.
+  few <- scaled(.02)
+  included <- few$fit$events[, "scale:age"]
+  for (method in c("IWMDE", "qCMDE")) {
+    value <- suppressWarnings(hypothesis(few, "tau = .001", density_method = method, density_control = list(samples = 200L)))
+    diagnostics <- density_diagnostics(value)
+    expect_gte(diagnostics$evaluated_rows, 200L + min(sum(included), 50L) / 2)
+    expect_false(diagnostics$bf_grade_met)
+  }
   # A concentrated share ties the remaining SD to the effects.
   fit <- fitted_model(brma, mods = ~ lat + year, prior_mods = prior_R2(prior("beta", list(10, 10))), sample = 1800L, data = weak)
   test <- function(method) as.data.frame(hypothesis(fit, "tau = .1", density_method = method, density_control = list(samples = Inf)))$BF10

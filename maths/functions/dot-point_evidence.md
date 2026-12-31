@@ -31,7 +31,8 @@ f_y(t)=\frac{p(y\mid M_0,E)}{p(y\mid M_1,E)}f(t),\qquad \log BF_{10}=\log f(t)-\
 `.prior_at()` supplies `prior$density` in requested units.
 Require a positive finite height and no prior atom at the null.
 With [`.total_division()`](dot-total_division.md) a moderator or the remaining SD at zero has no test.
-The density there belongs to totals near zero, which the null does not state.
+The density there belongs to small totals and to small shares, and the null does
+not state which of them is zero.
 
 **Step 2.** [`.project_target()`](dot-project_target.md) supplies retained draws `z`. For linear targets
 use their projected values and `jacobian` one. For a scalar

@@ -95,6 +95,11 @@ moderators and the SD. `BayesTools::bt_total_budget_plan()` moves $`\tau`$
 by $`1/m`$ per unit. `.division_plan()` moves the total or the share.
 A share or slope that changes the unit variance adds `.division_density()`.
 
+**Step 7.** In original units $`m`$ contains the exponential shift, whose terms differ
+between models of the scale. A model with few draws can have most of the
+density at a small SD. `.scale_strata()` makes these models strata, so that
+`BayesTools::bt_ordinate()` uses draws of each and its error shows how few they are.
+
 ## What must not change
 
 Keep `display` on the raw target scale. Do not recover a physical

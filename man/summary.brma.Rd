@@ -102,8 +102,8 @@ only draws where they are defined. A conditional table can therefore use a
 different set of draws for each term. The model probabilities use the
 declared gates and the mutually exclusive publication bias
 branches. Gates are independent unless a prior on the inclusion probability or
-a dilution joins them. If \code{prior_mods = prior_R2()} divides the total heterogeneity,
-models without heterogeneity have no moderators. The tables then compare
+a dilution joins them, or \code{prior_mods = prior_R2()} divides the total heterogeneity.
+Then models without heterogeneity have no moderators. The tables then compare
 moderators among the models with heterogeneity, while \code{\link[=coef]{coef()}} gives their
 inclusion probability among all models.
 

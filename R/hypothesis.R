@@ -720,7 +720,8 @@
 #'    `.prior_at()` supplies `prior$density` in requested units.
 #'    Require a positive finite height and no prior atom at the null.
 #'    With `.total_division()` a moderator or the remaining SD at zero has no test.
-#'    The density there belongs to totals near zero, which the null does not state.
+#'    The density there belongs to small totals and to small shares, and the null does
+#'    not state which of them is zero.
 #' 2. `.project_target()` supplies retained draws `z`. For linear targets
 #'    use their projected values and `jacobian` one. For a scalar
 #'    \eqn{T=w h(X)}, put \eqn{u=t/w}. The raw evaluation point
@@ -773,7 +774,7 @@
     threshold == 0 && !isTRUE(target$logged) && any(vapply(target$cases, function(s) inherits(s$law, "budget_law") && s$law$id == a$budget$id, NA))
   }
   if (at_zero) {
-    stop(errorCondition(paste("Parts of the total heterogeneity have no Bayes factor of a point at zero, because the total itself could be zero there.",
+    stop(errorCondition(paste("Parts of the total heterogeneity have no Bayes factor of a point at zero, because the point does not state whether the total or only the share of the part is zero.",
                               "Compare models with and without the term by BMA(), or test a region."),
       class = c("RoBMA_total_heterogeneity_point", "BayesTools_hypothesis_ordinate", "BayesTools_hypothesis_unavailable"), call = NULL))
   }

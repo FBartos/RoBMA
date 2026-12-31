@@ -28,9 +28,12 @@
 
 # The order below which the absolute moments of a law are finite, on one side
 # See bt_tail_index() of BayesTools for the model and derivation.
+# An absent law gives infinity.
 .tail_index <- function(law, side = 0) if (is.null(law)) Inf else BayesTools::bt_tail_index(law, side)
 
-# Is a prior normal or bounded, in all of its components?
+# Is a prior normal or bounded, in all of its components? This is stricter than
+# finite moments, because a log weight may need an exponential moment.
+# See bt_tail_index() of BayesTools for the model and derivation.
 .light_tails <- function(law) is.null(law) || BayesTools::bt_light_tails(law)
 
 # Refuse improper priors that are not the Jeffreys prior of the parameter in

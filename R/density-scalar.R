@@ -307,6 +307,10 @@
 #'    moderators and the SD. `BayesTools::bt_total_budget_plan()` moves \eqn{\tau}
 #'    by \eqn{1/m} per unit. `.division_plan()` moves the total or the share.
 #'    A share or slope that changes the unit variance adds `.division_density()`.
+#' 7. In original units \eqn{m} contains the exponential shift, whose terms differ
+#'    between models of the scale. A model with few draws can have most of the
+#'    density at a small SD. `.scale_strata()` makes these models strata, so that
+#'    `BayesTools::bt_ordinate()` uses draws of each and its error shows how few they are.
 #'
 #' @section What must not change:
 #' Keep `display` on the raw target scale. Do not recover a physical
@@ -544,12 +548,22 @@
         moved <- draws[i, , drop = FALSE]
         moved[, a$budget$id] <- value / scale[i]
         eval_loglik(moved, i)
-      }
+      }, stratum = .scale_strata(a, rows, active)
     ))
   }
   .robma_ordinate_plan(x = x, log_kernel = kernel, gaussian = NULL, lower = lower, upper = upper,
-                       nuisance = nuisance, inverse = inverse,
+                       nuisance = nuisance, inverse = inverse, stratum = .scale_strata(a, rows, active),
                        display = projection$raw[!as.logical(projection$atom)])
+}
+
+# Models with different terms of the scale. The scale at the original origin can
+# differ by orders of magnitude between them.
+# Model and estimand in .scalar_plan().
+.scale_strata <- function(a, rows, branches) {
+  gates <- intersect(paste0("scale:", unique(a$scale$terms)), colnames(a$events))
+  if (!length(gates) || !any(vapply(branches, function(s) !is.null(s$scale_shift), NA))) return(NULL)
+  key <- do.call(paste, unname(as.data.frame(a$events[rows, gates, drop = FALSE] + 0L)))
+  if (length(unique(key)) > 1L) match(key, unique(key))
 }
 
 # The conditional density of the total heterogeneity or of the share of the

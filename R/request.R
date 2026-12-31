@@ -991,7 +991,10 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 }
 
 # The order of the prior probability of an SD below a small value
-# See bt_zero_order() of BayesTools for the model and derivation.
+# See bt_zero_order() of BayesTools for the model and derivation. With a singular
+# sampling covariance and full joint support, a sampling-null direction has the
+# generalized eigenvalue one for the Jeffreys trace, which leaves dt/t and order zero.
+# .resolve() excludes a common SD of zero before this calculation.
 .zero_order <- function(law) if (is.null(law)) Inf else BayesTools::bt_zero_order(law)
 
 # With a prior_R2() for the moderators, the heterogeneity prior is that of the
@@ -1107,8 +1110,8 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 #' @section Derivation:
 #' 1. \eqn{T}, the share, its division and the directions of the slopes are independent.
 #'    They give \eqn{\beta} and then \eqn{\tau=\sqrt{(T^2-\sum_jV_j)/c(\psi)}}.
-#' 2. The null of \eqn{T} is a point at zero, and `total_inclusion` its weight
-#'    against `weight` of the alternative.
+#' 2. The null of \eqn{T} is a point at zero. `total_inclusion` is the prior probability
+#'    of a positive total, `weight` of the alternative divided by the sum of both weights.
 #' 3. `.unit_variance()` gives \eqn{c(\psi)}, which is one with one SD for all estimates.
 #' 4. The columns of a factor without an intercept contain the mean of the estimates, whose
 #'    variance over them is zero. The division has no prior for it and refuses this coding.

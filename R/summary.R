@@ -1401,8 +1401,8 @@ NULL
 #' different set of draws for each term. The model probabilities use the
 #' declared gates and the mutually exclusive publication bias
 #' branches. Gates are independent unless a prior on the inclusion probability or
-#' a dilution joins them. If `prior_mods = prior_R2()` divides the total heterogeneity,
-#' models without heterogeneity have no moderators. The tables then compare
+#' a dilution joins them, or `prior_mods = prior_R2()` divides the total heterogeneity.
+#' Then models without heterogeneity have no moderators. The tables then compare
 #' moderators among the models with heterogeneity, while [coef()] gives their
 #' inclusion probability among all models.
 #'
@@ -1861,7 +1861,9 @@ NULL
 #' @details Marginal tables show prior and posterior probabilities and
 #' inclusion Bayes factors for the states of each varying component. Individual
 #' tables use the product of the component prior masses and retain combinations
-#' without posterior draws. With all components fixed, the marginal set is
+#' without posterior draws. A joint prior of the components replaces the product, as with
+#' `prior_mods = prior_R2()`, whose moderators need heterogeneity. Impossible
+#' combinations are left out. With all components fixed, the marginal set is
 #' empty and the individual table shows a single model. A marginal row compares
 #' one state to the union of the other states of that component. An individual
 #' row compares one model to all other models. The `Hypothesis` column in a
