@@ -1,0 +1,175 @@
+# Fixed parameters give an exact Gaussian law of new rows given the estimates.
+groups_data <- data.frame(
+  y = c(.62, .48, -.35, .1, .05, .9, .33, .71), v = c(.04, .02, .05, .03, .04, .06, .02, .05),
+  study = c("A", "A", "B", "B", "B", "C", "C", "D"), est = c(1, 2, 1, 2, 3, 1, 2, 1), x = c(0, 1, 0, 1, 2, 0, 2, 1))
+
+groups_fit <- function(..., V = NULL, prior_heterogeneity = prior("point", list(.5)), samples = 4000L) {
+  if (is.null(V)) V <- diag(groups_data$v)
+  suppressWarnings(brma.mv(yi = groups_data$y, V = V, data = groups_data, measure = "SMD", ...,
+    prior_effect = prior("point", list(.2)), prior_heterogeneity = prior_heterogeneity,
+    sample = samples, chains = 1L, adapt = 100L, burnin = 10L, seed = 1L, silent = TRUE, convergence_checks = NULL))
+}
+
+# Largest standardized errors of the means and covariances of the draws.
+expect_law <- function(draws, mean, cov, z = 4.5) {
+  draws <- as.matrix(draws)
+  S <- nrow(draws)
+  sd <- sqrt(diag(cov))
+  testthat::expect_lt(max(abs(colMeans(draws) - mean) / pmax(sd, 1e-8)), z / sqrt(S))
+  testthat::expect_lt(max(abs(stats::cov(draws) - cov) / pmax(tcrossprod(sd), 1e-8)), z * sqrt(2 / S))
+}
+
+# The law of new rows from the covariance of the fitted and new effects.
+groups_law <- function(joint, V = diag(groups_data$v), mu = .2) {
+  n <- nrow(V)
+  old <- seq_len(n)
+  gain <- joint[-old, old, drop = FALSE] %*% solve(joint[old, old] + V)
+  list(mean = mu + drop(gain %*% (groups_data$y - mu)), cov = joint[-old, -old, drop = FALSE] - gain %*% joint[old, -old, drop = FALSE])
+}
+
+test_that("new rows keep the effects of fitted groups and draw those of new groups", {
+  fit <- groups_fit(random = ~ 1 | study/est, V = {
+    V <- diag(groups_data$v)
+    V[1, 3] <- V[3, 1] <- .012
+    V
+  })
+  a <- as.list.environment(.analysis(fit), all.names = TRUE)
+  shares <- .mv_weights(a, a$draws[1L, , drop = FALSE])
+  a$draws <- a$draws[rep(1L, 6000L), , drop = FALSE]
+  tau2 <- .tau_draws(a)[1L, 1L]^2
+  new <- data.frame(study = c("A", "A", "B", NA, NA, "Z", "Z"), est = c("1", NA, "3", "1", "1", "5", NA))
+  study <- c(groups_data$study, "A", "A", "B", "n1", "n2", "Z", "Z")
+  cell <- c(paste(groups_data$study, groups_data$est), "A 1", "n", "B 3", "n1", "n2", "Z 5", "n3")
+  nested <- lengths(lapply(a$mv$prediction_groups[names(a$mv$blocks)], `[[`, "columns")) > 1L
+  joint <- tau2 * (shares[!nested] * outer(study, study, "==") + shares[nested] * outer(cell, cell, "=="))
+  law <- groups_law(joint, a$V)
+  set.seed(1)
+  geometry <- .linked_geometry(a, new, "Z")
+  expect_equal(geometry$joint$kernel[[1L]][1:8, 1:8], a$mv$kernel[[1L]] * 1, ignore_attr = TRUE)
+  expect_identical(geometry$linked[, !nested], c(TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE))
+  expect_identical(geometry$linked[, nested], c(TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE))
+  tau <- .prediction_scales(a, new)
+  expect_law(.2 + .linked_effects(a, geometry, tau) + .prediction_random(a, geometry$fresh, tau), law$mean, law$cov)
+
+  # the public interface, whose variance shares vary over draws
+  expect_error(predict(fit, new, type = "estimate"), "Use NA for a new group", class = "RoBMA_input_error")
+  expect_error(predict(fit, new_groups = "Z", type = "estimate"), "newdata", class = "RoBMA_input_error")
+  set.seed(1)
+  fitted <- as.matrix(predict(fit, type = "estimate"))
+  set.seed(2)
+  again <- as.matrix(predict(fit, groups_data, type = "estimate"))
+  expect_lt(max(abs(colMeans(fitted) - colMeans(again))), .02)
+  expect_lt(max(abs(stats::cov(fitted) - stats::cov(again))), .004)
+  # marginal predictions ignore the fitted effects
+  set.seed(3)
+  marginal <- as.matrix(predict(fit, new, type = "estimate", conditioning_depth = "marginal"))
+  expect_lt(max(abs(colMeans(marginal) - .2)), .04)
+  # a response adds new sampling errors
+  set.seed(4)
+  response <- as.matrix(predict(fit, groups_data, type = "response", V_new = diag(.04, 8L)))
+  expect_lt(max(abs(apply(response, 2L, stats::var) - apply(again, 2L, stats::var) - .04)), .01)
+})
+
+test_that("coefficients, scales and relatives of fitted groups enter new rows", {
+  slopes <- groups_fit(random = ~ 1 + x | study)
+  a <- as.list.environment(.analysis(slopes), all.names = TRUE)
+  a$draws <- a$draws[rep(5L, 6000L), , drop = FALSE]
+  new <- data.frame(study = c("A", "D", "D", NA), x = c(3, 1, 3, 3))
+  Z <- .prediction_design(.effect_plan(a, 1L), a$mv$prediction_groups[[1L]], rbind(groups_data[c("study", "x")], new))
+  w <- .mv_weights(a, a$draws[1L, , drop = FALSE])
+  pairs <- .effect_plan(a, 1L)$pairs
+  G <- matrix(0, 2L, 2L)
+  for (m in seq_len(nrow(pairs))) G[pairs[m, 1L], pairs[m, 2L]] <- G[pairs[m, 2L], pairs[m, 1L]] <- w[m]
+  study <- c(groups_data$study, "A", "D", "D", "n")
+  law <- groups_law(.25 * Z %*% G %*% t(Z) * outer(study, study, "=="))
+  tau <- .prediction_scales(a, new)
+  geometry <- .linked_geometry(a, new, NULL)
+  set.seed(1)
+  expect_law(.2 + .linked_effects(a, geometry, tau) + .prediction_random(a, geometry$fresh, tau), law$mean, law$cov)
+
+  R <- matrix(.6, 5L, 5L, dimnames = list(c(LETTERS[1:4], "E"), c(LETTERS[1:4], "E")))
+  diag(R) <- 1
+  related <- groups_fit(random = ~ 1 | study, R = list(study = R))
+  id <- c(groups_data$study, "B", "E", "E")
+  law <- groups_law(.25 * unname(R[id, id]))
+  set.seed(1)
+  expect_law(predict(related, data.frame(study = c("B", "E", "E")), type = "estimate"), law$mean, law$cov)
+  expect_error(predict(related, data.frame(study = "F"), type = "estimate"), "no row for", class = "RoBMA_input_error")
+  expect_error(predict(related, data.frame(study = NA), type = "estimate"), "Known R", class = "RoBMA_input_error")
+})
+
+test_that("new estimates of fitted clusters use the sampled cluster effects", {
+  fit <- function(fun = brma, ...) suppressWarnings(fun(yi = groups_data$y, sei = sqrt(groups_data$v), cluster = study, data = groups_data, measure = "SMD",
+    prior_effect = prior("point", list(.2)), prior_heterogeneity = prior("point", list(.5)),
+    prior_heterogeneity_allocation = prior("point", list(.6)), ..., sample = 6000L, chains = 1L, adapt = 200L, burnin = 200L,
+    seed = 1L, silent = TRUE, convergence_checks = NULL))
+  new <- data.frame(study = c("A", "A", NA, "Z", "Z"), sei = .2)
+  study <- c(groups_data$study, "A", "A", "n", "Z", "Z")
+  law <- groups_law(.25 * (.6 * outer(study, study, "==") + diag(.4, 13L)))
+  cluster <- fit()
+  set.seed(1)
+  # the chain has fewer effective draws than independent ones
+  expect_law(predict(cluster, new, type = "estimate", new_groups = "Z"), law$mean, law$cov, z = 7)
+  expect_error(predict(cluster, new, type = "estimate"), "Use NA for a new group", class = "RoBMA_input_error")
+
+  # publication does not change the law of a fitted cluster given its estimates when it is integrated
+  selected <- lapply(c("integrate", "condition"), function(role) {
+    fit(bselmodel, effect_direction = "positive", prior_bias = prior_weightfunction("one-sided", .025, wf_fixed(c(1, .3)),
+        model = selection_model(other_random_effects = role)))
+  })
+  set.seed(1)
+  expect_law(predict(selected[[1L]], new, type = "estimate", new_groups = "Z"), law$mean, law$cov)
+  for (one in selected) {
+    set.seed(1)
+    adjusted <- as.matrix(predict(one, new, type = "estimate", new_groups = "Z"))
+    published <- as.matrix(predict(one, new, type = "estimate", new_groups = "Z", bias_adjusted = FALSE))
+    expect_true(all(colMeans(published) > colMeans(adjusted)))
+    # the cluster of the first two rows is that of the fitted study
+    expect_lt(abs(mean(adjusted[, 1L]) - mean(as.matrix(predict(one, type = "cluster"))[, 1L])), .02)
+  }
+})
+
+test_that("predictions of the fitted data use the fitted effects by default", {
+  fit <- groups_fit(random = ~ 1 | study, samples = 500L)
+  for (type in c("estimate", "response")) {
+    set.seed(1)
+    default <- predict(fit, type = type)
+    set.seed(1)
+    expect_identical(default, predict(fit, type = type, conditioning_depth = "estimate"))
+  }
+  expect_identical(attr(predict(fit), "RoBMA_target")$conditioning_depth, "marginal")
+})
+
+test_that("the fitted rows as new data reproduce the fitted effects in selection models", {
+  arm <- factor(c(1, 2, 1, 2, 1, 1, 2, 1))
+  data <- cbind(groups_data, arm = arm)
+  fit <- function(random, ...) suppressWarnings(bselmodel.mv(yi = data$y, V = diag(data$v), random = random, data = data, measure = "SMD",
+    prior_effect = prior("point", list(.2)), prior_heterogeneity = prior("point", list(.4)), effect_direction = "positive",
+    prior_bias = prior_weightfunction("one-sided", .025, wf_fixed(c(1, .3)), model = selection_model(...)),
+    chains = 1L, sample = 1500L, adapt = 200L, burnin = 100L, seed = 1L, silent = TRUE, convergence_checks = NULL))
+  fits <- list(fit(~ 1 | study/est), fit(~ 1 | study/est, other_random_effects = "integrate"),
+               fit(list(~ cs(arm | study), ~ 1 | est)), fit(~ 1 + x | study), fit(~ 1 | study/est, known_sampling_variance = "condition"))
+  for (one in fits) {
+    a <- .analysis(one)
+    geometry <- .linked_geometry(a, data, NULL)
+    expect_true(all(geometry$linked))
+    set.seed(1)
+    effect <- .2 + .linked_effects(a, geometry, .prediction_scales(a, data))
+    truth <- .true_draws(a)
+    sd <- apply(truth, 2L, stats::sd)
+    expect_lt(max(abs(colMeans(effect) - colMeans(truth)) / pmax(sd, 1e-8)), 4.5 * sqrt(2 / 1500))
+    expect_lt(max(abs(stats::cor(effect) - stats::cor(truth))), .15)
+    # known blocks have no uncertainty of their own
+    retained <- .fitted_sources(a)$known
+    for (key in names(Filter(Negate(is.null), retained))) {
+      j <- match(key, names(a$mv$blocks))
+      scales <- .prediction_scales(a)
+      value <- .known_block_effects(a, geometry, j, retained[[key]], cbind(.block_sd(scales, j), .block_sd(scales, j)), .mv_weights(a, a$draws))
+      expect_lt(max(abs(value - retained[[key]])), 1e-5)
+    }
+    if (isTRUE(a$selection$sampling)) expect_lt(max(abs(effect - truth)), 1e-5)
+  }
+  # some of these models keep sampled effects and some integrate all of them
+  known <- vapply(fits, function(one) length(Filter(Negate(is.null), .fitted_sources(.analysis(one))$known)), 1L)
+  expect_true(any(known > 0L) && any(known == 0L))
+})

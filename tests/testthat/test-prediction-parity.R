@@ -6,13 +6,14 @@ test_that("new study labels preserve dependence without reusing fitted effects",
             sample = 4000L, chains = 1L, adapt = 500L, burnin = 100L, seed = 41L,
             silent = TRUE, convergence_checks = NULL)
   set.seed(53)
-  fresh <- as.matrix(predict(m, newdata = list(g = c(1L,1L,2L)), type = "estimate"))
+  fresh <- as.matrix(predict(m, newdata = list(g = c(1L,1L,2L)), type = "estimate", conditioning_depth = "marginal"))
   G <- diag(.09,3L)
   G[1,2] <- G[2,1] <- .054
   expect_lt(max(abs(stats::cov(fresh) - G)), .009)
   expect_lt(max(abs(colMeans(fresh) - .1)), .02)
   set.seed(53)
-  mapped <- predict(m, newdata = list(cluster = c("new", "new", "other")), type = "estimate")
+  mapped <- predict(m, newdata = list(cluster = c("new", "new", "other")), type = "estimate",
+                    conditioning_depth = "marginal")
   expect_equal(as.numeric(mapped), as.numeric(fresh))
   set.seed(53)
   aggregate <- predict(m, newdata = TRUE, type = "cluster")
@@ -20,7 +21,7 @@ test_that("new study labels preserve dependence without reusing fitted effects",
   expect_lt(abs(stats::var(as.numeric(aggregate)) - .054), .006)
   expect_error(predict(m, type = "response", newdata = TRUE), class = "RoBMA_input_error")
   expect_error(predict(m, newdata = d, type = "true"), class = "RoBMA_unavailable")
-  expect_error(predict(m, newdata = list(g = c(1,NA)), type = "estimate"), class = "RoBMA_input_error")
+  expect_equal(ncol(predict(m, newdata = list(g = c(1,NA)), type = "estimate")), 2L)
 })
 
 test_that("V_new and group covariance act on distinct axes", {
@@ -34,21 +35,21 @@ test_that("V_new and group covariance act on distinct axes", {
   G <- .04 * R[rows$g, rows$g]
   sampling <- matrix(c(.02,.01,0,.01,.03,0,0,0,.04), 3L)
   set.seed(174)
-  latent <- as.matrix(predict(m, newdata = rows, type = "estimate"))
+  latent <- as.matrix(predict(m, newdata = rows, type = "estimate", conditioning_depth = "marginal"))
   expect_lt(max(abs(latent[, 1L] - latent[, 2L])), 1e-5)
   expect_lt(max(abs(stats::cov(latent) - G)), .007)
   set.seed(174)
-  response <- predict(m, newdata = rows, type = "response", V_new = sampling)
+  response <- predict(m, newdata = rows, type = "response", V_new = sampling, conditioning_depth = "marginal")
   expect_lt(max(abs(stats::cov(as.matrix(response)) - G - sampling)), .008)
   expect_equal(attr(response, "brma_mv_prediction_target")$covariance_target, "V_new")
   expect_equal(as.numeric(predict(m, newdata = rows, type = "terms.scale")$g[1L, ]), unname(sqrt(diag(G))))
   set.seed(174)
   blocks <- predict(m, newdata = rows, type = "response",
-                    V_new = list(sampling[1:2, 1:2], matrix(.04)))
+                    V_new = list(sampling[1:2, 1:2], matrix(.04)), conditioning_depth = "marginal")
   expect_equal(as.numeric(response), as.numeric(blocks))
   set.seed(174)
   factor <- known_v_factor(c(.01,.02,.04), matrix(c(.1,.1,0)))
-  low_rank <- predict(m, newdata = rows, type = "response", V_new = factor)
+  low_rank <- predict(m, newdata = rows, type = "response", V_new = factor, conditioning_depth = "marginal")
   expect_lt(max(abs(as.numeric(response) - as.numeric(low_rank))), 1e-5)
   expect_error(predict(m, newdata = rows, type = "response"), "V_new")
   expect_error(predict(m, newdata = rows, type = "response", V_new = c(.1,.2)), "dimensions")
@@ -73,7 +74,7 @@ test_that("new indexed random designs use the fitted ordering and missing labels
                silent = TRUE, convergence_checks = NULL)
   rows <- data.frame(t = c("z","m","a"), g = c(4,4,4))
   set.seed(55)
-  x <- predict(m, newdata = rows, type = "estimate")
+  x <- predict(m, newdata = rows, type = "estimate", new_groups = 4)
   scale <- predict(m, newdata = rows, type = "terms.scale")$g
   index <- c(3,1,2)
   expect_lt(max(abs(stats::cov(x / scale) - .6^abs(outer(index, index, "-")))), .1)

@@ -415,8 +415,8 @@ testthat::test_that("Assink brma and brma.mv models", {
   compare_preds_reg_pi <- function(fit_metafor, fit_RoBMA, fit_RoBMA2 = NULL) {
     cbind.data.frame(
       "metafor"  = unlist(data.frame(predict(fit_metafor))[c(1, 50, 80), c("pred", "pi.lb", "pi.ub")]),
-      "brma.mv"  = unlist(as.data.frame(summary(predict(fit_RoBMA, type = "estimate")))[c(1, 50, 80), c("Mean", "CI_0.025", "CI_0.975")], use.names = FALSE),
-      "brma.uni" = if (!is.null(fit_RoBMA2)) unlist(as.data.frame(summary(predict(fit_RoBMA2, type = "estimate")))[c(1, 50, 80), c("Mean", "CI_0.025", "CI_0.975")], use.names = FALSE) else rep(NA_real_, 9L))
+      "brma.mv"  = unlist(as.data.frame(summary(predict(fit_RoBMA, type = "estimate", conditioning_depth = "marginal")))[c(1, 50, 80), c("Mean", "CI_0.025", "CI_0.975")], use.names = FALSE),
+      "brma.uni" = if (!is.null(fit_RoBMA2)) unlist(as.data.frame(summary(predict(fit_RoBMA2, type = "estimate", conditioning_depth = "marginal")))[c(1, 50, 80), c("Mean", "CI_0.025", "CI_0.975")], use.names = FALSE) else rep(NA_real_, 9L))
   }
 
   scenario_text("pooled-effect-reg",          compare_preds_reg(fit_metafor_reg,      fit_brma.mv_reg))
@@ -817,8 +817,8 @@ testthat::test_that("Assink bPET and bPET.mv models", {
   compare_bPET_preds_reg_pi <- function(fit_metafor, fit_RoBMA, fit_RoBMA2 = NULL) {
     cbind.data.frame(
       "metafor" = unlist(data.frame(predict(fit_metafor))[c(1, 50, 80), c("pred", "pi.lb", "pi.ub")]),
-      "bPET.mv" = unlist(as.data.frame(summary(predict(fit_RoBMA, type = "estimate", bias_adjusted = FALSE)))[c(1, 50, 80), c("Mean", "CI_0.025", "CI_0.975")], use.names = FALSE),
-      "bPET"    = if (!is.null(fit_RoBMA2)) unlist(as.data.frame(summary(predict(fit_RoBMA2, type = "estimate", bias_adjusted = FALSE)))[c(1, 50, 80), c("Mean", "CI_0.025", "CI_0.975")], use.names = FALSE) else rep(NA_real_, 9L)
+      "bPET.mv" = unlist(as.data.frame(summary(predict(fit_RoBMA, type = "estimate", bias_adjusted = FALSE, conditioning_depth = "marginal")))[c(1, 50, 80), c("Mean", "CI_0.025", "CI_0.975")], use.names = FALSE),
+      "bPET"    = if (!is.null(fit_RoBMA2)) unlist(as.data.frame(summary(predict(fit_RoBMA2, type = "estimate", bias_adjusted = FALSE, conditioning_depth = "marginal")))[c(1, 50, 80), c("Mean", "CI_0.025", "CI_0.975")], use.names = FALSE) else rep(NA_real_, 9L)
     )
   }
   scenario_text("bPET-predictions-reg",         compare_bPET_preds_reg(fit_bPET_metafor.mv_V_reg,  fit_bPET.mv_V_reg))

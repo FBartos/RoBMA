@@ -28,7 +28,7 @@ test_that("retained errors can connect new publication groups while integrated e
       effect_direction = "positive", chains = 1L, adapt = 500L, burnin = 100L, sample = 30L,
       seed = 1L, silent = TRUE, convergence_checks = NULL)
     replicate_event <- function() predict(fit, type = "response", newdata = new, V_new = crossed,
-                                           bias_adjusted = FALSE)
+                                           bias_adjusted = FALSE, new_groups = 5:8)
     if (sampling == "integrate") {
       expect_error(replicate_event(), "crosses the new publication groups")
     } else {

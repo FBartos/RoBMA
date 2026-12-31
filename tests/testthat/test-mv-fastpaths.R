@@ -327,13 +327,14 @@ test_that("native JAGS likelihoods match independent dense R references and resp
     nd <- d_sel[rep(1:8, length.out = n_new), ]
     nd$study <- factor(rep(seq_len(n_new / 2L), each = 2L))
     pr <- predict(fit_sel, type = "response", newdata = nd, V_new = diag(0.15^2, n_new),
-                  bias_adjusted = FALSE)
+                  bias_adjusted = FALSE, conditioning_depth = "marginal")
     expect_identical(dim(pr), c(80L, n_new))
   }
   nd10 <- d_sel[rep(1:8, length.out = 10L), ]
   nd10$study <- factor(rep(1:5, each = 2L))
   est10 <- as.matrix(predict(fit_sel, type = "estimate", newdata = nd10,
-                             V_new = diag(0.15^2, 10L), bias_adjusted = FALSE))
+                             V_new = diag(0.15^2, 10L), bias_adjusted = FALSE,
+                             conditioning_depth = "marginal"))
   sds10 <- apply(est10 - fit_sel$analysis$draws[, "mu_intercept"], 2L, stats::sd)
   expect_true(all(sds10 > 0.1))
 })

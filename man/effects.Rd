@@ -19,7 +19,7 @@ log_lik(object, ...)
 
 \method{predict}{brma}(object, newdata = NULL, type = "terms", as_measure = TRUE, output_measure = NULL,
     transform = NULL, probs = c(0.025, 0.5, 0.975), bias_adjusted = TRUE, quiet = FALSE,
-    conditional = FALSE, V_new = NULL, conditioning_depth = "marginal", ...)
+    conditional = FALSE, V_new = NULL, new_groups = NULL, conditioning_depth = NULL, ...)
 
 marginal_grid(object, parameter)
 
@@ -58,7 +58,9 @@ hypothesis(object, ...)
 \item{bias_adjusted}{Remove the regression bias adjustment from the predictor.}
 \item{quiet}{Suppress optional messages.}
 \item{conditional}{Condition on the effect for prediction or on the final contrast event for inference. For a single model with a spike-and-slab prior, inference averages over the spike with either setting, and conditional prediction is not available.}
-\item{V_new, conditioning_depth}{Sampling covariance for new Gaussian responses and conditioning at marginal, cluster or estimate depth for fitted observations.}
+\item{V_new}{Sampling covariance for new Gaussian responses.}
+\item{new_groups}{Labels of new groups or clusters in \code{newdata} that several rows share.}
+\item{conditioning_depth}{Fitted effects to keep in predictions of the fitted rows: \code{"estimate"}, \code{"cluster"} or \code{"marginal"} for none. By default, \code{"estimate"} for \code{type = "estimate"} and \code{type = "response"}. With \code{newdata}, \code{"marginal"} treats all groups as new.}
 \item{parameter}{Term to evaluate or name of a standalone sample.}
 \item{hypothesis_control}{Options of the test in the summary of the marginal means, a list of any of
 \code{hypothesis}, a single hypothesis in which \code{.} is the marginal mean of the row (\code{". = 0"} by default),
@@ -106,15 +108,29 @@ simulate observations. \code{newdata = TRUE} evaluates a pooled target
 and excludes responses. A pooled random-effect scale can contain several
 components. Explicit prediction data can be a data frame or a named list.
 
-Marginal predictions generate fresh random effects. Repeated grouping
-labels share effects even when the labels match fitted groups. An omitted
-ordinary grouping variable gives each row a new level. Supply all group
-labels for known \code{R} and use fitted levels of an indexed covariance.
-Cluster depth retains a fitted cluster effect and draws a new estimate
-within it. Estimate depth reconstructs the fitted latent effect.
-\code{type = "cluster"} returns posterior draws of the location of each
-fitted cluster.
-These conditional depths require fitted rows. Use \code{blup()} for
+Without \code{newdata}, \code{type = "estimate"} and \code{type = "response"}
+use the fitted effects of the estimates and clusters. With \code{newdata},
+the grouping columns decide:
+\itemize{
+\item A group in the fitted data keeps its fitted effect. In nested groups,
+such as \code{~ 1 | study/estimate}, a fitted study with \code{NA} as the
+estimate is a new estimate of that study.
+\item With \code{NA}, or without the grouping column, each row has a new
+group, whose effect is drawn from its fitted distribution.
+\item Rows with the same label from \code{new_groups} share one new group.
+\item Any other label is an error.
+}
+A model without a grouping column, such as \code{brma(yi, sei)}, has no labels
+of its estimates, so each row of \code{newdata} is a new estimate. Supply all group
+labels for known \code{R}. A group of \code{R} without estimates is
+predicted from its relatives. Use fitted levels of an indexed covariance.
+
+\code{conditioning_depth = "marginal"} draws all effects anew. Rows with the same
+label then share an effect, also when the label matches a fitted group. Use it
+to predict new studies at the fitted rows. Cluster depth keeps the fitted cluster
+effect and draws a new estimate within it. \code{type = "cluster"} returns
+posterior draws of the location of each fitted cluster.
+Cluster and estimate depth require fitted rows. Use \code{blup()} for
 conditional means. Conditional inclusion filters posterior draws and
 flattens the retained draws to one chain.
 
@@ -127,15 +143,15 @@ observation scale even for a weighted fit.
 
 For binomial responses supply \code{n1i} and \code{n2i}, or the four
 cells \code{ai}, \code{bi}, \code{ci} and \code{di}. For Poisson responses
-supply \code{t1i} and \code{t2i}. Marginal and cluster predictions draw
+supply \code{t1i} and \code{t2i}. New rows, marginal and cluster predictions draw
 baseline rates from the prior. Estimate depth uses their fitted posterior
 draws. Set \code{as_measure = FALSE} to return both arm counts per row.
 
 With \code{bias_adjusted = FALSE}, regression offsets depend on the
 target sampling errors. A fit with exempt rows requires logical
 \code{bias_exempt} flags in new data when applying the bias mechanism.
-Unadjusted selection predictions sample a fresh publication event,
-then reconstruct its latent effects conditional on the selected response.
+Unadjusted selection predictions keep the effects of fitted groups, sample
+a fresh publication event and then reconstruct its latent effects conditional on the selected response.
 Grouped best-result selection uses the declared publication identifier.
 For a product event with a common Gaussian factor and independent residuals,
 the sampler tilts the common factor by all eligible interval normalizers

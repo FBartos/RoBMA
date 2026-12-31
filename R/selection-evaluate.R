@@ -65,7 +65,7 @@
     kernels <- list(diag(k))
     weights <- matrix(1, n, 1)
     if (!is.null(a$cluster)) {
-      kernels[[2L]] <- outer(a$cluster, a$cluster, "==") * 1
+      kernels[[2L]] <- if (is.null(a$cluster_kernel)) outer(a$cluster, a$cluster, "==") * 1 else a$cluster_kernel
       weights <- cbind(1 - draws[, "rho"], draws[, "rho"])
     }
   } else {

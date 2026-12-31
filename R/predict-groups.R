@@ -1,0 +1,271 @@
+# Groups of new rows in `predict(newdata = )`. A fitted group keeps its effect.
+# NA, a missing column and the labels in `new_groups` are new groups.
+
+# Kernels of one block for the design rows `Z`, one per coefficient pair.
+# Model and estimand in `.prediction_geometry()`.
+.design_kernels <- function(R, plan, Z) {
+  if (is.null(plan)) return(list(R))
+  lapply(seq_len(nrow(plan$pairs)), function(m) {
+    left <- plan$pairs[m, 1L]
+    right <- plan$pairs[m, 2L]
+    term <- tcrossprod(Z[, left], Z[, right])
+    if (left != right) term <- term + t(term)
+    R * term
+  })
+}
+
+.match_groups <- function(data, columns, fitted, new_groups) {
+  tryCatch(BayesTools::bt_match_groups(data, columns, fitted, new_groups),
+           BayesTools_unknown_group = function(e) .invalid(conditionMessage(e)),
+           BayesTools_invalid_group = function(e) .invalid(conditionMessage(e)))
+}
+
+# The groups of one block for the fitted rows followed by the new rows. With a
+# known R every named group has a row in R, so all new rows depend on the fitted
+# rows when any does.
+# Model and estimand in `.linked_effects()`.
+.joint_groups <- function(a, spec, data, new_groups) {
+  fitted <- a$raw_data
+  if (!all(spec$columns %in% names(fitted))) .unsupported("Fitted grouping labels")
+  n <- nrow(fitted)
+  if (is.null(spec$R)) {
+    keys <- BayesTools::bt_group_key(fitted, spec$columns)
+    levels <- unique(keys)
+    group <- c(match(keys, levels), .match_groups(data, spec$columns, levels, new_groups))
+    kernel <- outer(group, group, "==") * 1
+    return(list(group = group, kernel = kernel, linked = group[-seq_len(n)] <= length(levels)))
+  }
+  joint <- lapply(setNames(spec$columns, spec$columns), function(name) {
+    if (is.null(data[[name]]) || anyNA(data[[name]])) .invalid(paste("Known R requires the grouping identifiers", name))
+    c(as.character(fitted[[name]]), as.character(data[[name]]))
+  })
+  group <- .prediction_group(spec, as.data.frame(joint, optional = TRUE))
+  outside <- setdiff(levels(group), rownames(spec$R))
+  if (length(outside)) .invalid(sprintf("The group covariance has no row for \"%s\".", outside[1L]))
+  kernel <- .group_kernel(group, spec$R, spec$scaling)
+  new <- n + seq_len(nrow(data))
+  list(group = as.integer(group), kernel = kernel, linked = rep(any(kernel[-new, new] != 0), nrow(data)),
+       outside = !as.integer(group)[new] %in% as.integer(group)[-new])
+}
+
+# Separate the contributions of fitted groups from those of new groups. `joint`
+# has the kernels of the fitted and linked rows, `fresh` those of new groups.
+# Model and estimand in `.linked_effects()`.
+.linked_geometry <- function(a, data, new_groups) {
+  n <- length(a$y)
+  keys <- names(a$mv$blocks)
+  joint <- fresh <- groups <- blocks <- list()
+  linked <- matrix(FALSE, nrow(data), length(keys))
+  outside <- FALSE
+  for (j in seq_along(keys)) {
+    spec <- a$mv$prediction_groups[[keys[j]]]
+    if (is.null(spec)) .invalid("A fitted grouping declaration is unavailable.")
+    group <- .joint_groups(a, spec, data, new_groups)
+    linked[, j] <- group$linked
+    outside <- outside || any(group$outside & group$linked)
+    plan <- .effect_plan(a, j)
+    Z <- if (!is.null(plan)) rbind(.prediction_design(plan, spec, a$raw_data), .prediction_design(plan, spec, data))
+    kernels <- .design_kernels(group$kernel, plan, Z)
+    new <- n + seq_len(nrow(data))
+    mask <- outer(!group$linked, !group$linked)
+    use <- c(rep(1, n), group$linked)
+    joint <- c(joint, lapply(kernels, function(K) K * tcrossprod(use)))
+    fresh <- c(fresh, lapply(kernels, function(K) K[new, new, drop = FALSE] * mask))
+    groups[[keys[j]]] <- group$group[new]
+    blocks[[keys[j]]] <- group$kernel[new, new, drop = FALSE] * mask
+  }
+  owner <- .block_owner(a)
+  if (length(joint) != length(owner)) .invalid("The fitted covariance basis is incomplete.")
+  list(joint = list(groups = groups, kernel = joint, owner = owner), linked = linked, outside = outside,
+       fresh = list(groups = groups, kernel = fresh, owner = owner, blocks = blocks))
+}
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Effects of fitted groups at new rows
+#'
+#' Draws the contributions of fitted groups to `predict(newdata = )` in models
+#' with random formulas.
+#'
+#' @section Model and estimand of linked rows:
+#' At a posterior draw let the contributions of block \eqn{j} at the fitted
+#' rows \eqn{f} and the new rows \eqn{*} be jointly \eqn{N(0,D_jM_jD_j)}
+#' as in `.prediction_random()`. The target is the law of
+#' \eqn{u_*=\sum_j u_{j*}} given the fitted estimates \eqn{y=c+\sum_j u_{jf}+e},
+#' \eqn{e\sim N(0,V)}. A row whose group is new has no part here.
+#'
+#' @section Derivation:
+#' 1. Blocks retained by a selection model or sampled with the clusters are
+#'    known at the fitted rows and belong to \eqn{c}. For the others put
+#'    \eqn{r=y-c}, \eqn{G=\sum_j \mathrm{Cov}(u_{jf})} and
+#'    \eqn{C=\sum_j \mathrm{Cov}(u_{j*},u_{jf})}. Selection weights and
+#'    normalizers depend on \eqn{y} and \eqn{c} alone and cancel.
+#' 2. Draw \eqn{(u'_f,u'_*)} from the joint prior and \eqn{e'\sim N(0,V)}. Then
+#'    \deqn{u_*=u'_*+C(G+V)^{-1}(r-u'_f-e')}
+#'    has mean \eqn{C(G+V)^{-1}r} and covariance
+#'    \eqn{\mathrm{Var}(u_*)-C(G+V)^{-1}C^T}, the Gaussian conditional law.
+#'    `C_rm_mv_block_score` solves the system in each independent set of rows.
+#' 3. A known block has \eqn{r=u_{jf}} and \eqn{V=0}. With one effect per group
+#'    the new contribution is that of a fitted row times the ratio of their
+#'    SDs. Otherwise use the pseudoinverse of \eqn{M_{j,ff}}, which
+#'    keeps the uncertainty of coefficients that the fitted rows do not identify.
+#' 4. With a known group covariance the same formula predicts groups without
+#'    fitted rows from their relatives.
+#'
+#' @section What must not change:
+#' Rows of one fitted group share one draw. Condition on all integrated blocks
+#' at the fitted rows, also on those without a new row.
+#'
+#' @section Decisions:
+#' 2026-12-31-groups-in-new-data
+#'
+#' @section Checks:
+#' * `tests/testthat/test-prediction-groups.R`
+#'
+#' @param a Prepared analysis.
+#' @param geometry Result of `.linked_geometry()`.
+#' @param tau Shared or component scales at the new rows.
+#' @return A draw by new row matrix.
+#' @noRd
+.linked_effects <- function(a, geometry, tau) {
+  linked <- geometry$linked
+  S <- nrow(a$draws)
+  n <- length(a$y)
+  new <- n + seq_len(nrow(linked))
+  result <- matrix(0, S, nrow(linked))
+  if (!any(linked)) return(result)
+  weights <- .mv_weights(a, a$draws)
+  scales <- .prediction_scales(a)
+  sds <- lapply(seq_len(ncol(linked)), function(j) cbind(.block_sd(scales, j), .block_sd(tau, j)))
+  source <- .fitted_sources(a)
+  known <- which(vapply(names(a$mv$blocks), function(key) !is.null(source$known[[key]]), NA))
+  for (j in known[colSums(linked[, known, drop = FALSE]) > 0]) {
+    result <- result + .known_block_effects(a, geometry, j, source$known[[names(a$mv$blocks)[j]]], sds[[j]], weights)
+  }
+  integrated <- setdiff(seq_len(ncol(linked)), known)
+  columns <- which(geometry$joint$owner %in% integrated)
+  cross <- Reduce("+", lapply(geometry$joint$kernel[columns], function(K) abs(K[-new, new, drop = FALSE])), init = matrix(0, n, length(new)))
+  if (!any(cross != 0)) return(result)
+  network <- Reduce("+", lapply(geometry$joint$kernel[columns], function(K) abs(K[-new, -new, drop = FALSE])), init = abs(source$V))
+  parts <- Filter(function(rows) any(cross[rows, ] != 0), .dependency_blocks(network))
+  fitted <- sort(unlist(parts))
+  keep <- c(fitted, new)
+  joint <- geometry$joint
+  joint$kernel <- lapply(joint$kernel, function(K) K[keep, keep, drop = FALSE])
+  sds <- lapply(sds, function(sd) sd[, keep, drop = FALSE])
+  prior <- .prediction_random(a, joint, sds, integrated)
+  at <- seq_along(fitted)
+  V <- source$V[fitted, fitted, drop = FALSE]
+  residual <- source$residual[, fitted, drop = FALSE] - prior[, at, drop = FALSE] - .gaussian_rows(S, V)
+  result <- result + prior[, -at, drop = FALSE]
+  active <- which(Reduce("|", lapply(columns, function(l) weights[, l] != 0 & rowSums(sds[[joint$owner[l]]]) > 0)))
+  if (!length(active)) return(result)
+  double <- function(x) {
+    storage.mode(x) <- "double"
+    x
+  }
+  roots <- lapply(sds, function(sd) double(sd[active, at, drop = FALSE]))
+  kernels <- lapply(joint$kernel[columns], function(K) double(K[at, at, drop = FALSE]))
+  score <- matrix(0, length(active), length(at))
+  for (part in parts) {
+    rows <- match(part, fitted)
+    value <- .Call(C_rm_mv_block_score, double(residual[active, rows, drop = FALSE]), double(V), kernels,
+                   double(weights[active, columns, drop = FALSE]), roots, as.integer(joint$owner[columns]), as.integer(rows))
+    if (is.list(value)) {
+      if (identical(value$error, "precision")) .precision_unavailable(active[value$draw], value$value)
+      .unsupported("Unresolved conditional variance")
+    }
+    score[, rows] <- value
+  }
+  for (l in columns) {
+    sd <- sds[[joint$owner[l]]][active, , drop = FALSE]
+    shape <- joint$kernel[[l]][at, -at, drop = FALSE]
+    result[active, ] <- result[active, , drop = FALSE] +
+      sd[, -at, drop = FALSE] * weights[active, l] * ((sd[, at, drop = FALSE] * score) %*% shape)
+  }
+  result
+}
+
+# The blocks with known contributions at the fitted rows, and the residual and
+# sampling covariance of the integrated blocks.
+# Model and estimand in `.linked_effects()`.
+.fitted_sources <- function(a) {
+  mu <- .location(a)
+  y <- matrix(a$y, nrow(mu), length(a$y), byrow = TRUE)
+  if (!is.null(a$selection)) {
+    frame <- .selection_frame(a, a$draws, mu, .tau_draws(a))
+    return(list(known = frame$retained_blocks, residual = y - frame$location, V = frame$V))
+  }
+  known <- list()
+  center <- .observed_location(a, mu)
+  if (.selected(a) && a$multilevel) {
+    cluster <- .cluster_location(a, a$draws, 0 * mu, .tau_draws(a))
+    if (!is.null(a$mv$between)) known[[names(a$mv$blocks)[a$mv$between]]] <- cluster
+    center <- center + cluster
+  }
+  list(known = known, residual = y - center, V = .sampling_cov(a))
+}
+
+# Model and estimand in `.linked_effects()`.
+.known_block_effects <- function(a, geometry, j, value, sd, weights) {
+  joint <- geometry$joint
+  n <- ncol(value)
+  new <- n + seq_len(nrow(geometry$linked))
+  columns <- which(joint$owner == j)
+  result <- matrix(0, nrow(value), length(new))
+  sd_old <- sd[, -new, drop = FALSE]
+  sd_new <- sd[, new, drop = FALSE]
+  standard <- ifelse(sd_old > 0, value / sd_old, 0)
+  if (is.null(.effect_plan(a, j)) && is.null(a$mv$prediction_groups[[names(a$mv$blocks)[j]]]$R)) {
+    for (i in which(geometry$linked[, j])) {
+      row <- which(joint$kernel[[columns]][-new, new[i]] != 0)[1L]
+      result[, i] <- standard[, row] * sd_new[, i]
+    }
+    return(result)
+  }
+  kernels <- joint$kernel[columns]
+  unit <- list(groups = joint$groups, kernel = joint$kernel, owner = joint$owner)
+  prior <- .prediction_random(a, unit, lapply(joint$groups, function(x) 0 * sd + 1), j)
+  for (rows in .dependency_blocks(Reduce("+", lapply(kernels, abs)))) {
+    old <- rows[rows <= n]
+    target <- rows[rows > n]
+    if (!length(old) || !length(target)) next
+    for (i in seq_len(nrow(value))) {
+      M <- Reduce("+", Map(function(K, w) w * K[rows, old, drop = FALSE], kernels, weights[i, columns]))
+      eig <- eigen(M[seq_along(old), , drop = FALSE], symmetric = TRUE)
+      keep <- eig$values > 1e-10 * max(eig$values, 0)
+      Q <- eig$vectors[, keep, drop = FALSE]
+      delta <- crossprod(Q, standard[i, old] - prior[i, old]) / eig$values[keep]
+      result[i, target - n] <- sd_new[i, target - n] *
+        (prior[i, target] + drop(M[-seq_along(old), , drop = FALSE] %*% (Q %*% delta)))
+    }
+  }
+  result
+}
+
+# The contribution of a fitted cluster in models with `cluster`, standardized by
+# its SD. New rows multiply it by their own SD.
+# Model and estimand in `.linked_effects()`.
+.fitted_cluster_effects <- function(a) {
+  if (is.null(a$selection)) return(a$draws[, .auxiliary_names(a, "gamma"), drop = FALSE])
+  mu <- .location(a)
+  effect <- .selection_cluster(a, TRUE, TRUE)$mean - mu
+  sd <- sqrt(.between_share(a, a$draws)) * .tau_draws(a)
+  rows <- which(!duplicated(a$cluster))
+  rows <- rows[order(a$cluster[rows])]
+  effect <- effect[, rows, drop = FALSE]
+  sd <- sd[, rows, drop = FALSE]
+  ifelse(sd > 0, effect / sd, 0)
+}
+
+# The clusters of new rows in models with `cluster`. Fitted clusters come first.
+# Model and estimand in `predict.brma()`.
+.matched_clusters <- function(a, data, new_groups) {
+  labels <- if (is.null(a$cluster_label)) a$cluster else a$cluster_label
+  levels <- labels[match(seq_len(max(a$cluster)), a$cluster)]
+  name <- if (is.null(a$cluster_variable)) "cluster" else a$cluster_variable
+  frame <- function(x) stats::setNames(data.frame(x), name)
+  ids <- .cluster_identifiers(a, data)
+  fitted <- BayesTools::bt_group_key(frame(levels), name)
+  .match_groups(frame(if (is.null(ids)) rep(NA, nrow(data)) else ids), name, fitted, new_groups)
+}

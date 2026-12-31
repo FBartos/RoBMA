@@ -8,7 +8,6 @@
 \alias{random_covariance}
 \alias{prior_lkj}
 \alias{random_monitor}
-\alias{random_new_levels}
 \alias{random_sd_source}
 \title{Random-effect prior constructors}
 \usage{
@@ -18,7 +17,6 @@ prior_random(
   covariance = NULL,
   cor = NULL,
   monitor = random_monitor(),
-  new_levels = random_new_levels(),
   allocation = NULL,
   parameterization = NULL
 )
@@ -28,7 +26,6 @@ random_block(
   covariance = NULL,
   cor = NULL,
   monitor = NULL,
-  new_levels = NULL,
   terms = NULL,
   contrasts = NULL,
   sd_source = NULL,
@@ -69,8 +66,6 @@ random_monitor(
   lkj_primitives = FALSE
 )
 
-random_new_levels(method = c("error", "zero", "sample"))
-
 random_sd_source(source, shape = c("scalar", "row"), positive = FALSE)
 }
 \arguments{
@@ -92,10 +87,6 @@ random_covariance(cor = ...)}.}
 \item{monitor}{a \code{random_monitor()} object. In \code{prior_random()}, it
 supplies the top-level default. In \code{random_block()}, \code{NULL} inherits
 that default.}
-
-\item{new_levels}{a \code{random_new_levels()} object, stored with the prior.
-It does not change predictions of RoBMA. In \code{random_block()},
-\code{NULL} inherits the top-level policy.}
 
 \item{allocation}{a \code{random_variance_allocation()} object or list of such
 objects. Allocations can equivalently be supplied through \code{...}, but the
@@ -251,10 +242,8 @@ stored draws.
 Use \code{prior_lkj()} as the correlation prior for an unstructured coefficient
 block. For a scalar correlation, specify an ordinary prior in
 \code{random_covariance()} and state its scale. Use \code{random_monitor()} to request
-latent or realized effects. The policy of \code{random_new_levels()} is stored with
-the prior and does not change predictions of RoBMA. Without conditioning,
-\code{predict(type = "terms")}, the default, gives the fixed location, and \code{type = "estimate"} draws new true effects with new random effects. Conditional
-predictions need the fitted rows.
+latent or realized effects. \code{\link[=predict.brma]{predict.brma()}} describes predictions for fitted
+and new groups.
 
 With total variance allocation, each active block receives its assigned
 fraction of the parent variance. Mean variance allocation across K SD
@@ -339,8 +328,7 @@ autoregressive_prior <- prior_random(
 # Declare monitoring and the stored policy for new levels.
 prediction_prior <- prior_random(
   sd = sd_prior,
-  monitor = random_monitor(latent = TRUE, coefficients = FALSE),
-  new_levels = random_new_levels(method = "sample")
+  monitor = random_monitor(latent = TRUE, coefficients = FALSE)
 )
 
 # Refer to an existing row of SDs.
