@@ -7,7 +7,7 @@
 | | |
 | --- | --- |
 | Function | `.pair_marginal()` in [R/paired.R](../../R/paired.R) |
-| Refers to | [`.hermite_rule()`](dot-hermite_rule.md), [`.midpoint_rule()`](dot-midpoint_rule.md), [`.new_cluster_scores()`](dot-new_cluster_scores.md) |
+| Refers to | [`.hermite_rule()`](dot-hermite_rule.md), [`.new_cluster_scores()`](dot-new_cluster_scores.md) |
 | Referred to by | [`.hermite_rule()`](dot-hermite_rule.md), [`.midpoint_rule()`](dot-midpoint_rule.md), [`.new_cluster_scores()`](dot-new_cluster_scores.md) |
 | Name also occurs in | `.count_scores()`, `.new_cluster_scores()` |
 
@@ -30,15 +30,18 @@ The row contributes $`\log E_{M,Z}[(f_1 f_2)^w]`$ with likelihood power $`w`$.
 
 **Step 1.** `input` passes counts, totals or exposures and `weight` to
 `rm_pair_scores()`. Add $`w\sum_j\log f_j`$ including the factorials
-to the log prior. A fixed midpoint needs no density. For beta shapes
-$`a,b`$, $`dM/dx=M(1-M)`$ gives the log density
+to the log prior. A point prior fixes the midpoint. For an untruncated
+binomial beta prior with shapes $`a,b`$, the Jacobian
+$`dM/dx=M(1-M)`$ gives the log density
 
 ```math
 a\log M+b\log(1-M)-\log B(a,b).
 ```
 
-A normal log rate contributes $`-(x-a)^2/(2b^2)-\log b-\log(2\pi)/2`$
-for mean $`a`$ and SD $`b`$. Other priors use [`.midpoint_rule()`](dot-midpoint_rule.md).
+An untruncated normal prior on the Poisson log rate contributes
+$`-(x-a)^2/(2b^2)-\log b-\log(2\pi)/2`$ for mean $`a`$ and SD $`b`$.
+Other laws, including truncated beta and normal priors, use normalized
+prior quantiles in `.midpoint_grid()` with the midpoint fixed at each node.
 
 **Step 2.** Add $`-(Z^2+\log(2\pi))/2`$ if $`s>0`$. Omit fixed dimensions.
 For the resulting log integrand $`h`$, center at its numerical mode $`c`$.
@@ -48,7 +51,9 @@ $`R`$ (diagonal `rx`, `rz` and off-diagonal `cross`).
 **Step 3.** At nodes $`t`$ of the product rule evaluate $`h(c+R^{-1}t)`$.
 Add the [`.hermite_rule()`](dot-hermite_rule.md) offsets for each free coordinate, take the
 log of the sum of exponentials and subtract $`\log|\det R|`$ for the
-change of variables. With no free coordinates return the powered log mass.
+change of variables. Require successive adaptive log scores to differ
+by less than $`2\times10^{-6}`$. With no free coordinates return the
+powered log mass.
 
 ## What must not change
 
@@ -63,3 +68,4 @@ None recorded
 * `tests/testthat/test-cluster.R`
 * `tests/testthat/test-midpoint-grid.R`
 * `tests/testthat/test-maths-m1.R`
+* `tests/testthat/test-maths-m1-reference.R`

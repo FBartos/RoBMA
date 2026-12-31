@@ -12,9 +12,13 @@ Used in selected prediction and joint simulation.
 
 ## Model and estimand of a normal interval
 
-For $`Z\sim N(0,1)`$ return $`\log P(l<Z<h)`$. Subtract the CDFs in
-log space as $`b+\log[-\mathrm{expm1}(a-b)]`$ for larger and smaller
-log CDFs `bigger` $`b`$ and `smaller` $`a`$. Reflect to $`(-h,-l)`$ when $`l>0`$.
+For $`Z\sim N(0,1)`$ return $`\log P(l<Z<h)`$.
+
+## Derivation
+
+Reflect to $`(-h,-l)`$ when $`l>0`$, then factor the larger CDF out
+of the difference to obtain $`b+\log[-\mathrm{expm1}(a-b)]`$ for
+larger and smaller log CDFs $`b`$ and $`a`$.
 
 ## What must not change
 

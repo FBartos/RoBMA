@@ -15,7 +15,8 @@ Builds the chart and monitor bindings for the selection graph.
 For a retained membership source $`j`$, the selection likelihood
 conditions on one innovation $`Z_g\sim N(0,1)`$ per group. With root
 SD $`t`$ and kernel weight $`q`$, the monitored intercept deviation is
-$`sZ_g`$ where `contextSD` is $`s=t\sqrt q`$.
+$`sZ_g`$ where `contextSD` is $`s=t\sqrt q`$. At row $`i`$ the
+contribution is $`d_i\sqrt q Z_g`$ for root SD predictor $`d_i`$.
 
 ## Derivation
 

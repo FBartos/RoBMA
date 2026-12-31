@@ -44,7 +44,7 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | Name | Computes |
 | --- | --- |
 | [`.explicit_scale_plan()`](functions/dot-explicit_scale_plan.md) | Independently specified random-effect scales |
-| [`.component_scales()`](functions/dot-component_scales.md) | Row SDs of multivariate random blocks |
+| [`.component_scales()`](functions/dot-component_scales.md) | Scale multipliers of multivariate random blocks |
 | [`.component_scale_display()`](functions/dot-component_scale_display.md) | Reporting the component scale intercept |
 
 ## R/density-control.R

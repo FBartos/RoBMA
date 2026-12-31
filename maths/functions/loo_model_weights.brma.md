@@ -43,3 +43,4 @@ None recorded
 ## Checks
 
 * `tests/testthat/test-comparison.R`
+* `tests/testthat/test-maths-m1-reference.R`

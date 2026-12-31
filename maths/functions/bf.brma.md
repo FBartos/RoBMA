@@ -12,9 +12,11 @@
 
 ## Model and estimand of model evidence ratios
 
-For model $`m`$ with prior $`\pi_m`$ let
-$`Z_m=\int p_m(y\mid\theta)\,d\pi_m(\theta)`$ use the full joint
-likelihood. The Bayes factor is $`Z_1/Z_2`$. With prior masses $`p_m`$,
+For model $`m`$ with prior $`\pi_m`$, let $`L_m`$ be the full joint
+likelihood, including all constants and any observation powers.
+Evidence is $`Z_m=\int L_m(y;\theta)\,d\pi_m(\theta)`$ even when the
+powered likelihood is unnormalized in $`y`$.
+The Bayes factor is $`Z_1/Z_2`$. With prior masses $`p_m`$,
 posterior model probabilities are $`p_m Z_m/\sum_j p_j Z_j`$.
 
 ## Derivation

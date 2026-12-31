@@ -6,7 +6,7 @@
 | | |
 | --- | --- |
 | Function | `.new_cluster_scores()` in [R/cluster.R](../../R/cluster.R) |
-| Refers to | [`.hermite_rule()`](dot-hermite_rule.md), [`.pair_marginal()`](dot-pair_marginal.md) |
+| Refers to | [`.hermite_rule()`](dot-hermite_rule.md), [`.pair_marginal()`](dot-pair_marginal.md), [`.selection_cluster_score()`](dot-selection_cluster_score.md) |
 | Referred to by | [`.hermite_rule()`](dot-hermite_rule.md), [`.pair_marginal()`](dot-pair_marginal.md) |
 | Name also occurs in | `log_lik.brma()` |
 
@@ -31,8 +31,12 @@ rows). Normalizing before raising to the power gives
 l_i(z)=w_i[\log f_i(y_i)+\log h_i(y_i)-\log E_{f_i}h_i(Y_i)].
 ```
 
-This integral averages the normalized laws over a fresh context.
-Public selection scores instead follow the declared source roles.
+The integral averages products of powered factors over a fresh effect.
+Public selection scores use [`.selection_cluster_score()`](dot-selection_cluster_score.md). The default
+product rule holds the fitted cluster effect fixed and sums the powered
+row log scores. Other plans condition on or integrate random sources
+as declared. Crossing best-rule events retain outside ranks, and
+sampling-conditioned deletion integrates the deleted sampling errors.
 
 ## Derivation
 

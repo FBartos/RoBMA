@@ -7,7 +7,7 @@ Builds the grid used by `.midpoint_grid()` for [`.pair_marginal()`](dot-pair_mar
 | --- | --- |
 | Function | `.midpoint_rule()` in [R/paired.R](../../R/paired.R) |
 | Refers to | [`.pair_marginal()`](dot-pair_marginal.md) |
-| Referred to by | [`.pair_marginal()`](dot-pair_marginal.md) |
+| Referred to by | none |
 | Name also occurs in | `.cluster_prior_average()` |
 
 ## Model and estimand of the midpoint average
@@ -35,8 +35,9 @@ Mapping $`[-1,1]`$ to $`[0,1]`$ halves each Gauss weight, giving
 u_j=(1+x_j)/2,\qquad w_j=1/[(1-x_j^2)P'_n(x_j)^2].
 ```
 
-**Step 2.** The endpoint retry substitutes $`v=\sin^2(\pi u/2)`$ and multiplies `w`
-by $`dv/du=(\pi/2)\sin(\pi u)`$. `BayesTools::bt_quantile()` gets
+**Step 2.** Only gamma, lognormal and inverse-gamma priors retry unresolved
+integrals with $`v=\sin^2(\pi u/2)`$ and weights multiplied by
+$`dv/du=(\pi/2)\sin(\pi u)`$. `BayesTools::bt_quantile()` gets
 `law` and the resulting probabilities. Binomial nodes then take the
 logit for evaluation. Both transformations after quadrature simply
 evaluate the integrand at the mapped point.

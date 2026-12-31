@@ -54,7 +54,9 @@ This construction also represents zero variance.
 $`t^2(K\otimes C)`$ using the inverse as precision. Then
 `Unit` is $`(B-a)/t`$. For $`q`$ coordinates the density of `B` is
 $`t^{-q}p_U((B-a)/t)`$, already normalized by the Gaussian node.
-This requires positive scale and nonsingular covariance.
+This requires positive scale and nonsingular covariance. For independent
+SDs `.random_backend()` checks only the first, so a later zero can
+cause the covariance inversion to fail in JAGS.
 `.centered_starts()` requests `BayesTools::bt_quantile()` at
 probability $`1/2`$ for directly sampled ungated SD laws.
 
@@ -74,7 +76,9 @@ parents first and omit directly absorbed contributions once.
 **Step 5.** Where direct absorption is unavailable, including varying SDs,
 keep the original predictor and use `spread` times `Unit`,
 subtracting the translated mean before scaling. `sampledMean`
-adds the bias shift once. Monitors use $`tU`$ regardless of chart.
+adds the bias shift once. Coefficient monitors return $`tU`$ in
+either chart. Latent monitors return `B` for centered blocks and
+`Raw` for noncentered blocks.
 
 ## What must not change
 

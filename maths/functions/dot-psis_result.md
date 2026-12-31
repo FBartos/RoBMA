@@ -15,8 +15,9 @@ or WAIC. `loo_weights.brma()` returns normalized deletion weights.
 
 Let $`l_{si}`$ be the log score for deletion $`i`$ at full posterior
 draw $`s`$. Write $`L_i=\log[S^{-1}\sum_s\exp(l_{si})]`$.
-LOO targets the log predictive density under the posterior excluding
-$`i`$. WAIC estimates expected log predictive density by
+LOO targets the log mean of the deleted factor under the posterior
+excluding $`i`$. For powered fits this factor includes the full power.
+WAIC uses the same log scores in
 $`\sum_i[L_i-\widehat{\mathrm{Var}}_s(l_{si})]`$ using the sample variance.
 
 ## Derivation

@@ -24,9 +24,11 @@ fitted observations have mean $`S\theta`$ and covariance $`SVS^\top`$.
    A list gives independent diagonal blocks. Variance vectors specify
    diagonal covariance.
 2. `.training_frame()` intersects the subset with complete required
-   inputs. `.retained_gaussian_rows()` takes the same `use` on both
-   axes and `.gaussian_se()` uses $`se_i=\sqrt{V_{ii}}`$ when supplied,
-   otherwise the provided SE. A row missing both is omitted.
+   inputs, omitting rows missing both uncertainty measures.
+   `.retained_gaussian_rows()` restricts both axes of $`V`$ to the same
+   rows and uses $`se_i=\sqrt{V_{ii}}`$. With separate `vi` and `sei`,
+   `.gaussian_se()` checks agreement wherever both are observed and
+   uses `sqrt(vi)` when available, falling back to `sei`.
 
 ## What must not change
 

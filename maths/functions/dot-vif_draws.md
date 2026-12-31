@@ -18,14 +18,16 @@ and $`N`$ the span of all other whitened columns including $`I`$.
 For orthogonal projector $`\Pi_A`$ define $`G_A=T^\top(1-\Pi_A)T`$,
 where $`1`$ denotes the identity. Report the posterior means of
 $`|G_I|/|G_N|`$ and its $`1/(2d)`$ power separately for a term of $`d`$
-columns, over draws containing the term.
+columns. `.design_classes()` retains all fitted moderators even when
+their inclusion gates are closed. PET and PEESE enter only their own
+classes, so their averages condition on class membership.
 
 ## Derivation
 
 1. `.vif_plan()` finds independent nuisance columns before whitening.
-   A fixed-zero intercept is omitted. Rank loss within the term given
-   the intercept makes the diagnostic unavailable. Shared directions
-   with the other terms give infinite inflation.
+   Omit an intercept fixed at zero with no null prior. Rank loss within
+   the term given the intercept makes the diagnostic unavailable.
+   Shared directions with other terms give infinite inflation.
 2. Eliminating nuisance coefficients from the GLS normal equations
    leaves information $`G_N`$, so the determinant of coefficient covariance
    grows by $`|G_I|/|G_N|`$. `rm_mv_vif()` uses the selected, intercept
@@ -36,8 +38,8 @@ columns, over draws containing the term.
 
 ## What must not change
 
-Keep infinite draws and exclude absent terms. PET and PEESE enter only
-their own design classes.
+Keep infinite values. Exclude draws without the relevant bias column
+only from summaries of that column.
 
 ## Decisions
 

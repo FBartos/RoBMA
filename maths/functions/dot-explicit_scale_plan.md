@@ -15,9 +15,11 @@ its kernel weights for [`.component_scales()`](dot-component_scales.md).
 
 A homogeneous block has a single SD. For a heterogeneous block with
 $`p`$ independent SD units draw $`s_j\sim F_j`$ independently, except
-where a declared allocation supplies the scales instead. Conditional
-on scales and coefficient correlation $`R`$, group coefficients are
-normal with covariance $`G_{ij}=s_{h(i)}s_{h(j)}R_{ij}`$ for unit map $`h`$.
+where an allocation supplies the scales. For unit map $`h`$ and
+coefficient correlation $`R`$, set $`G_{ij}=s_{h(i)}s_{h(j)}R_{ij}`$.
+Given these parameters, coefficients stacked by group are jointly
+normal with covariance $`K\otimes G`$, where $`K`$ is the group
+covariance after scaling (identity for independent groups).
 
 ## Derivation
 

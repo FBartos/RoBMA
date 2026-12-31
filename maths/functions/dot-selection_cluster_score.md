@@ -7,7 +7,7 @@ Provides cluster columns of `log_lik.brma()` for the specialized cluster model.
 | --- | --- |
 | Function | `.selection_cluster_score()` in [R/selection-cluster.R](../../R/selection-cluster.R) |
 | Refers to | [`.cluster_sampling_score()`](dot-cluster_sampling_score.md) |
-| Referred to by | [`.cluster_sampling_score()`](dot-cluster_sampling_score.md) |
+| Referred to by | [`.cluster_sampling_score()`](dot-cluster_sampling_score.md), [`.new_cluster_scores()`](dot-new_cluster_scores.md) |
 | Name also occurs in | `log_lik.brma()` |
 
 ## Model and estimand of selected cluster scores

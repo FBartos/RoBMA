@@ -24,10 +24,14 @@ pooled effect uses a kernel mode on the transformed scale.
 2. Otherwise `stats::density()` approximates
    $`\hat f(x)=(Sh)^{-1}\sum_s\varphi((x-x_s)/h)`$ on its default grid
    with bandwidth $`h`$. Return the first grid point attaining the maximum.
-3. `interpret.brma()` takes sample quantiles before formatting. It
-   copies inclusion Bayes factors (posterior odds divided by prior
-   odds) from the summary, matching bounds via `BayesTools::bt_table_rows()`
-   and `BayesTools::bt_table_cells()` on that table.
+3. `.interpret_record()` stores the sample quantiles with interval level
+   $`p_{\mathrm{upper}}-p_{\mathrm{lower}}`$ and the inclusion Bayes
+   factor $`B`$ (posterior odds divided by prior odds). `interpret.brma()`
+   matches bounds by row ID using `BayesTools::bt_table_rows()` and
+   `BayesTools::bt_table_cells()`.
+4. For evidence against inclusion, `.interpret_text()` displays $`1/B`$
+   and reverses the inequality. Moderate and strong evidence require
+   $`|\log B|`$ strictly above $`\log 3`$ and $`\log 10`$, respectively.
 
 ## What must not change
 

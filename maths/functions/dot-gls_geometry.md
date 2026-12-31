@@ -13,9 +13,9 @@ Used by `hatvalues.brma()` and `rstandard.brma()` on Gaussian fits.
 ## Model and estimand of posterior projection diagnostics
 
 For each draw, $`Y\sim N(B\beta,M)`$ with design basis $`B`$ of the
-current model including applicable bias slopes. For known sampling
+fitted moderators and applicable bias slopes. For known sampling
 covariance $`V`$, $`M=V+\sum_h a_h D_h K_h D_h`$ where `weights` $`a_h`$
-combine kernels and `owner` selects diagonal row SD matrices $`D_h`$.
+combine kernels and `owner` selects diagonal scale multipliers $`D_h`$.
 Otherwise write $`C_{ij}=\rho\tau_i\tau_j 1[g_i=g_j]`$ and
 $`d_i=se_i^2+(1-\rho)\tau_i^2`$, taking $`\rho=0`$ without clusters.
 Then $`M=C+\mathrm{diag}(d)`$. Fitting uses precision
@@ -50,6 +50,9 @@ $`VPV-(V\,PX)(V\,PX)^\top`$. These identities also apply in the native route.
 
 **Step 4.** Accumulate `totals` including each ratio $`(Ay)_i/\sqrt{v_i}`$,
 undefined for exact zero variance. Divide by the selected draw count.
+If the columns of $`V`$ lie in the fitted span, $`B^\top P(I-H)=0`$
+implies $`VP(I-H)=0`$ at estimate depth. The rank-one path can
+miss this zero and return a finite ratio or reject the variance.
 
 ## What must not change
 

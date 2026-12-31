@@ -26,11 +26,13 @@ sample fraction, total variation and interquartile range of $`\log W`$.
 events. `.grouped_context()` and `.context_draws()` pass the model
 and draws to `BayesTools::bt_contributions()` and multiply the
 resulting coefficients by the transposed design. Redraw retained
-sources jointly. In a simple cluster use one $`N(0,1)`$ deviate,
-adding $`\tau_i\sqrt{\rho}C_g`$ to each mean with remaining variance
-$`se_i^2+(1-\rho)\tau_i^2`$.
+sources jointly. On the simple path use shares $`b,h`$ from
+`.between_share()` and `.within_share()`. A shared $`C_g\sim N(0,1)`$
+adds $`\tau_i\sqrt b C_g`$ to the mean, leaving variance
+$`se_i^2+h\tau_i^2`$. The shares are $`(\rho,1-\rho)`$ for a
+cluster and $`(1,0)`$ for a sole retained multivariate intercept.
 
-**Step 2.** Sum event log normalizers once each to form `log_mass`. The
+**Step 2.** Sum each event log normalizer once without fitting powers. The
 conditional reporting law divides by $`W(c)`$, the integrated law
 by $`E_P W`$, giving the ratio above. Subtract the maximum, exponentiate
 and divide by the sample mean to get `w`. With bars for context averages,
@@ -50,6 +52,9 @@ with sign zero at a tie.
 **Step 4.** `.sensitivity()` uses evenly spaced posterior rows and type 8 quantiles
 at $`0.05,0.5,0.95`$. Report median and maximum simulation errors.
 Constant weights give $`E=1,T=0`$ and zero log spread.
+
+**Step 5.** For the largest block median $`T_*`$, `.sensitivity_notify()` warns
+at $`T_*\ge 0.10`$ and issues a message for $`0.05<T_*<0.10`$.
 
 ## What must not change
 

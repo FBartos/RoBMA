@@ -15,6 +15,9 @@ Combines [`.studentized()`](dot-studentized.md), [`.cook_value()`](dot-cook_valu
 
 For fits without known V, `tau.del` estimates the deleted posterior
 mean of the RMS total SD on the remaining design $`A_i`$.
+
+## Derivation
+
 Take the root within each draw and average with its deletion weights,
 
 ```math
@@ -23,8 +26,8 @@ Take the root within each draw and average with its deletion weights,
 
 ## What must not change
 
-Not stated for an empty remaining design. The single-row branch uses
-the original row's SD.
+Not stated for an empty design. After deletion of the sole row the
+RMS is undefined and the code averages its original SD with deletion weights.
 
 ## Decisions
 

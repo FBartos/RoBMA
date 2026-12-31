@@ -14,10 +14,11 @@
 
 For parameters $`\theta`$ and retained context $`c`$, a deletion set $`D`$
 has log score $`\log p(y_D\mid y_{-D},\theta,c)`$ under the declared
-observation law. For powered fits use the log ratio of full and retained
-likelihoods with each deleted power removed entirely. An estimate is
-one retained row, including both arms of a count pair. A cluster is a
-joint deletion of all its rows.
+observation law. Normalize each observation law before applying its
+power. For powered fits use the log ratio of full to retained likelihoods,
+removing each deleted power entirely. This ratio need not integrate to
+one over the deleted observations. An estimate is one row, including
+both arms of a count pair. A cluster deletion removes all its rows.
 
 For an ordinary Gaussian cluster `.cluster_terms()` uses
 $`f_i(z)=N(y_i;m_i+b_i z,v_i)`$ with $`b_i=\tau_i\sqrt{\rho}`$,
