@@ -509,6 +509,19 @@ test_that("a share of zero has its Bayes factor with several moderators", {
     test <- suppressWarnings(as.data.frame(hypothesis(fit, "R2 = .3", conditional = TRUE, density_method = method)))
     expect_equal(test$BF10, 1.004, tolerance = .08)
   }
+  # Sets with another prior of the share keep proposals of their own.
+  fit <- fitted_model(BMA, mods = ~ lat + year, prior_mods = prior_R2(concentration = c(lat = .1, year = 1), inclusion = list(lat = .5, year = .05)),
+                      data = weak, sample = 2000L, seed = 2L)
+  test <- suppressWarnings(as.data.frame(hypothesis(fit, "R2 = .5", conditional = TRUE, density_method = "IWMDE")))
+  expect_equal(test$BF10, 1.012, tolerance = .15)
+  # So do draws with and without a moderator for the remaining SD.
+  small <- transform(weak, y = y / 5, v = v / 25)
+  fit <- BMA(y, v, mods = ~ lat, data = small, measure = "RR", prior_effect = prior("normal", list(0, .2)), prior_mods = prior_R2(inclusion = .05),
+             prior_heterogeneity = prior("normal", list(0, .1), list(0, Inf)), sample = 1500L, burnin = 500L, adapt = 500L, chains = 2L, seed = 1L,
+             silent = TRUE, convergence_checks = NULL)
+  for (method in c("qCMDE", "IWMDE")) {
+    expect_equal(as.data.frame(hypothesis(fit, "tau = .02", conditional = TRUE, density_method = method))$BF10, .4323, tolerance = .02)
+  }
   # The share is uniform with one moderator, and its density is one at both ends.
   fit <- fitted_model(brma, mods = ~ lat, prior_mods = prior_R2(), data = weak, sample = 1000L)
   bf <- function(at) as.data.frame(hypothesis(fit, paste("R2 =", at)))$BF10
