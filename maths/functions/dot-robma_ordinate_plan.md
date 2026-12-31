@@ -42,10 +42,23 @@ contribution uses $`q(X)K(g(y))|g'(y)|/K(X)`$ for normalized proposal
 $`q`$. Direct rows supply the final conditional log density for either
 method. Log links request logistic integration, others tangent.
 
+**Step 3.** For `two_sided_zero`, evaluate both limits and their mean on the same
+rows. For each of the batch and between-chain variances compute
+
+```math
+V(D_+-D_-)=2V(D_+)+2V(D_-)-4V((D_++D_-)/2).
+```
+
+Use the larger variance for the paired standard error. `.ordinate_result()`
+refuses a side with no finite terms opposite a positive limit, or a gap
+exceeding both 3.5 paired standard errors and 2% of the larger limit.
+Otherwise it reports the paired mean.
+
 ## What must not change
 
-`display` is on the reported scale. Normalization uses the original
-coordinate. Preserve the two limits when `two_sided_zero` is set.
+Normalize in the sampled coordinate. Curve checks use `display` before
+outer transformations. For scalar tests `.point_evidence()` can still
+apply a multiplier, log or square Jacobian.
 
 ## Decisions
 

@@ -32,8 +32,9 @@ both normalized groups. With padded proportions `w1_mat` and `w0_mat`,
 P(u)=w_0+u(w_1-w_0), \qquad S(u)=c^\top P(u)=s_0+hu.
 ```
 
-For two distinct weights, $`s_0=c_0, h=c_1-c_0`$. For one sign at
-zero, group all nonzero weights together, so $`s_0=0,h=c^\top w_1`$.
+For a one-sign zero, group all nonzero weights together, giving
+$`s_0=0,h=c^\top w_1`$ even for negative weights. Otherwise use
+the two sorted weights $`c_0<c_1`$ and $`s_0=c_0,h=c_1-c_0`$.
 
 **Step 2.** Write $`b_{A,B}(u)=u^{A-1}(1-u)^{B-1}/\mathrm{B}(A,B)`$.
 The joint posterior is $`f_T(t)b_{A,B}(u)L(t,u)/Z`$, where
@@ -58,14 +59,17 @@ N(y)=\int_{0<u_y<1} f_T(t)b_{A,B}(u_y)L(t,u_y)\frac{dt}{|th|}.
 
 **Step 4.** At a mixed-sign zero use `u_eval` inside the interval. At a one-sign
 boundary $`A=1`$, so $`b_{1,B}(0)=B`$. Keep only totals whose
-$`th`$ points to the requested side. For support on both sides, a
-zero request takes half the sum of the limits. [`.ordered_inv_t_nodes()`](dot-ordered_inv_t_nodes.md)
+$`th`$ points to the requested side. With two sides, `.ordinate_result()`
+reports their mean only if the limits are compatible. [`.ordered_inv_t_nodes()`](dot-ordered_inv_t_nodes.md)
 integrates $`f_T(t)/|t|`$ on each selected side. At a nonzero extreme
 sum $`\exp(\mathrm{log\_f\_end})L(t_e,u_e)`$ over matching corners
 from [`.ordered_2val_endpoint_corners()`](dot-ordered_2val_endpoint_corners.md) to obtain the numerator.
 
-**Step 5.** For uniform shares and a Gaussian row, [`.row_pure_gaussian_info()`](dot-row_pure_gaussian_info.md) gives
-residuals at the base. Subtract `d_eta0` to get $`r`$ at $`(t,0)`$.
+**Step 5.** Component-specific scales on this allocation are unsupported. A shared
+log SD uses the full likelihood at the updated scale. Otherwise a row
+accepted by [`.row_pure_gaussian_info()`](dot-row_pure_gaussian_info.md) with uniform $`U`$ admits a
+closed inner integral. Subtract `d_eta0` from the base residuals to
+get $`r`$ at $`(t,0)`$.
 With precision matrix $`H`$ and slope `su_t` equal to $`s`$, set
 $`a=s^\top Hs,b=r^\top Hs`$. Completing the square gives
 
@@ -78,14 +82,15 @@ use the constant limit. The general rule pairs [`.ordered_prior_t_nodes()`](dot-
 with `BayesTools::bt_beta_quad_nodes()` for shapes `A`, `B`, using
 posterior quantiles as extra knots.
 
-**Step 6.** Compare `log_N - log_Z` at orders (16,12) and (32,24) for total and
-share. Combine absolute relative change with mass checks. At error
-at least 0.025 or nonfinite, try (64,40) and keep an improvement.
+**Step 6.** Check the relative change in the density and the integrated masses
+as the quadrature orders increase.
 
 ## What must not change
 
 Use the same nuisance draw in both integrals. The inverse Jacobian occurs
 once in the numerator. Each side uses the full normalizer.
+Build a plan per residual or matched endpoint. The inverse reads
+`t_vec` only to select a side or the paired mean at a two-sided zero.
 
 ## Decisions
 

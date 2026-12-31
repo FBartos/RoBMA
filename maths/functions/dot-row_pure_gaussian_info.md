@@ -7,7 +7,7 @@ The joint ordered plans reuse this quadratic when only location changes.
 | --- | --- |
 | Function | `.row_pure_gaussian_info()` in [R/density-ordered-support.R](../../R/density-ordered-support.R) |
 | Refers to | none |
-| Referred to by | [`.ordered_joint_tu_plan()`](dot-ordered_joint_tu_plan.md) |
+| Referred to by | [`.ordered_joint_tu_plan()`](dot-ordered_joint_tu_plan.md), [`.ordered_joint_uv_zero_plan()`](dot-ordered_joint_uv_zero_plan.md), [`.ordered_joint_wu_zero_eval()`](dot-ordered_joint_wu_zero_eval.md) |
 | Name also occurs in | `.ordered_joint_tu_plan()`, `.ordered_joint_uv_zero_plan()`, `.ordered_joint_wu_zero_eval()` |
 
 ## Model and estimand of the Gaussian row kernel
@@ -40,8 +40,9 @@ $`m+\log\sum_j\exp(l_j-m)`$ with $`m=\max_j l_j`$ for finite maxima.
 
 ## What must not change
 
-Selection normalization and correlated sampling errors require the full
-likelihood. A log SD change also changes the Normal constants.
+This shortcut requires a Normal family, no sampling covariance matrix
+`V`, no selection plan and no active selection branch. A change in log
+SD also changes the Normal constants and requires the full likelihood.
 
 ## Decisions
 

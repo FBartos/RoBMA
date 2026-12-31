@@ -40,11 +40,15 @@ $`p`$ is $`A`$ at zero and $`B`$ at one. Use order one and
 the local density for an interior factor. At a share boundary
 
 ```math
-C_U=(|y|/(t_e^2h))^{p-1}/\mathrm{B}(A,B)
+C_U=(|y|/(t_e^2h))^{p-1}/\mathrm{B}(A,B),
 ```
 
 because $`|du/dt|=|y|/(t^2h)`$. The measure grows as distance
 raised to $`k-1`$, where `pow` is $`k=p+q-1`$.
+For a finite positive limiting likelihood the integral near this end
+is finite exactly when $`k>0`$. It diverges logarithmically at
+$`k=0`$ and as a power for $`k<0`$, even if quadrature returns
+a finite sum.
 
 **Step 4.** For $`0<k<1`$ map $`|t-t_e|=\Delta z^{1/k}`$ with `del`
 equal to $`\Delta`$. The Jacobian is $`\Delta z^{1/k-1}/k`$.

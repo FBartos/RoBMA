@@ -7,7 +7,7 @@ common group of increments.
 | | |
 | --- | --- |
 | Function | `.ordered_joint_wu_zero_eval()` in [R/density-joint-wu.R](../../R/density-joint-wu.R) |
-| Refers to | [`.ordered_prior_t_nodes()`](dot-ordered_prior_t_nodes.md) |
+| Refers to | [`.ordered_prior_t_nodes()`](dot-ordered_prior_t_nodes.md), [`.row_pure_gaussian_info()`](dot-row_pure_gaussian_info.md) |
 | Referred to by | [`.coordinate_row_laws()`](dot-coordinate_row_laws.md) |
 | Name also occurs in | `.ordinate_plan()` |
 
@@ -54,10 +54,14 @@ The beta function ratio is `exp(log_inv_u_const)`, giving
 p_Y(0\mid\cdot)=\frac{F(0)}{Z}\frac{A+B-1}{A-1}\int_0^1 b_{A-1,B}(u)L(0,u)\,du,\qquad A>1.
 ```
 
-Only a constant likelihood at zero can leave this last integral unchanged
-when replaced by its value at any share.
+Replace this average by a single evaluation only when the location
+and log SD slopes in $`u`$ both vanish at $`w=0`$.
 
-**Step 5.** For Gaussian rows with unbounded Normal priors, at fixed $`u`$ write
+**Step 5.** Component-specific scales on this allocation are unsupported. A shared
+log SD requires the full likelihood at the updated scale. The closed
+line integral requires no scale unit on this allocation, a row accepted by
+[`.row_pure_gaussian_info()`](dot-row_pure_gaussian_info.md) and untruncated Normal priors on all
+moving totals. At fixed $`u`$ write
 $`r`$ for residuals at zero, $`H`$ for their weighted precision and
 $`x=s_{w0}+u s_{w1}`$. Expanding the log kernel in $`w`$ gives
 
@@ -73,9 +77,9 @@ $`dw=|s_j|\,dt`$ in absolute measure. Several use `BayesTools::bt_gl_rule()`
 on panels of width $`\Delta`$ with weight multiplier $`\Delta`$,
 and tails $`w=c\pm h(1-x)/x`$ with multiplier $`h/x^2`$.
 `BayesTools::bt_beta_quad_nodes()` uses the two shape pairs above with
-extra share quantiles. Compare orders (16,12) and (32,24) for share
-and line, trying (48,32) at relative change or mass error at least
-0.025 or nonfinite. Keep a finite improvement.
+extra share quantiles. Compare densities and integrated masses across
+quadrature orders. The reported maximum skips infinite row errors
+for both new and cached evaluations.
 
 ## What must not change
 
@@ -88,4 +92,5 @@ None recorded
 
 ## Checks
 
-`maths/checks/ordered-density.wl` and `tests/testthat/test-maths-m6.R`.
+`maths/checks/ordered-density.wl`, `maths/checks/ordered-density-branches.wl`,
+`tests/testthat/test-maths-m6.R` and `tests/testthat/test-maths-m6-branches.R`.

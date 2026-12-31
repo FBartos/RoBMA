@@ -14,9 +14,13 @@ to hold gate and mixture states fixed during replacement.
 ## Model and estimand of a row law
 
 For gate $`G`$ and component choice $`K`$, the conditional prior is
-$`X\mid G=g,K=k\sim F_{gk}`$. Index `law_on` or `law_off` by
-`events` and then its component by `choices`. `moving` marks a resolved
-law other than a point law.
+$`X\mid G=g,K=k\sim F_{gk}`$. The coordinate moves in a draw
+exactly when its active law exists and is not a point mass.
+
+## Derivation
+
+Select `law_on` or `law_off` by `events`, then index its component by
+`choices` to obtain the row's `law_key` and `moving` flag.
 
 ## What must not change
 

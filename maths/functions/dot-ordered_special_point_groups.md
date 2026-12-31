@@ -31,7 +31,8 @@ inverse moment. For mixed signs check the total inverse moment.
 For shared totals also consider the union of used increments with
 shape above one and a nonempty unused group.
 
-**Step 3.** For one random allocation add finite two- or three-weight corners.
+**Step 3.** For one random ordered unit with a moving total, add finite two- or
+three-weight corners.
 `BayesTools::bt_exact_sum_prods()` forms the negated residuals from
 paired weights and coordinates, appending $`(s_e,t_e)`$ for a corner
 and $`(-1,y)`$ for the grid value. The helpers reverse the sign.

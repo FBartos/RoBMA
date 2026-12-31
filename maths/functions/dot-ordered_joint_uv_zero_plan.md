@@ -7,7 +7,7 @@ point and three-weight contrasts at a nonzero support extreme.
 | | |
 | --- | --- |
 | Function | `.ordered_joint_uv_zero_plan()` in [R/density-joint-uv.R](../../R/density-joint-uv.R) |
-| Refers to | [`.ordered_inv_t_nodes()`](dot-ordered_inv_t_nodes.md), [`.ordered_prior_t_nodes()`](dot-ordered_prior_t_nodes.md) |
+| Refers to | [`.ordered_inv_t_nodes()`](dot-ordered_inv_t_nodes.md), [`.ordered_prior_t_nodes()`](dot-ordered_prior_t_nodes.md), [`.row_pure_gaussian_info()`](dot-row_pure_gaussian_info.md) |
 | Referred to by | [`.ordered_inv_t_nodes()`](dot-ordered_inv_t_nodes.md) |
 | Name also occurs in | `.ordinate_plan()` |
 
@@ -65,8 +65,13 @@ integrates both signs in the numerator and [`.ordered_prior_t_nodes()`](dot-orde
 supplies the denominator. For higher orders divide by the sampled
 $`|t|`$ inside the row density.
 
-**Step 4.** For a nonzero target hold `tk` fixed. Put $`z=y/t`$. For $`z>0`$,
-let $`m=z/p`$ (`u_min`) and $`u=m+(1-m)x`$. The row contributes
+**Step 4.** For a nonzero target hold `tk` fixed and set $`z=y/t`$. With no
+zero weights use $`u=1,v_y=(n+z)/h`$. Outside $`0<v_y<1`$ the
+contribution is zero. Inside, divide $`b_V(v_y)L(t,1,v_y)/(|t|h)`$
+by $`\mathrm{E}_V[L(t,1,V)]`$.
+
+**Step 5.** For $`c_0>0,z>0`$, let $`m=z/p`$ (`u_min`) and
+$`u=m+(1-m)x`$. The row contributes
 zero for $`m\ge1`$. Otherwise $`uv_y=(nu+z)/h`$ and
 $`u(1-v_y)=p(1-m)x/h`$. Cancelling the powers of $`u`$
 gives the numerator measure `exp(lw_n)` before quadrature,
@@ -78,36 +83,36 @@ gives the numerator measure `exp(lw_n)` before quadrature,
 For negative $`z`$ interchange $`p,n`$ and $`a,b`$ and use
 $`-z`$ in this measure. Evaluate the original likelihood at `v_n`.
 
-**Step 5.** For an endpoint regroup low, middle and high weights as zero, negative
+**Step 6.** For an endpoint regroup low, middle and high weights as zero, negative
 and positive groups respectively. Integrate the full prior for `log_Z`.
 For `log_N` sum each matching `.ordered_3val_endpoint_corners()` density
 times the likelihood at its total and $`(u,v)=(0,0)`$ or $`(1,1)`$.
 
-**Step 6.** Replacing the increments expands the predictor and log SD in
+**Step 7.** Replacing the increments expands the predictor and log SD in
 $`q=(u,uv,t,tu,tuv)^\top`$, folding in `tk` when fixed.
 `BayesTools::bt_contributions()` can isolate unaffected location terms
-from the model and draws. For Gaussian rows with fixed SD, slope matrix
-`S_mat`, residual $`r`$ and weighted precision $`H`$ give
+from the model and draws. With no scale unit on this allocation and a
+row accepted by [`.row_pure_gaussian_info()`](dot-row_pure_gaussian_info.md), the slope matrix `S_mat`,
+residual $`r`$ and weighted precision $`H`$ give
 
 ```math
 \log L=\ell_0+q^\top S^\top Hr-q^\top S^\top HSq/2.
 ```
 
 `quad_in_t` collects the constant, linear and quadratic terms.
-Other rows use `.conditional_loglik()` at the updated predictors.
+Other rows use `.conditional_loglik()` at the updated location and
+common log SD. Component-specific scales on this allocation are unsupported.
 
-**Step 7.** `BayesTools::bt_beta_quad_nodes()` takes the indicated shapes and
-extra knots from draws. At fixed total double the orders (16 for
-V alone, otherwise 12 for numerator and 8 per denominator share).
-With integrated total compare (10,6,12) and (16,8,24) for total,
-denominator shares and numerator share, or (12,6,12) and (24,12,24)
-for concentrated draws. At relative change or mass error at least
-0.01 or nonfinite, try (24,14,36) and retain a finite improvement.
+**Step 8.** `BayesTools::bt_beta_quad_nodes()` takes the indicated shapes and
+extra knots from draws. Check the density and integrated masses
+across quadrature orders.
 
 ## What must not change
 
 Keep the full denominator even when the target restricts the numerator.
 The endpoint groups are ordered by value irrespective of sign.
+Build a plan per residual or matched endpoint. The inverse uses that
+stored target and ignores `t_vec`.
 
 ## Decisions
 

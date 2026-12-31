@@ -32,9 +32,10 @@ Branch supports may overlap even though the row sets are disjoint.
    Offset the second stratum labels and use separate nuisance columns.
 2. `map_a` and `map_b` send each request back to its local row. Scatter
    kernels, inverse values, log Jacobians and direct densities back in
-   request order. Keep the maximum quadrature diagnostic. If one branch
-   needs directional limits, evaluate ordinary rows at `at_zero` for all
-   three requests so they contribute equally to both sides and their mean.
+   request order. Keep the maximum quadrature diagnostic. For directional
+   limits, ordinary rows need the same physical point `at_zero` on both
+   sides and in the mean. For repeated targets `.ordinate_plan()` leaves
+   it unset, so ordinary rows receive the direction codes instead.
 3. `.merge_plan_list()` repeats the operation on sorted unions of indices.
    [`.robma_ordinate_plan()`](dot-robma_ordinate_plan.md) passes the combined rows for one budget and one
    chain-based error calculation. A logistic chart takes precedence.
@@ -50,4 +51,5 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-maths-m6.R` and `tests/testthat/test-ordered-levels.R`.
+`tests/testthat/test-maths-m6.R`, `tests/testthat/test-maths-m6-branches.R`
+and `tests/testthat/test-ordered-levels.R`.

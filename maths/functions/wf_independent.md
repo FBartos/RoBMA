@@ -1,12 +1,7 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
-# Independent selection weights 
-
-Independent relative publication weights
+# Independent relative publication weights
 
 Declares a common scalar prior for [`prior_weightfunction()`](prior_weightfunction.md).
-
-Draw each non-reference weight independently on its declared
-scale. The most significant bin has weight one.
 
 | | |
 | --- | --- |

@@ -13,9 +13,11 @@ There is no current caller in the package.
 
 ## Model and estimand of the allocation ratio
 
-Not stated. For an ordered Dirichlet allocation, the mass on nonzero
-weights has a beta prior with shapes $`A,B`$. The following describes
-the computed ratio for $`A>1`$.
+For a Dirichlet allocation the mass on nonzero weights has a beta prior
+with shapes $`A>1,B>0`$. At fixed replacement totals and nuisance
+coordinates, compute the log ratio of likelihood averages under
+$`\mathrm{Beta}(A-1,B)`$ and $`\mathrm{Beta}(A,B)`$.
+The broader inferential purpose remains `Not stated`.
 
 ## Derivation
 
