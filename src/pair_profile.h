@@ -8,6 +8,8 @@
 
 namespace rm {
 // Piecewise cubic with the values and slopes at the knots, linear outside.
+// A pair with only events in one arm and none in the other rises to a finite limit,
+// so the likelihood never increases beyond the last knot.
 struct PairProfile {
   const double* knot;
   int m;
@@ -15,7 +17,7 @@ struct PairProfile {
     const double *value = knot + m, *rate = value + m;
     if (d <= knot[0] || d >= knot[m - 1]) {
       const int end = d <= knot[0] ? 0 : m - 1;
-      slope = rate[end];
+      slope = end ? std::min(rate[end], 0.) : std::max(rate[end], 0.);
       curvature = 0.;
       return value[end] + slope * (d - knot[end]);
     }

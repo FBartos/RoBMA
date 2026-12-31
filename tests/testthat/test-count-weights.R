@@ -75,7 +75,8 @@ test_that("the likelihood profile covers heavy tails and densities that are infi
     list(prior("beta", list(.5, .5)), c(10, 8, 10, 10)),
     list(prior("beta", list(.5, .5)), c(0, 2, 10, 10)),
     list(prior("beta", list(.5, .5)), c(0, 0, 10, 10)),
-    list(prior("beta", list(.5, .5), list(.1, 1)), c(10, 8, 10, 12)))
+    list(prior("beta", list(.5, .5), list(.1, 1)), c(10, 8, 10, 12)),
+    list(prior("normal", list(-2, .5), list(-Inf, 0)), c(3, 3, 50, 50)))
   for (case in cases) {
     law <- case[[1L]]
     bin <- law$distribution == "beta"
@@ -87,6 +88,20 @@ test_that("the likelihood profile covers heavy tails and densities that are infi
     expect_lt(max(abs(stats::splinefunH(profile[, 1L], profile[, 2L], profile[, 3L])(d) - exact)), 3e-5)
     expect_lt(max(abs(.pair_marginal(a, matrix(d), matrix(0, 3L)) - exact)), 3e-5)
   }
+})
+
+test_that("the likelihood of separated arms stays below its limit and finite scores are kept", {
+  a <- list(family = "binomial", midpoint = prior("beta", list(.1, .1)), counts = data.frame(x1 = 5, x2 = 0, n1 = 5, n2 = 5))
+  d <- c(2, 60, 100, 500, 5000)
+  profile <- .Call(C_rm_pair_profile_scores, matrix(d), matrix(0, 5L), list(.pair_profile(a, 1L)))
+  exact <- vapply(d, function(d) .midpoint_integral(a$midpoint, TRUE, c(5, 0, 5, 5), d), 0)
+  expect_true(all(profile < 0) && all(diff(profile) >= 0))
+  expect_lt(max(abs(profile - exact)), .06)
+  expect_lt(max(abs(profile - exact)[1:2]), 1e-4)
+  # a draw without an adaptive result does not change the others
+  scores <- .pair_marginal(a, matrix(d), matrix(0, 5L))
+  alone <- vapply(d, function(d) .pair_marginal(a, matrix(d), matrix(0))[1L], 0)
+  expect_identical(as.numeric(scores), alone)
 })
 
 test_that("the repetitions of a weighted pair share the cluster effect", {

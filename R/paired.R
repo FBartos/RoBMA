@@ -248,7 +248,7 @@
 #'    log of the sum of exponentials and subtract \eqn{\log|\det R|} for the
 #'    change of variables. Require successive adaptive log scores to differ
 #'    by less than \eqn{2\times10^{-6}}. With no free coordinates return the
-#'    log mass. An estimate at which this fails uses `.pair_profile()`.
+#'    log mass. Draws at which this fails use `.pair_profile()`.
 #' 4. `.weight_rows()` multiplies the log score of each row by \eqn{w}.
 #'
 #' @section What must not change:
@@ -277,9 +277,10 @@
   parameters <- .midpoint_parameters(law, bin)
   if (is.null(parameters)) return(.weight_rows(a, .midpoint_grid(law, bin, location, within, input)))
   scores <- .Call(C_rm_pair_scores, location, within, input, parameters, .paired_rules)
-  # The integrand has no mode if both arms have only events or none and the prior is infinite there.
+  # The adaptive rule may not converge if both arms have only events or none and the prior is infinite there.
   for (j in which(colSums(!is.finite(scores)) > 0)) {
-    scores[, j] <- .Call(C_rm_pair_profile_scores, location[, j, drop = FALSE], within[, j, drop = FALSE], list(.pair_profile(a, j)))
+    draws <- which(!is.finite(scores[, j]))
+    scores[draws, j] <- .Call(C_rm_pair_profile_scores, location[draws, j, drop = FALSE], within[draws, j, drop = FALSE], list(.pair_profile(a, j)))
   }
   if (any(!is.finite(scores))) {
     index <- which(!is.finite(scores),arr.ind=TRUE)[1L,]
@@ -328,7 +329,8 @@
 #'    interval whose midpoint it misses by more than \eqn{10^{-5}}, relaxed in
 #'    proportion to the distance of \eqn{l} from its maximum.
 #' 3. Beyond the last knot the native factor continues \eqn{l} along its
-#'    slope. These ratios have no material posterior mass.
+#'    slope, or as a constant if \eqn{l} still rises there. It rises to a finite
+#'    limit if one arm has only events and the other none.
 #'
 #' @section What must not change:
 #' The midpoint is averaged on the likelihood scale before the log.
@@ -396,8 +398,7 @@
   if (beta) {
     a <- law$parameters$alpha
     b <- law$parameters$beta
-    median <- BayesTools::bt_quantile(law, .5)
-    truncation <- BayesTools::bt_log_density(law, median) - stats::dbeta(median, a, b, log = TRUE)
+    truncation <- -log(diff(stats::pbeta(c(law$lower, law$upper), a, b)))
   }
   log_integrand <- function(x) {
     out <- log_likelihood(x) + if (beta) {
@@ -433,5 +434,5 @@
   width <- diff(breaks)
   x <- outer(rule$probability, width) + rep(breaks[-length(breaks)], each = length(rule$weight))
   best$h + log(sum(outer(rule$weight, width) * exp(log_integrand(as.numeric(x)) - best$h)) +
-                 sum(outside * exp(log_likelihood(ends) - best$h)))
+                 sum(exp(log(outside) + log_likelihood(ends) - best$h)))
 }

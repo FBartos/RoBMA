@@ -35,7 +35,8 @@ It depends on the counts and the midpoint prior and on no sampled parameter.
    interval whose midpoint it misses by more than $`10^{-5}`$, relaxed in
    proportion to the distance of $`l`$ from its maximum.
 3. Beyond the last knot the native factor continues $`l`$ along its
-   slope. These ratios have no material posterior mass.
+   slope, or as a constant if $`l`$ still rises there. It rises to a finite
+   limit if one arm has only events and the other none.
 
 ## What must not change
 

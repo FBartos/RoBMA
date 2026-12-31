@@ -54,7 +54,7 @@ Add the [`.hermite_rule()`](dot-hermite_rule.md) offsets for each free coordinat
 log of the sum of exponentials and subtract $`\log|\det R|`$ for the
 change of variables. Require successive adaptive log scores to differ
 by less than $`2\times10^{-6}`$. With no free coordinates return the
-log mass. An estimate at which this fails uses [`.pair_profile()`](dot-pair_profile.md).
+log mass. Draws at which this fails use [`.pair_profile()`](dot-pair_profile.md).
 
 **Step 4.** `.weight_rows()` multiplies the log score of each row by $`w`$.
 
