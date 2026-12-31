@@ -15,9 +15,8 @@
 # all axes does not introduce latent Dirichlet proportions. For independent
 # equal-scale half-Normal SDs only, squared proportions and the total are
 # independent, so that a derived share has an exact beta chart.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Shares from independently declared coefficient SDs
 #'
 #' Supplies the prior for `.axis_prior()`, `.axis_target()` and a rotated correlation.
@@ -139,9 +138,8 @@
   unlist(fields, use.names = FALSE)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Scalar hypotheses within a named random block
 #'
 #' Combines the block SD and coefficient allocation for `.scalar_target()`.
@@ -357,9 +355,8 @@
 # Conditional on the within-block fraction v, the coefficient SD is
 # sqrt(v) times the allocated block SD. Integrate the prior exactly in
 # that chart and retain the sampled fraction on the posterior side.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Two fractions of a fixed variance
 #'
 #' Handles the fixed-root fallback of `.scalar_probability()` when the beta product method does not apply.

@@ -124,9 +124,8 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
   }), keys)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Deletion units and conditioning for predictive comparisons
 #'
 #' `.score()` labels the columns consumed by `.psis_result()` and WAIC.
@@ -217,9 +216,8 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
 # Uniform importance weights are exact for a constant likelihood. Only
 # variable columns need tail fitting. Restore the centering offset in the
 # reported scores, but keep the importance ratios on a relative scale.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Predictive criteria from posterior log scores
 #'
 #' `.score()` passes the columns defined by `.score_target()` to PSIS-LOO
@@ -631,9 +629,8 @@ loo_compare.RoBMA_loo <- function(x, ..., unit = "estimate") {
   loo::loo_compare(.comparable_scores(c(list(x), list(...)), unit))
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Predictive weights across models
 #'
 #' Combines comparable pointwise LOO results from `.psis_result()`.
@@ -916,9 +913,8 @@ BIC.brma <- function(object, ...) {
   })
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Bayes factors and posterior probabilities of fitted models
 #'
 #' `bf.brma()` and `post_prob.brma()` combine evidence from separate fits.

@@ -119,9 +119,8 @@
 
 .exchangeable_labels <- function(plan) names(.exchangeable_pairs(plan))
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Level and multiple correlations of random coefficients
 #'
 #' Supplies random-effect summaries and `.unit_target()` for unstructured blocks.
@@ -187,9 +186,8 @@
 # In the identity-leading LKJ vine every signed level correlation has
 # symmetric transformed Beta marginal. The squared multiple correlation
 # is the squared projection onto the k-dimensional leading subspace.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Prior of a projected random correlation
 #'
 #' `.unit_prior()` maps this law for display. `.unit_target()` associates

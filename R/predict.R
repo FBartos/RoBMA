@@ -106,9 +106,8 @@
 
 # The kernel order and the (i,j) coefficient pairs are declared at fit
 # time. Preserve that order when evaluating a new design.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Random design and marginal SDs
 #'
 #' Builds covariance terms for scale prediction and `.prediction_random()`.
@@ -368,9 +367,8 @@
 
 # Inclusion of a block requires every switch between that block and its
 # root. A collection contributes if at least one of its blocks is active.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Inclusion and positive variance
 #'
 #' Defines populations for conditional scales, allocations, plots and posterior draws.
@@ -569,9 +567,8 @@
 
 # Draw every block afresh, with one shared value for repeated grouping
 # labels. A structured block can have a draw-specific covariance shape.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Joint Gaussian innovations
 #'
 #' Samples new random contributions and supplies Gaussian noise to prediction.
@@ -689,9 +686,8 @@
 # Conditional Gaussian update used for known sampling covariance, retained
 # selection sources, and cluster effects. Keep the two uncertainty terms
 # separate to avoid subtracting nearly equal posterior variances.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Conditional Gaussian innovation
 #'
 #' Updates integrated effects for prediction and selection reconstruction.
@@ -754,9 +750,8 @@
 
 # Condition on each draw's retained latent coordinates. For a known V,
 # add a joint Gaussian innovation to the conditional mean.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Latent uncertainty at fitted rows
 #'
 #' Constructs fitted true effects and new estimates in fitted clusters for prediction.
@@ -1153,9 +1148,8 @@
 # Conditional reconstruction is after selection. Given the realized y,
 # the selection probabilities cancel. Only an observed powered row uses
 # the adjusted sampling variance. Replication always uses raw V.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Reconstruction after publication
 #'
 #' Recovers fitted and simulated truth or individual block means after observing the response.
@@ -1384,9 +1378,8 @@
   .reconstruct_selection(a, frame, y, adjusted = FALSE, simulate = TRUE, fitted = FALSE)$mean
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Joint selected prediction
 #'
 #' Generates a new publication event for unadjusted latent and response prediction.
@@ -1492,9 +1485,8 @@
   target
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Prediction by design and conditioning depth
 #'
 #' Constructs location, scale, latent and response samples for `predict()`.
@@ -1859,9 +1851,8 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
   known[labels]
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Reported joint posterior coordinates
 #'
 #' Aligns posterior exports with summary coefficients, random quantities and events.
@@ -1962,9 +1953,8 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
   draws
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Two-arm response prediction
 #'
 #' Simulates arm counts or their effect estimators for `predict.brma()`.
@@ -2042,9 +2032,8 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
 # Select a publication interval using its log probability. Within the
 # chosen interval, interpolate on the smaller tail to avoid rounding a
 # far-tail CDF to one before applying the inverse Normal CDF.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Independent publication intervals
 #'
 #' Samples unadjusted outcomes or latent effects for independent selection rows.

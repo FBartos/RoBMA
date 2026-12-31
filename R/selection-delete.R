@@ -87,9 +87,8 @@
 # Normalize on its standard Normal scale before translating the mean.
 # Neither the upper tail nor the variance is a subtraction on the raw
 # outcome scale.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Mass, moments and tails of a weighted normal row
 #'
 #' Used by `.selected_moments()` and `.sampling_deletion()` for a signed outcome or offset.
@@ -336,9 +335,8 @@
 # On deleting i, the previously stored e_i is removed with y_i. Integrate
 # the *reciprocal* publication normalizer against the conditional error
 # distribution in both the numerator and denominator of the score.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Estimate deletion with retained sampling errors
 #'
 #' Computes the density, tails and moments used by `.selection_deletion()`.
@@ -473,9 +471,8 @@
        cdf = probability, log_lower = log_lower, log_upper = log_upper)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Predictive law for one deleted estimate
 #'
 #' Provides `log_lik.brma()` and deletion diagnostics with a row law at each draw.

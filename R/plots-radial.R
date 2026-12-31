@@ -88,9 +88,8 @@ qqnorm.brma <- function(y, type = "rstudent", unit = "estimate", conditioning_de
   .chart_live(y, "qqnorm", match.call(expand.dots = FALSE), environment(), list(...))
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Normal order-statistic reference
 #'
 #' Computes QQ points and envelopes for `qqnorm.brma()`.
@@ -204,9 +203,8 @@ radial.brma <- function(x, center = FALSE, xlim, zlim, xlab, zlab, atz, aty, ste
   list(x = x, z = z)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Radial precision and effect slopes
 #'
 #' Computes radial and Galbraith plot coordinates.

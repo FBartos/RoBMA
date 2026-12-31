@@ -248,9 +248,8 @@
   result
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Sampling covariance on retained Gaussian rows
 #'
 #' Used during model preparation before adding random-effect covariance.

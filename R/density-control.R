@@ -1,9 +1,8 @@
 # Density requests use one scalar chart per active row. The line direction
 # satisfies t(v) = 1 for the requested linear functional t. Conditional draws
 # hold the complementary coordinate beta - v * t(beta) fixed.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Conditional coordinates for a posterior density
 #'
 #' `.ordinate_plan()` and the scalar and ordered plans pass one record per
@@ -135,9 +134,8 @@
   c(changed, setdiff(aliases, changed))
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Joint likelihood with a shared moderator and SD
 #'
 #' `.ordinate_plan()` uses this score when a moderator supplies the common SD.

@@ -27,9 +27,8 @@
   list(code = code, data = data)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Normal scores with one shared sampling error
 #'
 #' `.rank_one_graph()` fits the joint law. `.mv_terms()` uses its joint

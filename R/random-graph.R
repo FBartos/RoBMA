@@ -164,9 +164,8 @@
   contrib
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Gaussian random blocks in the observation graph
 #'
 #' Generates conditional and partly marginalized likelihoods for multivariate
@@ -766,9 +765,8 @@
   controls
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Coordinates of retained selection intercepts
 #'
 #' Builds the chart and monitor bindings for the selection graph.

@@ -37,9 +37,8 @@
   list(nodes = stats::qnorm(nodes), weights = rep(1/order, order))
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Projecting a complete publication event onto one z score
 #'
 #' General Gaussian calculation used by `.project_part()` and `.selection_z_density()`.
@@ -213,9 +212,8 @@
   projected
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Selected predictive z curves at three conditioning depths
 #'
 #' Computes the fitted curve for `.z_slices()` in joint selection models.

@@ -11,9 +11,8 @@
 
 namespace rm {
 
-// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-// same quantities.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Gaussian deviations for retained random sources
 //'
 //' Maps stored or fresh standard normals to the context used by `.selection_frame()`.
@@ -87,9 +86,8 @@ inline void reconstruct_retained_block_batch(
   }
 }
 
-// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-// same quantities.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Reconstructing the sampling error in a selected block
 //'
 //' Used by `.selection_frame()` to evaluate publication probabilities at retained errors.

@@ -11,9 +11,8 @@ NormalizerCache& normalizer_cache() {
   return instance;
 }
 
-// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-// same quantities.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Publication weight conditional on a common factor
 //'
 //' Inner expectation for `Event::factor_integral_ptr()`.
@@ -145,9 +144,8 @@ double Event::conditional_ac(const double* mu, const double* loading, const doub
   }
 
 
-// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-// same quantities.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Recovery of a diagonal plus rank-one covariance
 //'
 //' Supplies `Event::r1_logpdf()` and `Event::factor_integral_ptr()`.
@@ -391,9 +389,8 @@ bool Event::factor(const double *cov, Vec& load, Vec& sd) const {
     }
   };
 
-// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-// same quantities.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
 //' One-factor publication normalizer
 //'
 //' Used by `Event::normalizer_r1()`, the general dispatcher and child integrals in `Event::nested()`.
@@ -520,9 +517,8 @@ double Event::draw(int i,double mean,double sd,double uniform,const Vec& mass_by
   }
 
 
-// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-// same quantities.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Sequential integration of a Gaussian product
 //'
 //' Used by `Event::dense()` and `Event::proposal_dense()`, also for best-rank threshold events.
@@ -594,9 +590,8 @@ double Event::sequence(const double *mu,const Gaussian& g,const Vec& uniforms,in
 // estimates being significant. For every bin, find the innovations closest to
 // zero that put all rows into it. The result only directs the sampling, so
 // that its accuracy does not matter.
-// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-// same quantities.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Centers for sampling rare common bins
 //'
 //' Constructs additional proposals for `Event::mixture()`.
@@ -673,9 +668,8 @@ std::vector<Vec> Event::shifts(const double *mu,const Gaussian& g) const {
 // Importance sampling from sequence() and its shifted versions. The weight of
 // a path uses its density under the whole mixture. It is therefore bounded by
 // the best component and stays continuous in the uniforms.
-// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-// same quantities.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Importance weight under a mixture of shifted proposals
 //'
 //' Used for dense product events by `Event::dense()` and reproduced by `paths::sum()`.
@@ -794,9 +788,8 @@ static double fold(double t) {
   return t<=0. || t>=1. ? .5 : t;
 }
 
-// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-// same quantities.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Shifted Halton integration for dependent estimates
 //'
 //' General numerical rule in `Event::normalizer_dense()`.
@@ -928,9 +921,8 @@ const Event::Rule* Event::proposal_rule(int max_rules,int dimension,bool uniform
   }
 
 
-// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-// same quantities.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Nested Gaussian integration by publication group or product
 //'
 //' Used by `Event::normalizer_dense()`, `Event::eval_nested_plan()` and proposal rules.
@@ -1269,9 +1261,8 @@ const Vec& proposal_points(int dimension) {
   }
 
 
-// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-// same quantities.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Fixed dense rule for a proposal
 //'
 //' Final integration route of `Event::proposal_integral()`.
@@ -1506,9 +1497,8 @@ double Event::normalizer_r1(const double* mu, const double* load, const double* 
   }
 
 
-// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-// same quantities.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Coarse normalizer for a corrected transition
 //'
 //' Supplies `Event::proposal_logpdf()` alongside the rank-one and nested variants.
@@ -1624,9 +1614,8 @@ double Event::normalizer_dense(const double *mu,const double *cov,const Gaussian
   }
 
 
-// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-// same quantities.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Gaussian publication normalizer
 //'
 //' Shared target of replay and the likelihood in `Event::logpdf()`.
@@ -1697,9 +1686,8 @@ double Event::normalizer(const double *mu,const double *cov,const Gaussian& g) c
   }
 
 
-// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-// same quantities.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Conditional realization of a retained sampling error
 //'
 //' Reconstructs the sampling context for `Event::evaluate()`.

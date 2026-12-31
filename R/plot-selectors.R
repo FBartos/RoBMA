@@ -456,9 +456,8 @@
 }
 
 # The draws of a quantity of an allocation tree.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Variance allocation in a plot
 #'
 #' Projects a named allocation onto posterior values, events and support.
@@ -649,9 +648,8 @@
        included = matrix(active, ncol = 1L), defined = defined, bounds = list(bounds))
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Posterior masses for random coordinates
 #'
 #' Identifies discrete and continuous parts of random-effect plots.
@@ -844,9 +842,8 @@
        included = matrix(include, ncol = 1L), defined = defined, bounds = list(limit))
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Posterior projections for parameter plots
 #'
 #' Prepares distributions for posterior plots and diagnostic traces.
@@ -961,9 +958,8 @@
 }
 
 # 'level' selects levels of a factor. Only their priors are projected.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Matching prior overlays
 #'
 #' Obtains prior series on the same coordinates as the posterior plots.

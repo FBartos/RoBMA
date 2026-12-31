@@ -16,9 +16,8 @@
 
 # Model identity uses sampled states, including the particular bias branch.
 # A model may have no draws, or share an inclusion pattern with another one.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Joint posterior model membership
 #'
 #' Identifies models for probability tables, model plots and plug-in funnels.
@@ -146,9 +145,8 @@
   invisible(failed)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Convergence of sampled coordinates and indicators
 #'
 #' Builds the traces checked when a fit is assessed or updated.
@@ -347,9 +345,8 @@
 # slopes and weights use their own branch-specific conditioning events.
 # compact = TRUE applies D1A/D2a/D3a summary conventions; compact = FALSE
 # retains derived random SDs/allocations for coef.brma(). They have no event.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Posterior values and conditioning events
 #'
 #' Builds the coordinates used by `summary.brma()`, `coef.brma()` and draw exports.
@@ -859,9 +856,8 @@
   blocks
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Posterior means and gate frequencies
 #'
 #' Extracts named coefficients and inclusion probabilities.
@@ -961,9 +957,8 @@ coef.brma <- function(object, ...) {
   fallback
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Posterior summaries of a reported block
 #'
 #' Reduces each block of `.summary_blocks()` for `summary.brma()`.
@@ -1131,9 +1126,8 @@ coef.brma <- function(object, ...) {
 # and summary_models() report a one-opposite-draw bound when a chain visits
 # just one side. Computes upper log-odds via -qlogis(1 / n) and retains
 # exact count provenance (prov_num, prov_den) for outward bound rounding.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Evidence for a model event
 #'
 #' Supplies inclusion and model probabilities, Bayes factors and their relative simulation error.
@@ -1319,9 +1313,8 @@ coef.brma <- function(object, ...) {
          paste0("Location: ", key))
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Component and parameter summaries
 #'
 #' Assembles evidence and parameter tables for a fitted analysis.
@@ -1781,9 +1774,8 @@ summary_models.default <- function(object, ...) {
   .invalid("Model probabilities require a model-averaged analysis.")
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Declared marginal and individual models
 #'
 #' Tabulates marginal or joint model probabilities and evidence.
@@ -2263,9 +2255,8 @@ print.brma <- function(x, digits = NULL, scientific = TRUE, ...) {
   .invalid("The SD at the scale intercept is beyond the representable range. Center the predictors of 'scale' or use standardized_coefficients = TRUE.")
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Scale regression coefficients
 #'
 #' Supplies the scale table and plot values.

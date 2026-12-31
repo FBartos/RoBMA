@@ -47,9 +47,8 @@
 }
 
 # 'rows' selects some of the levels of a term.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Prior measure requested by a parameter label
 #'
 #' Selects the law for prior printing, plots and posterior overlays.
@@ -410,9 +409,8 @@
   out
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Source quantiles for a continuous prior curve
 #'
 #' Prepares automatic display limits for `.prior_density_parts()`.
@@ -490,9 +488,8 @@
              q75 = q_src[4L], q_hi = q_src[5L], stringsAsFactors = FALSE)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Support and singularities on the displayed scale
 #'
 #' Supplies endpoint and pole metadata for `.prior_density_parts()`.
@@ -596,9 +593,8 @@
   out
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Prior curve and point probabilities
 #'
 #' Prepares the numerical layers of a scalar prior panel or overlay.
@@ -1025,9 +1021,8 @@
   .plot_record(.chart_or(source, "prior"), "prior", parameter, list(panels = panels))
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Prior band for a publication bias mechanism
 #'
 #' Prepares standalone PET and PEESE bands or assembles prior layers for `.prior_record()`.

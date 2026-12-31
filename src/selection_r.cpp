@@ -113,9 +113,8 @@ extern "C" SEXP rm_selection(SEXP y, SEXP par, SEXP normalizer) {
   return Rf_ScalarReal(result);
 }
 
-// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-// same quantities.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Gaussian deviation from supplied noise
 //'
 //' Native transformation for an unselected Gaussian block, including singular covariance.

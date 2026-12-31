@@ -23,9 +23,8 @@
   list(mass = mass, limit = limit, norm = norm)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Quantiles for weighted Gaussian contours
 #'
 #' Inverts marginal predictive laws for funnels, regression and forest plots.
@@ -198,9 +197,8 @@
 
 # The ordinary and selected components stay in one mixture. An outer
 # Gaussian source is realized before the reporting law is normalized.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Contours with a retained Gaussian context
 #'
 #' Integrates conditional selection for funnel and regression bands.
@@ -318,9 +316,8 @@
   list(inside = spread("integrate"), outside = spread("condition"))
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Outcome funnel contours
 #'
 #' Constructs model plug-in or posterior predictive bands for `.chart_funnel()`.
@@ -423,9 +420,8 @@ bfunnel.brma <- function(x, sampling_heterogeneity = TRUE, sampling_bias = TRUE,
   .chart_live(x, "bfunnel", match.call(expand.dots = FALSE), environment(), list(...))
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Residual and outcome funnel coordinates
 #'
 #' Prepares funnel data for both rendering paths.

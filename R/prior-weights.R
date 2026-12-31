@@ -1,8 +1,7 @@
 # A tail sum of Dirichlet probabilities has a beta marginal. The coefficient
 # panel and the pointwise weight band use the same local-to-common bin map.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Marginal prior of a publication weight
 #'
 #' Supplies coefficient panels and `.prior_weights()`.
@@ -71,9 +70,8 @@
   rows
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Mean of a prior weight component
 #'
 #' Computes one contribution to `.prior_weights()`.
@@ -125,9 +123,8 @@
            error = function(e) .unsupported("A selection prior without a numerically finite mean"))
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Pointwise prior band for the weight function
 #'
 #' Summarizes `.prior_weight_components()` for prior displays.

@@ -11,9 +11,8 @@
   setNames(which(off), paste0("rho(", labels[cells[off, 2L]], ",", labels[cells[off, 1L]], ")"))
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Pairwise correlation in an unrestricted random block
 #'
 #' Builds the conditional coordinate for posterior density estimation and the marginal law for tests.
@@ -201,9 +200,8 @@
   list(density = density, below = below, above = 1 - below, atom = 0)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Correlation after moving the intercept
 #'
 #' Evaluates prior ordinates and region probabilities for `.scalar_probability()`

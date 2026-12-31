@@ -242,9 +242,8 @@
 
 # Each homogeneous block draws its own SD. Reusing the same law does not
 # couple the draws and does not create an allocation or inclusion gate.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Independently specified random-effect scales
 #'
 #' Builds the scale part of a multivariate random specification and
@@ -429,9 +428,8 @@
        priors = priors, nulls = nulls, group = setNames(group, names(priors)), mv = mv)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Scale multipliers of multivariate random blocks
 #'
 #' Used by likelihood, prediction and diagnostic covariance calculations.
@@ -617,9 +615,8 @@
   if (!is.null(id)) list(id = id, variance = startsWith(block$field, "tau2"), label = label)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Reporting the component scale intercept
 #'
 #' Prepares the scale columns for summaries and influence diagnostics.

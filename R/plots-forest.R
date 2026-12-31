@@ -12,9 +12,8 @@
 # The display convolution leaves reported quantiles untouched. Its exact CDF
 # gives the mass in every plotting interval, including narrow components
 # and point masses blurred by the plotting bandwidth.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Forest predictive density and output scale
 #'
 #' Prepares a smoothed density for `.chart_forest()` and maps it to display units.
@@ -210,9 +209,8 @@
 
 # Detach both the study intervals and the pooled overlay. The optional
 # metafor renderer receives explicit limits so it does not refit the model.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Observed intervals and forest overlays
 #'
 #' Supplies the study and summary rows for both forest backends.

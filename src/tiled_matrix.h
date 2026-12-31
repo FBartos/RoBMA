@@ -66,9 +66,8 @@ inline void solve_tile(const double* d, const double* inverse, double* t) {
 
 // Replaces the lower triangle by its Cholesky factor. Returns false if the
 // matrix is not positive definite.
-// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-// same quantities.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Determinant and quadratic correction for grouped normals
 //'
 //' The grouped Gaussian likelihood uses `cholesky()` and `solve()` on

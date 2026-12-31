@@ -1,9 +1,8 @@
 # Exact 2D (U, V) or 3D (T, U, V) joint Rao-Blackwellized zero chart for mixed-sign 3+
 # component contrasts Y = T * U * ((s_pos + s_neg) * V - s_neg) = 0 with A1 = A_pos + A_neg > 1
 # and r_ord > 1 (integrating T jointly whenever 1 < r_ord <= 2.5 so 1/|T| is never averaged over draws).
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Ordered density with three groups of increments
 #'
 #' `.ordinate_plan()` integrates mixed-sign contrasts at zero or an interior

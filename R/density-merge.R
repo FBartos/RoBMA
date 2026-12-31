@@ -1,8 +1,7 @@
 # Merge two disjoint branch plans into one single-call bt_ordinate plan,
 # preserving exact chain order, combined population mass, ESS, and sampling budget.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' One posterior population across disjoint density plans
 #'
 #' `.ordinate_plan()` and `.merge_plan_list()` combine branches before the
@@ -172,9 +171,8 @@
   plan_acc
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Ordered density conditional on the totals
 #'
 #' `.ordinate_plan()` varies one group mass for a fixed-total contrast or
@@ -405,9 +403,8 @@
 # Partition evaluation coordinates `at` into disjoint chart groups so zero boundaries,
 # lower endpoints, upper endpoints, and interior points are each evaluated on their
 # exact chart without cross-contamination, using exact compensated binary64 residuals.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Support points requiring separate ordered density calculations
 #'
 #' `.ordinate_result()` partitions a grid before building the conditional plans.

@@ -3,9 +3,8 @@
 # affine-Beta with 1 < r <= 2.5) and bounded product endpoints (B + q_end == 1).
 # Integrates BOTH T and U jointly given (rel_shares, eta_i) so neither 1/T
 # nor 1/Z(U) is ever averaged over MCMC draws.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Ordered density integrated over total and share
 #'
 #' `.ordinate_plan()` uses this conditional density at an offset, a nonzero

@@ -55,9 +55,8 @@ interpret.default <- function(object, ...) .invalid("Supply a fitted brma analys
   }, "")
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Posterior summaries in interpretation records
 #'
 #' `interpret.brma()` summarizes transformed pooled draws and coefficient blocks.
@@ -486,9 +485,8 @@ remove_selection_cache <- function(object) {
 
 # Normalize the context weights around their empirical mean. The delta
 # method for both statistics includes uncertainty in this normalizer.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Sensitivity to conditioning on reporting context
 #'
 #' `.sensitivity()` compares the retained and integrated reporting laws

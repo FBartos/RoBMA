@@ -499,9 +499,8 @@ galbraith.brma <- function(x, ...) radial(x, ...)
   as.numeric(anchor + crossprod(sorted - anchor, weights))
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Pointwise posterior bands
 #'
 #' Computes Harrell-Davis limits for continuous regression and z density curves.

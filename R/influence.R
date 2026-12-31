@@ -108,9 +108,8 @@ vif.default <- function(object, ...) {
 
 # Whiten the design before fitting. Q Q' is the hat matrix only in that
 # whitened space. Return to outcome coordinates for leverage and residuals.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' GLS leverage and internally standardized residuals
 #'
 #' Used by `hatvalues.brma()` and `rstandard.brma()` on Gaussian fits.
@@ -485,9 +484,8 @@ rstandard.brma <- function(model, unit = "estimate", conditioning_depth = "margi
   as.data.frame(result[, c("resid", "se", "z"), drop = FALSE])
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Outcome and Pearson residuals
 #'
 #' Residual summaries for fitted rows. Other modes delegate to
@@ -663,9 +661,8 @@ residuals.brma <- function(object, type = "outcome", unit = "estimate",
 
 # Probability of [lo, hi] under the standard Gaussian. Subtract on the side
 # with the smaller CDF and retain the log for both PIT tails.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Gaussian interval log probability
 #'
 #' Used in selected prediction and joint simulation.
@@ -724,9 +721,8 @@ residuals.brma <- function(object, type = "outcome", unit = "estimate",
        mean = sign * step$mean, variance = step$variance)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Leave-one-out predictive residuals
 #'
 #' `rstudent.brma()` and `influence.brma()` use estimate deletion.
@@ -869,9 +865,8 @@ rstudent.brma <- function(model, unit = "estimate", conditioning_depth = "margin
 
 # Work in centered dimensionless coordinates throughout. The ML denominator
 # for a deletion differs from the sample covariance in Cook's distance.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Posterior changes after deleting one estimate
 #'
 #' Provides standardized changes for `.dfbetas_table()` and `.dffits_value()`,
@@ -930,9 +925,8 @@ rstudent.brma <- function(model, unit = "estimate", conditioning_depth = "margin
   .deletion_moments(.observed_location(a, .location(a)), weights)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Cook's distance for fixed locations
 #'
 #' Used by `cooks.distance.brma()` and `influence.brma()`.
@@ -1104,9 +1098,8 @@ dffits.brma <- function(model, ...) {
   X
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Coordinates of posterior influence diagnostics
 #'
 #' Prepares the columns for `.dfbetas_table()` and `.covratio_values()`.
@@ -1287,9 +1280,8 @@ dfbetas.brma <- function(model, type = "mods", standardized_coefficients = FALSE
   out
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Change in posterior covariance determinant
 #'
 #' `covratio.brma()` and `influence.brma()` compare unexpanded coordinates.
@@ -1402,9 +1394,8 @@ covratio.brma <- function(model, type = "mods", component = NULL, parameter = NU
   .covratio_values(X, .deletion_weights(model, a), .study_names(a))
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Influence table and remaining heterogeneity
 #'
 #' Combines `.studentized()`, `.cook_value()`, `.deletion_moments()`,
@@ -1548,9 +1539,8 @@ influence.brma <- function(model, ...) {
 # Whiten the design with the marginal precision of each draw. Compare the
 # residual volumes of a term after removing only the intercept, then all other
 # columns. Squared volume ratios give Fox's determinant GVIF.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Generalized variance inflation by posterior draw
 #'
 #' `vif.brma()` summarizes the fitted GLS design of each model member.

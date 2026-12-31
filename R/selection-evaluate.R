@@ -1,8 +1,7 @@
 # All inputs are on the physical scale. Retained sources shift the
 # conditional mean. Only integrated variation enters the normalizer.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Gaussian sources inside and outside publication selection
 #'
 #' Builds the candidate distribution for scoring, prediction and projection.
@@ -364,9 +363,8 @@
   split(seq_len(n), ceiling(seq_len(n) / step))
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Joint likelihood of selected Gaussian blocks
 #'
 #' Used by `.joint_log_lik()`. `.selection_log_norm()` also exposes the log masses by block.

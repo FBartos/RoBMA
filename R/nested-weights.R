@@ -36,9 +36,8 @@
 # masses. The Jacobians for the free simplex spacings are A and A(1-A),
 # respectively. Dividing by them gives the constant densities 2 and 6.
 # All three coordinates integrate to one even outside this pair.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Shared coordinates for two cumulative weight priors
 #'
 #' Used by `.bias_code()` when `.nested_weights()` finds a unique eligible pair.

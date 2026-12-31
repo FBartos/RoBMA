@@ -27,9 +27,8 @@
   NULL
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Prior of an SD allocated along a path
 #'
 #' Constructs continuous laws and atoms for `.allocation_prior_cases()` and `.random_prior()`.
@@ -199,9 +198,8 @@
 # Convert the same branch declarations as hypothesis() and the posterior
 # density. The probability of a state and its conditional fraction laws
 # must use the same named gates, including the always-active children.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Displayed prior conditional on allocation events
 #'
 #' Converts the cases of `.scalar_target()` to prior components for a random selector.
@@ -270,9 +268,8 @@
 # At fixed q the allowed interval of u has center b^2+(a^2-b^2)*q
 # and half-width 2*abs(a*b)*sqrt(q*(1-q)). Integrating on that interval
 # avoids resolving a narrow density peak on the original correlation grid.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Projected variance fraction of two coefficients
 #'
 #' Provides the continuous law and quadrature for `.shifted_axis()` and `.independent_rotation()`.
@@ -425,9 +422,8 @@
   rho$distribution == "point" && rho$lower == 0
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Original intercept SD under allocation
 #'
 #' Projects a two-axis Gaussian random block for `.block_prior()` or `.random_prior()`.
@@ -634,9 +630,8 @@
   total
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Marginal prior of a random component
 #'
 #' Resolves a random quantity for `.prior_request()` from its SD owner, fractions and correlation law.
@@ -868,9 +863,8 @@
   if (variance) projected else .mapped_prior(projected, "sqrt")
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Prior projections of independent SD declarations
 #'
 #' Supplies explicit random-axis priors to `.prior_request()`.

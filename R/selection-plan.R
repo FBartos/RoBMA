@@ -1,8 +1,7 @@
 # Resolve publication identities independently of the statistical sources.
 # A random block is estimate-level iff its grouping key is one-to-one.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Sources and independent blocks of a selection model
 #'
 #' Resolves which Gaussian variation enters the publication denominator for `.selection_graph()`.
@@ -376,9 +375,8 @@
 # Independent groups that observe only some of their exchangeable coefficients
 # need no innovations for the others. Exchangeable coefficients can be put in
 # any order, so each group has the observed ones first.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Reduced design for exchangeable random coefficients
 #'
 #' Reduces retained innovations in `.selection_plan()` for independent groups.
@@ -429,9 +427,8 @@
   out
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Gaussian auxiliary coordinates
 #'
 #' Allocates standard normal sources for `.selection_graph()`.
@@ -488,9 +485,8 @@
     p$scrambles, p$relative_tolerance, p$seed)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Gaussian graph with vector selection
 #'
 #' Writes the observation graph, using `.selection_plan()` and `.selection_latent()`.

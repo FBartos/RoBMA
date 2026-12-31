@@ -136,9 +136,8 @@ struct Workspace {
 
 // Mean weight of the paths of the uniforms 'u' (paths by row), or a negative
 // value if a path needs the general code.
-// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-// same quantities.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Batched Gaussian importance contributions
 //'
 //' Vectorized product paths for `Event::dense()` and `Event::proposal_dense()`.

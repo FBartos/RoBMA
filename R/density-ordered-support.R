@@ -26,9 +26,8 @@
   draws[, unit$shares, drop = FALSE]
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Projection of ordered increments
 #'
 #' `.ordinate_plan()` and the joint density plans use these shares and
@@ -102,9 +101,8 @@
 
 # Resolve per-row active component law for coordinate `id` (scalar or ordered total)
 # on draw indices `rows`, honoring both `a$fit$events` and `a$fit$choices`.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Active prior law of a coordinate
 #'
 #' `.ordinate_plan()` and `.ordered_joint_wu_zero_eval()` use these labels
@@ -189,9 +187,8 @@
 
 # Collect all 2-value ordered product support extreme corners (t_end, u_end)
 # with finite/infinite endpoint density asymptotics for Y = T * (c0 + (c1 - c0) * U).
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Limiting density at a product extreme
 #'
 #' `.ordinate_plan()` and `.ordered_special_point_groups()` use the two-
@@ -328,9 +325,8 @@
 # Build exact 1D quadrature nodes (t, u, log_w) for the conditional numerator
 # int_{c0 < y/t < c1} f_T(t) * f_U((y/t - c0)/(c1 - c0)) / (|t| * (c1 - c0)) * L(t, u(t)) dt
 # handling arbitrarily small near-zero targets (e.g. y = 1e-17) and singular endpoints.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Integration along a nonzero product level
 #'
 #' `.ordered_joint_tu_plan()` multiplies these weights by the likelihood.
@@ -683,9 +679,8 @@
 
 # Build power-warped quadrature nodes (t_val, log_w) for int_{sgn*t > 0} |t|^-1 f_T(t) g(t) dt
 # when 1 < r_ord <= 2.5, warping BOTH lo = 0 and any singular finite upper endpoint (order < 1).
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' One-sided inverse moment of an ordered total
 #'
 #' `.ordered_joint_tu_plan()` and `.ordered_joint_uv_zero_plan()` use these
@@ -884,9 +879,8 @@
 
 # Build composite quadrature nodes (t, log_w) for int f_T(t) g(t) dt over the
 # full support of a scalar prior law, with endpoint power-warping and peak knots.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Integration with respect to the total prior
 #'
 #' The joint ordered plans use this rule to normalize their row densities.
@@ -1062,9 +1056,8 @@
   lp_hi + log1p(-exp(lp_lo - lp_hi))
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Gaussian likelihood along ordered directions
 #'
 #' The joint ordered plans reuse this quadratic when only location changes.
@@ -1151,9 +1144,8 @@
   list(v1 = v1, v0 = v0)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Ratio of two allocation averages
 #'
 #' This helper evaluates two likelihood averages at replacement totals.

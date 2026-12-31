@@ -153,9 +153,8 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
 }
 
 .estimate_family <- function(a) identical(a$family, "normal")
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Posterior rows for effect estimates
 #'
 #' Selects the posterior population for fitted, pooled and random effects.
@@ -243,9 +242,8 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
 # Invert the equally weighted mixture CDF, including draws with tau = 0.
 # Each component quantile brackets its mixture quantile. The infimum is
 # taken on the right-continuous CDF, including jumps at structural atoms.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Quantiles of a predictive mixture
 #'
 #' Inverts each predictive column for pooled summaries and interval displays.
@@ -377,9 +375,8 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
   parts[sel]
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Total SD at the pooled random design
 #'
 #' Supplies the predictive SD for `pooled_effect.brma()` and total pooled heterogeneity.
@@ -449,9 +446,8 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
   !is.null(plan) && length(.sd_labels(plan)) > 1L && plan$type %in% c("us", "diag", "hcs", "har")
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Pooled effect and new true effect
 #'
 #' Prepares posterior and predictive distributions for `pooled_effect()`.
@@ -573,9 +569,8 @@ pooled_effect.brma <- function(object, bias_adjusted = TRUE, output_measure = NU
                    mixture = list(location = pooled, scale = .pooled_scale(a), transform = conversion))
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Arithmetic pooled heterogeneity
 #'
 #' Reports SDs for `pooled_heterogeneity()`.
@@ -706,9 +701,8 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
 
 # One conditional normal system serves BLUPs and GLS diagnostics. The
 # observation law remains unpowered even when the precision is weighted.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Weighted Gaussian system for diagnostics
 #'
 #' Constructs the covariance and working precision for influence calculations.
@@ -832,9 +826,8 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
   res_cpp
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Joint Gaussian projection of random blocks
 #'
 #' Supplies block contributions for `.blup_draws()` and `ranef.brma()`.
@@ -901,9 +894,8 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
   out
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Fitted conditional means
 #'
 #' Computes fixed, cluster or estimate means for fitted values, BLUPs and true effects.
@@ -984,9 +976,8 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
   base + Reduce("+", .mv_random_shifts(a, delta, tau))
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Posterior means for the fitted rows
 #'
 #' Reduces conditional means and scale draws for `fitted()`.
@@ -1323,9 +1314,8 @@ true_effects.brma <- function(object, bias_adjusted = FALSE, output_measure = NU
   list(rows = rows, labels = out_labels)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Fitted contributions by random source
 #'
 #' Decomposes fitted shifts for `ranef()`.
@@ -1537,9 +1527,8 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
   })
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Typical sampling variance
 #'
 #' Provides the regression reference for relative heterogeneity.
@@ -1596,9 +1585,8 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
   drop(weights %*% coefficient)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Coefficient SDs, correlations and variance shares
 #'
 #' Supplies random formula coordinates for summaries, plot selectors and draws.
@@ -1882,9 +1870,8 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
   paste(longest, collapse = "/")
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Scale at the reported intercept
 #'
 #' Evaluates the scale baseline for heterogeneity tables and random coordinates.
@@ -1949,9 +1936,8 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
   tau
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Absolute and relative heterogeneity
 #'
 #' Produces the posterior tables of `summary_heterogeneity()`.

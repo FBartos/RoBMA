@@ -34,9 +34,8 @@ regplot.brma <- function(x, mod = NULL, pred = TRUE, ci = TRUE, pi = FALSE, si =
 
 # A prediction grid is a reference design. Fix nuisance moderators at their
 # training means or reference levels and vary only the displayed predictors.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Regression predictions at moderator settings
 #'
 #' Computes the line, credible limits and predictive bands for `regplot.brma()`.

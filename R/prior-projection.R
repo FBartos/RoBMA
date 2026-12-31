@@ -50,9 +50,8 @@
        upper = if (law$upper <= 0) 0 else Inf)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' A continuous prior mixed over scales and locations
 #'
 #' Provides deterministic display densities and CDFs for projected priors.
@@ -164,9 +163,8 @@
 
 # Exact one-sided upper limit lim_{y -> t_hi^-} f_Y(y) for Y = T * sqrt(U),
 # where T ~ C_T (t_hi - t)^(gamma_T - 1) and -log(U) ~ C_S s^(b_sum - 1).
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Upper limit of an allocated SD density
 #'
 #' Supplies one-sided limits for `.beta_product_probability()` and `.allocated_sd()`.
@@ -330,9 +328,8 @@
 # roots regardless of total panel span), split when both endpoints are finite so
 # left and right singularities are warped on separate panels, and batched across
 # all evaluation points so the C++20 LogPhiSpline is built once per resolution.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Continuous density of an allocated scale
 #'
 #' Evaluates prior curves and point ordinates for `.beta_product_probability()`.
@@ -796,9 +793,8 @@
   out
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Working interval for a projected prior
 #'
 #' Chooses the source grid for `.prior_density_parts()`.
@@ -891,9 +887,8 @@
   limits
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Prior contrast within a shrinkage unit
 #'
 #' Supplies the continuous structured component of `.linear_prior()`.
@@ -969,9 +964,8 @@
   .prior_component(unit$law$total, multiplier = value)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Prior law of a reported contrast
 #'
 #' Projects location, scale and marginal contrast rows for `.prior_request()`.
@@ -1132,9 +1126,8 @@
        lower = min(limits), upper = max(limits), label = if (type == "affine") inner else paste(type, "of", inner))
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Density under a monotone prior transformation
 #'
 #' Applies analytic transformations to the continuous components used by `.prior_density_parts()`.
@@ -1220,9 +1213,8 @@
 
 # The log-SD intercept in original predictor units adds the centering
 # shift from the log-linear slopes. Preserve the points of each gate state.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Displayed law of an SD or log SD intercept
 #'
 #' Supplies component and common scale priors to `.prior_request()` and `.random_prior()`.
@@ -1301,9 +1293,8 @@
 
 # Separate the coefficient contribution from its state source. Conditional
 # on that source a combination of independent normals is Gaussian.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Prior of a contrast with one stochastic multiplier
 #'
 #' Handles supported contribution rows in `.linear_prior()`.

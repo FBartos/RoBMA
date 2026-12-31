@@ -94,9 +94,8 @@
   unname(target$weights[1L]) * report
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Prior mixture for a scalar hypothesis
 #'
 #' Expands the branches used by `.scalar_prior()`, `.allocation_prior_cases()`
@@ -210,9 +209,8 @@
   if (length(plan$labels) > 1L && plan$type %in% c("us", "diag", "hcs", "har")) length(plan$labels) else 1
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' A share within a retained set of components
 #'
 #' Provides the beta prior and the replacement map for allocation tests and density calculations.

@@ -43,9 +43,8 @@
 # One eligible anchor is sampled from its selected marginal and the full
 # vector is drawn conditionally on that coordinate. The Gaussian update
 # also works for singular covariance and retains every exempt neighbour.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Joint publication sampling from a selected anchor
 #'
 #' Used for best-result events and singular product blocks in `.selected_joint_rng()`.
@@ -251,9 +250,8 @@
 # Proposes Z_0 from a piecewise-constant envelope over M_cell >= h_direct * prod_g tilde_P_g,
 # then Z_g | Z_0 independently from each group's exact piecewise-constant proposal
 # (normalizer tilde_P_g), and accepts with the exact ratio so all quadrature error is zero.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Tilting common and group factors for product selection
 #'
 #' Used by `.publication_product()` when the covariance has an exact factor representation.
@@ -790,9 +788,8 @@
   .publication_error("Conditional publication sampling exhausted its proposal budget. Increase max_points_per_scramble or check the publication event.")
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Replicating a Gaussian publication event
 #'
 #' Generates joint outcomes for `.selection_predict()` and `.selection_replication()`.

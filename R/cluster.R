@@ -2,9 +2,8 @@
 # deviate. All its members share that deviate even when the row SDs differ.
 # Across clusters each univariate integral is independent. A column per
 # cluster lets a single native call evaluate every pair at a given node.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Deleting a count cluster
 #'
 #' `log_lik.brma()` uses this integral for a new cluster of pairs.

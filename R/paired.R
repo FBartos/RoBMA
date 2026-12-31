@@ -1,9 +1,8 @@
 # Probability-normalized Gauss-Hermite rules for a standard Normal.
 # The Jacobi recurrence gives the log weights without squaring tiny
 # first components of numerically computed eigenvectors.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Standard normal integration nodes and log offsets
 #'
 #' Used by `.pair_marginal()` and `.new_cluster_scores()`.
@@ -60,9 +59,8 @@
 
 # Gauss-Legendre on (0,1). Integrating in prior probability, rather than
 # density times dx, includes the normalization of every truncated law.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Integration over the midpoint prior
 #'
 #' Builds the grid used by `.midpoint_grid()` for `.pair_marginal()`.
@@ -212,9 +210,8 @@
   result
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Deletion score for a pair of counts
 #'
 #' `.count_scores()` retains the fitted cluster shift when present.

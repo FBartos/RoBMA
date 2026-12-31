@@ -272,9 +272,8 @@
   out
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Local shares of a shared component scale
 #'
 #' Selects a total or share for scalar tests and prior plots when several blocks use one scale root.
@@ -376,9 +375,8 @@
   is.null(tree) || all(.path_multipliers(tree) == 1)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' SDs and shares after allocation gates
 #'
 #' Builds the prior branches and posterior row sets used in scalar hypotheses and prior displays.
@@ -662,9 +660,8 @@
   br
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Probability in an interval of a product of fractions
 #'
 #' Integrates the product law for `.beta_product_probability()`. The node helper represents the same law over its full support.
@@ -856,9 +853,8 @@
 
 # Exact 1D C++20 log-Beta convolution for arbitrary Beta/Uniform allocation depth
 # (including single-split and reduced multi-split allocations).
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Prior probabilities of a nested SD
 #'
 #' Supplies strict tails and the continuous ordinate for `.scalar_probability()`.
@@ -1466,9 +1462,8 @@
 }
 
 # Exact 1D C++20 log-Beta convolution for arbitrary nested allocation depth.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Region tests with general allocation fractions
 #'
 #' Integrates non-beta or truncated paths for `.scalar_probability()`.
@@ -1604,9 +1599,8 @@
   names(.cpc_labels(plan))
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Correlation in a named covariance block
 #'
 #' Binds a local pair to its fitted coordinates for `.block_target()`.

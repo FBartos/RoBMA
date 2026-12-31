@@ -2,9 +2,8 @@
 # one shared simplex with common zero-allocation coordinates I0 and A = sum(alpha[I1]) > 1.
 # Integrates BOTH W = sum_k s_tilde_k T_k and U = sum_{I1} pi_j jointly given (D, rel_shares, eta)
 # so neither 1/U nor 1/Z(U) is ever averaged over MCMC draws.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Zero density for ordered effects sharing an allocation
 #'
 #' `.ordinate_plan()` uses this integral when all contrasts vanish on a

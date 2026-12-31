@@ -258,9 +258,8 @@ zplot <- function(object, ...) UseMethod("zplot")
   out
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Gaussian prediction on the z scale
 #'
 #' Provides the row laws for fitted z curves and extrapolation.
@@ -341,9 +340,8 @@ zplot <- function(object, ...) UseMethod("zplot")
   is.null(a$selection) && .selected(a) && isTRUE(a$multilevel)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Integrating selected z densities
 #'
 #' Supplies independent product selection curves and marginal discovery integrals.
@@ -488,9 +486,8 @@ zplot <- function(object, ...) UseMethod("zplot")
   res$values
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Discovery probability in the reference literature
 #'
 #' Computes expected discovery rates for `summary.zplot_brma()`.
@@ -601,9 +598,8 @@ as_zplot.brma <- function(object, significance_level = stats::qnorm(.975), max_s
            integration_control = old$data$integration_control)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Discovery and missing-count summaries
 #'
 #' Converts the reference statistics of `as_zplot.brma()` to posterior summaries.
@@ -785,9 +781,8 @@ as.data.frame.summary.zplot_brma <- function(x, row.names = NULL, optional = FAL
   unique(c(grid[grid < to], to))
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Observed z histogram
 #'
 #' Prepares histogram bars for the z plot.
@@ -847,9 +842,8 @@ as.data.frame.summary.zplot_brma <- function(x, row.names = NULL, optional = FAL
        style = list(histogram = dots_hist, thresholds = dots_thresholds, all = dots_all))
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Fitted and extrapolated z curves
 #'
 #' Computes density draws and pointwise summaries for z plot lines.

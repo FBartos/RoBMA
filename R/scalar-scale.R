@@ -2,9 +2,8 @@
 # slope vector for the posterior chart, and integrate its declared
 # Normal mixture independently for the prior. The log version excludes
 # structural zero-SD states, where it is undefined.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Heterogeneity at the predictor origin
 #'
 #' Builds scalar hypotheses for the scale intercept, its logarithm and its variance.
@@ -130,9 +129,8 @@
 
 # Exact / s-coordinate quantile-anchored integration for Y = T * exp(S),
 # where T ~ law (supported on [t_lo, t_hi] subseteq [0, Inf]) and S ~ Normal(mu, sd).
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Prior at the original scale intercept
 #'
 #' Integrates a normal slope shift for scalar tests and projected prior densities.

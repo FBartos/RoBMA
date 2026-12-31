@@ -1,8 +1,7 @@
 # Bias mechanisms are mutually exclusive. Branch weights are prior model
 # masses. Selection weights are conditional publication probabilities.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' No publication bias
 #'
 #' Declares a branch for `.bias_plan()`.
@@ -31,9 +30,8 @@ prior_none <- function(prior_weights = 1) {
   structure(list(kind = kind, weight = mass, ...), class = "bias_mechanism")
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' PET slope prior
 #'
 #' Declares the regression adjustment used by `.bias_code()` and `.observation_code()`.
@@ -71,9 +69,8 @@ prior_PET <- function(distribution, parameters, truncation = list(lower = 0, upp
   .mechanism("PET", prior_weights, law = prior(distribution, parameters, truncation))
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' PEESE slope prior
 #'
 #' Declares the regression adjustment used by `.bias_code()` and `.observation_code()`.
@@ -111,9 +108,8 @@ prior_PEESE <- function(distribution, parameters, truncation = list(lower = 0, u
   .mechanism("PEESE", prior_weights, law = prior(distribution, parameters, truncation))
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Cumulative relative publication weights
 #'
 #' Declares the monotone prior for `prior_weightfunction()`.
@@ -146,9 +142,8 @@ prior_PEESE <- function(distribution, parameters, truncation = list(lower = 0, u
 #' @return A cumulative weight declaration.
 #' @noRd
 wf_cumulative <- function(alpha = NULL) list(type = "cumulative", alpha = alpha)
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Fixed relative publication weights
 #'
 #' Declares constants for `prior_weightfunction()`.
@@ -169,9 +164,8 @@ wf_cumulative <- function(alpha = NULL) list(type = "cumulative", alpha = alpha)
 #' @return A fixed weight declaration.
 #' @noRd
 wf_fixed <- function(omega) list(type = "fixed", omega = omega)
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Independent relative publication weights
 #'
 #' Declares a common scalar prior for `prior_weightfunction()`.
@@ -233,9 +227,8 @@ wf_independent <- function(prior, scale = "omega") {
   list(type = "independent", prior = prior, scale = scale)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Step selection by significance
 #'
 #' Binds a weight prior to the candidate law and publication rule in `.selection_plan()`.
@@ -397,9 +390,8 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
   invisible(type)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Default alternative publication-bias mixture
 #'
 #' Supplies the alternative mechanisms for model averaging.
@@ -463,9 +455,8 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
   unname(x)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Common significance partition and prior branch probabilities
 #'
 #' Prepares the shared grid used by `.bias_code()` and `.selection_plan()`.
@@ -588,9 +579,8 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
   region
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Gated slopes and publication weights
 #'
 #' Writes the bias part of the JAGS graph for `.observation_code()` and `.selection_graph()`.
@@ -736,9 +726,8 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
 # independent models, one vector node per cluster for clustered models to keep
 # per-cluster DAG locality). Exact equivalence to truncated dnorm * dcat, plus
 # direct likelihood-power support without a Poisson zeros trick.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Independent and conditionally independent selected normals
 #'
 #' Writes Gaussian observations for independent estimates or retained cluster intercepts.

@@ -246,9 +246,8 @@
 # observations is the marginal Gaussian density times their observed
 # weight and E[1/A(e) | y]. For a partial publication event, normalize
 # by E[A_deleted(e) / A(e)] over the deleted errors before observing y.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Deleting sampling errors from a publication event
 #'
 #' Computes one event contribution to `.selection_cluster_score()`.
@@ -361,9 +360,8 @@
   log_kernel + numerator - denominator
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Joint deletion of a selected cluster
 #'
 #' Provides cluster columns of `log_lik.brma()` for the specialized cluster model.
