@@ -41,6 +41,7 @@
   list(law = law, flip = TRUE)
 }
 
+# Model and estimand in .split_oriented_law().
 .split_cdf <- function(split, u) {
   spec <- .split_oriented_law(split)
   if (!spec$flip) {
@@ -52,6 +53,7 @@
   pmin(1, pmax(0, val))
 }
 
+# Model and estimand in .split_oriented_law().
 .split_quantile <- function(split, q) {
   q <- pmin(1, pmax(0, q))
   spec <- .split_oriented_law(split)
@@ -106,7 +108,8 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `maths/checks/density-m10.wl` and `tests/testthat/test-maths-m10.R`.
+#' `maths/checks/density-m10.wl`, `maths/checks/density-m10-variance.wl`,
+#' `tests/testthat/test-maths-m10.R` and `tests/testthat/test-maths-m10-variance.R`.
 #' @noRd
 .split_log_density_combined <- function(split, value, total, variance_scale = FALSE) {
   law <- split$law
@@ -188,7 +191,7 @@
 #'    share for a fixed root. Without shares use the root.
 #' 3. At a finite upper endpoint reached only when two continuous
 #'    factors are maximal, fixing either below its maximum gives zero
-#'    on every row even when the marginal left limit is positive.
+#'    on every row of that branch even when its marginal left limit is positive.
 #'
 #' @section What must not change:
 #' Conditioning on a strictly positive draw of the sole order-one
