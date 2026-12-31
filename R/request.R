@@ -93,7 +93,9 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 #' from `.scale_plan()` and \eqn{N^+} doubles the positive normal density.
 #' `default` reads the corresponding fractions from `RoBMA.get_option()`.
 #' 2. For medicine, pass the subfield (default Cochrane), parameter
-#'    and measure to `BayesTools::prior_informed()`. Use the calibrated
+#'    and measure to `BayesTools::prior_informed()`. The lookup also accepts
+#'    van Erp and Oosterwijk, which substitute a psychology SMD law
+#'    for both requested parameters. Medical subgroups use the calibrated
 #'    centered Student law for effects and inverse gamma for SDs
 #'    (half-normal for risk differences). Moderator scales use half
 #'    the effect scale by default. For several centered contrasts
@@ -108,8 +110,9 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 #'    Disabling the alternative leaves its null in every model.
 #' 4. `.mv_plan()` fixes random-effect ownership. A shared coefficient
 #'    supplies one prior. Explicit random SD priors keep their units.
-#'    `.attach_variance()` or `.component_scale_plan()` attaches the
-#'    scale laws. `.component_switches()` and `.bind_allocation_gates()`
+#'    Use `.attach_variance()` for a common scale, `.explicit_scale_plan()`
+#'    for complete separate declarations and `.component_scale_plan()`
+#'    for named scale predictors. `.component_switches()` and `.bind_allocation_gates()`
 #'    apply exclusions after allocation.
 #' 5. The PET and PEESE offsets use \eqn{\mathrm{se}_i} and
 #'    \eqn{\mathrm{se}_i^2}. A change of outcome units cancels in
@@ -621,14 +624,6 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   spec
 }
 
-# A singular sampling covariance fixes linear combinations of the estimates
-# without a sampling error. If the estimates satisfy k of these constraints for
-# any effects, as all pairwise contrasts of a study with several arms do, the
-# likelihood grows as tau^-k next to zero. Is the posterior certainly improper,
-# because the density of tau does not decrease as fast? FALSE includes the models
-# in which this is unknown. The check covers every state of the effects and the
-# publication bias with a prior probability, also for the null hypothesis
-# sum(null$weights * effects) = null$value.
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Redundant estimates at zero heterogeneity
@@ -840,8 +835,9 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 #' 4. Map \eqn{V_r D_r^{-1}U_r^\top y} back through `size`, where
 #'    `y` is the projected, augmented right side. A coordinate is
 #'    determined if the matching diagonal of \eqn{V_r V_r^\top}
-#'    is one. Check participating laws with `.positive_density()`
-#'    before declaring divergence.
+#'    is one. Check support under one joint prior state. The code
+#'    tests `.positive_density()` against any law
+#'    per coordinate, so it can combine incompatible choices for one term.
 #'
 #' @section What must not change:
 #' Unknown support and unresolved multipliers can prevent a conclusion.
@@ -920,8 +916,6 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   !is.na(value) && value >= law$lower - 1e-9 && value <= law$upper + 1e-9
 }
 
-# Redundant estimates are refused if no value of the parameters has a density or
-# if the posterior is improper. All others give a warning.
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Support with singular sampling covariance
@@ -936,10 +930,13 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 #' 1. A zero quadratic form of the sum requires both forms to vanish.
 #'    Hence `.random_constraints()` must span all `ncol(N)` directions
 #'    of `.sampling_constraints()`.
-#' 2. With a common scale take the largest rank over three generic
-#'    slope probes per prior state. Refuse deficient states. Then use
-#'    `.improper_redundancy()` to check the SD integral at zero.
-#'    Warn about remaining redundancy.
+#' 2. For each enumerated common-scale slope state, refuse if the
+#'    maximum rank over three probes is deficient. Then test the SD
+#'    integral at zero with `.improper_redundancy()` and warn if the
+#'    model passes both screens.
+#' 3. Singular states can pass because the rank screen uses the first
+#'    representative share without testing closed allocation gates,
+#'    and separate component scales skip both screens here.
 #'
 #' @section Decisions:
 #' None recorded
@@ -980,7 +977,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 #' Order of prior mass near zero
 #'
 #' @section Model and estimand of the SD prior order:
-#' For a proper SD with polynomial mass \eqn{P(t<\epsilon)\asymp
+#' For a continuous SD with polynomial mass \eqn{P(t<\epsilon)\asymp
 #' \epsilon^a}, use exponent \eqn{a}. With singular sampling covariance
 #' and full joint support, a sampling-null direction has generalized
 #' eigenvalue one for the Jeffreys trace, leaving order \eqn{dt/t}.
@@ -988,7 +985,9 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 #' @section Derivation:
 #' Take the minimum `.law_zero_order()` over mixture components, zero
 #' for the improper kernel and infinity for absent or unassessed
-#' structured laws in this screen.
+#' structured laws. Infinity is a screen flag. `.resolve()` excludes
+#' a common SD atom at zero for singular sampling covariance before
+#' this calculation, which would assign that atom order one.
 #'
 #' @section Decisions:
 #' None recorded
@@ -1134,9 +1133,11 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 #' \eqn{P(X\in A)=\sum_j a_j F_j(A)/\sum_j a_j} on the fitted scale.
 #'
 #' @section Derivation:
-#' 1. For `tau` use `.nonnegative_law()`. `.rescale_law()` passes
-#'    each law and `multiplier` to `BayesTools::bt_rescale()` to
-#'    change spread around its location, preserving point values.
+#' 1. For `tau` apply `.nonnegative_law()` first. `.rescale_law()`
+#'    delegates to `BayesTools::bt_rescale()`. A multiplier \eqn{c}
+#'    scales normal SDs and Student scales at fixed location, multiplies
+#'    uniform endpoints, divides gamma and exponential rates and adds
+#'    \eqn{\log c} to lognormal `meanlog`. Point values stay fixed.
 #' 2. Keep a single law directly. Otherwise pass the component list
 #'    with its relative weights to `BayesTools::bt_mixture()`.
 #'
