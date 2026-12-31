@@ -45,7 +45,7 @@
 #'    and log SD slopes in \eqn{u} both vanish at \eqn{w=0}.
 #' 5. Component-specific scales on this allocation are unsupported. A shared
 #'    log SD requires the full likelihood at the updated scale. The closed
-#'    line integral requires no scale unit, a row accepted by
+#'    line integral requires no scale unit on this allocation, a row accepted by
 #'    `.row_pure_gaussian_info()` and untruncated Normal priors on all
 #'    moving totals. At fixed \eqn{u} write
 #'    \eqn{r} for residuals at zero, \eqn{H} for their weighted precision and
@@ -70,8 +70,8 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `maths/checks/ordered-density.wl`, `tests/testthat/test-maths-m6.R`
-#' and `tests/testthat/test-maths-m6-branches.R`.
+#' `maths/checks/ordered-density.wl`, `maths/checks/ordered-density-branches.wl`,
+#' `tests/testthat/test-maths-m6.R` and `tests/testthat/test-maths-m6-branches.R`.
 #'
 #' @param a Prepared analysis.
 #' @param row_ids Posterior rows.
