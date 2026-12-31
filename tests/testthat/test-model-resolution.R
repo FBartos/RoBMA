@@ -373,6 +373,7 @@ test_that("psychology priors are not subfields of medicine", {
   for (subfield in c("van Erp", "Oosterwijk")) {
     expect_error(brma(yi = c(.1, .2, .3), sei = c(.1, .1, .1), measure = "SMD", prior_informed_field = "medicine",
                       prior_informed_subfield = subfield, only_priors = TRUE), "subfield of medicine", class = "RoBMA_input_error")
+  }
 })
 
 test_that("standardized group effects follow their conditional distribution with latent sampling errors", {
