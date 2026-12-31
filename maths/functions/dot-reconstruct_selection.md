@@ -22,8 +22,8 @@ $`W(y)/E[W(Y)]`$. The target is the law of the truth given $`y`$.
 1. At fixed $`y`$ both weight and normalizer cancel from the conditional
    ratio. Form `residual` $`r=y-c`$ using `frame`'s observed location.
    A retained sampling error is already in $`c`$, so the missing total
-   is exactly $`r`$. Otherwise fitted powered rows use the normalized
-   augmentation of [`.conditional_effect_moments()`](dot-conditional_effect_moments.md) with $`V_{ii}/w_i`$.
+   is exactly $`r`$. Likelihood weights leave the law unchanged, as in
+   [`.conditional_effect_moments()`](dot-conditional_effect_moments.md).
 2. For $`G=\sum G_j`$, the mean contribution of integrated block $`j`$ is
    $`G_j(G+V)^{-1}r`$. Add retained parts unchanged. The compiled scores
    and moments use this same system on active rows. For the total
@@ -35,11 +35,11 @@ $`W(y)/E[W(Y)]`$. The target is the law of the truth given $`y`$.
 ## What must not change
 
 Keep the supplied posterior rows. Never select again when reconstructing
-truth at a given response. Fresh sampling uses unpowered variance.
+truth at a given response. Never divide `V` by a likelihood weight.
 
 ## Decisions
 
-None recorded
+2026-12-31-weights-repeat-estimate-effects
 
 ## Checks
 

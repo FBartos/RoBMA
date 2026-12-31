@@ -24,15 +24,16 @@ cluster depth return this variance around `center`. For fitted
 counts use the sampled standardized effect times `within`.
 
 **Step 2.** For Gaussian estimates, normalize
-$`N(u_i;0,h_i)N(y_i;c_i+u_i,s_i^2)^{w_i}`$ over $`u_i`$.
-With $`v_i=s_i^2/w_i`$ the exponent depends on $`u_i`$ through
+$`N(u_i;0,h_i)N(y_i;c_i+u_i,s_i^2)`$ over $`u_i`$. A likelihood
+weight repeats the pair $`(u_i,e_i)`$, so it does not enter here.
+The exponent depends on $`u_i`$ through
 
 ```math
--\frac{h_i+v_i}{2h_i v_i}\left[u_i-\frac{h_i(y_i-c_i)}{h_i+v_i}\right]^2.
+-\frac{h_i+s_i^2}{2h_i s_i^2}\left[u_i-\frac{h_i(y_i-c_i)}{h_i+s_i^2}\right]^2.
 ```
 
-Thus `gain` is $`h_i/(h_i+v_i)`$ and remaining variance is
-`gain` times $`v_i`$, also valid at $`h_i=0`$ by continuity.
+Thus `gain` is $`h_i/(h_i+s_i^2)`$ and remaining variance is
+`gain` times $`s_i^2`$, also valid at $`h_i=0`$ by continuity.
 
 **Step 3.** For known covariance use [`.gaussian_update()`](dot-gaussian_update.md) blockwise, its
 scalar or shared-error form, or `C_rm_mv_cond_moments` for moments.
@@ -42,11 +43,12 @@ Selection uses [`.reconstruct_selection()`](dot-reconstruct_selection.md) or `.s
 ## What must not change
 
 Subtract the unadjusted center from observations. A conditional mean
-alone omits latent posterior uncertainty.
+alone omits latent posterior uncertainty. The sampling variance is never
+divided by a likelihood weight.
 
 ## Decisions
 
-None recorded
+2026-12-31-weights-repeat-estimate-effects
 
 ## Checks
 

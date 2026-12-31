@@ -186,11 +186,11 @@
     best <- plan$best[a$draws[rows, "bias_indicator"]]
     if (!any(best & active) || (!anyDuplicated(plan$publication_groups) &&
         all(lengths(plan$partition) == 1L))) return(selection)
-    .unsupported("A funnel for a best-result publication with dependent members. Use sampling_bias = FALSE")
+    .unsupported("A funnel for a best-result publication with dependent members", "Use sampling_bias = FALSE.")
   }
   if (any(plan$best) || plan$sampling || length(plan$retained) ||
       any(plan$known[row(plan$known) != col(plan$known)] != 0)) {
-    .unsupported("A scalar contour for this joint publication event. Use sampling_bias = FALSE")
+    .unsupported("A scalar contour for this joint publication event", "Use sampling_bias = FALSE.")
   }
   selection
 }

@@ -21,8 +21,8 @@
 #' uses the fitted cluster mean and a new within-cluster deviation at cluster
 #' depth. At estimate depth it uses the conditional mean of each fitted latent
 #' effect and integrates uncertainty from both its cluster and estimate
-#' deviations. Likelihood weights enter these conditional updates. Replication
-#' adds the original sampling variance. Selection-adjusted predictions retain
+#' deviations. Likelihood weights enter only through the fitted parameters and cluster effects.
+#' Replication adds the original sampling variance. Selection-adjusted predictions retain
 #' the reporting event. For product weights, only outcomes connected by
 #' integrated covariance enter a given marginal normalizer. For best-result
 #' selection, all eligible siblings in the same publication compete to
@@ -203,12 +203,12 @@ zplot <- function(object, ...) UseMethod("zplot")
   tau <- .tau_draws(a)
   within <- .within(a, a$draws, tau)^2
   if (depth == "cluster") return(within)
-  sampling <- a$se^2 / .case_power(a)
+  sampling <- a$se^2
   total <- sweep(within, 2L, sampling, "+")
   if (any(!is.finite(total) | total <= 0)) .unsupported("Unresolved cluster predictive variance")
   fraction <- rep(sampling, each = nrow(total)) / total
   between <- tau^2 * .between_share(a, a$draws)
-  information <- between / total
+  information <- sweep(between / total, 2L, .case_power(a), "*")
   variance <- within * fraction
   for (group in split(seq_along(a$cluster), a$cluster)) {
     precision <- 1 + rowSums(information[, group, drop = FALSE])
@@ -275,14 +275,13 @@ zplot <- function(object, ...) UseMethod("zplot")
 #' 1. Marginal prediction takes `.row_scale()` squared. For unselected
 #'    clusters use `.blup_draws()` and the following variance calculation.
 #'    Other fitted cases use `.conditional_effect_moments()`.
-#' 2. Let \eqn{h_i} and \eqn{b_i^2} be within and between variances and
-#'    \eqn{d_i=s_i^2/w_i}. At cluster depth fix the cluster BLUP and use
-#'    \eqn{v_i=h_i}. At estimate depth the working projection uses precision
-#'    \eqn{q=1+\sum_{j\in g}b_j^2/(h_j+d_j)} for the shared standard normal.
-#'    With nonunit powers and within-cluster variation this can differ from
-#'    the fitted precision \eqn{1+\sum_{j\in g}w_j b_j^2/(h_j+s_j^2)}.
+#' 2. Let \eqn{h_i} and \eqn{b_i^2} be within and between variances. At
+#'    cluster depth fix the cluster BLUP and use
+#'    \eqn{v_i=h_i}. At estimate depth the shared standard normal has the
+#'    fitted precision \eqn{q=1+\sum_{j\in g}w_j b_j^2/(h_j+s_j^2)}.
 #'    At fixed cluster effect the conditional variance is \eqn{h_i f_i}
-#'    with `fraction` \eqn{f_i=d_i/(h_i+d_i)}. The conditional mean has
+#'    with `fraction` \eqn{f_i=s_i^2/(h_i+s_i^2)}, since each repetition
+#'    has its own deviation. The conditional mean has
 #'    cluster loading \eqn{b_i f_i} after shrinkage. Total variance gives
 #'    \deqn{v_i=h_i f_i+b_i^2 f_i^2/q.}
 #' 3. The change \eqn{y=s_i z} gives \eqn{f_Z(z)=s_i f_Y(s_i z)}, hence
@@ -294,7 +293,7 @@ zplot <- function(object, ...) UseMethod("zplot")
 #' reference fixes the fitted mean at cluster depth.
 #'
 #' @section Decisions:
-#' None recorded
+#' 2026-12-31-weights-repeat-estimate-effects
 #'
 #' @section Checks:
 #' * `tests/testthat/test-zplot-conditioning.R`
@@ -366,8 +365,8 @@ zplot <- function(object, ...) UseMethod("zplot")
 #'    of one plus within variance divided by sampling variance.
 #' 2. At cluster depth keep the fitted cluster draw. Normalize the fresh
 #'    within-cluster observation via `.chart_selection()`. At estimate
-#'    depth set \eqn{k=h/(h+d)} for within variance \eqn{h} and powered sampling
-#'    variance \eqn{d}. For fitted center \eqn{b}, use
+#'    depth set \eqn{k=h/(h+d)} for within variance \eqn{h} and original
+#'    sampling variance \eqn{d}. For fitted center \eqn{b}, use
 #'    \deqn{m=[b+k(y-b)]/\mathrm{SE},\quad c=\sqrt{k d}/\mathrm{SE},\quad s=1.}
 #' 3. `C_rm_z_cluster` integrates over the outer normal. For a threshold
 #'    it integrates \eqn{1/A(H)} and the two-sided normal tail divided by
@@ -460,8 +459,7 @@ zplot <- function(object, ...) UseMethod("zplot")
     }
     return(result / length(a$y))
   }
-  sampling_obs <- a$se^2 / .case_power(a)
-  if (any(sampling_obs <= 0 | !is.finite(sampling_obs))) .unsupported("Unrepresentable powered sampling variance")
+  sampling_obs <- a$se^2
   w2 <- within^2
   sampling_mat <- matrix(sampling_obs, nrow = m, ncol = length(a$y), byrow = TRUE)
   gain <- w2 / (w2 + sampling_mat)
@@ -869,9 +867,8 @@ as.data.frame.summary.zplot_brma <- function(x, row.names = NULL, optional = FAL
 #'    `.selection_z_density()` retains correlated siblings and any
 #'    best-result competition. Conditional scalar selection uses
 #'    `.z_conditional_selected()` and fresh retained clusters use `.z_cluster()`.
-#'    At estimate depth the scalar update reconstructs integrated truth
-#'    with \eqn{s_i^2/w_i} and replicates with \eqn{s_i^2}, but the joint
-#'    projection uses the original covariance for both, losing case powers.
+#'    At estimate depth both reconstruct integrated truth and replicate
+#'    with the original sampling variance, whatever the likelihood weights.
 #' 2. Otherwise `C_rm_z_slices` averages normal densities from
 #'    `.z_population()` times `inverse` and, on eligible fitted rows,
 #'    the bin weights. Compare signed z with each cut. At equality

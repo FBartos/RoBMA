@@ -122,3 +122,75 @@ test_that("the displayed curve retains its continuous mass under exponentiation"
   q <- .prior_quantiles_of(smooth, "x", seq(-9, 9, by = .001))
   expect_equal(q$q75, stats::qnorm(.75, 0, 2), tolerance = 1e-6)
 })
+
+test_that("restricted shares and correlations keep the density of a projected variance", {
+  for (w in list(c(.6, .8), c(.6, -.8), c(1, 1) / sqrt(2))) for (correlation in list(c(-.3, .4), c(.2, 1), c(-1, 0))) for (share in list(c(0, 1), c(.1, .7))) {
+    law <- list(a = w[1], b = w[2], share = prior("beta", list(2, 3), as.list(share)),
+                correlation = prior("uniform", as.list(correlation)))
+    # Given the share, the variance is linear in the correlation.
+    below <- function(q) stats::integrate(function(u) {
+      slope <- 2 * w[1] * w[2] * sqrt(u * (1 - u))
+      r <- (q - w[1]^2 * u - w[2]^2 * (1 - u)) / slope
+      p <- stats::punif(r, correlation[1], correlation[2])
+      ifelse(slope > 0, p, 1 - p) * exp(BayesTools::bt_log_density(law$share, u))
+    }, share[1], share[2], rel.tol = 1e-10, subdivisions = 2000L)$value
+    q <- c(.2, .37, .55, .8)
+    exact <- vapply(q, function(x) (below(x + 1e-4) - below(x - 1e-4)) / 2e-4, 0)
+    expect_lt(max(abs(.direction_density(law, q) - exact)), .003)
+  }
+})
+
+test_that("a projected variance has a density where the bounds of the correlation give one position", {
+  # Direction and value at which both bounds are reached at a share of zero or one
+  law <- list(a = -.5 / sqrt(1.25), b = 1 / sqrt(1.25), share = prior("beta", list(1, 1)), correlation = prior("uniform", list(-.3, .4)))
+  q <- c(law$a^2, law$b^2)
+  near <- (.direction_density(law, q - 1e-7) + .direction_density(law, q + 1e-7)) / 2
+  expect_equal(expect_no_warning(.direction_density(law, q)), near, tolerance = 1e-3)
+  # One bound of the share
+  law <- list(a = .6, b = .8, share = prior("beta", list(2, 3), list(0, .7)), correlation = prior("uniform", list(-1, 1)))
+  q <- c(.21, .42, .76)
+  expect_equal(.direction_density(law, q), vapply(q, function(q) .direction_density(law, q), 0))
+})
+
+test_that("an allocated SD keeps its density near zero for other laws of the share", {
+  shares <- list(prior("betaprime", list(1/2, 1, 1), list(0, 1)), prior("gamma", list(2, 3), list(0, 1)), prior("beta", list(2, 3), list(.1, .7)),
+                 prior("normal", list(.5, .2), list(0, 1)))
+  totals <- list(prior("uniform", list(.2, .6)), prior("gamma", list(2, 2)), prior("normal", list(0, .5), list(0, Inf)), prior("lognormal", list(-1, .5)))
+  pdf <- function(law, x) exp(BayesTools::bt_log_density(law, x))
+  for (share in shares) for (total in totals) {
+    law <- .allocated_sd(list(.prior_component(total, 1)), share)[[1L]]$law
+    y <- c(.001, .02, .3, .55)
+    # Over the square root of the share
+    range <- sqrt(c(share$lower, share$upper))
+    exact <- vapply(y, function(y) {
+      breaks <- sort(unique(c(range, pmin(range[2L], pmax(range[1L], c(y / c(.6, .2), y * 4^(-3:6)))))))
+      sum(vapply(seq_along(breaks)[-1L], function(i) stats::integrate(function(s) pdf(total, y / s) * 2 * pdf(share, s^2), breaks[i - 1L], breaks[i],
+                                                                        rel.tol = 1e-9, subdivisions = 1000L)$value, 0))
+    }, 0)
+    expect_lt(max(abs(.prior_pdf(law, y) - exact) / pmax(1, exact)), 1e-4)
+  }
+  law <- .allocated_sd(list(.prior_component(totals[[1L]], 1)), shares[[1L]])[[1L]]$law
+  expect_equal(.prior_pdf(law, 0), sqrt(2) * log(3) / .4, tolerance = 1e-6)
+  # A narrow share, and one with a pole at one: (1 - U)^b is uniform for U ~ beta(1, b)
+  law <- .allocated_sd(list(.prior_component(totals[[1L]], 1)), prior("normal", list(.5, .01), list(0, 1)))[[1L]]$law
+  exact <- stats::integrate(function(z) stats::dnorm(z) / sqrt(.5 + .01 * z), -10, 10, rel.tol = 1e-10)$value / .4
+  expect_equal(.prior_pdf(law, c(.208, .3, .4)), rep(exact, 3L), tolerance = 1e-5)
+  law <- .allocated_sd(list(.prior_component(totals[[1L]], 1)), prior("beta", list(1, .1), list(.1, 1)))[[1L]]$law
+  exact <- stats::integrate(function(v) 1 / sqrt(1 - v^10), 0, .75^.1, rel.tol = 1e-10)$value / (.4 * .9^.1)
+  expect_equal(.prior_pdf(law, .3), exact, tolerance = 1e-5)
+  # The upper bound with poles of both laws: a finite limit (3 pi / (4 sqrt(2)) without the truncation) or none
+  for (b in c(.5, .3)) {
+    part <- .allocated_sd(list(.prior_component(prior("beta", list(2, b)), 1)), prior("beta", list(1, .5), list(.1, 1)))[[1L]]
+    expect_equal(part$law$upper, 1)
+    expect_equal(.prior_pdf(part$law, 1), if (b == .5) 3 * pi / (4 * sqrt(1.8)) else Inf)
+    expect_equal(.prior_pdf(part$law, 1 - 1e-6), if (b == .5) 3 * pi / (4 * sqrt(1.8)) else .prior_pdf(part$law, 1 - 1e-7) * 10^-.2, tolerance = 1e-3)
+    expect_identical(part$law$singular_upper, b == .3)
+  }
+  # A bound of the share below one
+  part <- .allocated_sd(list(.prior_component(prior("beta", list(2, .4), list(0, 1)), 1)), prior("beta", list(2, 3), list(.1, .7)))[[1L]]
+  expect_equal(part$law$upper, sqrt(.7))
+  expect_equal(.prior_pdf(part$law, sqrt(.7)), 0)
+  # A pole of the share at zero with an unbounded total
+  law <- .allocated_sd(list(.prior_component(prior("cauchy", list(0, .5), list(0, Inf)), 1)), prior("beta", list(.1, .1), list(0, .95)))[[1L]]$law
+  expect_true(all(is.finite(.prior_pdf(law, c(1e-5, .01, 1, 100)))))
+})
