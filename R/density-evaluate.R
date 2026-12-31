@@ -256,7 +256,7 @@
     mixture_mcse_type = value("uncertainty_scope", NA_character_),
     sampling_relative_mcse = sampling, sampling_fraction = if (eligible) evaluated / eligible else NA_real_,
     mcmc_uncertainty_scope = value("uncertainty_scope", NA_character_),
-    sampling_uncertainty_type = "finite_population_srswor",
+    sampling_uncertainty_type = paste0("finite_population_", value("sampling_design", "srswor")),
     ess = value("ess"), max_weight_share = value("max_weight_share"),
     normalization_relative_error = stable,
     stability_metric = if (q) "ordinate_error_estimate" else "normalization_mass",
