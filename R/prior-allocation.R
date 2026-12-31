@@ -61,7 +61,11 @@
 #'    \deqn{f_{T\sqrt U}(y)=\int_{u>m}\frac{f_T(y/\sqrt u)}{\sqrt u}dF_U(u)+\int_{t>y/\sqrt m}f_{\sqrt U}(y/t)\frac{dF_T(t)}{t}.}
 #'    `.allocated_density()` integrates each part in the quantiles of its measure, with panels bounded by
 #'    quantiles of both laws, so that a narrow or unbounded law is resolved. The limit at zero is that of
-#'    `.split_zero_density()`. For other
+#'    `.split_zero_density()`. At a finite upper bound \eqn{H\sqrt h}, with densities
+#'    \eqn{C_Td^{g-1}} of the total and \eqn{C_Ud^{b-1}} of the fraction at distance \eqn{d} from their
+#'    bounds \eqn{H} and \eqn{h}, the density of \eqn{T\sqrt U} is of order \eqn{g+b-2} in the distance. The limit is zero for
+#'    \eqn{g+b>1}, infinite for \eqn{g+b<1}, and otherwise
+#'    \eqn{C_TC_U(2\sqrt h/H)^b h^{-g/2}\mathrm B(g,b)} (`.allocated_upper_density()`). For other
 #'    supported paths, and for probabilities, average over nodes of \eqn{\sqrt U} by `.integrated_values()`.
 #' 4. `.square_sd()` squares the external multiplier and the nonnegative
 #'    coordinate, cancelling an inner unshifted square root when present.
@@ -148,6 +152,9 @@
     if (inherits(share, "bt_law") && inherits(root_law, "bt_law") && root_slope > 0) {
       curve$split <- list(fixed = FALSE, law = root_law, slope = root_slope, shift = root_shift, split = list(law = share, reverse = FALSE))
       curve$singular <- identical(.allocated_zero_density(curve), Inf)
+      curve$upper <- (root_shift + root_slope * root_law$upper) * sqrt(share$upper)
+      curve$upper_density <- .allocated_upper_density(curve$split)
+      curve$singular_upper <- identical(curve$upper_density, Inf)
     }
     .prior_component(curve, part$mass, multiplier)
   })
@@ -158,6 +165,21 @@
   split <- curve$split
   if (split$shift != 0) return(NA_real_)
   tryCatch(.split_zero_density(split, power), error = function(e) NA_real_)
+}
+
+# Limit of the density of T * sqrt(U) at its finite upper bound
+# Model and estimand in .allocated_sd().
+.allocated_upper_density <- function(split) {
+  share <- split$split$law
+  top <- split$shift + split$slope * split$law$upper
+  if (!is.finite(top)) return(0)
+  total <- .root_endpoint_asymptotic(split$law, split$slope, split$shift, "upper")
+  part <- .root_endpoint_asymptotic(share, 1, 0, "upper")
+  order <- total$order + part$order
+  if (!is.finite(order) || order > 1 + 1e-12 || total$coeff == 0 || part$coeff == 0) return(0)
+  if (order < 1 - 1e-12) return(Inf)
+  root <- sqrt(share$upper)
+  total$coeff * part$coeff * (2 * root / top)^part$order / root^total$order * beta(total$order, part$order)
 }
 
 # Density of T * sqrt(U) for one share U without a closed form. Shares above 'middle' are
@@ -189,6 +211,7 @@
   }
   vapply(x, function(x) {
     if (x < 0) return(0)
+    if (is.finite(curve$upper) && abs(x - curve$upper) <= 1e-15 * curve$upper) return(curve$upper_density)
     if (x == 0) {
       zero <- .allocated_zero_density(curve)
       if (!is.na(zero)) return(zero)

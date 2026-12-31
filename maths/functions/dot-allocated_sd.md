@@ -50,7 +50,11 @@ f_{T\sqrt U}(y)=\int_{u>m}\frac{f_T(y/\sqrt u)}{\sqrt u}dF_U(u)+\int_{t>y/\sqrt 
 
 `.allocated_density()` integrates each part in the quantiles of its measure, with panels bounded by
 quantiles of both laws, so that a narrow or unbounded law is resolved. The limit at zero is that of
-[`.split_zero_density()`](dot-split_zero_density.md). For other
+[`.split_zero_density()`](dot-split_zero_density.md). At a finite upper bound $`H\sqrt h`$, with densities
+$`C_Td^{g-1}`$ of the total and $`C_Ud^{b-1}`$ of the fraction at distance $`d`$ from their
+bounds $`H`$ and $`h`$, the density of $`T\sqrt U`$ is of order $`g+b-2`$ in the distance. The limit is zero for
+$`g+b>1`$, infinite for $`g+b<1`$, and otherwise
+$`C_TC_U(2\sqrt h/H)^b h^{-g/2}\mathrm B(g,b)`$ (`.allocated_upper_density()`). For other
 supported paths, and for probabilities, average over nodes of $`\sqrt U`$ by [`.integrated_values()`](dot-integrated_values.md).
 
 **Step 4.** `.square_sd()` squares the external multiplier and the nonnegative

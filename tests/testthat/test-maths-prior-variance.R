@@ -178,6 +178,18 @@ test_that("an allocated SD keeps its density near zero for other laws of the sha
   law <- .allocated_sd(list(.prior_component(totals[[1L]], 1)), prior("beta", list(1, .1), list(.1, 1)))[[1L]]$law
   exact <- stats::integrate(function(v) 1 / sqrt(1 - v^10), 0, .75^.1, rel.tol = 1e-10)$value / (.4 * .9^.1)
   expect_equal(.prior_pdf(law, .3), exact, tolerance = 1e-5)
+  # The upper bound with poles of both laws: a finite limit (3 pi / (4 sqrt(2)) without the truncation) or none
+  for (b in c(.5, .3)) {
+    part <- .allocated_sd(list(.prior_component(prior("beta", list(2, b)), 1)), prior("beta", list(1, .5), list(.1, 1)))[[1L]]
+    expect_equal(part$law$upper, 1)
+    expect_equal(.prior_pdf(part$law, 1), if (b == .5) 3 * pi / (4 * sqrt(1.8)) else Inf)
+    expect_equal(.prior_pdf(part$law, 1 - 1e-6), if (b == .5) 3 * pi / (4 * sqrt(1.8)) else .prior_pdf(part$law, 1 - 1e-7) * 10^-.2, tolerance = 1e-3)
+    expect_identical(part$law$singular_upper, b == .3)
+  }
+  # A bound of the share below one
+  part <- .allocated_sd(list(.prior_component(prior("beta", list(2, .4), list(0, 1)), 1)), prior("beta", list(2, 3), list(.1, .7)))[[1L]]
+  expect_equal(part$law$upper, sqrt(.7))
+  expect_equal(.prior_pdf(part$law, sqrt(.7)), 0)
   # A pole of the share at zero with an unbounded total
   law <- .allocated_sd(list(.prior_component(prior("cauchy", list(0, .5), list(0, Inf)), 1)), prior("beta", list(.1, .1), list(0, .95)))[[1L]]$law
   expect_true(all(is.finite(.prior_pdf(law, c(1e-5, .01, 1, 100)))))
