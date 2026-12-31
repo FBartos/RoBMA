@@ -201,7 +201,9 @@ wf_fixed <- function(omega) list(type = "fixed", omega = omega)
 #' @param prior Scalar BayesTools law.
 #' @param scale Weight or log-weight scale.
 #' @return An independent weight declaration.
+#' @name wf_independent
 #' @noRd
+NULL
 
 #' @title Independent selection weights
 #'
