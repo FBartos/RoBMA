@@ -7,15 +7,15 @@ Constructs a row for a model whose coding can differ from the location model.
 | --- | --- |
 | Function | `.marginal_design_matrix()` in [R/marginal.R](../../R/marginal.R) |
 | Refers to | [`.grid()`](dot-grid.md), [`.marginal_design_sd()`](dot-marginal_design_sd.md) |
-| Referred to by | [`.marginal_design_sd()`](dot-marginal_design_sd.md), [`.marginal_plan_q()`](dot-marginal_plan_q.md) |
-| Name also occurs in | `.marginal_design_sd()`, `.marginal_plan_q()` |
+| Referred to by | [`.grid()`](dot-grid.md), [`.marginal_design_sd()`](dot-marginal_design_sd.md), [`.marginal_plan_q()`](dot-marginal_plan_q.md) |
+| Name also occurs in | `.grid()`, `.marginal_design_sd()`, `.marginal_plan_q()` |
 
 ## Model and estimand of a matched design row
 
 For a location grid setting, retain its active predictors, hold other
 numeric inputs at training means and give other factor levels equal weight.
-If a numeric logical setting $`x`$ meets a two-level logical design,
-its row is $`(1-x)X_{\rm FALSE}+xX_{\rm TRUE}`$.
+If a numeric logical setting $`x`$, such as the training mean of a logical
+predictor with a numeric coding, meets a function or a design of its two levels, its row is $`(1-x)X_{\rm FALSE}+xX_{\rm TRUE}`$.
 
 ## Derivation
 

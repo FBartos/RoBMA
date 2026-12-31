@@ -120,8 +120,8 @@
 #'    settings in input units. Ordinary numeric settings are the training
 #'    mean and one SD either side. For a column that a function in the location, scale or
 #'    random formula reads, they are within the training range, or
-#'    at one value for each level if a factor has no level at one of these settings.
-#' 2. Pass `data` and the factors of `.averaged_factors()` to `BayesTools::bt_design_at()`.
+#'    at one value for each level if a factor of this column has no level at one of these settings.
+#' 2. Pass `data` and the factors of `.averaged_factors()` to `.marginal_design_matrix()`.
 #'    Linearity lets each draw use the same averaged design `X` even with
 #'    interactions. `BayesTools::bt_grid_cells()` identifies the resulting rows.
 #' 3. `.target()` selects rows and calls `.map_contributions()`. The selected
@@ -145,12 +145,15 @@
   if (term == "tau") .invalid("Heterogeneity has no moderator grid.")
   design <- .reference_design(a, term)
   data <- bt_grid(design, term)
+  logical_values <- list()
   for (v in setdiff(design$inputs, design$sources[[term]])) {
     # The factors of such a column are averaged, so that it can have its mean.
     center <- .training_mean(design, v)
-    if (!is.null(center)) data[[v]] <- center
+    if (is.null(center)) next
+    data[[v]] <- center
+    if (is.logical(design$references[[v]]$values)) logical_values[[v]] <- center
   }
-  X <- bt_design_at(design, data, average = .averaged_factors(design, design$sources[[term]]))
+  X <- .marginal_design_matrix(design, data, .averaged_factors(design, design$sources[[term]]), logical_values)
   gc <- BayesTools::bt_grid_cells(design, term, data)
   labels <- gc$labels
   aliases <- labels
@@ -203,21 +206,21 @@
   result <- with_references()
   # A function such as factor(floor(x / 10)) can lack a level at the mean or one SD from it.
   # The settings are then one value for each of its levels.
-  examples <- lapply(stats::setNames(nm = columns), function(v) {
-    sort(unique(unlist(lapply(c(list(design), others), function(d) d$references[[v]]$examples), use.names = FALSE)))
-  })
-  examples <- examples[lengths(examples) > 0L & vapply(columns, function(v) is.null(references[[v]]$values), NA)]
-  if (!length(examples)) return(result)
   data <- bt_grid(result, term)
-  has_levels <- tryCatch({
-    for (d in c(list(design), others)) for (i in seq_len(nrow(data))) {
-      row <- .marginal_design_spec(d, data[i, , drop = FALSE], columns)
-      bt_design_at(row$design, row$data, average = row$average)
-    }
-    TRUE
-  }, BayesTools_design_level = function(e) FALSE)
-  if (has_levels) return(result)
-  for (v in names(examples)) references[[v]]$values <- examples[[v]]
+  observed <- list()
+  for (d in c(list(design), others)) for (label in setdiff(names(d$levels), .averaged_factors(d, columns))) {
+    v <- d$transforms[[label]]$sources
+    if (length(v) != 1L || !is.null(references[[v]]$values)) next
+    has_levels <- tryCatch({
+      for (x in unique(data[[v]])) {
+        row <- .marginal_design_spec(d, stats::setNames(data.frame(x), v), columns)
+        bt_design_at(row$design, row$data, average = setdiff(names(row$design$levels), label))
+      }
+      TRUE
+    }, BayesTools_design_level = function(e) FALSE)
+    if (!has_levels) observed[[v]] <- sort(unique(c(observed[[v]], d$references[[v]]$examples[[label]])))
+  }
+  for (v in names(observed)) references[[v]]$values <- observed[[v]]
   with_references()
 }
 
@@ -677,10 +680,16 @@ marginal_grid <- function(object, parameter) {
     average <- c(average, v)
   }
   for (v in setdiff(d$inputs, names(cols))) {
-    reference <- d$references[[v]]
     default <- .training_mean(d, v)
-    if (is.null(default)) default <- reference$values[1L]
-    value <- if (v %in% names(row_data) && (v %in% columns || is.numeric(default))) row_data[[v]][1L]
+    values <- d$references[[v]]$values
+    if (is.null(default)) default <- values[1L]
+    value <- if (v %in% names(row_data) && v %in% columns) row_data[[v]][1L]
+    if (is.null(value) && is.numeric(default) && is.logical(values)) {
+      # I(z * flag) needs a logical flag, and the row its mean.
+      cols[[v]] <- FALSE
+      logical_values[[v]] <- default
+      next
+    }
     if (is.numeric(default)) {
       # A logical predictor of the location can be numeric here.
       if (v %in% d$logical_numeric && !is.null(value) && !is.numeric(value)) value <- as.numeric(as.logical(as.character(value)))
@@ -708,8 +717,8 @@ marginal_grid <- function(object, parameter) {
 #' @section Model and estimand of a matched design row:
 #' For a location grid setting, retain its active predictors, hold other
 #' numeric inputs at training means and give other factor levels equal weight.
-#' If a numeric logical setting \eqn{x} meets a two-level logical design,
-#' its row is \eqn{(1-x)X_{\rm FALSE}+xX_{\rm TRUE}}.
+#' If a numeric logical setting \eqn{x}, such as the training mean of a logical
+#' predictor with a numeric coding, meets a function or a design of its two levels, its row is \eqn{(1-x)X_{\rm FALSE}+xX_{\rm TRUE}}.
 #'
 #' @section Derivation:
 #' 1. `columns` are the data columns that the term reads, such as `x` for `log(x)`.
@@ -737,8 +746,10 @@ marginal_grid <- function(object, parameter) {
   if (!length(logical_values)) return(bt_design_at(d, df, average = average))
   v <- names(logical_values)[1L]
   rest <- logical_values[-1L]
-  df0 <- df; df0[[v]] <- factor("FALSE", levels = d$levels[[v]])
-  df1 <- df; df1[[v]] <- factor("TRUE", levels = d$levels[[v]])
+  # A logical column with a numeric coding has no levels.
+  as_level <- function(x) if (is.null(d$levels[[v]])) x else factor(as.character(x), levels = d$levels[[v]])
+  df0 <- df; df0[[v]] <- as_level(FALSE)
+  df1 <- df; df1[[v]] <- as_level(TRUE)
   x <- logical_values[[v]]
   (1 - x) * .marginal_design_matrix(d, df0, average, rest) +
     x * .marginal_design_matrix(d, df1, average, rest)

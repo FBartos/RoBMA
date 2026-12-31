@@ -6,7 +6,7 @@ Forms one common design for all draws, including the intercept grid.
 | | |
 | --- | --- |
 | Function | `.grid()` in [R/marginal.R](../../R/marginal.R) |
-| Refers to | [`.map_contributions()`](dot-map_contributions.md) |
+| Refers to | [`.map_contributions()`](dot-map_contributions.md), [`.marginal_design_matrix()`](dot-marginal_design_matrix.md) |
 | Referred to by | [`.declared_operand()`](dot-declared_operand.md), [`.marginal_design_matrix()`](dot-marginal_design_matrix.md), [`summary.marginal_means.brma()`](summary.marginal_means.brma.md) |
 | Name also occurs in | `.printed_coefficients()`, `.target()`, `marginal_means.brma()` |
 
@@ -33,8 +33,8 @@ There is no random deviation or sampling error in this location.
    settings in input units. Ordinary numeric settings are the training
    mean and one SD either side. For a column that a function in the location, scale or
    random formula reads, they are within the training range, or
-   at one value for each level if a factor has no level at one of these settings.
-2. Pass `data` and the factors of `.averaged_factors()` to `BayesTools::bt_design_at()`.
+   at one value for each level if a factor of this column has no level at one of these settings.
+2. Pass `data` and the factors of `.averaged_factors()` to [`.marginal_design_matrix()`](dot-marginal_design_matrix.md).
    Linearity lets each draw use the same averaged design `X` even with
    interactions. `BayesTools::bt_grid_cells()` identifies the resulting rows.
 3. `.target()` selects rows and calls [`.map_contributions()`](dot-map_contributions.md). The selected

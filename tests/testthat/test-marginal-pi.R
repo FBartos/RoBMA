@@ -446,6 +446,40 @@ test_that("the mean and the heterogeneity of a row use the same predictor values
   expect_equal(own$grid$flag, rep(.25, 3L))
   expect_equal(own$tau[, 2L], .analysis(object)$draws[, "tau"], tolerance = 1e-10, ignore_attr = TRUE)
 
+  # The settings of the other predictors of an interaction stay as they are.
+  object <- suppressWarnings(brma(yi = y, sei = se, mods = ~ age * x, scale = ~ factor(floor(age / 10)) + factor(x > z), data = aged, measure = "SMD",
+                                  chains = 1L, sample = 60L, burnin = 50L, adapt = 50L, seed = 1L, silent = TRUE, convergence_checks = NULL))
+  own <- rows(object, "age:x")
+  expect_equal(own$grid$age, rep(c(21, 51), 3L))
+  expect_equal(own$grid$x, rep(rows(object, "x")$grid$x, each = 2L))
+
+  # Functions of a logical predictor at its mean: the same rows as for a predictor of 0 and 1
+  numbered <- transform(flagged, flag = as.double(flag))
+  for (formulas in list(list(~ z + flag + I(z * flag), ~ 1), list(~ z, ~ z + flag + I(z * flag)), list(~ z + factor(flag), ~ flag))) {
+    both <- lapply(list(flagged, numbered), function(d) {
+      rows(suppressWarnings(brma(yi = y, sei = se, mods = formulas[[1L]], scale = formulas[[2L]], data = d, measure = "SMD", formula_parsing = "R",
+                                 chains = 1L, sample = 60L, burnin = 50L, adapt = 50L, seed = 1L, silent = TRUE, convergence_checks = NULL)), "z")
+    })
+    expect_equal(both[[1L]]$mu, both[[2L]]$mu, tolerance = 1e-10)
+    expect_equal(both[[1L]]$tau, both[[2L]]$tau, tolerance = 1e-10)
+  }
+
+  # One label for rows of two terms at different values: the term decides, not the order.
+  close <- transform(data, x = rep(c(.001, .015, .0151, .011, .012, .02, .025, .003), 3))
+  object <- suppressWarnings(brma(yi = y, sei = se, mods = ~ factor(x > .015) + cut(x, c(0, .01, .03)), data = close, measure = "SMD", chains = 1L,
+                                  sample = 60L, burnin = 50L, adapt = 50L, seed = 1L, silent = TRUE, convergence_checks = NULL))
+  terms <- c("factor(x > 0.015)", "cut(x, c(0, 0.01, 0.03))")
+  expect_true(all(vapply(terms, function(term) "x[0.015]" %in% rows(object, term)$labels, NA)))
+  for (order in list(terms, rev(terms))) {
+    means <- marginal_means(object, parameter = order, bf = FALSE)
+    expect_error(hypothesis(means, "x[0.015] > 0"), "Select a term with 'parameter'", class = "RoBMA_input_error")
+    for (term in terms) {
+      own <- rows(object, term)
+      tested <- hypothesis(means, "x[0.015] > 0", parameter = term, include_probabilities = TRUE)
+      expect_equal(as.data.frame(tested)$posterior_prob_alt, mean(own$mu[, own$labels == "x[0.015]"] > 0))
+    }
+  }
+
   # Very small values have different labels, which select their rows.
   small <- transform(data, x = x / 1000)
   object <- suppressWarnings(brma(yi = y, sei = se, mods = ~ cut(x, c(0, .001, .003, .05)), data = small, measure = "SMD", chains = 1L,
