@@ -534,6 +534,11 @@ test_that("the mean and the heterogeneity of a row use the same predictor values
     expect_equal(as.data.frame(summary(one))$Mean, mean(own$mu[, i]), tolerance = 1e-10)
   }
 
+  # A factor of two columns takes them from the same observed row.
+  own <- rows(fit(~ cut(x + z, c(-10, 2, 5, 50)), ~ 1), "cut(x + z, c(-10, 2, 5, 50))")
+  expect_identical(as.character(cut(own$grid$x + own$grid$z, c(-10, 2, 5, 50))), levels(cut(data$x + data$z, c(-10, 2, 5, 50))))
+  expect_true(all(is.finite(own$mu)))
+
   # Other factors are averaged, also those made from another column than the term reads, in both formulas.
   object <- fit(~ x + z + cut(x, c(0, 1, 3, 50)), ~ x + cut(x, c(0, 1, 3, 50)))
   own <- rows(object, "z")
