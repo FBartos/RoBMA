@@ -800,6 +800,15 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   if (!is.null(null) && !(null$distribution == "point" && null$lower == 0)) {
     .invalid("prior_R2() in 'prior_mods' needs a null of zero total heterogeneity.")
   }
+  # The levels of a factor without an intercept contain their average, which has no variance.
+  if (!"intercept" %in% design$terms) for (term in unique(design$terms)) {
+    X <- design$matrix[, design$terms == term, drop = FALSE]
+    if (ncol(X) > 1L && qr(cbind(1, X))$rank <= ncol(X)) {
+      .invalid(paste0("prior_R2() in 'prior_mods' is a prior of the differences between the levels of '", term,
+                      "', and their average needs a prior of its own. Keep the intercept in 'mods', whose prior is 'prior_effect'. ",
+                      "marginal_means() then gives the mean of every level."))
+    }
+  }
   weight <- total$weight
   total$weight <- 1
   invalid <- function(e) .invalid(paste("prior_R2() in 'prior_mods':", conditionMessage(e)))
