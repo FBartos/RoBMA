@@ -681,8 +681,9 @@ test_that("the prior of the remaining variance does not start at a false zero", 
   # V = T^2 (1 - R) has the density E[1 / T^2] below .1^2.
   for (range in list(c(0, .25), c(0, .05), c(-.01, .24))) {
     curve <- ggplot2::ggplot_build(plot_prior(fit, "tau2", prior_range = range, n_points = 51L, plot_type = "ggplot"))$data[[1L]]
-    near <- curve$x >= 0 & curve$x < .01
-    expect_true(any(near))
+    # The first row at zero is the foot of the vertical line at the bound.
+    near <- curve$x >= 0 & curve$x < .01 & curve$y > 0
+    expect_equal(min(curve$x[near]), 0)
     expect_equal(curve$y[near], rep(1 / (.1 * .6), sum(near)), tolerance = .02)
   }
   # The density has a pole at zero, which a range from zero leaves out.
