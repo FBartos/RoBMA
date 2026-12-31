@@ -7,7 +7,7 @@ Inverts each predictive column for pooled summaries and interval displays.
 | --- | --- |
 | Function | `.mixture_intervals()` in [R/estimates.R](../../R/estimates.R) |
 | Refers to | none |
-| Referred to by | [`.chart_quantile()`](dot-chart_quantile.md), [`pooled_effect.brma()`](pooled_effect.brma.md) |
+| Referred to by | [`.chart_quantile()`](dot-chart_quantile.md), [`pooled_effect.brma()`](pooled_effect.brma.md), [`summary.marginal_means.brma()`](summary.marginal_means.brma.md) |
 | Name also occurs in | `.chart_quantile()`, `summary.brma_samples()`, `summary.marginal_means.brma()` |
 
 ## Model and estimand of predictive quantiles

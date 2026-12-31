@@ -130,6 +130,20 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`.deep_probability()`](functions/dot-deep_probability.md) | Region tests with general allocation fractions |
 | [`.block_correlation()`](functions/dot-block_correlation.md) | Correlation in a named covariance block |
 
+## R/hypothesis.R
+
+| Name | Computes |
+| --- | --- |
+| [`.declared_operand()`](functions/dot-declared_operand.md) | Quantity named by a hypothesis |
+| [`.affine()`](functions/dot-affine.md) | Affine contrast and its inclusion event |
+| [`.project_target()`](functions/dot-project_target.md) | Prior and posterior of the same projected quantity |
+| [`.point_masses()`](functions/dot-point_masses.md) | Grouped spike masses for display |
+| [`.prior_partition_masses()`](functions/dot-prior_partition_masses.md) | Prior probabilities of intervals and boundary points |
+| [`.point_evidence()`](functions/dot-point_evidence.md) | Evidence against a continuous point null |
+| [`.hypothesis_source()`](functions/dot-hypothesis_source.md) | Point, region and multiple hypothesis comparisons |
+| [`.hypothesis_table()`](functions/dot-hypothesis_table.md) | Populations and orientation of hypothesis tables |
+| [`.several_values()`](functions/dot-several_values.md) | Support checks for candidate hypotheses |
+
 ## R/influence.R
 
 | Name | Computes |
@@ -151,6 +165,20 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | --- | --- |
 | [`.interpret_effect()`](functions/dot-interpret_effect.md) | Posterior summaries in interpretation records |
 | [`.context_distances()`](functions/dot-context_distances.md) | Sensitivity to conditioning on reporting context |
+
+## R/marginal.R
+
+| Name | Computes |
+| --- | --- |
+| [`.map_contributions()`](functions/dot-map_contributions.md) | Coefficient products in a location projection |
+| [`.grid()`](functions/dot-grid.md) | Location at a marginal grid cell |
+| [`.term_matrix()`](functions/dot-term_matrix.md) | A coefficient or factor cell in the requested basis |
+| [`.transformed_correlation()`](functions/dot-transformed_correlation.md) | Correlation coordinates and defined draws |
+| [`.marginal_design_matrix()`](functions/dot-marginal_design_matrix.md) | Scale and random design rows at a location setting |
+| [`.marginal_design_sd()`](functions/dot-marginal_design_sd.md) | Mean heterogeneity SD over nuisance levels |
+| [`.marginal_plan_q()`](functions/dot-marginal_plan_q.md) | Random coefficient weights for a marginal setting |
+| [`.marginal_scale()`](functions/dot-marginal_scale.md) | Heterogeneity of one new true effect |
+| [`summary.marginal_means.brma()`](functions/summary.marginal_means.brma.md) | Marginal estimates, predictive limits and row hypotheses |
 
 ## R/nested-weights.R
 
@@ -376,6 +404,12 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`summary.brma()`](functions/summary.brma.md) | Component and parameter summaries |
 | [`summary_models.RoBMA()`](functions/summary_models.RoBMA.md) | Declared marginal and individual models |
 | [`.scale_coordinates()`](functions/dot-scale_coordinates.md) | Scale regression coefficients |
+
+## R/transform.R
+
+| Name | Computes |
+| --- | --- |
+| [`.effect_transform()`](functions/dot-effect_transform.md) | Effect measures and their density Jacobians |
 
 ## R/zplot.R
 

@@ -7,8 +7,8 @@ and point-mass comparisons. Posterior projection uses the same case selection.
 | | |
 | --- | --- |
 | Function | `.scalar_prior_cases()` in [R/scalar-case.R](../../R/scalar-case.R) |
-| Refers to | [`.allocation_prior_cases()`](dot-allocation_prior_cases.md) |
-| Referred to by | [`.allocation_prior_cases()`](dot-allocation_prior_cases.md) |
+| Refers to | [`.allocation_prior_cases()`](dot-allocation_prior_cases.md), [`.hypothesis_source()`](dot-hypothesis_source.md), [`.point_evidence()`](dot-point_evidence.md) |
+| Referred to by | [`.allocation_prior_cases()`](dot-allocation_prior_cases.md), [`.prior_partition_masses()`](dot-prior_partition_masses.md) |
 | Name also occurs in | `.allocation_prior_cases()`, `.prior_partition_masses()`, `.scalar_prior()` |
 
 ## Model and estimand of a scalar under the selected event
@@ -50,13 +50,13 @@ inverse Jacobian in `.scalar_prior()`. Leave normalization to the caller.
 
 **Step 4.** For a region and its complement let $`p`$ and $`q`$ be its prior
 and posterior probabilities under the same event. The Bayes factor
-for the region is $`[q/(1-q)]/[p/(1-p)]`$. `.hypothesis_source()`
+for the region is $`[q/(1-q)]/[p/(1-p)]`$. [`.hypothesis_source()`](dot-hypothesis_source.md)
 supplies `BayesTools::bt_hypothesis_source()` with the contrast, prior
 partition, projected draws, point evaluation, chains and labels.
 `BayesTools::bt_hypothesis()` compares the requested regions.
 
 **Step 5.** For a continuous point null with the induced conditional nuisance
-prior, `.point_evidence()` returns the log evidence against the point,
+prior, [`.point_evidence()`](dot-point_evidence.md) returns the log evidence against the point,
 
 ```math
 \log BF_{10}=\log f_{\rm prior}(x\mid E)-\log f_{\rm post}(x\mid E).

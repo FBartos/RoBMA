@@ -7,7 +7,7 @@ active draw to `.ordinate_result()` for hypotheses and plots.
 | | |
 | --- | --- |
 | Function | `.robma_ordinate_plan()` in [R/density-control.R](../../R/density-control.R) |
-| Refers to | none |
+| Refers to | [`.point_evidence()`](dot-point_evidence.md) |
 | Referred to by | [`.merge_ordinate_plans()`](dot-merge_ordinate_plans.md) |
 | Name also occurs in | `.merge_ordinate_plans()`, `.ordered_joint_tu_plan()`, `.ordered_joint_uv_zero_plan()`, `.ordered_share_chart_plan()`, `.ordinate_plan()`, `.scalar_plan()` |
 
@@ -57,7 +57,7 @@ Otherwise it reports the paired mean.
 ## What must not change
 
 Normalize in the sampled coordinate. Curve checks use `display` before
-outer transformations. For scalar tests `.point_evidence()` can still
+outer transformations. For scalar tests [`.point_evidence()`](dot-point_evidence.md) can still
 apply a multiplier, log or square Jacobian.
 
 ## Decisions
