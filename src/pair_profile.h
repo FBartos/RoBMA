@@ -119,11 +119,12 @@ inline double pair_profile_panels(const PairProfile& profile, double mean, doubl
 //' 4. A midpoint prior with polynomial tails makes \eqn{l} not log concave, and the
 //'    integrand can have one mode near \eqn{c} and one near the maximum of \eqn{l}. Then, and if the rules
 //'    of step 3 still differ, `pair_profile_panels()` integrates between the knots. In each panel, no wider than
-//'    \eqn{(u^{-2}+|l''|)^{-1/2}} (up to 100,000 panels per interval), it uses eight Gauss-Legendre nodes. It
+//'    \eqn{(u^{-2}+|l''|)^{-1/2}} (up to 100,001 panels per interval), it uses eight Gauss-Legendre nodes. It
 //'    covers \eqn{c} and the maximum of \eqn{l} with \eqn{10u} on both sides, outside of which both factors
 //'    decline, but not more than \eqn{u\sqrt{2(l_{\max}-e+45)}} around \eqn{c}, where \eqn{e} is the largest
 //'    exponent at \eqn{c} and the knots. Beyond this the integrand is below \eqn{e^{-45}} of its maximum.
-//'    Intervals with an exponent below \eqn{e-60} are skipped.
+//'    An interval is skipped if the larger value of \eqn{l} at its ends and the normal exponent at its
+//'    point nearest to \eqn{c} add up to less than \eqn{e-60}.
 //'
 //' @section What must not change:
 //' The result is the unpowered likelihood of one repetition.
