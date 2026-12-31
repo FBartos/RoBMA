@@ -122,9 +122,8 @@ struct ActiveCuts {
   }
 };
 
-// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-// same quantities.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Mean weight of one Gaussian row
 //'
 //' Used by `Event::conditional_ac()` and the factor rules.
@@ -165,7 +164,6 @@ struct ActiveCuts {
 //' @param sdi Conditional SD.
 //' @param ac Cuts and adjacent weights after merging.
 //' @return Mean relative weight. The log variant returns its logarithm.
-//' @name eval_active_row
 //' @noRd
 inline double eval_active_row(double center, double se_i, double sdi, const ActiveCuts& ac) {
   const int K = ac.n_cuts;
@@ -280,9 +278,8 @@ struct Gaussian {
     }
     return x;
   }
-  // MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-  // BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-  // same quantities.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
   //' Joint Gaussian density from a triangular factor
   //'
   //' Base density for `Event::evaluate()` and `Event::logpdf()`.
@@ -315,7 +312,6 @@ struct Gaussian {
   //' @param y Observed vector.
   //' @param mu Mean vector.
   //' @return Joint log density.
-  //' @name Gaussian::logpdf
   //' @noRd
   double logpdf(const double *y, const double *mu) const {
     Vec z(n);
