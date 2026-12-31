@@ -38,7 +38,7 @@ public:
   // Record the decision in BayesToolsVerse (.agents/decisions/).
   //' The selected JAGS observation block
   //'
-  //' Evaluates the observed vector written by `.selection_graph()` using `Event::evaluate()`.
+  //' `Event::logpdf()` scores the observed vector written by `.selection_graph()`.
   //'
   //' @section Model and estimand of the selected JAGS observation block:
   //' Given parameters and retained effects, let \eqn{Y=m+e+u} with independent
@@ -53,12 +53,17 @@ public:
   //' @section Derivation:
   //' 1. Factor the unselected joint law into the marginal of \eqn{Y} and
   //'    \eqn{e\mid y\sim N(VS^{-1}(y-m),V-VS^{-1}V)}.
-  //' 2. In `drmconditioned`, `Event::sampling_error()` generates this error
-  //'    from graph innovations. Their normal densities already enter the
-  //'    graph. Averaging the factor over them integrates out the error,
-  //'    including when its conditional law is singular.
-  //' 3. `Event::logpdf()` evaluates the following expression with
-  //'    \eqn{(a,C)=(m+e,K)} there and \eqn{(m,S)} in `drmselected`.
+  //' 2. In `drmconditioned`, `Event::sampling_error()` transforms independent
+  //'    graph innovations into \eqn{e_0,u_0} with covariances \eqn{V,K}.
+  //'    Gaussian regression then gives the conditional error
+  //' \deqn{e=e_0+VS^{-1}(y-m-e_0-u_0).}
+  //'    Their normal priors already enter the graph. `Event::evaluate()`
+  //'    fixes candidates with \eqn{K_{ii}=0} at \eqn{y_i} and reuses their
+  //'    eligible bins. If all rows are fixed, positive weights cancel and
+  //'    the node returns the Gaussian log density.
+  //' 3. Use \eqn{(a,C)=(m+e,K)} for retained sampling. With sampling integrated,
+  //'    `drmselected` uses \eqn{(m,S)} via a cached rank-one, nested or dense
+  //'    calculation. The log factor is
   //' \deqn{-\tfrac12[n\log(2\pi)+\log|S|+(y-m)^\top S^{-1}(y-m)]+\log H(y)-\log Z(a,C).}
   //'
   //' @section What must not change:
@@ -235,16 +240,21 @@ public:
   //' Applies a packed factor to one set of innovations in `.selection_graph()`.
   //'
   //' @section Model and estimand of the retained Gaussian innovation:
-  //' Given the packed factor \eqn{L} and \eqn{z\sim N(0,I)}, `rmapply` returns
-  //' \eqn{u\sim N(0,LL^\top)} before any external scaling.
+  //' Given packed factor \eqn{L}, `rmapply` returns \eqn{Lz}. For raw
+  //' \eqn{z\sim N(0,I)} this has covariance \eqn{LL^\top}. For dependent
+  //' groups, the coefficient factor acts on already correlated rows.
   //'
   //' @section Derivation:
-  //' Row \eqn{i} begins at zero-based offset \eqn{i(i+1)/2}, so `acc` is
-  //' \eqn{\sum_{j=0}^i L_{ij}z_j} with covariance \eqn{\sum_j L_{ij}L_{kj}}
-  //' with row \eqn{k}.
+  //' 1. Row \eqn{i} begins at zero-based offset \eqn{i(i+1)/2}, so `acc` is
+  //'    \eqn{\sum_{j=0}^i L_{ij}z_j}.
+  //' 2. Apply \eqn{L_G} to columns of an independent standard normal matrix
+  //'    \eqn{A}, then \eqn{L_C} to each resulting row. Independence gives
+  //'    the row covariance before external scaling.
+  //' \deqn{B=L_G A L_C^\top,\qquad \operatorname{Cov}(B_{g,\cdot},B_{h,\cdot})=(L_G L_G^\top)_{gh} L_C L_C^\top.}
   //'
   //' @section What must not change:
-  //' Use the factor order of `BlockChol::evaluate()` and keep the normal prior on `z`.
+  //' Keep the factor order of `BlockChol::evaluate()`. Only raw innovations
+  //' carry independent standard normal priors.
   //'
   //' @section Decisions:
   //' None recorded
@@ -489,8 +499,10 @@ public:
   //' Scores the observations in a `drmunisel` node at fixed graph parents.
   //'
   //' @section Model and estimand of the independent selected JAGS rows:
-  //' Conditional on the retained effects of `.observation_code()`, row \eqn{i}
-  //' has oriented outcome `x`, normal mean \eqn{m_i} (`loc`) and precision
+  //' `.observation_code()` and the independent product route of `.selection_graph()`
+  //' sign outcomes and locations together, retaining unsigned SEs and observed
+  //' bin indices. Given retained effects, row \eqn{i} has oriented outcome `x`,
+  //' normal mean \eqn{m_i} (`loc`) and precision
   //' \eqn{p_i} (`prec`) before publication. With weight \eqn{h_i} and
   //' \eqn{Z_i=E[h_i(X_i)]}, return the log of the product of normalized
   //' densities raised to case powers \eqn{a_i} (`power`).
@@ -677,13 +689,14 @@ public:
   //' 2. The determinant lemma gives `denom` \eqn{d=1+b u^\top D^{-1}u}
   //'    and `logdet` \eqn{=\sum_i\log D_{ii}+\log d}.
   //' 3. The inverse rank-one update gives the quadratic below. Expanding
-  //'    the square on the right proves equality for \eqn{c=u^\top D^{-1}z/d}.
+  //'    the square proves equality for \eqn{c=u^\top D^{-1}z/d} when \eqn{b>0}.
   //' \deqn{z^\top D^{-1}z-b(u^\top D^{-1}z)^2/d=b c^2+\sum_i (z_i-bcu_i)^2/D_{ii}.}
   //' 4. Return \eqn{-(m\log(2\pi)+\mathrm{logdet}+\mathrm{quad})/2}.
   //'
   //' @section What must not change:
-  //' Only \eqn{bc} and \eqn{bc^2} matter at \eqn{b=0}. Keep both zero
-  //' boundaries and the positive diagonal requirement.
+  //' At \eqn{b=0} the node sets \eqn{c=0} since only \eqn{bc} and \eqn{bc^2}
+  //' matter. `.eig2_fixed_graph()` supplies zero `u` with \eqn{a=b=0}.
+  //' Keep the positive diagonal requirement.
   //'
   //' @section Decisions:
   //' None recorded
@@ -859,7 +872,8 @@ public:
   //'    Expanding gives `quad_A` \eqn{=(r-Zc)^\top D^{-1}(r-Zc)+c^\top c/w_1},
   //'    omitting the penalty if \eqn{w_1=0}. Form `q_g` \eqn{=S^\top A^{-1}r}
   //'    and `P_mat` \eqn{=S^\top A^{-1}S} by group sums.
-  //' 3. For invertible, well-conditioned `C`, factor \eqn{B=C^{-1}+P}.
+  //' 3. Factor \eqn{B=C^{-1}+P} only for supplied \eqn{R}, \eqn{w_3>0} and
+  //'    \eqn{\lambda_{\min}(C)>10^{-12}\lambda_{\max}(C)}.
   //'    Write \eqn{C=tU\operatorname{diag}(a+b\lambda_g)U^\top} with
   //'    `total` \eqn{t=w_2+w_3} and shares \eqn{a=w_2/t,b=w_3/t}, using the supplied eigensystem
   //'    of \eqn{R}. Invert the eigenvalues
@@ -867,8 +881,9 @@ public:
   //'    the group effects with exponent \eqn{-(u^\top Bu-2q^\top u)/2}
   //'    adds \eqn{\log|C|+\log|B|} to `logdet_A` and
   //'    subtracts \eqn{q^\top B^{-1}q} from `quad_A`.
-  //' 4. Equivalently set \eqn{C=LL^\top} using square roots `s_eig` and integrate
-  //'    standard normals. Now \eqn{B=I+L^\top PL}, the determinant increment
+  //' 4. Otherwise set \eqn{C=LL^\top} using square roots `s_eig`, taking
+  //'    \eqn{L=\sqrt{w_2}I} for absent \eqn{R} or \eqn{w_3=0}. Integrating
+  //'    standard normals gives \eqn{B=I+L^\top PL}. The determinant increment
   //'    is \eqn{\log|B|} and `u_g` is \eqn{L^\top q} in the same quadratic.
   //'    The Cholesky solve gives `quad_S` as a squared norm.
   //' 5. For zero `C` both increments vanish. Return
@@ -1420,11 +1435,12 @@ public:
   //'    and standard study effects. Each row of \eqn{F} reads its tip and
   //'    scaled study, omitting absent effects. Shared increments give precisely
   //'    the covariance \eqn{w_3 R} between tips.
-  //' 2. `factor` builds prior precision \eqn{P} from unit study diagonals and
-  //'    \eqn{(u_j-u_{\rm parent})^2/\mathrm{step}_j} with root value zero.
-  //'    The map to increments is triangular with unit determinant, hence
-  //'    \eqn{-\log|P|=\sum_j\log\mathrm{step}_j}. Unused nodes get independent
-  //'    unit precision and cancel. When \eqn{w_3=0}, active tips stand alone.
+  //' 2. `MvTree::factor()` builds precision \eqn{P} from unit study diagonals
+  //'    and \eqn{(u_j-u_{\rm parent})^2/\mathrm{step}_j} for active increments.
+  //'    An absent parent has value zero. A retained root includes its
+  //'    stem variance \eqn{w_3 l_j}. The triangular map to increments has
+  //'    unit determinant, so \eqn{-\log|P|=\sum_{j:\mathrm{step}_j>0}\log\mathrm{step}_j}.
+  //'    Unused unit precisions cancel. At \eqn{w_3=0} active tips stand alone.
   //' 3. Complete the square with \eqn{B=P+F^\top D^{-1}F} and `rhs`
   //'    \eqn{h=F^\top D^{-1}r}. Integration cancels the latent normal constants.
   //' \deqn{\ell=-\tfrac12[m\log(2\pi)+\log|D|-\log|P|+\log|B|+r^\top D^{-1}r-h^\top B^{-1}h].}
@@ -1999,8 +2015,10 @@ extern "C" SEXP rm_tree_work(SEXP study_s, SEXP tip_s, SEXP parent_s, SEXP limit
 //' 2. Pass the grid spacings and rule budget to `Event::proposal_logpdf()`.
 //'    Replacing only the normalizer gives `out_log_density`
 //' \deqn{\log\phi_S(y-m)+\log H(y)-\log\widetilde Z(a,C).}
-//' 3. Set `used_surrogate` when requested by the evaluation. An exact fallback
-//'    uses \eqn{\widetilde Z=Z}.
+//' 3. An exact bypass uses \eqn{\widetilde Z=Z}. Otherwise round inputs and
+//'    limit the integration rules. A nonfinite result or caught domain or
+//'    runtime error sets \eqn{\log\widetilde Z=0} for that event and leaves
+//'    `used_surrogate` set.
 //'
 //' @section What must not change:
 //' The proposal approximation requires target correction. Never use it
