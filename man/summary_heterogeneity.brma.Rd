@@ -70,7 +70,7 @@ without the values of random slope predictors, and \code{tau_total} is its squar
 variance of the random effects averaged over the estimates. With random slopes, with levels that have
 different SDs and with known covariance matrices in \code{R} that have unequal or non-unit variances, this average
 depends on the data. If it differs from the sum, its rows are \code{tau2_average} and its square root
-\code{tau_average}, which \code{\link[=summary_R2]{summary_R2()}} reports as \code{random}. Neither total includes
+\code{tau_average}, which \code{\link[=summary_R2]{summary_R2()}} reports as \code{random} in models with moderators. Neither total includes
 the variance that moderators explain. \code{\link[=pooled_heterogeneity]{pooled_heterogeneity()}}
 uses the average design. The summaries include all
 sampled models. Where a measure is undefined at zero variance, the table

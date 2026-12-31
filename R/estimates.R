@@ -2153,7 +2153,7 @@ NULL
 #' variance of the random effects averaged over the estimates. With random slopes, with levels that have
 #' different SDs and with known covariance matrices in `R` that have unequal or non-unit variances, this average
 #' depends on the data. If it differs from the sum, its rows are `tau2_average` and its square root
-#' `tau_average`, which [summary_R2()] reports as `random`. Neither total includes
+#' `tau_average`, which [summary_R2()] reports as `random` in models with moderators. Neither total includes
 #' the variance that moderators explain. [pooled_heterogeneity()]
 #' uses the average design. The summaries include all
 #' sampled models. Where a measure is undefined at zero variance, the table
