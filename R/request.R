@@ -1126,7 +1126,10 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 #' 2. The null of \eqn{T} is a point at zero. `total_inclusion` is the prior probability
 #'    of a positive total, `weight` of the alternative divided by the sum of both weights.
 #' 3. `.unit_variance()` gives \eqn{c(\psi)}, which is one with one SD for all estimates.
-#' 4. The columns of a factor without an intercept contain the mean of the estimates, whose
+#' 4. \eqn{\mathrm{Var}_i} counts the levels of factors with meandif or orthonormal contrasts
+#'    equally, as in a balanced design (`BayesTools::bt_r2_budget()`), so that their prior does not depend on
+#'    the number of estimates per level.
+#' 5. The columns of a factor without an intercept contain the mean of the estimates, whose
 #'    variance over them is zero. The division has no prior for it and refuses this coding.
 #'
 #' @section What must not change:

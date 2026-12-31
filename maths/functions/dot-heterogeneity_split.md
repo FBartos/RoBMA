@@ -30,8 +30,9 @@ M=\frac1n\sum_i(m_i-\bar m)^2,\qquad W=\frac1n\sum_i\sigma_i^2,\qquad T=\sqrt{M+
 3. `.prediction_variances()` gives $`\sigma_i^2`$ of each block of random effects. Blocks
    are independent, so that they add up to $`W`$. Slopes of one block are correlated and
    have one row. For clusters split $`\tau_i^2`$ by `rho`.
-4. The prior total of [`.total_division()`](dot-total_division.md) differs in two ways. It adds the variances of
-   the moderators without their covariances, and counts excluded random effects as included.
+4. The prior total of [`.total_division()`](dot-total_division.md) differs in three ways. It adds the variances of
+   the moderators without their covariances, counts the levels of factors with meandif or
+   orthonormal contrasts equally, and counts excluded random effects as included.
    Report both if they differ.
 
 ## What must not change
@@ -41,7 +42,8 @@ not to its true effect. Variances of single moderators do not add up to $`M`$.
 
 ## Decisions
 
-`2026-12-31-heterogeneity-prior-is-the-total`
+* `2026-12-31-heterogeneity-prior-is-the-total`
+* `2026-12-31-factor-share-of-r2-priors`
 
 ## Checks
 

@@ -541,6 +541,8 @@ NULL
 #' @description With `prior_mods = prior_R2()` the moderators and the random effects
 #' divide the total heterogeneity, whose prior is `prior_heterogeneity`. The first prior of
 #' `prior_R2()` is that of the share of the moderators. See the details of [brma()].
+#' A factor with `"meandif"` or `"orthonormal"` contrasts has one share, and all its levels have the same prior,
+#' whatever their numbers of estimates. The variance of its effects counts every level equally.
 #'
 #' @param total Prior of the share of the moderators.
 #' @param concentration Dirichlet concentration of the division between the moderators, one
