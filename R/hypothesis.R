@@ -303,24 +303,27 @@
 
 # Drop only arithmetic cancellation at the precision of the operands.
 # An isolated small coefficient remains a contributor on its own scale.
-.add_coordinates <- function(x, y) {
+.add_coordinates <- function(x, y, tolerance = 4 * .Machine$double.eps) {
   z <- x + y
-  cancel <- sign(x) != sign(y) & abs(z) <= 4 * .Machine$double.eps * pmax(abs(x), abs(y))
+  cancel <- sign(x) != sign(y) & abs(z) <= tolerance * pmax(abs(x), abs(y))
   z[cancel] <- 0
   z
 }
 
+# Constants of a statement can cancel in several steps, as 1.2 - 1.1 - 0.1.
+.add_constants <- function(x, y) .add_coordinates(x, y, 1e-12)
+
 .affine_sum <- function(a, b) {
   if (!length(a$weights)) {
-    b$offset <- .add_coordinates(b$offset, a$offset)
+    b$offset <- .add_constants(b$offset, a$offset)
     return(b)
   }
   if (!length(b$weights)) {
-    a$offset <- .add_coordinates(a$offset, b$offset)
+    a$offset <- .add_constants(a$offset, b$offset)
     return(a)
   }
   if (!identical(names(a$weights), names(b$weights))) .invalid("These targets use different coordinate systems.")
-  a$offset <- .add_coordinates(a$offset, b$offset)
+  a$offset <- .add_constants(a$offset, b$offset)
   if (!is.null(a$declared_base) && !is.null(b$declared_base)) {
     if (!length(a$declared_base)) {
       a$declared_base <- b$declared_base
@@ -915,7 +918,7 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
       if (any(names(w)[w != 0] %in% names(target$dynamic))) return(FALSE)
       tryCatch({
         law <- BayesTools::bt_linear_probability(a$fit$model, w, 0, TRUE, target$gate)
-        bounds <- BayesTools::bt_continuous_support(a$fit$model, w, TRUE, target$gate)
+        bounds <- BayesTools::bt_continuous_support(a$fit$model, w, TRUE, target$gate, connected = FALSE)
         all(!is.na(bounds)) && law$atom == 0
       }, error = function(e) FALSE)
     }, logical(1))

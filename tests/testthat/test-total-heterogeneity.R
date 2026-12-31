@@ -217,6 +217,9 @@ test_that("a division that is not defined is refused", {
   for (random in c(~ 1 + lat | lab, ~ hcs(kind | lab))) {
     expect_error(fitted_model(brma.mv, mods = ~ lat, prior_mods = prior_R2(), random = random), "random slopes", class = "RoBMA_unavailable")
   }
+  known <- diag(1:length(unique(bcg$lab)))
+  dimnames(known) <- rep(list(as.character(sort(unique(bcg$lab)))), 2L)
+  expect_error(fitted_model(brma.mv, mods = ~ lat, prior_mods = prior_R2(), random = ~ 1 | lab, R = known, Rscale = "none"), class = "RoBMA_unavailable")
   same <- fitted_model(brma.mv, mods = ~ lat, prior_mods = prior_R2(), random = ~ cs(kind | lab), sample = 200L)
   expect_true("tau_all" %in% as.data.frame(summary_heterogeneity(same))$parameter)
   blocks <- c("kind", "lab_kind")
@@ -232,13 +235,17 @@ test_that("a moderator that cannot be near zero has displays and tests", {
     expect_output(print_prior(fit, standardized_coefficients = standardized), "lat")
     expect_no_error(plot_prior(fit, "lat", standardized_coefficients = standardized, as_data = TRUE))
   }
+  listed <- hypothesis_quantities(fit)
+  expect_true(listed$point_test[listed$alias == "lat"])
   bf <- function(method) suppressWarnings(as.data.frame(hypothesis(fit, "lat = -.42", standardized_coefficients = TRUE, density_method = method))$BF10)
   expect_equal(bf("KDE"), bf("qCMDE"), tolerance = .15)
 })
 
 test_that("constants of a statement cancel", {
   fit <- fitted_model(brma, mods = ~ lat, prior_mods = prior_R2(inclusion = .4), sample = 400L)
-  for (statement in c("lat = 0", "lat + .1 + .2 = .3", "lat = .1 + .2 - .3")) {
+  for (statement in c("lat = 0", "lat + .1 + .2 = .3", "lat = .1 + .2 - .3", "lat = 1.2 - 1.1 - .1")) {
     expect_error(hypothesis(fit, statement, conditional = FALSE), class = "BayesTools_point_mass_at_null")
   }
+  interval <- function(statement) as.data.frame(hypothesis(fit, statement, conditional = FALSE))$BF10
+  expect_equal(interval(".3 < lat + .1 + .2 < .4"), interval("0 < lat < .1"))
 })

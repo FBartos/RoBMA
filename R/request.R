@@ -425,7 +425,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
       .unsupported("prior_R2() for moderators without one common heterogeneity of the random effects")
     }
     if (!.unit_loadings(random)) {
-      .unsupported("prior_R2() for moderators with random slopes or separate SDs of levels, whose heterogeneity differs between the studies,")
+      .unsupported("prior_R2() for moderators with random effects whose variance is not 'tau'^2 in every study (random slopes, separate SDs of levels, unscaled 'R', scale = \"mean_variance\")")
     }
     budget <- .total_division(design, division, priors$tau, nulls$tau, averaged)
     priors[budget$ids] <- budget$priors[budget$ids]
@@ -763,8 +763,11 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   if (!is.null(scale)) .unsupported("prior_R2() for moderators with a scale regression")
 }
 
-# Is the variance of the random effects the same multiple of tau^2 for every study?
+# Is the variance of the random effects tau^2 for every study?
 .unit_loadings <- function(random) {
+  if (!all(vapply(random$blocks, function(K) all(abs(diag(K) - 1) < 1e-8), NA))) return(FALSE)
+  steps <- unlist(unname(random$component_plan$paths), recursive = FALSE)
+  if (!all(vapply(steps, function(step) step$multiplier == 1, NA))) return(FALSE)
   plans <- Filter(function(plan) !is.null(plan$Z), c(list(random$structure), random$components))
   one_sd <- c("id", "cs", "ar", "car")
   all(vapply(plans, function(plan) (ncol(plan$Z) == 1L || plan$type %in% one_sd) && all(abs(rowSums(plan$Z^2) - 1) < 1e-8), NA))
