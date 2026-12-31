@@ -612,21 +612,23 @@
   weights <- .mv_weights(a, a$draws)
   result <- 0 * .block_sd(tau, 1L)
   for (j in seq_along(geometry$groups)) {
-    sd <- .block_sd(tau, j)
     index <- which(geometry$owner == j)
-    kernels <- geometry$kernel[index]
-    if (length(index) == 1L) {
-      noise <- .gaussian_rows(nrow(sd), kernels[[1L]])
-      result <- result + sd * sqrt(weights[, index]) * noise
-    } else {
-      blocks <- .dependency_blocks(Reduce("+", lapply(kernels, abs)))
-      for (rows in blocks) {
-        basis <- lapply(kernels, function(K) K[rows, rows, drop = FALSE])
-        for (i in seq_len(nrow(sd))) {
-          M <- Reduce("+", Map("*", basis, weights[i, index]))
-          result[i, rows] <- result[i, rows] + sd[i, rows] * .gaussian_sample(M)
-        }
-      }
+    result <- result + .block_innovation(geometry$kernel[index], weights[, index, drop = FALSE], .block_sd(tau, j))
+  }
+  result
+}
+
+# One draw of the contribution of a block for each posterior draw.
+# Model and estimand in `.prediction_random()`.
+.block_innovation <- function(kernels, weights, sd) {
+  if (length(kernels) == 1L) return(sd * sqrt(weights[, 1L]) * .gaussian_rows(nrow(sd), kernels[[1L]]))
+  result <- 0 * sd
+  for (rows in .dependency_blocks(Reduce("+", lapply(kernels, abs)))) {
+    basis <- lapply(kernels, function(K) K[rows, rows, drop = FALSE])
+    if (all(unlist(basis) == 0)) next
+    for (i in seq_len(nrow(sd))) {
+      M <- Reduce("+", Map("*", basis, weights[i, ]))
+      result[i, rows] <- sd[i, rows] * .gaussian_sample(M)
     }
   }
   result
@@ -902,7 +904,7 @@
     location = if (cluster) {
       if (pooled) "Cluster-Level Posterior Prediction" else "Cluster-Level Fitted Location"
     } else if (depth != "estimate") "Location Term Posterior Prediction" else
-      if (a$family == "normal") "True Effects (BLUP Means)" else "True Effect Posterior Draws",
+      "True Effects (BLUPs)",
     estimate = "True Effect Posterior Prediction",
     response = if (!is.null(a$selection) && depth == "estimate") {
       "Fitted True-Effect Replication Posterior Prediction"
@@ -1174,6 +1176,9 @@
 #'    \eqn{G_j(G+V)^{-1}r}. Add retained parts unchanged. The compiled scores
 #'    and moments use this same system on active rows. For the total
 #'    use `.gaussian_update()` with `base` set to the requested bias scale.
+#'    To sample the separate blocks, draw \eqn{u'_j\sim N(0,G_j)} and
+#'    \eqn{e'\sim N(0,V)} and use \eqn{u'_j+G_j(G+V)^{-1}(r-\sum_k u'_k-e')} as in
+#'    `.mv_random_shifts()`.
 #' 3. For cluster prediction retain a sampled cluster or project only its
 #'    covariance `C` against `N`, the remaining sampling and integrated
 #'    estimate covariance. When `N` vanishes the residual fixes the cluster.
@@ -1194,7 +1199,7 @@
 #' @param y Realized outcomes.
 #' @param adjusted Remove regression bias.
 #' @param simulate Sample latent uncertainty.
-#' @param decompose Return separate block means.
+#' @param decompose Return separate block contributions.
 #' @return Conditional moments or contributions.
 #' @noRd
 .reconstruct_selection <- function(a, frame, y, adjusted, simulate = FALSE,
@@ -1216,7 +1221,21 @@
   }
   V <- frame$V
   if (!is.null(sampled_error)) V <- matrix(0, ncol(base), ncol(base))
-  if (is.null(sampled_error) && !simulate && inherits(frame$G, "selection_covariances") &&
+  if (decompose && simulate) {
+    # Shift one draw from the prior to the observed residual.
+    for (key in names(parts)) {
+      block <- frame$G_blocks[[key]]
+      if (is.null(block) || !length(block$kernels)) next
+      effect <- Reduce("+", lapply(unique(block$index), function(j) {
+        columns <- block$index == j
+        .block_innovation(block$kernels[columns], block$weights[, columns, drop = FALSE], block$roots[[j]])
+      }))
+      parts[[key]] <- effect
+      residual <- residual - effect
+    }
+    if (any(V != 0)) residual <- residual - .gaussian_rows(nrow(residual), V)
+  }
+  if (is.null(sampled_error) && (decompose || !simulate) && inherits(frame$G, "selection_covariances") &&
       !is.null(a$selection$partition) && all(frame$G$fixed == 0)) {
     g_sc <- frame$G
     n_rows <- nrow(base)
@@ -1287,7 +1306,7 @@
     if (!any(G != 0)) next
     if (decompose && !is.null(sampled_error) && sum(a$selection$source_roles == "integrate") == 1L) {
       index <- which(a$selection$source_roles == "integrate")
-      parts[[index]][i, ] <- residual[i, ]
+      parts[[index]][i, ] <- parts[[index]][i, ] + residual[i, ]
       next
     }
     if (decompose) {
@@ -1493,7 +1512,7 @@
 #' 1. Evaluate `BayesTools::bt_formula_at()` on the fit and target design.
 #'    Unadjusted prediction includes applicable offsets using the target SE.
 #'    `location` gives the fixed part, fitted cluster draws or fitted
-#'    effects (Gaussian BLUPs or sampled count-model effects) by depth.
+#'    effects of `.effect_draws()` by depth.
 #' 2. Explicit rows require marginal depth. Draw fresh random effects,
 #'    sharing them for repeated labels. Missing grouping columns give
 #'    independent levels unless a known group covariance requires labels.
@@ -1608,12 +1627,12 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
     if (pooled_cluster) {
       value <- mu + sqrt(.between_share(a, a$draws)) * .pooled_scale(a) * stats::rnorm(nrow(mu))
     } else if (type == "location" && conditioning_depth == "cluster") {
-      # Draws of the cluster locations. Their conditional means are in blup().
+      # Draws of the cluster locations.
       center <- .location(a)
       value <- if (!is.null(a$selection)) .selection_cluster(a, bias_adjusted, TRUE)$mean else
         .cluster_location(a, a$draws, if (bias_adjusted) center else .observed_location(a, center), .tau_draws(a))
     } else if (type == "location" && conditioning_depth != "marginal") {
-      value <- .blup_draws(a, bias_adjusted, "all")
+      value <- .effect_draws(a, bias_adjusted)$total
     } else if (type %in% c("terms", "location")) value <- mu
     else {
       value <- .prediction_draws(a, context, mu, .prediction_scales(a, newdata), conditioning_depth,
