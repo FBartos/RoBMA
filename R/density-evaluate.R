@@ -218,6 +218,7 @@
 # draws can have most of the posterior density at the tested value, and the
 # precision of the other components does not show that it is missing. Draws
 # contribute if the limits of the priors include the value.
+# Model and estimand in .ordinate_result().
 .misses_component <- function(plan, value, rows, at) {
   if (is.null(plan$component) || length(value$ids) == length(rows)) return(FALSE)
   use <- plan$lower <= at & plan$upper >= at
@@ -621,6 +622,7 @@ density_diagnostics.RoBMA_density_ordinate_error <- function(object, ...) {
   out
 }
 
+# Model and estimand in .transform_posterior().
 .transform_bounds_pair <- function(lo, hi, measure = NULL, output_measure = NULL,
                                    transform = NULL, log_sd = FALSE) {
   # Analytic infinite endpoint resolution for standard monotone transforms
