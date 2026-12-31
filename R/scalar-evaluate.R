@@ -82,6 +82,7 @@
 
 # The sampled components of a mixture prior. An SD that a moderator supplies
 # shares the components of the moderator.
+# Model and estimand in .scalar_target().
 .mixture_choice <- function(a, id, on = TRUE) {
   if (id == "tau" && !is.null(a$mv$shared_sd)) id <- a$mv$shared_sd
   a$fit$choices[[id]][[if (on) "on" else "off"]]
@@ -423,6 +424,7 @@
        cases = branches, power = power, offset = 0, condition_text = cond_text)
 }
 
+# Model and estimand in .scalar_probability().
 .split_law <- function(split, at) {
   BayesTools::bt_law_probability(split$law, at, if (split$reverse) -1 else 1, as.numeric(split$reverse))
 }
@@ -580,7 +582,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `maths/checks/density-m10.wl` and `tests/testthat/test-maths-m10.R`.
+#' `maths/checks/density-m10-variance.wl` and `tests/testthat/test-maths-m10.R`.
 #' @noRd
 .law_variance_zero_density <- function(law, scale = 1) {
   # Density of V = (scale * T)^2 at v = 0+, i.e. lim_{x -> 0+} f_T(x / scale) / (2 * scale * x).
@@ -593,6 +595,7 @@
   slope / (2 * scale^2)
 }
 
+# Model and estimand in .law_zero_order().
 .split_zero_asymptotic <- function(split) {
   law <- split$law
   rev_flag <- isTRUE(split$reverse)
@@ -990,8 +993,8 @@
 #'    with independent \eqn{S\sim N(\mu,\sigma^2)}, conditioning on
 #'    \eqn{S} gives \eqn{f_{X^2}(0+)=f_{T^2}(0+)e^{-2\mu+2\sigma^2}}
 #'    by averaging the inverse scale \eqn{e^{-2S}}.
-#'    The scale-shift fallback infers the limit from the SD density
-#'    alone, returning zero even for a root of order two.
+#'    The scale-shift fallback uses the SD density alone, dropping
+#'    the entire contribution of a randomly shifted order-two root.
 #'    Exchange strict tails for \eqn{w<0}.
 #' 3. For each output \eqn{A}, multiply the corresponding row of `values`
 #'    by the normalized `probability` vector:
