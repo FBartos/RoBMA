@@ -39,7 +39,7 @@ namespace rm {
 //' None recorded
 //'
 //' @section Checks:
-//' `tests/testthat/test-maths-m3.R`.
+//' `tests/testthat/test-maths-m3.R` and `tests/testthat/test-maths-m3-coordinates.R`.
 //'
 //' @param k Block dimension.
 //' @param kernels,weights Basis matrices and coefficients per draw.
@@ -124,7 +124,8 @@ inline void reconstruct_retained_block_batch(
 //' None recorded
 //'
 //' @section Checks:
-//' `maths/checks/selection-conditioning.wl` and `tests/testthat/test-maths-m3.R`.
+//' `maths/checks/selection-conditioning.wl`, `tests/testthat/test-maths-m3.R`
+//' and `tests/testthat/test-maths-m3-coordinates.R`.
 //'
 //' @param m Block dimension.
 //' @param V_part,y_part Sampling covariance and observations.
