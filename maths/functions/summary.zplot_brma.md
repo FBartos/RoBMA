@@ -28,7 +28,7 @@ the number of conducted estimates at unit reference-bin reporting with $`N`$.
 
 ## What must not change
 
-The missing count rests on the convention that estimates in the reference bin are always published.
+The missing count rests on the convention that the reference bin has weight one.
 Omit it at conditional depths of selection models.
 
 ## Decisions

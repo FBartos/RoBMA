@@ -22,8 +22,9 @@
 #' \code{selection_model(other_random_effects = "integrate")} or estimates with correlated sampling errors, and the
 #' estimates of a publication under best-result selection. The publication probability of such a group is the expected
 #' product of its weights, or the weight of its best result. Missing N then counts all estimates of the missing groups
-#' and can be large. It is infinite, with an error, if a weight of zero meets retained random effects that vary more
-#' than the integrated variation.
+#' and can be large. It can be infinite, or depend on extreme random effects, if estimates far below the cutoffs have a
+#' weight of zero and the retained random effects vary almost as much as the integrated variation or more. This is an
+#' error.
 #' The reference removes the PET or PEESE shift. On the z scale the standard error is absorbed into the normal
 #' mean and standard deviation. For random coefficients each observation uses
 #' its marginal variance at the fitted design row. A Gaussian cluster model
@@ -68,7 +69,8 @@
 #' units.
 #'
 #' @param max_samples Maximum posterior draws for the summary. The default is 10000, or 1000 for selection
-#' models with estimates that are published together.
+#' models with estimates that are published together. Unequal correlations of the sampling errors
+#' together with random slopes can take several minutes. Fewer draws are then faster.
 #'
 #' @param conditioning_depth Use \code{"marginal"} for a new literature,
 #' \code{"cluster"} to retain fitted clusters (models fitted with
@@ -79,7 +81,8 @@
 #'
 #' @param integration_control Numerical projection settings from
 #' \code{set_selection_likelihood_control()}. The stored controls apply to curves
-#' unless overridden.
+#' unless overridden. Publication probabilities that are averaged over retained effects use four times the
+#' relative tolerance and an eighth of the initial points, because their errors average out.
 #'
 #' @return A `zplot_brma` record retaining the analysis. Its `zplot` field holds
 #' discovery probabilities and applicable extrapolation weights in `estimates`,
@@ -490,7 +493,7 @@ zplot <- function(object, ...) UseMethod("zplot")
   kernels <- if (!is.null(a$mv)) a$mv$kernel else
     c(list(diag(length(a$y))), if (!is.null(a$cluster)) list(outer(a$cluster, a$cluster, "==") * 1))
   links <- if (s$sampling) diag(length(a$y)) else abs(s$known)
-  links <- Reduce("+", lapply(kernels[s$owner %in% s$integrated], abs), init = links)
+  links <- Reduce("+", lapply(kernels[s$integrated], abs), init = links)
   lapply(.dependency_blocks(links[open, open, drop = FALSE]), function(unit) open[unit])
 }
 
@@ -570,27 +573,58 @@ zplot <- function(object, ...) UseMethod("zplot")
 }
 
 .z_conducted_error <- function(study, draw) {
-  .plot_error(sprintf(paste("The number of studies conducted for estimate %d is infinite or did not converge at draw %d.",
-                            "Weights of zero with retained random effects imply an infinite number.",
-                            "Use lines(fit) for the fitted curve or increase integration_control."), study, draw),
+  .plot_error(sprintf(paste("The number of studies conducted for estimate %d is infinite or depends on extreme random effects at draw %d.",
+                            "This happens if estimates with a weight of zero have retained random effects or sampling errors",
+                            "that vary much. Use a positive weight, or zplot(fit) for the fitted curve."), study, draw),
               "RoBMA_zplot_integration_error")
 }
 
-# Points and weights that double the rule of the previous level, for a standard normal with `rank` dimensions.
-# One dimension uses the trapezoidal rule and more dimensions use an additive sequence.
+# Points `index` of an additive sequence of standard normal vectors with `rank` dimensions. Every draw continues
+# the sequence at another position, so that the errors of the draws are unrelated and average out.
 # Model and estimand in `.z_unit()`.
-.normal_rule <- function(rank, level, range) {
-  if (rank == 1L) {
-    step <- 2^-max(0L, level - 1L)
-    u <- if (level) step * (seq(-ceiling(range / step), ceiling(range / step)) + .5) else seq(-ceiling(range), ceiling(range))
-    u <- u[abs(u) <= range]
-    return(list(u = matrix(u), w = step * stats::dnorm(u)))
-  }
-  index <- if (level) 64 * 2^(level - 1L) + seq_len(64 * 2^(level - 1L)) else seq_len(64)
+.normal_points <- function(rank, index, start) {
   # The powers of the root of x^(rank + 1) = x + 1 fill the unit cube evenly.
   ratio <- stats::uniroot(function(x) x^(rank + 1L) - x - 1, c(1, 2), tol = 1e-14)$root
-  points <- (.5 + outer(index, ratio^-seq_len(rank))) %% 1
-  list(u = stats::qnorm(points), w = rep(1 / length(index), length(index)))
+  points <- (.5 + outer(index + 2^14 * (start %% 2^20), ratio^-seq_len(rank))) %% 1
+  stats::qnorm(pmin(pmax(points, 1e-15), 1 - 1e-15))
+}
+
+# Smallest retained variation u that moves all estimates of a unit into the interval with the smallest weight
+# `center` and `slope` give the z scores center + slope u. Cyclic projections solve the quadratic program.
+# Model and estimand in `.z_unit()`.
+.least_published <- function(center, slope, cuts, weights) {
+  bin <- max.col(-weights, ties.method = "first")
+  bounds <- cbind(c(Inf, -cuts)[bin], c(cuts, Inf)[bin])
+  n <- nrow(center)
+  m <- ncol(center)
+  u <- matrix(0, n, dim(slope)[3L])
+  size <- apply(slope^2, c(1L, 2L), sum)
+  multiplier <- array(0, c(n, m, 2L))
+  for (step in seq_len(50L)) for (j in seq_len(m)) for (side in 1:2) {
+    a <- c(-1, 1)[side] * matrix(slope[, j, ], n)
+    excess <- (rowSums(a * u) + c(-1, 1)[side] * center[, j] - bounds[, side]) / size[, j]
+    excess[size[, j] == 0] <- 0
+    change <- pmax(excess, -multiplier[, j, side])
+    multiplier[, j, side] <- multiplier[, j, side] + change
+    u <- u - change * a
+  }
+  u * pmin(1, 10 / pmax(sqrt(rowSums(u^2)), 1e-10))
+}
+
+# Growth of the inverse publication probability in the retained variation u, relative to exp(u^2 / 2). It is zero if
+# all estimates far from the cutoffs can be published, and the number of conducted studies is infinite from one.
+# Model and estimand in `.z_unit()`.
+.conducted_growth <- function(weights, best, root, covariance) {
+  n <- nrow(weights)
+  growth <- numeric(n)
+  for (d in which(weights[, 1L] == 0 | weights[, ncol(weights)] == 0)) {
+    L <- matrix(root[d, , ], ncol(covariance))
+    inner <- matrix(covariance[d, , ], ncol(covariance))
+    growth[d] <- if (best) min(rowSums(L^2) / diag(inner)) else {
+      max(eigen(crossprod(L, qr.solve(inner, L)), symmetric = TRUE, only.values = TRUE)$values)
+    }
+  }
+  growth
 }
 
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
@@ -607,16 +641,27 @@ zplot <- function(object, ...) UseMethod("zplot")
 #' @section Derivation:
 #' 1. Without retained variation there is one point. With one dimension the trapezoidal rule converges geometrically.
 #'    It halves the step until the mass and tail change by less than the relative tolerance, and until the
-#'    step in \eqn{C_i} is at most 1.5 SDs of \eqn{Z_i} given \eqn{C}, so that the density is smooth.
-#' 2. The range covers \eqn{\phi(u)/A} up to \eqn{10^{-6}}, because \eqn{A} is at least the product of the
-#'    smallest weights. If the ends still matter, the integral is infinite.
-#' 3. More dimensions use a sequence that doubles from 64 to at most 4096 points.
-#' 4. If selection conditions on the sampling errors, \eqn{Z_i} given \eqn{C} can have a small variance. Then
-#'    \eqn{r_i(z)=f_{Z_i}(z)E[1/A(C)|Z_i=z]}, and the expectation is the ratio of the averages with and without
-#'    \eqn{1/A}. The SD of the kernel is at least .1.
+#'    step in \eqn{C_i} is at most 1.5 SDs of \eqn{Z_i} given \eqn{C}, so that the density is smooth. The range covers
+#'    \eqn{\phi(u)/A}, because \eqn{A} is at least the product of the smallest weights.
+#' 2. More dimensions use an additive sequence that doubles from 256 to at most 4096 points. Rare contexts in which no
+#'    estimate is significant can have a large \eqn{1/A}. Half of the points have therefore the density
+#'    \eqn{\phi(u-u^*)}, where \eqn{u^*} is the smallest \eqn{u} that moves all \eqn{C_i} into the interval with the smallest
+#'    weight. All points have the importance weight \eqn{2\phi(u)/\{\phi(u)+\phi(u-u^*)\}\le 2}. Every draw uses
+#'    another part of the sequence. The average over the draws has therefore a much smaller error than one draw, and
+#'    the tolerance of one draw is four times larger.
+#' 3. If selection conditions on the sampling errors, \eqn{Z_i} given \eqn{C} can have a small SD \eqn{s_i}. Then
+#'    \eqn{E_u[h_i(C)/A(C)]=f_{Z_i}(z)E[1/A(C)|Z_i=z]} for the density, and
+#'    \eqn{P(|Z_i|>t)E[1/A(C)||Z_i|>t]} for the tail. With \eqn{Z_i=m_i+L_iu+s_ie} and independent
+#'    normal \eqn{u_0,e_0}, a draw of \eqn{u} given \eqn{Z_i=z} is
+#'    \eqn{u_0+L_i'(z-m_i-L_iu_0-s_ie_0)/(L_iL_i'+s_i^2)}.
+#' 4. A weight of zero for estimates far from the cutoffs gives \eqn{1/A} that grows as \eqn{\exp(\rho u^2/2)}. The distance
+#'    to a publishable result relative to the integrated covariance \eqn{\Sigma} gives \eqn{\rho}. It is at most the smallest
+#'    \eqn{L_iL_i'/\Sigma_{ii}} for the best result, and the largest eigenvalue of \eqn{L'\Sigma^{-1}L} for products. The
+#'    integral is infinite from \eqn{\rho=1}, and extreme contexts determine it shortly before. The limits are .9 in
+#'    one dimension and .5, where \eqn{1/A} has a finite variance, in more.
 #'
 #' @section What must not change:
-#' Use the same points for the numerator and the denominator of a ratio.
+#' The points of a draw depend on its index and not on the other draws of the batch.
 #'
 #' @section Decisions:
 #' `2026-12-31-zplot-describes-conducted-studies`
@@ -651,81 +696,164 @@ zplot <- function(object, ...) UseMethod("zplot")
       value
     }, numeric(n))
   })
+  # Draws without some of the retained variation have fewer dimensions.
+  ranks <- rowSums(apply(root != 0, c(1L, 3L), any))
+  result <- matrix(0, n, if (is.null(grid)) 2L else length(grid))
+  for (rank in unique(ranks)) {
+    draw <- which(ranks == rank)
+    result[draw, ] <- .z_unit_rank(a, draws, at[draw], unit, location, integrated, root[draw, , seq_len(rank), drop = FALSE],
+                                   lapply(law, function(x) x[draw, , drop = FALSE]), control, threshold, grid, rows)
+  }
+  result
+}
+
+# Draws of `.z_unit()` with the same number of retained dimensions
+# Model and estimand in `.z_unit()`.
+.z_unit_rank <- function(a, draws, at, unit, location, integrated, root, law, control, threshold, grid, rows) {
+  n <- length(at)
+  m <- length(unit)
   rank <- dim(root)[3L]
+  se <- a$se[unit]
+  start <- rows[at] + 7919 * unit[1L]
+  cutoff <- if (is.null(threshold)) stats::qnorm(.975) else threshold
+  if (rank) {
+    # The errors of the probabilities average out over the points of the rule and the draws.
+    control$relative_tolerance <- 4 * control$relative_tolerance
+    control$points_per_scramble <- max(1, ceiling(control$points_per_scramble / 8))
+  }
+  tolerance <- if (rank > 1L) control$relative_tolerance else control$relative_tolerance / 4
+  selection <- .chart_weights(a, rows[at], TRUE)
+  weights <- selection$weights
+  best <- a$selection$best[draws[at[1L], "bias_indicator"]]
+  growth <- numeric(n)
+  if (rank) {
+    covariance <- vapply(seq_len(m), function(j) .source_covariance(integrated, unit, rep(unit[j], m))[at, , drop = FALSE], matrix(0, n, m))
+    dim(covariance) <- c(n, m, m)
+    growth <- .conducted_growth(weights, best, root, covariance)
+    limit <- if (rank == 1L) .9 else .5
+    if (any(growth >= limit)) .z_conducted_error(unit[1L], rows[at[which(growth >= limit)[1L]]])
+  }
+  # Inverse publication probabilities at one point u for each of the draws `active`
   evaluate <- function(u, active) {
     shift <- matrix(0, length(active), m)
-    for (l in seq_len(rank)) shift <- shift + root[active, , l] * u[l]
+    for (l in seq_len(rank)) shift <- shift + matrix(root[active, , l], length(active)) * u[, l]
     location[at[active], unit] <- location[at[active], unit, drop = FALSE] + shift
-    inverse <- exp(-.selection_eval_block(a, draws, unit, at[active], location, integrated, TRUE, control = if (rank) inner_control else control))
-    list(center = law$center[active, , drop = FALSE] + shift / rep(a$se[unit], each = length(active)), inverse = inverse)
+    inverse <- exp(-.selection_eval_block(a, draws, unit, at[active], location, integrated, TRUE, control = control))
+    list(center = law$center[active, , drop = FALSE] + shift / rep(se, each = length(active)), inverse = inverse)
   }
-  level_of <- function(level, active, range) {
-    rule <- if (rank) .normal_rule(rank, level, range) else list(u = matrix(0, 1L, 0L), w = 1)
-    points <- lapply(seq_along(rule$w), function(q) evaluate(rule$u[q, ], active))
+  # The same given the z score `z(p)` of estimate j, where p is an additional uniform variable
+  given <- function(j, z, index, active) {
+    total <- 0
+    slope <- matrix(root[active, j, ], length(active)) / se[j]
+    for (q in index) {
+      point <- .normal_points(rank + 2L, q, start[active])
+      u <- point[, seq_len(rank), drop = FALSE]
+      residual <- z(stats::pnorm(point[, rank + 2L])) - law$center[active, j] - rowSums(slope * u) - law$inner[active, j] * point[, rank + 1L]
+      total <- total + evaluate(u + slope * (residual / law$total[active, j]^2), active)$inverse
+    }
+    total / length(index)
+  }
+  if (rank > 1L) {
+    rare <- .least_published(sweep(location[at, unit, drop = FALSE], 2L, se, "/"), root / rep(se, each = n), selection$cuts, weights)
+  }
+  narrow <- rank > 0L & law$inner < .2
+  # One dimension: the step is relative to a range of 10.
+  floor <- m * log(pmax(apply(weights, 1L, min), 1e-300))
+  stretch <- if (rank == 1L) ifelse(growth > 0, 1 / sqrt(1 - growth), pmax(1, sqrt(2 * (23 - floor)) / 10))
+  spread <- apply(law$outer / law$inner, 1L, max)
+  level_of <- function(level, active) {
+    size <- length(active)
+    if (rank == 0L) {
+      count <- 1L
+      rule <- function(q) list(u = matrix(0, size, 0L), w = rep(1, size))
+    } else if (rank == 1L) {
+      step <- 2^-max(0L, level - 1L)
+      offset <- as.numeric(stats::pnorm(.normal_points(1L, 0, start[active])))
+      nodes <- step * (seq(-ceiling(10 / step), ceiling(10 / step) - 1) + if (level) .5 else 0)
+      count <- length(nodes)
+      rule <- function(q) {
+        u <- stretch[active] * (nodes[q] + offset)
+        list(u = matrix(u), w = step * stretch[active] * stats::dnorm(u))
+      }
+    } else {
+      count <- 256 * 2^max(0L, level - 1L)
+      moved <- rare[active, , drop = FALSE]
+      rule <- function(q) {
+        u <- .normal_points(rank, q + if (level) count else 0, start[active]) + if (q %% 2) 0 else moved
+        list(u = u, w = 2 / (1 + exp(rowSums(u * moved) - rowSums(moved^2) / 2)) / count)
+      }
+    }
     inner <- law$inner[active, , drop = FALSE]
-    power <- function(p) rowSums(.z_gaussian(p$center, inner, cutoff, NULL)[, -1L, drop = FALSE])
-    value <- list(mass = Reduce("+", Map(function(p, w) w * m * p$inverse, points, rule$w)),
-                  tail = Reduce("+", Map(function(p, w) w * p$inverse * power(p), points, rule$w)))
-    if (rank == 1L) {
-      ends <- abs(rule$u[, 1L]) > range - 1
-      value$ends <- Reduce("+", Map(function(p, w) w * m * p$inverse, points[ends], rule$w[ends]))
+    wide <- !narrow[active, , drop = FALSE]
+    value <- list(mass = numeric(size), tail = numeric(size))
+    centers <- inverses <- if (!is.null(grid)) vector("list", count)
+    for (q in seq_len(count)) {
+      point <- rule(q)
+      p <- evaluate(point$u, active)
+      p$inverse <- point$w * p$inverse
+      value$mass <- value$mass + m * p$inverse
+      power <- matrix(.z_gaussian(p$center, inner, cutoff, NULL)[, -1L], size)
+      value$tail <- value$tail + p$inverse * rowSums(power * wide)
+      if (!is.null(grid)) {
+        centers[[q]] <- p$center
+        inverses[[q]] <- p$inverse
+      }
     }
-    if (is.null(grid)) return(value)
-    # Averages of the native function are over columns.
-    slices <- function(j, inverse, sd) {
-      .Call(C_rm_z_slices, as.double(grid), do.call(cbind, lapply(points, function(p) p$center[, j, drop = FALSE])),
-            matrix(sd, length(active), length(points)), inverse, NULL, NULL) * length(points)
+    for (j in if (is.null(grid)) which(colSums(!wide) > 0L)) {
+      i <- active[!wide[, j]]
+      lower <- stats::pnorm(-cutoff, law$center[i, j], law$total[i, j])
+      upper <- stats::pnorm(cutoff, law$center[i, j], law$total[i, j], lower.tail = FALSE)
+      z <- function(p) {
+        p <- p * (lower + upper)
+        side <- ifelse(p < lower, stats::qnorm(pmin(p, lower)), -stats::qnorm(pmax(lower + upper - p, 0)))
+        law$center[i, j] + law$total[i, j] * side
+      }
+      size_j <- 64 * 2^max(0L, level - 1L)
+      value$tail[!wide[, j]] <- value$tail[!wide[, j]] +
+        (lower + upper) * given(j, z, seq_len(size_j) + if (level) size_j else 0, i)
     }
-    count <- rep(rule$w, each = length(active))
-    inverse <- matrix(count * unlist(lapply(points, `[[`, "inverse")), length(active))
-    for (j in seq_len(m)) {
-      sd <- if (smooth) pmax(inner[, j], .1) else inner[, j]
-      value[[paste0("n", j)]] <- slices(j, inverse, sd)
-      if (smooth) value[[paste0("d", j)]] <- slices(j, matrix(count, length(active)), sd)
+    if (!is.null(grid)) {
+      # Averages of the native function are over columns.
+      inverse <- matrix(unlist(inverses), size)
+      value$curve <- matrix(0, size, length(grid))
+      for (j in which(colSums(wide) > 0L)) {
+        i <- wide[, j]
+        center <- matrix(unlist(lapply(centers, function(x) x[i, j])), sum(i))
+        value$curve[i, ] <- value$curve[i, , drop = FALSE] + count *
+          .Call(C_rm_z_slices, as.double(grid), center, matrix(inner[i, j], sum(i), count), inverse[i, , drop = FALSE], NULL, NULL)
+      }
     }
     value
   }
-  smooth <- !is.null(grid) && rank > 0L && a$selection$sampling
-  # The errors of the probabilities average out over the points of the rule and the draws.
-  inner_control <- control
-  inner_control$relative_tolerance <- 4 * control$relative_tolerance
-  inner_control$points_per_scramble <- max(1, ceiling(control$points_per_scramble / 8))
-  cutoff <- if (is.null(threshold)) stats::qnorm(.975) else threshold
-  ids <- grep("^omega\\[", colnames(draws))
-  smallest <- m * log(pmax(apply(draws[at, ids, drop = FALSE], 1L, min), 1e-8))
-  range <- min(12, ceiling(sqrt(2 * max(log(1e6) - smallest))))
-  total <- level_of(0L, seq_len(n), range)
+  total <- level_of(0L, seq_len(n))
   active <- if (rank) seq_len(n) else integer()
-  last <- 6L
-  spread <- apply(law$outer / law$inner, 1L, max)
-  for (level in seq_len(last)) {
+  for (level in seq_len(if (rank == 1L) 7L else 4L)) {
     if (!length(active)) break
-    new <- level_of(level, active, range)
+    new <- level_of(level, active)
     change <- 0
     for (name in names(total)) {
-      old <- total[[name]]
-      if (is.matrix(old)) {
-        total[[name]][active, ] <- (old[active, , drop = FALSE] + new[[name]]) / 2
-      } else {
-        total[[name]][active] <- (old[active] + new[[name]]) / 2
-        if (name %in% c("mass", "tail")) change <- pmax(change, abs(total[[name]][active] / old[active] - 1))
+      old <- as.matrix(total[[name]])[active, , drop = FALSE]
+      average <- (old + new[[name]]) / 2
+      if (is.matrix(total[[name]])) total[[name]][active, ] <- average else {
+        total[[name]][active] <- average
+        change <- pmax(change, ifelse(average > 0, abs(average / old - 1), 0))
       }
     }
-    coarse <- rank == 1L & !is.null(grid) & 2^-level * spread[active] > 1.5
-    done <- is.finite(change) & change < control$relative_tolerance & !coarse
-    failed <- !is.finite(change) | (level == last & change > .1)
-    if (rank == 1L) failed <- failed | (done & total$ends[active] > .01 * total$mass[active])
-    if (any(failed)) .z_conducted_error(unit[1L], rows[at[active[failed][1L]]])
-    active <- active[!done]
+    if (any(!is.finite(change))) .z_conducted_error(unit[1L], rows[at[active[!is.finite(change)][1L]]])
+    coarse <- rank == 1L & 2^-level * stretch[active] * spread[active] > 1.5 & rowSums(narrow[active, , drop = FALSE]) == 0
+    active <- active[change >= tolerance | coarse]
   }
   if (is.null(grid)) return(cbind(total$mass, total$tail, deparse.level = 0L))
-  Reduce("+", lapply(seq_len(m), function(j) {
-    value <- total[[paste0("n", j)]]
-    if (!smooth) return(value)
-    share <- value / total[[paste0("d", j)]]
-    share[!is.finite(share)] <- 0
-    share * .z_gaussian(law$center[, j], law$total[, j], NULL, grid)
-  }))
+  for (j in which(colSums(narrow) > 0L)) {
+    i <- which(narrow[, j])
+    density <- .z_gaussian(law$center[i, j], law$total[i, j], NULL, grid)
+    for (g in seq_along(grid)) {
+      if (max(density[, g]) > 1e-8) {
+        total$curve[i, g] <- total$curve[i, g] + density[, g] * given(j, function(p) grid[g], 16 * g + seq_len(16), i)
+      }
+    }
+  }
+  total$curve
 }
 
 # For conditional depth on an independent-product selection model, any retained
@@ -924,7 +1052,7 @@ as_zplot.brma <- function(object, significance_level = stats::qnorm(.975), max_s
 #'    `BayesTools::bt_summary()` for means, SDs and quantiles.
 #'
 #' @section What must not change:
-#' The missing count rests on the convention that estimates in the reference bin are always published.
+#' The missing count rests on the convention that the reference bin has weight one.
 #' Omit it at conditional depths of selection models.
 #'
 #' @section Decisions:

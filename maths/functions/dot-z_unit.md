@@ -20,17 +20,28 @@ $`C`$, or its density on a grid.
 
 1. Without retained variation there is one point. With one dimension the trapezoidal rule converges geometrically.
    It halves the step until the mass and tail change by less than the relative tolerance, and until the
-   step in $`C_i`$ is at most 1.5 SDs of $`Z_i`$ given $`C`$, so that the density is smooth.
-2. The range covers $`\phi(u)/A`$ up to $`10^{-6}`$, because $`A`$ is at least the product of the
-   smallest weights. If the ends still matter, the integral is infinite.
-3. More dimensions use a sequence that doubles from 64 to at most 4096 points.
-4. If selection conditions on the sampling errors, $`Z_i`$ given $`C`$ can have a small variance. Then
-   $`r_i(z)=f_{Z_i}(z)E[1/A(C)|Z_i=z]`$, and the expectation is the ratio of the averages with and without
-   $`1/A`$. The SD of the kernel is at least .1.
+   step in $`C_i`$ is at most 1.5 SDs of $`Z_i`$ given $`C`$, so that the density is smooth. The range covers
+   $`\phi(u)/A`$, because $`A`$ is at least the product of the smallest weights.
+2. More dimensions use an additive sequence that doubles from 256 to at most 4096 points. Rare contexts in which no
+   estimate is significant can have a large $`1/A`$. Half of the points have therefore the density
+   $`\phi(u-u^*)`$, where $`u^*`$ is the smallest $`u`$ that moves all $`C_i`$ into the interval with the smallest
+   weight. All points have the importance weight $`2\phi(u)/\{\phi(u)+\phi(u-u^*)\}\le 2`$. Every draw uses
+   another part of the sequence. The average over the draws has therefore a much smaller error than one draw, and
+   the tolerance of one draw is four times larger.
+3. If selection conditions on the sampling errors, $`Z_i`$ given $`C`$ can have a small SD $`s_i`$. Then
+   $`E_u[h_i(C)/A(C)]=f_{Z_i}(z)E[1/A(C)|Z_i=z]`$ for the density, and
+   $`P(|Z_i|>t)E[1/A(C)||Z_i|>t]`$ for the tail. With $`Z_i=m_i+L_iu+s_ie`$ and independent
+   normal $`u_0,e_0`$, a draw of $`u`$ given $`Z_i=z`$ is
+   $`u_0+L_i'(z-m_i-L_iu_0-s_ie_0)/(L_iL_i'+s_i^2)`$.
+4. A weight of zero for estimates far from the cutoffs gives $`1/A`$ that grows as $`\exp(\rho u^2/2)`$. The distance
+   to a publishable result relative to the integrated covariance $`\Sigma`$ gives $`\rho`$. It is at most the smallest
+   $`L_iL_i'/\Sigma_{ii}`$ for the best result, and the largest eigenvalue of $`L'\Sigma^{-1}L`$ for products. The
+   integral is infinite from $`\rho=1`$, and extreme contexts determine it shortly before. The limits are .9 in
+   one dimension and .5, where $`1/A`$ has a finite variance, in more.
 
 ## What must not change
 
-Use the same points for the numerator and the denominator of a ratio.
+The points of a draw depend on its index and not on the other draws of the batch.
 
 ## Decisions
 

@@ -26,6 +26,12 @@ conducted_summary <- function(fit) {
   c(EDR = mean(z$zplot$estimates$EDR), missing = summary(z)$estimates["Missing N", 1L])
 }
 
+# The EDR and the number of conducted studies differ in size and are compared separately.
+expect_conducted <- function(actual, expected, tolerance) {
+  expect_lt(abs(actual[["EDR"]] - expected[["EDR"]]), tolerance)
+  expect_lt(abs((12 + actual[["missing"]]) / (12 + expected[["missing"]]) - 1), tolerance)
+}
+
 # Publication units of estimates with SDs given the context, averaged over contexts on a normal grid
 conducted_reference <- function(se, units, context_sd, inner_sd, factor_sd = 0) {
   u <- seq(-8, 8, by = .02)
@@ -57,11 +63,11 @@ test_that("equal selection models report the same conducted studies", {
   single <- transform(d, study = id)
   none <- conducted_summary(conducted_fit("none", 50L))
   together <- conducted_summary(conducted_fit("cluster", 50L, single, other_random_effects = "integrate"))
-  expect_equal(together, none, tolerance = 1e-6)
-  expect_equal(none, conducted_reference(d$se, as.list(1:12), rep(0, 12), sqrt(.13 + d$se^2)), tolerance = 1e-6)
+  expect_conducted(together, none, 1e-6)
+  expect_conducted(none, conducted_reference(d$se, as.list(1:12), rep(0, 12), sqrt(.13 + d$se^2)), 1e-6)
   expected <- conducted_reference(d$se, as.list(1:12), rep(.3, 12), sqrt(.04 + d$se^2))
-  expect_equal(conducted_summary(conducted_fit("cluster", 50L)), expected, tolerance = 1e-4)
-  expect_equal(conducted_summary(conducted_fit("mv", 50L)), expected, tolerance = 1e-4)
+  expect_conducted(conducted_summary(conducted_fit("cluster", 50L)), expected, 1e-4)
+  expect_conducted(conducted_summary(conducted_fit("mv", 50L)), expected, 1e-4)
 })
 
 test_that("estimates of a study go missing together under integrated selection", {
@@ -70,7 +76,7 @@ test_that("estimates of a study go missing together under integrated selection",
   expected <- conducted_reference(d$se, units, rep(0, 12), sqrt(.04 + d$se^2), factor_sd = .3)
   for (type in c("cluster", "mv")) {
     fit <- conducted_fit(type, 20L, other_random_effects = "integrate")
-    expect_equal(conducted_summary(fit), expected, tolerance = 1e-4)
+    expect_conducted(conducted_summary(fit), expected, 1e-4)
   }
   z <- as_zplot(fit)
   expect_identical(z$zplot$target$reference, "conducted_studies")
@@ -91,18 +97,18 @@ test_that("selection on the sampling errors keeps the steps of the weight functi
   fit <- conducted_fit("none", 20L, known_sampling_variance = "condition")
   # Given its sampling error and effect, an estimate is published with probability one or .2.
   expected <- conducted_reference(d$se, as.list(1:12), d$se, rep(sqrt(.13), 12))
-  expect_equal(conducted_summary(fit), expected, tolerance = 1e-4)
-  expect_equal(conducted_curve(fit), expected, tolerance = .005)
+  expect_conducted(conducted_summary(fit), expected, 1e-4)
+  expect_conducted(conducted_curve(fit), expected, .005)
   point <- function(x) prior("point", list(x))
   bias <- prior_weightfunction("one-sided", .025, wf_fixed(c(1, .2)), model = selection_model(known_sampling_variance = "condition"))
   fixed <- bselmodel(yi = d$y, sei = d$se, measure = "SMD", effect_direction = "positive", prior_effect = point(0), prior_bias = bias,
                      prior_heterogeneity = point(0), chains = 1L, sample = 20L, burnin = 50L, adapt = 200L, seed = 1L,
                      silent = TRUE, convergence_checks = NULL)
   expected <- c(EDR = (.025 / .2 + .025) / (.975 / .2 + .025), missing = 12 * (.975 / .2 + .025 - 1))
-  expect_equal(conducted_summary(fixed), expected, tolerance = 1e-4)
-  expect_equal(conducted_curve(fixed), expected, tolerance = .005)
+  expect_conducted(conducted_summary(fixed), expected, 1e-4)
+  expect_conducted(conducted_curve(fixed), expected, .005)
   # Three estimates of a study have three sampling errors and a common effect.
-  joint <- conducted_fit("cluster", 5L, known_sampling_variance = "condition", other_random_effects = "integrate")
+  joint <- conducted_fit("cluster", 20L, known_sampling_variance = "condition", other_random_effects = "integrate")
   set.seed(1)
   n <- 4e4
   cut <- stats::qnorm(.975)
@@ -118,8 +124,8 @@ test_that("selection on the sampling errors keeps the steps of the weight functi
     c(3 * mean(inverse), mean(inverse * power))
   }, numeric(2))
   expected <- c(EDR = sum(terms[2L, ]) / sum(terms[1L, ]), missing = sum(terms[1L, ]) - 12)
-  expect_equal(conducted_summary(joint), expected, tolerance = .015)
-  expect_equal(conducted_curve(joint, .05), expected, tolerance = .03)
+  expect_conducted(conducted_summary(joint), expected, .015)
+  expect_conducted(conducted_curve(joint, .05), expected, .03)
 })
 
 test_that("estimates with correlated sampling errors go missing together", {
@@ -138,11 +144,11 @@ test_that("estimates with correlated sampling errors go missing together", {
   shared <- .15 * sqrt(.5)
   expected <- conducted_reference(d$se, units, rep(.3, 12), rep(sqrt(.04 + shared^2), 12), factor_sd = shared)
   result <- fit(V, intercepts, sds)
-  expect_equal(conducted_summary(result), expected, tolerance = .001)
-  expect_equal(conducted_curve(result), expected, tolerance = .005)
+  expect_conducted(conducted_summary(result), expected, .001)
+  expect_conducted(conducted_curve(result), expected, .005)
   # Retained correlated errors do not link the estimates.
   expected <- conducted_reference(d$se, as.list(1:12), rep(sqrt(.09 + .15^2), 12), rep(.2, 12))
-  expect_equal(conducted_summary(fit(V, intercepts, sds, known_sampling_variance = "condition")), expected, tolerance = .001)
+  expect_conducted(conducted_summary(fit(V, intercepts, sds, known_sampling_variance = "condition")), expected, .001)
 
   # The retained variance of a random slope depends on the predictor.
   d$x <- rep(c(-1, 0, 2), 4)
@@ -152,7 +158,7 @@ test_that("estimates with correlated sampling errors go missing together", {
   scaled <- as.numeric(a$mv$kernel[[2L]][cbind(1:12, 1:12)])
   expected <- conducted_reference(d$se, as.list(1:12), sqrt(.04 + .0225 * scaled), d$se)
   terms <- .z_conducted(a, 1:5, set_selection_likelihood_control(), stats::qnorm(.975))
-  expect_equal(c(EDR = terms[1L, 2L] / terms[1L, 1L], missing = 12 * (terms[1L, 1L] - 1)), expected, tolerance = 1e-4)
+  expect_conducted(c(EDR = terms[1L, 2L] / terms[1L, 1L], missing = 12 * (terms[1L, 1L] - 1)), expected, 1e-4)
 })
 
 test_that("best results and studies without heterogeneity count whole publications", {
@@ -193,6 +199,14 @@ test_that("exempt estimates and other bias models are never missing", {
   expect_equal(conducted_summary(fit(bselmodel, prior_bias = bias, bias_exempt = exempt, sample = 20L))[["missing"]],
                expected[["missing"]], tolerance = 1e-4)
 
+  # Two estimates that correlate only with an exempt estimate are published separately.
+  V <- diag(d$se^2)
+  V[cbind(c(1, 2, 2, 3), c(2, 1, 3, 2))] <- .5 * c(.015, .015, .03, .03)
+  chain <- bselmodel.mv(yi = d$y, V = V, random = ~ 1 | id, data = d, measure = "SMD", effect_direction = "positive", prior_effect = point(.2),
+                        prior_heterogeneity = point(.3), prior_bias = bias, bias_exempt = seq_len(12) == 2, chains = 1L, sample = 20L,
+                        burnin = 50L, adapt = 200L, seed = 1L, silent = TRUE, convergence_checks = NULL)
+  expect_setequal(lengths(.publication_units(.analysis(chain), FALSE)), 1L)
+
   # PET shifts the published estimates and not the conducted studies.
   average <- fit(RoBMA, prior_bias = list(bias, prior_PET("point", list(1))), prior_effect_null = NULL, prior_heterogeneity_null = NULL,
                  prior_bias_null = NULL, sample = 200L)
@@ -205,14 +219,125 @@ test_that("exempt estimates and other bias models are never missing", {
   expect_equal(terms, matrix(c(1, mean(power)), 5L, 2L, byrow = TRUE), tolerance = 1e-10)
 })
 
-test_that("an infinite number of conducted studies is an error", {
-  d <- transform(conducted_data(), y = .5)
+test_that("random slopes and correlated errors include rare studies without a significant estimate", {
   point <- function(x) prior("point", list(x))
-  bias <- prior_weightfunction("one-sided", .025, wf_fixed(c(1, 0)), model = selection_model(weight_rule = "best", group = "study"))
-  fit <- bselmodel(yi = y, sei = se, cluster = study, data = d, measure = "SMD", effect_direction = "positive", prior_effect = point(.2),
-                   prior_heterogeneity = point(.4), prior_heterogeneity_allocation = point(1), prior_bias = bias, chains = 1L,
-                   sample = 20L, burnin = 50L, adapt = 200L, seed = 1L, silent = TRUE, convergence_checks = NULL)
-  expect_error(as_zplot(fit), "infinite", class = "RoBMA_zplot_integration_error")
+  cut <- stats::qnorm(.975)
+  d <- data.frame(study = rep(1:4, each = 3), id = 1:12, x = rep(c(-1, 0, 1), 4), y = c(.9, .7, .8, .6, .9, .7, .8, .8, .5, .7, .9, .6))
+  V <- .01 * (.5 * outer(d$study, d$study, "==") + diag(.5, 12))
+  slope <- function(intercept, x, ...) random_block(terms = list(intercept = point(intercept), x = point(x)), ...)
+  fit <- function(mean, weight, ...) {
+    bias <- prior_weightfunction("one-sided", .025, wf_fixed(c(1, weight)), model = selection_model())
+    bselmodel.mv(yi = y, data = d, measure = "SMD", effect_direction = "positive", prior_effect = point(mean), prior_bias = bias,
+                 standardize_continuous_predictors = FALSE, chains = 1L, sample = 100L, burnin = 50L, adapt = 200L, seed = 1L,
+                 silent = TRUE, convergence_checks = NULL, ...)
+  }
+  # Contexts on a grid of the intercept and slope, and `factor` for the shared integrated error
+  reference <- function(mean, weight, sds, factor, inner) {
+    u <- seq(-8, 8, by = .1)
+    grid <- expand.grid(u, u)
+    p <- stats::dnorm(grid[[1L]]) * stats::dnorm(grid[[2L]]) * .01
+    context <- lapply(c(-1, 0, 1), function(x) mean + sds[1L] * grid[[1L]] + sds[2L] * x * grid[[2L]])
+    published <- 0
+    for (f in seq(-6, 6, by = .25)) {
+      published <- published + stats::dnorm(f) * .25 * Reduce("*", lapply(context, function(m) {
+        weight + (1 - weight) * stats::pnorm(.1 * cut, m + factor * f, inner, lower.tail = FALSE)
+      }))
+    }
+    sd <- sqrt(factor^2 + inner^2)
+    power <- Reduce("+", lapply(context, function(m) stats::pnorm(-.1 * cut, m, sd) + stats::pnorm(.1 * cut, m, sd, lower.tail = FALSE)))
+    c(EDR = sum(p / published * power) / 3 / sum(p / published), missing = 12 * (sum(p / published) - 1))
+  }
+  correlated <- fit(.8, .05, V = V, random = ~ diag(1 + x | study), prior_heterogeneity = prior_random(study = slope(.25, .15)))
+  expected <- reference(.8, .05, c(.25, .15), sqrt(.005), sqrt(.005))
+  expect_conducted(conducted_summary(correlated), expected, .01)
+  # Known correlations of the integrated effects link the estimates in both orders of the terms.
+  known <- .6 * outer(d$study, d$study, "==") + diag(.4, 12)
+  dimnames(known) <- list(1:12, 1:12)
+  random <- list(~ diag(1 + x | study), ~ 1 | id)
+  sds <- prior_random(study = slope(.08, .06), id = random_block(sd = point(.1)))
+  expected <- reference(.15, .25, c(.08, .06), sqrt(.006), sqrt(.014))
+  for (terms in list(random, rev(random))) {
+    linked <- fit(.15, .25, V = rep(.01, 12), random = terms, R = list(id = known), Rscale = "none", prior_heterogeneity = sds)
+    expect_equal(lengths(.publication_units(.analysis(linked), FALSE)), rep(3L, 4L))
+    expect_conducted(conducted_summary(linked), expected, .005)
+  }
+})
+
+# Best result of two estimates with SE .1 and independent retained effects or errors
+best_pairs <- function(mean, tau, weight, ..., fun = bselmodel, allocation = list(), sample = 200L) {
+  point <- function(x) prior("point", list(x))
+  bias <- prior_weightfunction("one-sided", .025, wf_fixed(c(1, weight)), model = selection_model(weight_rule = "best", group = "study", ...))
+  d <- data.frame(study = rep(1:4, each = 2), y = c(.21, .32, .27, .39, .45, .26, .23, .34))
+  do.call(fun, c(list(yi = quote(y), sei = rep(.1, 8), cluster = quote(study), data = d, measure = "SMD", effect_direction = "positive",
+                      prior_effect = point(mean), prior_heterogeneity = point(tau), prior_bias = bias, chains = 1L,
+                      sample = sample, burnin = 50L, adapt = 200L, seed = 5L, silent = TRUE, convergence_checks = NULL), allocation))
+}
+
+test_that("integration_control reaches the publication probabilities", {
+  point <- function(x) prior("point", list(x))
+  d <- data.frame(study = rep(1:2, each = 5), id = 1:10, y = seq(.1, .5, length.out = 10))
+  # Five estimates with unequal correlations need the dense integral.
+  V <- .0225 * outer(d$study, d$study, "==") * .8^abs(outer(d$id, d$id, "-"))
+  fit <- bselmodel.mv(yi = y, V = V, random = ~ 1 | study, data = d, measure = "SMD", effect_direction = "positive", prior_effect = point(.2),
+                      prior_heterogeneity = point(.2), prior_bias = prior_weightfunction("one-sided", .025, wf_fixed(c(1, .2))),
+                      chains = 1L, sample = 10L, burnin = 50L, adapt = 200L, seed = 1L, silent = TRUE, convergence_checks = NULL)
+  mass <- function(...) as_zplot(fit, max_samples = 1, integration_control = set_selection_likelihood_control(...))$zplot$estimates$weights
+  expect_false(identical(mass(), mass(seed = 2L)))
+  expect_equal(mass(), mass(relative_tolerance = .001), tolerance = .01)
+})
+
+test_that("draws are integrated separately by their number of retained effects", {
+  point <- function(x) prior("point", list(x))
+  allocation <- list(prior_heterogeneity_allocation = point(.5), prior_heterogeneity_allocation_null = point(1),
+                     prior_heterogeneity_null = NULL, prior_effect_null = NULL, prior_bias_null = NULL)
+  fit <- best_pairs(.3, .2, .5, estimate_random_effects = "condition", fun = RoBMA, allocation = allocation)
+  a <- .analysis(fit)
+  rho <- a$draws[, "rho"]
+  cut <- stats::qnorm(.975)
+  u <- seq(-9, 9, by = .1)
+  grid <- expand.grid(u, u)
+  p <- stats::dnorm(grid[[1L]]) * stats::dnorm(grid[[2L]]) * .01
+  exact <- vapply(c(.5, 1), function(share) {
+    center <- list(3 + 2 * grid[[1L]], 3 + 2 * (share * grid[[1L]] + sqrt(1 - share^2) * grid[[2L]]))
+    inverse <- p / (1 - .5 * stats::pnorm(cut, center[[1L]]) * stats::pnorm(cut, center[[2L]]))
+    c(sum(inverse), sum(inverse * (stats::pnorm(-cut, center[[1L]]) + stats::pnorm(cut, center[[1L]], lower.tail = FALSE))))
+  }, numeric(2))
+  terms <- .z_conducted(a, seq_along(rho), set_selection_likelihood_control(), cut)
+  for (i in 1:2) expect_lt(max(abs(colMeans(terms[rho == c(.5, 1)[i], ]) - exact[, i])), .002)
+  alone <- which(rho == 1)[1L]
+  expect_equal(.z_conducted(a, alone, set_selection_likelihood_control(), cut), terms[alone, , drop = FALSE], tolerance = 1e-12)
+})
+
+test_that("the best result with retained sampling errors keeps the steps of the weight function", {
+  fit <- best_pairs(.15, 0, .1, known_sampling_variance = "condition")
+  cut <- stats::qnorm(.975)
+  b <- stats::pnorm(cut, 1.5)
+  reference <- function(z) stats::dnorm(z, 1.5) * (1 + 9 * b * (z < cut))
+  mass <- 1 + 9 * b^2
+  z <- as_zplot(fit)
+  expect_lt(abs(mean(z$zplot$estimates$EDR) - (1 - b + stats::pnorm(-cut, 1.5) * (1 + 9 * b)) / mass), .001)
+  expect_lt(abs(mean(z$zplot$estimates$weights) / mass - 1), .005)
+  curve <- prepare_plot(z, "zplot_lines", from = 1.51, to = 2.51, by = .1, extrapolate = TRUE)$payload$curve
+  expect_lt(max(abs(curve$y / reference(curve$x) - 1)), .03)
+})
+
+test_that("an infinite number of conducted studies is an error", {
+  for (mean in c(.2, .4)) {
+    fit <- best_pairs(mean, .11, 0, allocation = list(prior_heterogeneity_allocation = prior("point", list(1))), sample = 20L)
+    expect_error(as_zplot(fit), "infinite", class = "RoBMA_zplot_integration_error")
+  }
+  # The number is finite with less retained heterogeneity.
+  fit <- best_pairs(.3, .06, 0, allocation = list(prior_heterogeneity_allocation = prior("point", list(1))), sample = 20L)
+  cut <- stats::qnorm(.975)
+  mass <- function(power) {
+    stats::integrate(function(u) {
+      b <- stats::pnorm(cut, 3 + .6 * u, lower.tail = FALSE)
+      exp(stats::dnorm(u, log = TRUE)) / (b * (2 - b)) * if (power) b + stats::pnorm(-cut, 3 + .6 * u) else 1
+    }, -20, 12, rel.tol = 1e-8)$value
+  }
+  z <- as_zplot(fit)
+  expect_equal(mean(z$zplot$estimates$weights), mass(FALSE), tolerance = 1e-4)
+  expect_equal(mean(z$zplot$estimates$EDR), mass(TRUE) / mass(FALSE), tolerance = 1e-4)
 })
 
 test_that("the default number of draws depends on joint publication and curves do not depend on the workers", {

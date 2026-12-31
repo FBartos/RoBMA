@@ -241,7 +241,7 @@ and current defaults. Old scenario evidence does not certify a changed target.
 Changed roles/workloads require new evidence before equivalence claims.
 Integration diagnostics remain separate from model sensitivity. Relative
 weights do not identify an absolute publication probability. The z-plot assumes
-that estimates in the reference bin are always published: at marginal depth its
+that the reference bin has weight one: at marginal depth its
 EDR and Missing N describe all conducted studies in every selection model, and
 estimates published together go missing together (`.z_conducted()`).
 

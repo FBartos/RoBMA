@@ -25,7 +25,8 @@ as_zplot(object, ...)
 units.}
 
 \item{max_samples}{Maximum posterior draws for the summary. The default is 10000, or 1000 for selection
-models with estimates that are published together.}
+models with estimates that are published together. Unequal correlations of the sampling errors
+together with random slopes can take several minutes. Fewer draws are then faster.}
 
 \item{conditioning_depth}{Use \code{"marginal"} for a new literature,
 \code{"cluster"} to retain fitted clusters (models fitted with
@@ -36,7 +37,8 @@ predictive density at the requested depth.}
 
 \item{integration_control}{Numerical projection settings from
 \code{set_selection_likelihood_control()}. The stored controls apply to curves
-unless overridden.}
+unless overridden. Publication probabilities that are averaged over retained effects use four times the
+relative tolerance and an eighth of the initial points, because their errors average out.}
 }
 \value{
 A \code{zplot_brma} record retaining the analysis. Its \code{zplot} field holds
@@ -63,8 +65,9 @@ integrated variation, such as all estimates of a study under
 \code{selection_model(other_random_effects = "integrate")} or estimates with correlated sampling errors, and the
 estimates of a publication under best-result selection. The publication probability of such a group is the expected
 product of its weights, or the weight of its best result. Missing N then counts all estimates of the missing groups
-and can be large. It is infinite, with an error, if a weight of zero meets retained random effects that vary more
-than the integrated variation.
+and can be large. It can be infinite, or depend on extreme random effects, if estimates far below the cutoffs have a
+weight of zero and the retained random effects vary almost as much as the integrated variation or more. This is an
+error.
 The reference removes the PET or PEESE shift. On the z scale the standard error is absorbed into the normal
 mean and standard deviation. For random coefficients each observation uses
 its marginal variance at the fitted design row. A Gaussian cluster model

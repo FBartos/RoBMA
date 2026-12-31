@@ -902,7 +902,7 @@ double Event::dense(const double *mu,const Gaussian& g) const {
       }
       if(end==int(opt_val(SelectionOpt::kMaxPoints))) break;
     }
-    throw std::runtime_error("Dense selection normalizer did not meet the integration tolerance. Increase 'max_points_per_scramble' of 'selection_control'");
+    throw std::runtime_error("Dense selection normalizer did not meet the integration tolerance. Increase 'max_points_per_scramble' of 'selection_control' in the fitting function or 'integration_control' in as_zplot()");
   }
 
 
