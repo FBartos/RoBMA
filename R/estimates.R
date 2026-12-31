@@ -2383,6 +2383,7 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), compon
 # another average variance over the estimates than the sum of their mean squared SDs.
 # Model and estimand in `summary_heterogeneity.brma()`.
 .design_changes_total <- function(a) {
+  if (!length(a$mv$blocks)) return(FALSE)
   tau <- .prediction_scales(a)
   parameter <- rowSums(.block_variances(a, tau))
   average <- rowMeans(Reduce("+", .prediction_variances(a, NULL, tau)))

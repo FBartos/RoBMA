@@ -217,6 +217,11 @@ test_that("summary transforms a random slope and its covariance to raw predictor
     expect_identical(shown$parameter, c("tau_average", "tau2_average"))
     expect_equal(shown$Mean, c(mean(sqrt(rowSums(parts))), mean(rowSums(parts))), tolerance = 1e-8)
   }
+  none <- brma.mv(yi = y, V = diag(.25^2, 9L), mods = ~x, data = d, measure = "SMD",
+                  chains = 1L, sample = 300L, burnin = 100L, adapt = 500L, silent = TRUE, seed = 35L, convergence_checks = NULL)
+  shown <- as.data.frame(summary_heterogeneity(none, component = "total"))
+  expect_identical(shown$parameter, c("tau", "tau2"))
+  expect_equal(shown$Mean, c(0, 0))
 })
 
 test_that("correlations are reported only on their declared positive-variance branches", {
