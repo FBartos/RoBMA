@@ -50,6 +50,8 @@ test_that("random effects of normal models have the uncertainty of their conditi
   G <- list(.054 * outer(repeated$study, repeated$study, "=="), diag(.036, nrow(repeated)))
   precision <- solve(Reduce("+", G) + diag(repeated$se^2))
   effects <- ranef(weighted, expand = TRUE)
+  cross <- stats::cov(as.matrix(effects[[1L]]), as.matrix(effects[[2L]]))
+  expect_lt(max(abs(cross + (G[[1L]] %*% precision %*% G[[2L]])[copies, copies])), .006)
   for (j in 1:2) {
     expect_lt(max(abs(colMeans(as.matrix(effects[[j]])) - drop(G[[j]] %*% precision %*% (repeated$y - .1))[copies])), .012)
     expect_lt(max(abs(stats::var(as.matrix(effects[[j]])) - (G[[j]] - G[[j]] %*% precision %*% G[[j]])[copies, copies])), .006)
@@ -139,7 +141,7 @@ test_that("unevenly spaced random slopes keep their singular covariance", {
   product <- function(a, b) (tcrossprod(z[, a], z[, b]) + tcrossprod(z[, b], z[, a])) / 2
   kernels <- list(product(1, 1), product(1, 2), product(2, 2))
   # An ordinary covariance, perfect correlation and an absent slope
-  for (w in list(c(1.4, .05, .01), c(1, -.1, .01), c(1, 0, 0))) {
+  for (w in list(c(1.4, .05, .01), c(1, -.2, .01), c(1, 0, 0))) {
     covariance <- Reduce("+", Map("*", kernels, w))
     set.seed(1)
     x <- .block_innovation(kernels, matrix(w, 20000L, 3L, byrow = TRUE), matrix(.5, 20000L, 4L))
@@ -151,6 +153,40 @@ test_that("unevenly spaced random slopes keep their singular covariance", {
                  adapt = 500L, chains = 1L, seed = 1L, silent = TRUE, convergence_checks = NULL)
   expect_lt(max(abs(as.matrix(blup(fit)) - as.matrix(predict(fit)) - as.matrix(ranef(fit, expand = TRUE)))), 1e-8)
   expect_true(all(is.finite(predict(fit, type = "estimate"))))
+})
+
+test_that("random slopes do not depend on the units of the predictor", {
+  # The Cholesky factor of the draws, from unit vectors in place of the noise
+  factor_of <- function(kernels, w) {
+    size <- ncol(kernels[[1L]])
+    noise <- 0
+    local_mocked_bindings(rnorm = function(n, ...) {
+      noise <<- noise + 1
+      as.numeric(seq_len(n) == noise)
+    }, .package = "stats")
+    crossprod(.block_innovation(kernels, matrix(w, size, length(w), byrow = TRUE), matrix(1, size, size)))
+  }
+  kernels <- function(Z) {
+    pairs <- which(upper.tri(diag(ncol(Z)), diag = TRUE), arr.ind = TRUE)
+    lapply(seq_len(nrow(pairs)), function(l) {
+      K <- tcrossprod(Z[, pairs[l, 1L]], Z[, pairs[l, 2L]])
+      if (pairs[l, 1L] == pairs[l, 2L]) K else K + t(K)
+    })
+  }
+  days <- c(0, 30, 180, 365, 730)
+  designs <- list(centred = cbind(1, -2:2), two = cbind(1, c(-1, 1)), arm = cbind(1, c(0, 0, 1, 1)), years = cbind(1, 2001:2006),
+                  days = cbind(1, days, days^2), interval = cbind(1, c(1, 2, 7, 30)))
+  for (Z in designs) {
+    size <- ncol(Z)
+    unit <- .2 / apply(abs(Z), 2L, max)
+    pairs <- which(upper.tri(diag(size), diag = TRUE), arr.ind = TRUE)
+    perfect <- tcrossprod(rep(c(1, -1), length.out = size))
+    for (C in list(diag(size), diag(c(1, rep(0, size - 1))), diag(c(0, rep(1, size - 1))), .5 + diag(.5, size), perfect)) {
+      C <- C * tcrossprod(unit)
+      covariance <- Z %*% C %*% t(Z)
+      expect_lt(max(abs(factor_of(kernels(Z), C[pairs]) - covariance)), 1e-9)
+    }
+  }
 })
 
 test_that("random effects without estimate-level variance are drawn given the sampling errors", {
@@ -198,4 +234,6 @@ test_that("random effects leave the random number stream of the user unchanged",
   fresh <- predict(fit, type = "estimate")
   effect <- as.matrix(ranef(fit))
   expect_lt(max(abs(diag(stats::cor(as.matrix(fresh) - .1, effect)))), .5)
+  target <- attr(predict(fit, type = "blup"), "RoBMA_target")
+  expect_identical(target$covariance_target, "latent")
 })

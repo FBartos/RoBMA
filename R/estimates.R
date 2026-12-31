@@ -717,13 +717,18 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
   tryCatch(chol2inv(chol(M)), error = function(e) .precision_unavailable(i, rc))
 }
 
-# Solve M x = r for r in the column space of a covariance matrix.
+# Solve M x = r for r in the column space of a covariance matrix with the
+# independent blocks of rows `sets`.
 # Model and estimand in `.reconstruct_selection()`.
-.support_solve <- function(M, r) {
-  spectrum <- eigen(M, symmetric = TRUE)
-  keep <- spectrum$values > 1e-10 * spectrum$values[1L]
-  axes <- spectrum$vectors[, keep, drop = FALSE]
-  axes %*% (crossprod(axes, r) / spectrum$values[keep])
+.support_solve <- function(M, r, sets) {
+  x <- 0 * r
+  for (rows in sets) {
+    spectrum <- eigen(M[rows, rows, drop = FALSE], symmetric = TRUE)
+    keep <- spectrum$values > 1e-12 * spectrum$values[1L]
+    axes <- spectrum$vectors[, keep, drop = FALSE]
+    x[rows] <- axes %*% (crossprod(axes, r[rows]) / spectrum$values[keep])
+  }
+  x
 }
 
 # Model and estimand in `.covariance_frame()`.

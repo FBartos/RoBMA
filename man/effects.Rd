@@ -113,8 +113,9 @@ within it. Estimate depth reconstructs the fitted latent effect.
 \code{type = "cluster"} returns posterior draws of the location of each
 fitted cluster.
 These conditional depths require fitted rows. \code{type = "blup"} returns
-the draws of the true effects from \code{blup()}, and \code{fitted()} their
-posterior means. Conditional inclusion filters posterior draws and
+the draws of the true effects from \code{blup()} with the same
+\code{bias_adjusted}. Without a transformation, \code{fitted()} with
+\code{conditioning_depth = "estimate"} returns their posterior means. Conditional inclusion filters posterior draws and
 flattens the retained draws to one chain.
 
 For explicit Gaussian response rows supply \code{sei} or \code{vi}.

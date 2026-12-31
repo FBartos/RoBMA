@@ -583,7 +583,7 @@
 #'
 #' @section Derivation:
 #' 1. For a single kernel take \eqn{\sqrt h} outside the draw. Otherwise
-#'    take an orthonormal basis \eqn{Q} of the column space of all
+#'    take an orthonormal basis \eqn{Q} of the column space of all rescaled
 #'    \eqn{K_{jl}} in each independent set of rows. Then
 #'    \eqn{M_j=Q(\sum_l h_{jl}Q^TK_{jl}Q)Q^T}, and `.weighted_rows()` factors the
 #'    inner matrix for all draws.
@@ -634,8 +634,9 @@
       shape <- sqrt(weights[, 1L]) * .gaussian_rows(nrow(sd), basis[[1L]])
     } else {
       # The kernels of a random slope have two dimensions for any number of rows.
-      space <- svd(do.call(cbind, basis), nv = 0L)
-      axes <- space$u[, space$d > 1e-10 * space$d[1L], drop = FALSE]
+      # The units of the predictors must not decide which dimensions count.
+      space <- svd(do.call(cbind, lapply(basis, function(K) K / max(abs(K), .Machine$double.xmin))), nv = 0L)
+      axes <- space$u[, space$d > 1e-12 * space$d[1L], drop = FALSE]
       shape <- tcrossprod(.weighted_rows(lapply(basis, function(K) crossprod(axes, K %*% axes)), weights), axes)
     }
     result[, rows] <- sd[, rows, drop = FALSE] * shape
@@ -649,15 +650,22 @@
 # Model and estimand in `.prediction_random()`.
 .weighted_rows <- function(kernels, weights) {
   size <- ncol(kernels[[1L]])
+  # Bound the memory of the factors.
+  batch <- max(1, floor(2e7 / size^2))
+  if (nrow(weights) > batch) {
+    sets <- split(seq_len(nrow(weights)), ceiling(seq_len(nrow(weights)) / batch))
+    return(do.call(rbind, lapply(sets, function(i) .weighted_rows(kernels, weights[i, , drop = FALSE]))))
+  }
+  # Rounding error of the entries of the sum
+  limit <- 1e-12 * drop(abs(weights) %*% vapply(kernels, function(K) max(abs(K)), numeric(1L)))
   entry <- function(i, j) drop(weights %*% vapply(kernels, function(K) K[i, j], numeric(1L)))
   root <- array(0, c(nrow(weights), size, size))
   result <- matrix(0, nrow(weights), size)
   for (j in seq_len(size)) {
     before <- seq_len(j - 1L)
-    total <- entry(j, j)
-    pivot <- total - rowSums(root[, j, before, drop = FALSE]^2)
-    if (any(pivot < -1e-8 * abs(total))) .invalid("Prediction covariance must be positive semidefinite.")
-    scale <- ifelse(pivot > 1e-10 * total, 1 / sqrt(abs(pivot)), 0)
+    pivot <- entry(j, j) - rowSums(root[, j, before, drop = FALSE]^2)
+    if (any(pivot < -100 * limit)) .invalid("Prediction covariance must be positive semidefinite.")
+    scale <- ifelse(pivot > limit, 1 / sqrt(abs(pivot)), 0)
     noise <- stats::rnorm(nrow(weights))
     for (i in j:size) {
       root[, i, j] <- scale * (entry(i, j) - rowSums(root[, i, before, drop = FALSE] * root[, j, before, drop = FALSE]))
@@ -1334,6 +1342,9 @@
     variance[active_i, ] <- res_cpp$variance
     return(list(mean = output, variance = variance))
   }
+  if (decompose && !is.null(sampled_error)) {
+    sets <- .dependency_blocks(Reduce("+", lapply(frame$G$kernels, abs), matrix(0, ncol(base), ncol(base))))
+  }
   for (i in seq_len(nrow(base))) {
     G <- frame$G[[i]]
     if (!any(G != 0)) next
@@ -1344,7 +1355,7 @@
     }
     if (decompose) {
       # Retained sampling errors give a residual in the column space of G.
-      score <- if (is.null(sampled_error)) .precision(G + V, i) %*% residual[i, ] else .support_solve(G, residual[i, ])
+      score <- if (is.null(sampled_error)) .precision(G + V, i) %*% residual[i, ] else .support_solve(G, residual[i, ], sets)
       for (key in names(parts)) {
         block <- frame$G_blocks[[key]][[i]]
         if (!is.null(block)) parts[[key]][i, ] <- parts[[key]][i, ] + drop(block %*% score)
