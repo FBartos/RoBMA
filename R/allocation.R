@@ -543,9 +543,9 @@
 #' allocation \code{terms} define labels. Unnamed terms use sanitized block
 #' names.
 #'
-#' @param structure Optional covariance tag. Omit it to use the formula family.
-#' When supplied in a coefficient block, use the matching internal spelling, such
-#' as `"us"` or `"ar"`.
+#' @param structure Optional covariance family: `"ID"`, `"DIAG"`, `"CS"`,
+#' `"HCS"`, `"AR"` / `"AR1"`, `"HAR"`, `"CAR"`, or `"UN"` / `"US"`, in upper or
+#' lower case. It must agree with the family of the formula.
 #'
 #' @param eta positive LKJ concentration. Values above one increasingly favor
 #' correlations near zero. \code{eta = 1} is uniform over correlation matrices.

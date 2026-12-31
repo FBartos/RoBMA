@@ -369,6 +369,13 @@ test_that("a control or label update never starts a sampler", {
   expect_identical(as_draws_matrix(again),as_draws_matrix(f))
 })
 
+test_that("psychology priors are not subfields of medicine", {
+  for (subfield in c("van Erp", "Oosterwijk")) {
+    expect_error(brma(yi = c(.1, .2, .3), sei = c(.1, .1, .1), measure = "SMD", prior_informed_field = "medicine",
+                      prior_informed_subfield = subfield, only_priors = TRUE), "subfield of medicine", class = "RoBMA_input_error")
+  }
+})
+
 test_that("standardized group effects follow their conditional distribution with latent sampling errors", {
   # Two groups of two estimates with fixed mu = 0, tau = .2 and se = .2
   d <- data.frame(y = c(.3, .3, -.2, .1), g = factor(c(1, 1, 2, 2)), se = .2)

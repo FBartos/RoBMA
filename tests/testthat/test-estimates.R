@@ -311,6 +311,50 @@ test_that("nested random groups preserve parent-first order, avoid separator col
   expect_identical(colnames(re_mix$study), c("u_study[1]", "u_study[2]"))
 })
 
+test_that("a saturated model leaves I2 to the other models", {
+  d <- data.frame(y = c(-.1, .4, .2, .3), se = c(.1, .15, .2, .12), a = c(0, 1, 0, 1), b = c(.3, -1, .8, .1))
+  # PET and PEESE add a fourth coefficient
+  f <- suppressWarnings(RoBMA(yi = y, sei = se, mods = ~ a + b, data = d, measure = "SMD", sample = 1000L, burnin = 50L,
+                            adapt = 100L, chains = 1L, seed = 3L, convergence_checks = NULL, silent = TRUE))
+  a <- .analysis(f)
+  reference <- .reference_variance(a, seq_len(nrow(a$draws)))
+  table <- summary_heterogeneity(f)
+  expect_true(anyNA(reference) && !all(is.na(reference)))
+  tau2 <- as.numeric(a$draws[, "tau"])^2
+  expect_equal(table$estimates["I2", "Mean"], mean(100 * tau2 / (tau2 + reference), na.rm = TRUE), tolerance = 1e-6)
+  expect_match(capture.output(print(table)), "of models with as many coefficients as estimates", all = FALSE)
+})
+
+test_that("random effects are conditioned on the stated components", {
+  d <- data.frame(y = c(.1, .3, -.1, .2, .4, 0, .5, .2), v = .04, study = rep(1:4, 2), obs = 1:8)
+  f <- suppressWarnings(BMA.mv(yi = y, V = v, random = list(~ 1 | study, ~ 1 | obs), data = d, measure = "SMD", sample = 400L,
+                               burnin = 50L, adapt = 100L, chains = 1L, seed = 1L, convergence_checks = NULL, silent = TRUE))
+  a <- .analysis(f)
+  every <- ranef(f)
+  effect <- a$events[, "intercept"]
+  study <- .block_active(a, "study")
+  rows <- function(x) unclass(x)[, 1L]
+  expect_equal(rows(ranef(f, conditional = list(effect = TRUE))$study), rows(every$study)[effect], ignore_attr = TRUE)
+  expect_equal(rows(ranef(f, conditional = list(heterogeneity = TRUE))$study), rows(every$study)[study], ignore_attr = TRUE)
+  expect_equal(rows(ranef(f, conditional = list(effect = TRUE, heterogeneity = TRUE))$study), rows(every$study)[effect & study],
+               ignore_attr = TRUE)
+  expect_equal(rows(ranef(f, component = "total", expand = TRUE, conditional = list(heterogeneity = TRUE))),
+               rows(ranef(f, component = "total", expand = TRUE))[.heterogeneity_event(a)], ignore_attr = TRUE)
+  expect_equal(ranef(f, conditional = list(effect = FALSE)), every)
+  # Nested effects share an inclusion that differs from that of the other formula.
+  n <- suppressWarnings(BMA.mv(yi = y, V = v, random = list(~ 1 | study/lab, ~ 1 | obs), data = cbind(d, lab = rep(1:2, each = 4)),
+                               measure = "SMD", sample = 400L, burnin = 50L, adapt = 100L, chains = 1L, seed = 1L,
+                               convergence_checks = NULL, silent = TRUE))
+  b <- .analysis(n)
+  on <- .block_active(b, names(b$mv$blocks)[1L])
+  expect_false(all(on == .heterogeneity_event(b)))
+  parts <- ranef(n, conditional = list(heterogeneity = TRUE))
+  for (id in c("study:lab", "study")) expect_equal(rows(parts[[id]]), rows(ranef(n)[[id]])[on], ignore_attr = TRUE)
+  for (wrong in list(TRUE, FALSE, list(), list(TRUE), list(scale = TRUE), NA)) {
+    expect_error(ranef(f, conditional = wrong), "list(effect = TRUE, heterogeneity = TRUE)", fixed = TRUE, class = "RoBMA_input_error")
+  }
+})
+
 test_that("a likelihood weight repeats an estimate with its own estimate-level effect", {
   d <- data.frame(y = c(.31, -.27, .1, .22, -.05), se = c(.17, .18, .21, .25, .15), g = c(1, 1, 2, 2, 2), w = c(3, 1, 1, 2, 1))
   fit <- function(data, ...) {

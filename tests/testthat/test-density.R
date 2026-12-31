@@ -556,10 +556,10 @@ test_that("a complete factor localizes a non-estimable reference", {
 test_that("standalone scalar draws use an explicit prior declaration", {
   x <- stats::qnorm((seq_len(400) - .5) / 400, .3, .25)
   law <- prior("normal", list(0, .8))
-  h <- hypothesis(x, c("b = 0", "b > 0"), prior = law, parameter = "b", density_method = "normal")
+  h <- .scalar_hypothesis(x, c("b = 0", "b > 0"), prior = law, parameter = "b", density_method = "normal")
   expect_equal(h$BF[1L], stats::dnorm(0, 0, .8) / stats::dnorm(0, mean(x), stats::sd(x)))
   expect_equal(h$BF[2L], mean(x > 0) / mean(x <= 0))
-  expect_error(hypothesis(x, "b > 0", parameter = "b"), class = "RoBMA_input_error")
+  expect_error(.scalar_hypothesis(x, "b > 0", parameter = "b"), class = "RoBMA_input_error")
 })
 
 test_that("a reordered Dirichlet allocation uses the declared child and the renormalized gate population", {
@@ -746,4 +746,9 @@ test_that("independent axis SDs retain their own prior and their derived share l
                  class = "RoBMA_density_ordinate_warning")
   expect_equal(q$prior_density, 2 * stats::dnorm(.1, 0, .3))
   expect_true(is.finite(q$BF))
+})
+
+test_that("tests need a fitted model", {
+  expect_error(hypothesis(c(.1, .2, .3), "x > 0", prior = prior("normal", list(0, 1)), parameter = "x"), "fitted model",
+               class = "RoBMA_input_error")
 })

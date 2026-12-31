@@ -40,6 +40,9 @@
 - Report heterogeneity with a scale formula at the scale intercept in plots, tests and `as_draws()`, as in `summary_heterogeneity()`.
 - Accept every coefficient name that `summary()` prints, such as `log(x)`, `poly(x, 2)1`, `factor(k)[6]` and `study: x`, in `hypothesis()` and plots.
 - Return `as_draws()` coefficients in the original units of the predictors, as `summary()` does. `standardized_coefficients = TRUE` returns the standardized ones, and `conditional = TRUE` sets draws without the term to `NA`.
+- Choose what the random effects of `ranef()` condition on with `conditional = list(effect = TRUE, heterogeneity = TRUE)`. `TRUE` and `FALSE` are errors.
+- `hypothesis()` needs a fitted model or the result of `marginal_means()` and does not accept posterior draws anymore.
+- Refuse the psychology priors "van Erp" and "Oosterwijk" as subfields of medicine.
 - Average the conditional `rho` of clustered models over the draws with heterogeneity.
 - Average conditional variance shares and correlations over the models in which they vary.
 - Use the option `default_bias_weightfunction.alpha` for all default weight functions, not only those of `bselmodel()`.
