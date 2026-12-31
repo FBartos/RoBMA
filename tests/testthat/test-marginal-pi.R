@@ -391,7 +391,7 @@ test_that("marginal_means PI handles known R, logical R-parsed slopes, endpoint 
 
 test_that("the mean and the heterogeneity of a row use the same predictor values", {
   set.seed(1)
-  data <- data.frame(x = exp(rnorm(24, .5, .8)), z = rnorm(24), f = factor(rep(c("a", "b", "c"), 8)), g = rep(1:4, 6), se = .2)
+  data <- data.frame(x = exp(rnorm(24, .5, .8)), z = rnorm(24), f = factor(rep(c("a", "b", "c"), 8)), g = rep(1:4, 6), low = rep(c(1, 3), each = 12), se = .2)
   data$y <- rnorm(24, .3 * log(data$x), sqrt(.04 + (.1 * data$x)^2))
   fit <- function(mods, scale) {
     suppressWarnings(brma(yi = data$y, sei = data$se, mods = mods, scale = scale, data = data, measure = "SMD", chains = 1L, sample = 60L,
@@ -536,8 +536,14 @@ test_that("the mean and the heterogeneity of a row use the same predictor values
 
   # A factor of two columns takes them from the same observed row.
   own <- rows(fit(~ cut(x + z, c(-10, 2, 5, 50)), ~ 1), "cut(x + z, c(-10, 2, 5, 50))")
-  expect_identical(as.character(cut(own$grid$x + own$grid$z, c(-10, 2, 5, 50))), levels(cut(data$x + data$z, c(-10, 2, 5, 50))))
+  value <- cut(data$x + data$z, c(-10, 2, 5, 50))
+  expect_equal(own$grid[c("x", "z")], data[match(levels(value), value), c("x", "z")], ignore_attr = "row.names")
   expect_true(all(is.finite(own$mu)))
+  # So does its interaction with a factor of one of the columns.
+  crossed <- rows(fit(~ cut(g + low, c(0, 4, 9)) * factor(low), ~ 1), "cut(g + low, c(0, 4, 9)):factor(low)")
+  expect_identical(crossed$grid$low, c(1, 1, 3, 3))
+  expect_identical(crossed$grid$g + crossed$grid$low > 4, c(FALSE, TRUE, FALSE, TRUE))
+  expect_true(all(is.finite(crossed$mu)))
 
   # Other factors are averaged, also those made from another column than the term reads, in both formulas.
   object <- fit(~ x + z + cut(x, c(0, 1, 3, 50)), ~ x + cut(x, c(0, 1, 3, 50)))
