@@ -29,9 +29,8 @@ publication event. Average normalized densities over retained contexts.
    [`.selection_z_density()`](dot-selection_z_density.md) retains correlated siblings and any
    best-result competition. Conditional scalar selection uses
    `.z_conditional_selected()` and fresh retained clusters use [`.z_cluster()`](dot-z_cluster.md).
-   At estimate depth the scalar update reconstructs integrated truth
-   with $`s_i^2/w_i`$ and replicates with $`s_i^2`$, but the joint
-   projection uses the original covariance for both, losing case powers.
+   At estimate depth both reconstruct integrated truth and replicate
+   with the original sampling variance, whatever the likelihood weights.
 2. Otherwise `C_rm_z_slices` averages normal densities from
    [`.z_population()`](dot-z_population.md) times `inverse` and, on eligible fitted rows,
    the bin weights. Compare signed z with each cut. At equality

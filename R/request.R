@@ -621,6 +621,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   .check_improper(spec)
   if (isTRUE(spec$mv$singular)) .check_redundant(spec)
   if (.jeffreys_tau(spec) && !is.null(spec$V)) spec$mv$jeffreys_rank <- .jeffreys_rank(spec)
+  if (spec$family != "normal" && any(weights != 1)) spec$profiles <- lapply(which(weights != 1), .pair_profile, a = spec)
   spec
 }
 

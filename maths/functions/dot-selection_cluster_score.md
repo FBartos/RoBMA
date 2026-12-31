@@ -6,8 +6,8 @@ Provides cluster columns of [`log_lik.brma()`](log_lik.brma.md) for the speciali
 | | |
 | --- | --- |
 | Function | `.selection_cluster_score()` in [R/selection-cluster.R](../../R/selection-cluster.R) |
-| Refers to | [`.cluster_sampling_score()`](dot-cluster_sampling_score.md), [`.cluster_terms()`](dot-cluster_terms.md), [`.normal_log_rows()`](dot-normal_log_rows.md), [`log_lik.brma()`](log_lik.brma.md) |
-| Referred to by | [`.cluster_sampling_score()`](dot-cluster_sampling_score.md), [`.new_cluster_scores()`](dot-new_cluster_scores.md), [`log_lik.brma()`](log_lik.brma.md) |
+| Refers to | [`.cluster_sampling_score()`](dot-cluster_sampling_score.md), [`.cluster_terms()`](dot-cluster_terms.md), [`.normal_log_rows()`](dot-normal_log_rows.md), [`.selection_repetitions()`](dot-selection_repetitions.md), [`log_lik.brma()`](log_lik.brma.md) |
+| Referred to by | [`.cluster_sampling_score()`](dot-cluster_sampling_score.md), [`.new_cluster_scores()`](dot-new_cluster_scores.md), [`.selection_repetitions()`](dot-selection_repetitions.md), [`log_lik.brma()`](log_lik.brma.md) |
 | Name also occurs in | `log_lik.brma()` |
 
 ## Model and estimand of selected cluster scores
@@ -51,6 +51,8 @@ effects, including those the help says to hold fixed. Otherwise
 
 **Step 3.** Independence makes joint log scores additive. Multiply each event
 contribution by its case power where admitted (independent singletons).
+If the draws contain the estimate-level effects, this power is one, and
+[`.selection_repetitions()`](dot-selection_repetitions.md) adds $`(w_i-1)\log L_i`$ for each estimate of the cluster.
 
 ## What must not change
 

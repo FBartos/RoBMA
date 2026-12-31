@@ -1,4 +1,4 @@
-test_that("a non-default count midpoint is integrated once for both powered arms", {
+test_that("a non-default count midpoint is integrated once for both arms of a weighted pair", {
   y1 <- c(2, 4)
   y2 <- c(3, 5)
   n1 <- c(10, 12)
@@ -17,11 +17,11 @@ test_that("a non-default count midpoint is integrated once for both powered arms
         } else {
           arm <- dpois(y1[i], n1[i] * exp(mid + half)) * dpois(y2[i], n2[i] * exp(mid - half))
         }
-        dnorm(z) * arm^powers[i]
+        dnorm(z) * arm
       }
       integrate(f, -10, 10, rel.tol = 1e-10)$value * density(mid)
     }
-    log(integrate(function(m) vapply(m, kernel, 0), lo, hi, rel.tol = 1e-9)$value)
+    powers[i] * log(integrate(function(m) vapply(m, kernel, 0), lo, hi, rel.tol = 1e-9)$value)
   }
   for (bin in c(TRUE, FALSE)) {
     if (bin) {
@@ -64,7 +64,7 @@ test_that("the midpoint grid supports asymmetric laws and reports unresolved row
     expect_lt(abs(result[i, j] - log(exact$value)), 1e-5)
   }
   failure <- tryCatch(.midpoint_grid(template$midpoint, TRUE, location, within,
-    cbind(as.matrix(counts), weight = 1), rules = .midpoint_rules[1:2]), error = identity)
+    as.matrix(counts), rules = .midpoint_rules[1:2]), error = identity)
   expect_s3_class(failure, "RoBMA_glmm_grid_nonconvergence")
   expect_s3_class(failure, "RoBMA_glmm_numerical_error")
   expect_equal(failure$observation, 1L)

@@ -398,7 +398,9 @@
 #'    \eqn{\log A} at the supplied candidate law. `.selection_log_norm()`
 #'    leaves inactive draws at zero. Sum block log densities over `parts`,
 #'    applying the observation power to the entire normalized log density
-#'    for an independently weighted singleton.
+#'    for an independently weighted singleton. If the draws contain its estimate-level
+#'    effect, the power is one, and `.selection_repetitions()` adds
+#'    \eqn{(w_i-1)\log L_i} for the repetitions with this effect integrated out.
 #'
 #' @section What must not change:
 #' Keep the marginal Gaussian density with covariance \eqn{G+V} even
@@ -430,7 +432,7 @@
   all_rows <- seq_len(nrow(draws))
   if (s$sampling) innovation <- draws[, .auxiliary_names(a, "samplingContext"), drop = FALSE]
   parts <- if (is.null(blocks)) s$partition else s$partition[blocks]
-  power <- .case_power(a)
+  power <- .selection_power(a)
   for (j in parts) {
     # Only blocks of one estimate have a weight.
     out <- out + power[j[1L]] * .selection_eval_block(
@@ -440,6 +442,66 @@
       eps = if (s$sampling) innovation[, c(j, k + j), drop = FALSE] else NULL
     )
   }
+  others <- .selection_repetitions(a, draws, frame, tau, unlist(parts))
+  if (is.null(others)) out else out + rowSums(others)
+}
+
+# Weighted estimates whose estimate-level effect publication conditions on
+# Model and estimand in `.selection_repetitions()`.
+.selection_repeated <- function(a) {
+  if (is.null(a$weights) || is.null(a$selection) || a$selection$roles[["estimate"]] != "condition") return(integer())
+  which(a$weights != 1)
+}
+
+# Powers of the rows given their retained effects. Only one repetition of an estimate has the sampled effect.
+# Model and estimand in `.selection_repetitions()`.
+.selection_power <- function(a) replace(.case_power(a), .selection_repeated(a), 1)
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Additional repetitions of weighted selected estimates
+#'
+#' Added to the scores given the sampled effects in `.selection_joint()`, `log_lik.brma()` and `.selection_cluster_score()`.
+#'
+#' @section Model and estimand of the repetition scores:
+#' A weight \eqn{w_i} counts an estimate as \eqn{w_i} repetitions, each with its own estimate-level effect and sampling error.
+#' If publication conditions on the estimate-level effect, the draws contain it for one repetition. With \eqn{L_i} the
+#' density of a repetition with this effect integrated out, given the other retained effects, the others contribute
+#' \deqn{(w_i-1)\log L_i.}
+#'
+#' @section Derivation:
+#' 1. Subtract the retained estimate-level effect from `frame$mean`. Its SD is `.within()`.
+#' 2. Orient outcomes and means by the sign of the selection. `selected_repetition()` gives \eqn{\log L_i}, as in the graph.
+#'
+#' @section What must not change:
+#' This and `.selection_power()` give the density of the graph in `.selection_graph()`.
+#'
+#' @section Decisions:
+#' `2026-12-31-weights-repeat-estimate-effects`
+#'
+#' @section Checks:
+#' `tests/testthat/test-selection-weights.R`
+#'
+#' @param a,draws Prepared analysis and parameter draws.
+#' @param frame Frame from `.selection_frame()` at these draws.
+#' @param tau Heterogeneity by draw and estimate.
+#' @param rows Estimates to include.
+#' @return Matrix of log scores by draw and estimate, zero without additional repetitions, or NULL.
+#' @noRd
+.selection_repetitions <- function(a, draws, frame, tau, rows = seq_along(a$y)) {
+  repeated <- intersect(.selection_repeated(a), rows)
+  if (!length(repeated)) return(NULL)
+  b <- a$bias
+  bins <- length(b$cuts) - 1L
+  omega <- draws[, sprintf("omega[%d]", seq_len(bins)), drop = FALSE]
+  mean <- b$sign * (frame$mean - frame$retained_blocks$estimate)[, repeated, drop = FALSE]
+  sd <- .within(a, draws, tau)[, repeated, drop = FALSE]
+  storage.mode(omega) <- storage.mode(mean) <- storage.mode(sd) <- "double"
+  score <- .Call(C_rm_selected_repetitions, as.double(b$sign * a$y[repeated]), mean, sd, as.double(a$se[repeated]^2), as.double(a$se[repeated]),
+                 as.double(b$z[2:bins]), omega, as.integer(ifelse(b$exempt, 0L, b$region))[repeated])
+  if (anyNA(score)) .numeric_error("A selection normalizer is outside numeric range.")
+  out <- matrix(0, nrow(draws), length(a$y))
+  out[, repeated] <- sweep(score, 2L, a$weights[repeated] - 1, "*")
   out
 }
 

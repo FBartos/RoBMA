@@ -1,4 +1,4 @@
-test_that("a powered binomial score agrees with tight midpoint-first integration", {
+test_that("a weighted binomial score agrees with tight midpoint-first integration", {
   pair <- list(family = "binomial", midpoint = prior("beta", list(2, 3)),
                counts = data.frame(x1 = 3, x2 = 2, n1 = 7, n2 = 9), weights = .7)
   # Integrate the midpoint first on its probability scale for each deviation.
@@ -7,14 +7,14 @@ test_that("a powered binomial score agrees with tight midpoint-first integration
     integrand <- function(p) {
       arm1 <- dbinom(3, 7, plogis(qlogis(p) + half))
       arm2 <- dbinom(2, 9, plogis(qlogis(p) - half))
-      dbeta(p, 2, 3) * (arm1 * arm2)^.7
+      dbeta(p, 2, 3) * arm1 * arm2
     }
     dnorm(z) * integrate(integrand, 0, 1, rel.tol = 1e-10, abs.tol = 1e-12)$value
   }
   reference <- integrate(function(z) vapply(z, at_z, 0), -10, 10,
                          rel.tol = 1e-10, abs.tol = 1e-12)$value
   score <- .pair_marginal(pair, matrix(.34), matrix(.29))
-  expect_lt(abs(score[1, 1] - log(reference)), 3e-6)
+  expect_lt(abs(score[1, 1] - .7 * log(reference)), 3e-6)
 })
 
 test_that("reflected Gaussian models split predictive weight equally", {

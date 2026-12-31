@@ -769,11 +769,12 @@
 #'    cluster depth return this variance around `center`. For fitted
 #'    counts use the sampled standardized effect times `within`.
 #' 2. For Gaussian estimates, normalize
-#'    \eqn{N(u_i;0,h_i)N(y_i;c_i+u_i,s_i^2)^{w_i}} over \eqn{u_i}.
-#'    With \eqn{v_i=s_i^2/w_i} the exponent depends on \eqn{u_i} through
-#'    \deqn{-\frac{h_i+v_i}{2h_i v_i}\left[u_i-\frac{h_i(y_i-c_i)}{h_i+v_i}\right]^2.}
-#'    Thus `gain` is \eqn{h_i/(h_i+v_i)} and remaining variance is
-#'    `gain` times \eqn{v_i}, also valid at \eqn{h_i=0} by continuity.
+#'    \eqn{N(u_i;0,h_i)N(y_i;c_i+u_i,s_i^2)} over \eqn{u_i}. A likelihood
+#'    weight repeats the pair \eqn{(u_i,e_i)}, so it does not enter here.
+#'    The exponent depends on \eqn{u_i} through
+#'    \deqn{-\frac{h_i+s_i^2}{2h_i s_i^2}\left[u_i-\frac{h_i(y_i-c_i)}{h_i+s_i^2}\right]^2.}
+#'    Thus `gain` is \eqn{h_i/(h_i+s_i^2)} and remaining variance is
+#'    `gain` times \eqn{s_i^2}, also valid at \eqn{h_i=0} by continuity.
 #' 3. For known covariance use `.gaussian_update()` blockwise, its
 #'    scalar or shared-error form, or `C_rm_mv_cond_moments` for moments.
 #'    Selection uses `.reconstruct_selection()` or `.selection_cluster()`.
@@ -781,10 +782,11 @@
 #'
 #' @section What must not change:
 #' Subtract the unadjusted center from observations. A conditional mean
-#' alone omits latent posterior uncertainty.
+#' alone omits latent posterior uncertainty. The sampling variance is never
+#' divided by a likelihood weight.
 #'
 #' @section Decisions:
-#' None recorded
+#' 2026-12-31-weights-repeat-estimate-effects
 #'
 #' @section Checks:
 #' * `tests/testthat/test-prediction-parity.R`
@@ -868,8 +870,7 @@
     truth <- center + within * a$draws[, .auxiliary_names(a, "theta"), drop = FALSE]
     return(list(mean = truth, variance = 0 * truth))
   }
-  variance <- a$se^2 / .case_power(a)
-  if (any(variance <= 0 | !is.finite(variance))) .unsupported("Unrepresentable powered sampling variance")
+  variance <- a$se^2
   gain <- within^2 / sweep(within^2, 2L, variance, "+")
   residual <- sweep(-.cluster_location(a, a$draws, observed, tau), 2L, a$y, "+")
   list(mean = center + gain * residual, variance = sweep(gain, 2L, variance, "*"))
@@ -1149,8 +1150,8 @@
 }
 
 # Conditional reconstruction is after selection. Given the realized y,
-# the selection probabilities cancel. Only an observed powered row uses
-# the adjusted sampling variance. Replication always uses raw V.
+# the selection probabilities cancel. Likelihood weights repeat the integrated
+# effects together with the sampling error, so V is never divided by them.
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Reconstruction after publication
@@ -1167,8 +1168,8 @@
 #' 1. At fixed \eqn{y} both weight and normalizer cancel from the conditional
 #'    ratio. Form `residual` \eqn{r=y-c} using `frame`'s observed location.
 #'    A retained sampling error is already in \eqn{c}, so the missing total
-#'    is exactly \eqn{r}. Otherwise fitted powered rows use the normalized
-#'    augmentation of `.conditional_effect_moments()` with \eqn{V_{ii}/w_i}.
+#'    is exactly \eqn{r}. Likelihood weights leave the law unchanged, as in
+#'    `.conditional_effect_moments()`.
 #' 2. For \eqn{G=\sum G_j}, the mean contribution of integrated block \eqn{j} is
 #'    \eqn{G_j(G+V)^{-1}r}. Add retained parts unchanged. The compiled scores
 #'    and moments use this same system on active rows. For the total
@@ -1179,10 +1180,10 @@
 #'
 #' @section What must not change:
 #' Keep the supplied posterior rows. Never select again when reconstructing
-#' truth at a given response. Fresh sampling uses unpowered variance.
+#' truth at a given response. Never divide `V` by a likelihood weight.
 #'
 #' @section Decisions:
-#' None recorded
+#' 2026-12-31-weights-repeat-estimate-effects
 #'
 #' @section Checks:
 #' * `tests/testthat/test-selection-predictions.R`
@@ -1193,11 +1194,10 @@
 #' @param y Realized outcomes.
 #' @param adjusted Remove regression bias.
 #' @param simulate Sample latent uncertainty.
-#' @param fitted Apply fitted powers.
 #' @param decompose Return separate block means.
 #' @return Conditional moments or contributions.
 #' @noRd
-.reconstruct_selection <- function(a, frame, y, adjusted, simulate = FALSE, fitted = TRUE,
+.reconstruct_selection <- function(a, frame, y, adjusted, simulate = FALSE,
                                    decompose = FALSE) {
   sampled_error <- frame$sampled_error
   base <- if (adjusted) frame$latent_location else frame$mean
@@ -1216,14 +1216,6 @@
   }
   V <- frame$V
   if (!is.null(sampled_error)) V <- matrix(0, ncol(base), ncol(base))
-  if (fitted && !is.null(a$weights) && any(a$weights != 1) && is.null(sampled_error)) {
-    if (any(V[row(V) != col(V)] != 0)) .unsupported("Powered correlated selection reconstruction")
-    adjusted_variance <- diag(V) / a$weights
-    if (any(!is.finite(adjusted_variance) | adjusted_variance <= 0)) {
-      .unsupported("Unrepresentable powered sampling variance")
-    }
-    diag(V) <- adjusted_variance
-  }
   if (is.null(sampled_error) && !simulate && inherits(frame$G, "selection_covariances") &&
       !is.null(a$selection$partition) && all(frame$G$fixed == 0)) {
     g_sc <- frame$G
@@ -1378,7 +1370,7 @@
   y <- .selected_joint_rng(a, center, lapply(G, function(g) g + V), a$draws)
   if (response) return(y)
   frame <- list(location = center, G = G, V = V, mean = mu, sampled_error = noise)
-  .reconstruct_selection(a, frame, y, adjusted = FALSE, simulate = TRUE, fitted = FALSE)$mean
+  .reconstruct_selection(a, frame, y, adjusted = FALSE, simulate = TRUE)$mean
 }
 
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
@@ -1430,7 +1422,7 @@
   frame <- .selection_frame(target, a$draws, mu, tau, observed = FALSE)
   y <- .selected_joint_rng(target, frame$location, frame$cov, a$draws)
   if (response) return(y)
-  .reconstruct_selection(target, frame, y, adjusted = FALSE, simulate = TRUE, fitted = FALSE)$mean
+  .reconstruct_selection(target, frame, y, adjusted = FALSE, simulate = TRUE)$mean
 }
 
 # Model and estimand in `predict.brma()`.
@@ -1471,22 +1463,14 @@
 # Model and estimand in `predict.brma()`.
 .prediction_target <- function(a, context, type, depth, V_new) {
   has_blocks <- length(a$mv$blocks) > 0L
-  target <- list(type = type, conditioning_depth = depth, known_v = !is.null(a$V),
-                 random_formula = has_blocks, v_new = !is.null(V_new),
-                 mean_target = switch(depth, marginal = "fixed_location", cluster = "cluster_location",
-                                      estimate = "fitted_latent_effect"),
-                 covariance_target = if (type == "response") {
-                   if (a$family != "normal") a$family else if (!is.null(V_new)) "V_new" else
-                     if (!is.null(a$V)) "V" else "sampling_variance"
-                 } else if (type == "estimate") "latent" else "none")
-  if (.selected(a) && depth == "estimate" && type %in% c("estimate", "response") &&
-      (is.null(a$mv$between) || length(a$mv$blocks) > 1L) &&
-      (is.null(a$selection) || (a$selection$roles[["sampling"]] == "integrate" &&
-                               any(a$selection$source_roles == "integrate")))) {
-    target$latent_augmentation <- list(policy = "normalized_powered_gaussian",
-                                       likelihood_weights = .case_power(a))
-  }
-  target
+  list(type = type, conditioning_depth = depth, known_v = !is.null(a$V),
+       random_formula = has_blocks, v_new = !is.null(V_new),
+       mean_target = switch(depth, marginal = "fixed_location", cluster = "cluster_location",
+                            estimate = "fitted_latent_effect"),
+       covariance_target = if (type == "response") {
+         if (a$family != "normal") a$family else if (!is.null(V_new)) "V_new" else
+           if (!is.null(a$V)) "V" else "sampling_variance"
+       } else if (type == "estimate") "latent" else "none")
 }
 
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
@@ -1531,10 +1515,6 @@
 #' @section What must not change:
 #' Design identity, conditioning depth and model inclusion are separate.
 #' Preserve full sampling dependence and original response variance.
-#' `latent_augmentation` denotes reconstruction of integrated truth at
-#' estimate depth for selected estimates or responses with integrated
-#' sampling error, but the simple path also marks known-V fits without
-#' random blocks.
 #'
 #' @section Decisions:
 #' None recorded
