@@ -180,6 +180,7 @@ test_that("both corrections recover the moments of five dependent estimates", {
   expect_equal(info$sampling_proposed, 1000)
   expect_equal(info$sampling_simulated, info$sampling_proposed)
   expect_equal(info$sampling_simulated_accepted, info$sampling_accepted)
+  expect_lt(info$sampling_simulated_accepted, info$sampling_simulated)
   expect_equal(counters$simulated, counters$proposed)
   expect_equal(counters$simulated_accepted, counters$accepted)
   expect_equal(info$sampling_accepted, sum(counters$accepted))
