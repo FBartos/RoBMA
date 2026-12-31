@@ -83,10 +83,14 @@ A prior atom at the tested point precludes a Savage-Dickey comparison.
 Fixed-scale ridge coefficients use a Normal law. A ridge group with an
 inverse-chi scale has a shared Student distribution and conditional Normal
 coefficients. The posterior ordinate conditions on the scale sampled for
-that group. For an ordered factor
-the total or a fixed-share contrast changes all of the corresponding
-increments together. Tests depending on random intermediate shares
-or other learned shrinkage scales require a joint prior and are unavailable.
+that group.
+
+For an ordered factor, changing the total updates all its increments
+together. Point tests for supported contrasts involving random intermediate
+shares use the joint prior for the totals and their allocation. Tests that
+require random shares of crossed ordered factors or a shrinkage law without
+the required joint integration are unavailable.
+
 Direct scalar correlations use the correlation scale even if a prior is
 declared on Fisher z or logit units. Rows with structurally zero random
 variation do not define a correlation. For a two-axis unrestricted covariance,

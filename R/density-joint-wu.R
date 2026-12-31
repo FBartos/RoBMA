@@ -40,9 +40,13 @@
 #'    Dividing the beta density by \eqn{u} lowers its first shape by one.
 #'    The beta function ratio is `exp(log_inv_u_const)`, giving
 #'    \deqn{p_Y(0\mid\cdot)=\frac{F(0)}{Z}\frac{A+B-1}{A-1}\int_0^1 b_{A-1,B}(u)L(0,u)\,du,\qquad A>1.}
-#'    Only a constant likelihood at zero can leave this last integral unchanged
-#'    when replaced by its value at any share.
-#' 5. For Gaussian rows with unbounded Normal priors, at fixed \eqn{u} write
+#'    Replace this average by a single evaluation only when the location
+#'    and log SD slopes in \eqn{u} both vanish at \eqn{w=0}.
+#' 5. Component-specific scales on this allocation are unsupported. A shared
+#'    log SD requires the full likelihood at the updated scale. The closed
+#'    line integral requires no scale unit on this allocation, a row accepted by
+#'    `.row_pure_gaussian_info()` and untruncated Normal priors on all
+#'    moving totals. At fixed \eqn{u} write
 #'    \eqn{r} for residuals at zero, \eqn{H} for their weighted precision and
 #'    \eqn{x=s_{w0}+u s_{w1}}. Expanding the log kernel in \eqn{w} gives
 #'    \deqn{a=\sum_{j\in M}d_j^2/\sigma_j^2+x^\top Hx,\quad b=\sum_{j\in M}d_j(\mu_j-T_{0j})/\sigma_j^2+x^\top Hr.}
@@ -53,9 +57,9 @@
 #'    on panels of width \eqn{\Delta} with weight multiplier \eqn{\Delta},
 #'    and tails \eqn{w=c\pm h(1-x)/x} with multiplier \eqn{h/x^2}.
 #'    `BayesTools::bt_beta_quad_nodes()` uses the two shape pairs above with
-#'    extra share quantiles. Compare orders (16,12) and (32,24) for share
-#'    and line, trying (48,32) at relative change or mass error at least
-#'    0.025 or nonfinite. Keep a finite improvement.
+#'    extra share quantiles. Compare densities and integrated masses across
+#'    quadrature orders. The reported maximum skips infinite row errors
+#'    for both new and cached evaluations.
 #'
 #' @section What must not change:
 #' Use one common share even for nonproportional contrasts. Fixed totals
@@ -65,7 +69,8 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `maths/checks/ordered-density.wl` and `tests/testthat/test-maths-m6.R`.
+#' `maths/checks/ordered-density.wl`, `maths/checks/ordered-density-branches.wl`,
+#' `tests/testthat/test-maths-m6.R` and `tests/testthat/test-maths-m6-branches.R`.
 #'
 #' @param a Prepared analysis.
 #' @param row_ids Posterior rows.

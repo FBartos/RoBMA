@@ -28,10 +28,18 @@
 #'    contribution uses \eqn{q(X)K(g(y))|g'(y)|/K(X)} for normalized proposal
 #'    \eqn{q}. Direct rows supply the final conditional log density for either
 #'    method. Log links request logistic integration, others tangent.
+#' 3. For `two_sided_zero`, evaluate both limits and their mean on the same
+#'    rows. For each of the batch and between-chain variances compute
+#'    \deqn{V(D_+-D_-)=2V(D_+)+2V(D_-)-4V((D_++D_-)/2).}
+#'    Use the larger variance for the paired standard error. `.ordinate_result()`
+#'    refuses a side with no finite terms opposite a positive limit, or a gap
+#'    exceeding both 3.5 paired standard errors and 2% of the larger limit.
+#'    Otherwise it reports the paired mean.
 #'
 #' @section What must not change:
-#' `display` is on the reported scale. Normalization uses the original
-#' coordinate. Preserve the two limits when `two_sided_zero` is set.
+#' Normalize in the sampled coordinate. Curve checks use `display` before
+#' outer transformations. For scalar tests `.point_evidence()` can still
+#' apply a multiplier, log or square Jacobian.
 #'
 #' @section Decisions:
 #' None recorded
@@ -48,7 +56,7 @@
 #' @param direct Mask for already normalized contributions.
 #' @param stratum Labels for distinct proposal and normalization groups.
 #' @param log_link Use logistic integration for log-link rows.
-#' @param display Draws on the requested scale.
+#' @param display Target draws for curve checks before outer transformations.
 #' @param two_sided_zero Request separate limits and their paired average.
 #' @return A validated ordinate plan with display and boundary information.
 #' @noRd

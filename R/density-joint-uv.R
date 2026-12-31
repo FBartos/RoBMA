@@ -41,37 +41,41 @@
 #'    integrates both signs in the numerator and `.ordered_prior_t_nodes()`
 #'    supplies the denominator. For higher orders divide by the sampled
 #'    \eqn{|t|} inside the row density.
-#' 4. For a nonzero target hold `tk` fixed. Put \eqn{z=y/t}. For \eqn{z>0},
-#'    let \eqn{m=z/p} (`u_min`) and \eqn{u=m+(1-m)x}. The row contributes
+#' 4. For a nonzero target hold `tk` fixed and set \eqn{z=y/t}. With no
+#'    zero weights use \eqn{u=1,v_y=(n+z)/h}. Outside \eqn{0<v_y<1} the
+#'    contribution is zero. Inside, divide \eqn{b_V(v_y)L(t,1,v_y)/(|t|h)}
+#'    by \eqn{\mathrm{E}_V[L(t,1,V)]}.
+#' 5. For \eqn{c_0>0,z>0}, let \eqn{m=z/p} (`u_min`) and
+#'    \eqn{u=m+(1-m)x}. The row contributes
 #'    zero for \eqn{m\ge1}. Otherwise \eqn{uv_y=(nu+z)/h} and
 #'    \eqn{u(1-v_y)=p(1-m)x/h}. Cancelling the powers of \eqn{u}
 #'    gives the numerator measure `exp(lw_n)` before quadrature,
 #'    \deqn{\frac{\mathrm{B}(b,c_0)(1-m)^{b+c_0-1}}{|t|h\,\mathrm{B}(a+b,c_0)\mathrm{B}(a,b)}\left(\frac{p}{h}\right)^{b-1}\left(\frac{nu+z}{h}\right)^{a-1} b_{b,c_0}(x)\,dx.}
 #'    For negative \eqn{z} interchange \eqn{p,n} and \eqn{a,b} and use
 #'    \eqn{-z} in this measure. Evaluate the original likelihood at `v_n`.
-#' 5. For an endpoint regroup low, middle and high weights as zero, negative
+#' 6. For an endpoint regroup low, middle and high weights as zero, negative
 #'    and positive groups respectively. Integrate the full prior for `log_Z`.
 #'    For `log_N` sum each matching `.ordered_3val_endpoint_corners()` density
 #'    times the likelihood at its total and \eqn{(u,v)=(0,0)} or \eqn{(1,1)}.
-#' 6. Replacing the increments expands the predictor and log SD in
+#' 7. Replacing the increments expands the predictor and log SD in
 #'    \eqn{q=(u,uv,t,tu,tuv)^\top}, folding in `tk` when fixed.
 #'    `BayesTools::bt_contributions()` can isolate unaffected location terms
-#'    from the model and draws. For Gaussian rows with fixed SD, slope matrix
-#'    `S_mat`, residual \eqn{r} and weighted precision \eqn{H} give
+#'    from the model and draws. With no scale unit on this allocation and a
+#'    row accepted by `.row_pure_gaussian_info()`, the slope matrix `S_mat`,
+#'    residual \eqn{r} and weighted precision \eqn{H} give
 #'    \deqn{\log L=\ell_0+q^\top S^\top Hr-q^\top S^\top HSq/2.}
 #'    `quad_in_t` collects the constant, linear and quadratic terms.
-#'    Other rows use `.conditional_loglik()` at the updated predictors.
-#' 7. `BayesTools::bt_beta_quad_nodes()` takes the indicated shapes and
-#'    extra knots from draws. At fixed total double the orders (16 for
-#'    V alone, otherwise 12 for numerator and 8 per denominator share).
-#'    With integrated total compare (10,6,12) and (16,8,24) for total,
-#'    denominator shares and numerator share, or (12,6,12) and (24,12,24)
-#'    for concentrated draws. At relative change or mass error at least
-#'    0.01 or nonfinite, try (24,14,36) and retain a finite improvement.
+#'    Other rows use `.conditional_loglik()` at the updated location and
+#'    common log SD. Component-specific scales on this allocation are unsupported.
+#' 8. `BayesTools::bt_beta_quad_nodes()` takes the indicated shapes and
+#'    extra knots from draws. Check the density and integrated masses
+#'    across quadrature orders.
 #'
 #' @section What must not change:
 #' Keep the full denominator even when the target restricts the numerator.
 #' The endpoint groups are ordered by value irrespective of sign.
+#' Build a plan per residual or matched endpoint. The inverse uses that
+#' stored target and ignores `t_vec`.
 #'
 #' @section Decisions:
 #' None recorded
