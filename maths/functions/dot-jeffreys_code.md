@@ -7,7 +7,7 @@ Builds the distribution call and its covariance inputs for JAGS.
 | --- | --- |
 | Function | `.jeffreys_code()` in [R/jeffreys.R](../../R/jeffreys.R) |
 | Refers to | [`.compile()`](dot-compile.md), [`.jeffreys_rank()`](dot-jeffreys_rank.md), [`jeffreys::clustered()`](jeffreys__clustered.md), [`jeffreys::dense()`](jeffreys__dense.md), [`jeffreys::log_density()`](jeffreys__log_density.md) |
-| Referred to by | [`.compile()`](dot-compile.md) |
+| Referred to by | [`.compile()`](dot-compile.md), [`JeffreysClustered::logDensity()`](JeffreysClustered__logDensity.md), [`JeffreysCov::logDensity()`](JeffreysCov__logDensity.md) |
 | Name also occurs in | `.compile()` |
 
 ## Model and estimand of the graph prior

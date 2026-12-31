@@ -7,7 +7,7 @@ Constructs fitted true effects and new estimates in fitted clusters for predicti
 | --- | --- |
 | Function | `.conditional_effect_moments()` in [R/predict.R](../../R/predict.R) |
 | Refers to | [`.gaussian_update()`](dot-gaussian_update.md), [`.reconstruct_selection()`](dot-reconstruct_selection.md) |
-| Referred to by | [`.reconstruct_selection()`](dot-reconstruct_selection.md), [`.z_population()`](dot-z_population.md) |
+| Referred to by | [`.reconstruct_selection()`](dot-reconstruct_selection.md), [`.z_population()`](dot-z_population.md), [`rm_mv_cond_moments()`](rm_mv_cond_moments.md) |
 | Name also occurs in | `.true_draws()`, `.z_population()` |
 
 ## Model and estimand of fitted truth

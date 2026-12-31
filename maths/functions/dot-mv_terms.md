@@ -6,8 +6,8 @@ Evaluate the Gaussian law separately on independent dependency blocks.
 | | |
 | --- | --- |
 | Function | `.mv_terms()` in [R/evaluate.R](../../R/evaluate.R) |
-| Refers to | [`.mv_covariance()`](dot-mv_covariance.md), [`.rank_one_terms()`](dot-rank_one_terms.md) |
-| Referred to by | [`.loo_predictive_normal()`](dot-loo_predictive_normal.md), [`.rank_one_terms()`](dot-rank_one_terms.md), [`.rotated_graph()`](dot-rotated_graph.md), [`.target_log_lik()`](dot-target_log_lik.md) |
+| Refers to | [`.mv_covariance()`](dot-mv_covariance.md), [`.rank_one_terms()`](dot-rank_one_terms.md), [`rm_mv_terms()`](rm_mv_terms.md) |
+| Referred to by | [`.loo_predictive_normal()`](dot-loo_predictive_normal.md), [`.rank_one_terms()`](dot-rank_one_terms.md), [`.rotated_graph()`](dot-rotated_graph.md), [`.target_log_lik()`](dot-target_log_lik.md), [`rm_mv_terms()`](rm_mv_terms.md) |
 | Name also occurs in | `.loo_predictive_normal()`, `.target_log_lik()` |
 
 ## Model and estimand of the multivariate normal score
@@ -20,7 +20,7 @@ or each mean and variance given all other coordinates.
 ## Derivation
 
 **Step 1.** Pass `partition`, `kernel`, `weights`, `tau` and any scale `owner` to
-`rm_mv_terms()`. Write $`r=y-m`$, $`M=LL^\top`$.
+[`rm_mv_terms()`](rm_mv_terms.md). Write $`r=y-m`$, $`M=LL^\top`$.
 Whiten by solving $`Lz=r`$. The inverse Jacobian contributes
 $`-\sum_j\log L_{jj}`$ to each block's log density
 

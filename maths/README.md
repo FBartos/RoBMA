@@ -596,6 +596,41 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`jeffreys::dense()`](functions/jeffreys__dense.md) | Information from a correlated block |
 | [`jeffreys::log_density()`](functions/jeffreys__log_density.md) | Conditional Jeffreys prior for the heterogeneity SD |
 
+## src/mv_postfit.cpp
+
+| Name | Computes |
+| --- | --- |
+| [`log_norm_tail_neg()`](functions/log_norm_tail_neg.md) | A small normal tail |
+| [`log_norm_interval()`](functions/log_norm_interval.md) | A normal log interval probability |
+| [`assemble_block_cov()`](functions/assemble_block_cov.md) | The post-fit block covariance |
+| [`block_rcond1()`](functions/block_rcond1.md) | The precision availability diagnostic |
+| [`rm_mv_terms()`](functions/rm_mv_terms.md) | The joint Gaussian score and deletion moments |
+| [`rm_mv_gls_geometry()`](functions/rm_mv_gls_geometry.md) | The GLS leverage and residual sums |
+| [`rm_mv_cond_moments()`](functions/rm_mv_cond_moments.md) | The conditional latent moments |
+| [`rm_mixture_intervals()`](functions/rm_mixture_intervals.md) | Equal-mass predictive intervals |
+| [`eval_selection_log_norm()`](functions/eval_selection_log_norm.md) | The post-fit row log normalizer |
+| [`rm_normal_selection_loglik()`](functions/rm_normal_selection_loglik.md) | The conditional Gaussian row log likelihood |
+| [`rm_normal_selection_cond_loglik()`](functions/rm_normal_selection_cond_loglik.md) | The conditional ordinate likelihood |
+| [`rm_mv_block_score()`](functions/rm_mv_block_score.md) | The Gaussian block location score |
+| [`solve_selected_quantiles()`](functions/solve_selected_quantiles.md) | The selected mixture inverse |
+| [`rm_selected_mixture_quantiles()`](functions/rm_selected_mixture_quantiles.md) | The precomputed selected quantiles |
+| [`rm_selected_chart_quantiles()`](functions/rm_selected_chart_quantiles.md) | The predictive chart quantiles |
+| [`rm_z_slices()`](functions/rm_z_slices.md) | The row-averaged z ordinates |
+| [`rm_mv_gaussian_normal_eq()`](functions/rm_mv_gaussian_normal_eq.md) | The likelihood terms of a Gaussian coordinate |
+| [`rng_sel_intervals()`](functions/rng_sel_intervals.md) | The selected row innovation |
+| [`rng_item_box_bound()`](functions/rng_item_box_bound.md) | The rejection bound for a Gaussian row |
+| [`rng_sample_r1()`](functions/rng_sample_r1.md) | The one-factor publication draw |
+| [`rng_sample_nested()`](functions/rng_sample_nested.md) | The nested publication draw |
+| [`rm_selected_joint_rng_block()`](functions/rm_selected_joint_rng_block.md) | The product publication block |
+| [`zcl_add_gaussian_grid()`](functions/zcl_add_gaussian_grid.md) | A Gaussian grid contribution |
+| [`zcl_sel_norm()`](functions/zcl_sel_norm.md) | The conditional z normalizer |
+| [`zcl_integrate_1d()`](functions/zcl_integrate_1d.md) | The inverse reporting mass and discovery integral |
+| [`zcl_integrate_density()`](functions/zcl_integrate_density.md) | The reporting density integral |
+| [`rm_z_cluster()`](functions/rm_z_cluster.md) | The clustered z curve |
+| [`rm_selection_step()`](functions/rm_selection_step.md) | The step-weighted moments and tails |
+| [`rm_mv_vif()`](functions/rm_mv_vif.md) | Draw-specific generalized variance inflation |
+| [`rm_jeffreys_cov()`](functions/rm_jeffreys_cov.md) | The multivariate Jeffreys replay factor |
+
 ## src/paired.cpp
 
 | Name | Computes |
@@ -642,6 +677,27 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`rm::sel::Event::proposal()`](functions/rm__sel__Event__proposal.md) | Coarse normalizer for a corrected transition |
 | [`rm::sel::Event::normalizer_cov()`](functions/rm__sel__Event__normalizer_cov.md) | Gaussian publication normalizer |
 | [`rm::sel::Event::sampling_error()`](functions/rm__sel__Event__sampling_error.md) | Conditional realization of a retained sampling error |
+
+## src/selection_jags.cpp
+
+| Name | Computes |
+| --- | --- |
+| [`Selected::logDensity()`](functions/Selected__logDensity.md) | The selected JAGS observation block |
+| [`Project::evaluate()`](functions/Project__evaluate.md) | A Gaussian random effect |
+| [`BlockChol::evaluate()`](functions/BlockChol__evaluate.md) | The retained covariance factor |
+| [`ApplyChol::evaluate()`](functions/ApplyChol__evaluate.md) | The retained Gaussian innovation |
+| [`uni_active_normalizer()`](functions/uni_active_normalizer.md) | The active step normalizer |
+| [`UniSelected::logDensity()`](functions/UniSelected__logDensity.md) | The independent selected JAGS rows |
+| [`MvEig2::logDensity()`](functions/MvEig2__logDensity.md) | The rotated Gaussian likelihood |
+| [`MvGrouped::logDensity()`](functions/MvGrouped__logDensity.md) | The crossed Gaussian likelihood |
+| [`MvTree::logDensity()`](functions/MvTree__logDensity.md) | The tree Gaussian likelihood |
+| [`BlockCovChol::evaluate()`](functions/BlockCovChol__evaluate.md) | The total covariance factor |
+| [`MvChol::logDensity()`](functions/MvChol__logDensity.md) | The factored JAGS likelihood |
+| [`BlockCov::evaluate()`](functions/BlockCov__evaluate.md) | The candidate covariance matrix |
+| [`JeffreysClustered::logDensity()`](functions/JeffreysClustered__logDensity.md) | The clustered Jeffreys prior |
+| [`JeffreysCov::logDensity()`](functions/JeffreysCov__logDensity.md) | The block Jeffreys prior |
+| [`rm_jeffreys()`](functions/rm_jeffreys.md) | The clustered Jeffreys replay factor |
+| [`rm_eval_selection_proposal()`](functions/rm_eval_selection_proposal.md) | The selection proposal score |
 
 ## src/selection_paths.h
 

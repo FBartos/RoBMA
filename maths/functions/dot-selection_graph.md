@@ -7,7 +7,7 @@ Writes the observation graph, using [`.selection_plan()`](dot-selection_plan.md)
 | --- | --- |
 | Function | `.selection_graph()` in [R/selection-plan.R](../../R/selection-plan.R) |
 | Refers to | [`.observation_code()`](dot-observation_code.md), [`.selection_latent()`](dot-selection_latent.md), [`.selection_plan()`](dot-selection_plan.md), [`rm::sel::Event::evaluate()`](rm__sel__Event__evaluate.md) |
-| Referred to by | [`.bias_code()`](dot-bias_code.md), [`.compile()`](dot-compile.md), [`.selection_latent()`](dot-selection_latent.md), [`.selection_plan()`](dot-selection_plan.md) |
+| Referred to by | [`.bias_code()`](dot-bias_code.md), [`.compile()`](dot-compile.md), [`.selection_latent()`](dot-selection_latent.md), [`.selection_plan()`](dot-selection_plan.md), [`ApplyChol::evaluate()`](ApplyChol__evaluate.md), [`BlockChol::evaluate()`](BlockChol__evaluate.md), [`BlockCov::evaluate()`](BlockCov__evaluate.md), [`Selected::logDensity()`](Selected__logDensity.md), [`UniSelected::logDensity()`](UniSelected__logDensity.md) |
 | Name also occurs in | `.compile()` |
 
 ## Model and estimand of the conditional block likelihood

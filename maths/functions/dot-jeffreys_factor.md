@@ -7,7 +7,7 @@ Supplies the factor needed by the bridge and by conditional density calculations
 | --- | --- |
 | Function | `.jeffreys_factor()` in [R/jeffreys.R](../../R/jeffreys.R) |
 | Refers to | [`.study_scales()`](dot-study_scales.md), [`jeffreys::log_density()`](jeffreys__log_density.md) |
-| Referred to by | [`.bridge_likelihood()`](dot-bridge_likelihood.md), [`.check_improper()`](dot-check_improper.md), [`jeffreys::log_density()`](jeffreys__log_density.md) |
+| Referred to by | [`.bridge_likelihood()`](dot-bridge_likelihood.md), [`.check_improper()`](dot-check_improper.md), [`jeffreys::log_density()`](jeffreys__log_density.md), [`rm_jeffreys()`](rm_jeffreys.md), [`rm_jeffreys_cov()`](rm_jeffreys_cov.md) |
 | Name also occurs in | `.bridge_likelihood()`, `.jeffreys_change()` |
 
 ## Model and estimand of the prior correction

@@ -7,7 +7,7 @@ Computes density draws and pointwise summaries for z plot lines.
 | --- | --- |
 | Function | `.z_slices()` in [R/zplot.R](../../R/zplot.R) |
 | Refers to | [`.chart_hd()`](dot-chart_hd.md), [`.selection_z_density()`](dot-selection_z_density.md), [`.z_cluster()`](dot-z_cluster.md), [`.z_population()`](dot-z_population.md), [`as_zplot.brma()`](as_zplot.brma.md) |
-| Referred to by | [`.selection_z_density()`](dot-selection_z_density.md) |
+| Referred to by | [`.selection_z_density()`](dot-selection_z_density.md), [`rm_z_slices()`](rm_z_slices.md) |
 | Name also occurs in | `.chart_zlines()` |
 
 ## Model and estimand of z density ordinates

@@ -7,7 +7,7 @@ Combines the trace and rank on the log scale for fitting and posterior calculati
 | --- | --- |
 | Function | `jeffreys::log_density()` in [src/jeffreys.h](../../src/jeffreys.h) |
 | Refers to | [`.jeffreys_factor()`](dot-jeffreys_factor.md) |
-| Referred to by | [`.jeffreys_code()`](dot-jeffreys_code.md), [`.jeffreys_factor()`](dot-jeffreys_factor.md), [`.jeffreys_rank()`](dot-jeffreys_rank.md), [`jeffreys::clustered()`](jeffreys__clustered.md) |
+| Referred to by | [`.jeffreys_code()`](dot-jeffreys_code.md), [`.jeffreys_factor()`](dot-jeffreys_factor.md), [`.jeffreys_rank()`](dot-jeffreys_rank.md), [`jeffreys::clustered()`](jeffreys__clustered.md), [`rm_jeffreys()`](rm_jeffreys.md), [`rm_jeffreys_cov()`](rm_jeffreys_cov.md) |
 | Name also occurs in | `.merge_ordinate_plans()`, `.ordered_joint_tu_plan()`, `.ordered_joint_uv_zero_plan()`, `.ordinate_plan()`, `.point_evidence()`, `.scalar_plan()`, `.selection_log_piece()`, `src/jeffreys.h`, `src/mv_postfit.cpp`, `src/selection_jags.cpp` |
 
 ## Model and estimand of the Jeffreys log density

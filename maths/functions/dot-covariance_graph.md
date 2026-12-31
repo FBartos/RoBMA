@@ -7,7 +7,7 @@ Generate each marginal density in the fitted row order.
 | --- | --- |
 | Function | `.covariance_graph()` in [R/fit.R](../../R/fit.R) |
 | Refers to | [`.mv_covariance()`](dot-mv_covariance.md) |
-| Referred to by | [`.multivariate_graph()`](dot-multivariate_graph.md), [`.rotated_graph()`](dot-rotated_graph.md) |
+| Referred to by | [`.multivariate_graph()`](dot-multivariate_graph.md), [`.rotated_graph()`](dot-rotated_graph.md), [`BlockCovChol::evaluate()`](BlockCovChol__evaluate.md) |
 | Name also occurs in | `.multivariate_graph()`, `.rotated_graph()` |
 
 ## Model and estimand of the block Cholesky factor

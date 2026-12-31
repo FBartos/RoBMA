@@ -7,7 +7,7 @@ Reduce an eligible block to one scalar covariance update.
 | --- | --- |
 | Function | `.eig2_graph()` in [R/fit.R](../../R/fit.R) |
 | Refers to | [`.multivariate_graph()`](dot-multivariate_graph.md) |
-| Referred to by | [`.eig2_fixed_graph()`](dot-eig2_fixed_graph.md), [`.grouped_graph()`](dot-grouped_graph.md), [`.multivariate_graph()`](dot-multivariate_graph.md) |
+| Referred to by | [`.eig2_fixed_graph()`](dot-eig2_fixed_graph.md), [`.grouped_graph()`](dot-grouped_graph.md), [`.multivariate_graph()`](dot-multivariate_graph.md), [`MvEig2::logDensity()`](MvEig2__logDensity.md) |
 | Name also occurs in | `.multivariate_graph()` |
 
 ## Model and estimand of the rotated rank-one likelihood

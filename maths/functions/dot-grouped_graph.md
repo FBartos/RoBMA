@@ -7,7 +7,7 @@ Compress the covariance by group for diagonal sampling errors.
 | --- | --- |
 | Function | `.grouped_graph()` in [R/fit.R](../../R/fit.R) |
 | Refers to | [`.covariance_tree()`](dot-covariance_tree.md), [`.eig2_graph()`](dot-eig2_graph.md), [`.multivariate_graph()`](dot-multivariate_graph.md) |
-| Referred to by | [`.multivariate_graph()`](dot-multivariate_graph.md) |
+| Referred to by | [`.multivariate_graph()`](dot-multivariate_graph.md), [`MvGrouped::logDensity()`](MvGrouped__logDensity.md), [`MvTree::logDensity()`](MvTree__logDensity.md) |
 | Name also occurs in | `.multivariate_graph()` |
 
 ## Model and estimand of the grouped Gaussian factor

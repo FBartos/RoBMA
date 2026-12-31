@@ -6,7 +6,7 @@ Provides [`log_lik.brma()`](log_lik.brma.md) and deletion diagnostics with a row
 | | |
 | --- | --- |
 | Function | `.selection_deletion()` in [R/selection-delete.R](../../R/selection-delete.R) |
-| Refers to | [`.sampling_deletion()`](dot-sampling_deletion.md), [`.selection_parts()`](dot-selection_parts.md), [`log_lik.brma()`](log_lik.brma.md) |
+| Refers to | [`.sampling_deletion()`](dot-sampling_deletion.md), [`.selection_parts()`](dot-selection_parts.md), [`log_lik.brma()`](log_lik.brma.md), [`rm_mv_terms()`](rm_mv_terms.md) |
 | Referred to by | [`.loo_predictive_normal()`](dot-loo_predictive_normal.md), [`.sampling_deletion()`](dot-sampling_deletion.md), [`log_lik.brma()`](log_lik.brma.md) |
 | Name also occurs in | `.gaussian_cdf()`, `.gaussian_density()`, `.loo_predictive_normal()`, `log_lik.brma()` |
 
@@ -23,7 +23,7 @@ With sampling conditioned, also retain the other errors as in [`.sampling_deleti
 
 **Step 1.** Expand the Gaussian quadratic in $`y_i`$ with precision $`Q=M^{-1}`$.
 Completing the square gives `variance` and `mean` in `.selection_conditional()`
-or its batched form `rm_mv_terms()`:
+or its batched form [`rm_mv_terms()`](rm_mv_terms.md):
 
 ```math
 v_i=1/Q_{ii},\qquad m_i^*=y_i-v_i[Q(y-m)]_i.

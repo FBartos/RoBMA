@@ -7,8 +7,8 @@ Evaluates the trace using one pass through the rows and one through the groups.
 | --- | --- |
 | Function | `jeffreys::clustered()` in [src/jeffreys.h](../../src/jeffreys.h) |
 | Refers to | [`jeffreys::log_density()`](jeffreys__log_density.md) |
-| Referred to by | [`.jeffreys_code()`](dot-jeffreys_code.md) |
-| Name also occurs in | `.declare_samplers()`, `.option_value()`, `.sampler_groups()`, `src/jeffreys.h`, `src/selection_jags.cpp` |
+| Referred to by | [`.jeffreys_code()`](dot-jeffreys_code.md), [`JeffreysClustered::logDensity()`](JeffreysClustered__logDensity.md), [`rm_jeffreys()`](rm_jeffreys.md) |
+| Name also occurs in | `.declare_samplers()`, `.option_value()`, `.sampler_groups()`, `src/jeffreys.h`, `src/mv_postfit.cpp`, `src/selection_jags.cpp` |
 
 ## Model and estimand of the clustered Jeffreys trace
 

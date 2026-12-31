@@ -6,8 +6,8 @@
 | | |
 | --- | --- |
 | Function | `.vif_draws()` in [R/influence.R](../../R/influence.R) |
-| Refers to | [`.gls_geometry()`](dot-gls_geometry.md) |
-| Referred to by | none |
+| Refers to | [`.gls_geometry()`](dot-gls_geometry.md), [`rm_mv_vif()`](rm_mv_vif.md) |
+| Referred to by | [`rm_mv_vif()`](rm_mv_vif.md) |
 | Name also occurs in | `vif.brma()` |
 
 ## Model and estimand of term inflation
@@ -30,7 +30,7 @@ classes, so their averages condition on class membership.
    Shared directions with other terms give infinite inflation.
 2. Eliminating nuisance coefficients from the GLS normal equations
    leaves information $`G_N`$, so the determinant of coefficient covariance
-   grows by $`|G_I|/|G_N|`$. `rm_mv_vif()` uses the selected, intercept
+   grows by $`|G_I|/|G_N|`$. [`rm_mv_vif()`](rm_mv_vif.md) uses the selected, intercept
    and other columns with the draw's covariance. Equal spans give one.
 3. `vif.brma()` computes `adjusted` before averaging and takes requested
    quantiles of `gvif`. The optional Pearson correlation of displayed

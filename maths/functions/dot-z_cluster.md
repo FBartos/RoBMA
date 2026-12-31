@@ -7,7 +7,7 @@ Supplies independent product selection curves and marginal discovery integrals.
 | --- | --- |
 | Function | `.z_cluster()` in [R/zplot.R](../../R/zplot.R) |
 | Refers to | none |
-| Referred to by | [`.z_slices()`](dot-z_slices.md), [`as_zplot.brma()`](as_zplot.brma.md) |
+| Referred to by | [`.z_slices()`](dot-z_slices.md), [`as_zplot.brma()`](as_zplot.brma.md), [`rm_z_cluster()`](rm_z_cluster.md) |
 | Name also occurs in | `.z_slices()`, `as_zplot.brma()` |
 
 ## Model and estimand of a conditional reporting context

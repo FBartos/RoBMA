@@ -7,7 +7,7 @@ Used by `hatvalues.brma()` and `rstandard.brma()` on Gaussian fits.
 | --- | --- |
 | Function | `.gls_geometry()` in [R/influence.R](../../R/influence.R) |
 | Refers to | [`.rank_one_terms()`](dot-rank_one_terms.md) |
-| Referred to by | [`.vif_draws()`](dot-vif_draws.md), [`influence.brma()`](influence.brma.md), [`residuals.brma()`](residuals.brma.md) |
+| Referred to by | [`.vif_draws()`](dot-vif_draws.md), [`influence.brma()`](influence.brma.md), [`residuals.brma()`](residuals.brma.md), [`rm_mv_gls_geometry()`](rm_mv_gls_geometry.md) |
 | Name also occurs in | `hatvalues.brma()`, `rstandard.brma()` |
 
 ## Model and estimand of posterior projection diagnostics

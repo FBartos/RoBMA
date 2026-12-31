@@ -7,7 +7,7 @@ Writes Gaussian observations for independent estimates or retained cluster inter
 | --- | --- |
 | Function | `.observation_code()` in [R/bias.R](../../R/bias.R) |
 | Refers to | none |
-| Referred to by | [`.bias_code()`](dot-bias_code.md), [`.compile()`](dot-compile.md), [`.selection_graph()`](dot-selection_graph.md), [`.selection_plan()`](dot-selection_plan.md), [`prior_PEESE()`](prior_PEESE.md), [`prior_PET()`](prior_PET.md) |
+| Referred to by | [`.bias_code()`](dot-bias_code.md), [`.compile()`](dot-compile.md), [`.selection_graph()`](dot-selection_graph.md), [`.selection_plan()`](dot-selection_plan.md), [`UniSelected::logDensity()`](UniSelected__logDensity.md), [`prior_PEESE()`](prior_PEESE.md), [`prior_PET()`](prior_PET.md) |
 | Name also occurs in | `.compile()` |
 
 ## Model and estimand of the scalar observation likelihood

@@ -7,7 +7,7 @@ Factor the known sampling law for fitting.
 | --- | --- |
 | Function | `.eig2_fixed_graph()` in [R/fit.R](../../R/fit.R) |
 | Refers to | [`.eig2_graph()`](dot-eig2_graph.md), [`.multivariate_graph()`](dot-multivariate_graph.md) |
-| Referred to by | [`.multivariate_graph()`](dot-multivariate_graph.md) |
+| Referred to by | [`.multivariate_graph()`](dot-multivariate_graph.md), [`MvEig2::logDensity()`](MvEig2__logDensity.md) |
 | Name also occurs in | `.multivariate_graph()` |
 
 ## Model and estimand of the fixed covariance density

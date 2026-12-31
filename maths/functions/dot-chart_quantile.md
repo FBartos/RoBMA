@@ -7,7 +7,7 @@ Inverts marginal predictive laws for funnels, regression and forest plots.
 | --- | --- |
 | Function | `.chart_quantile()` in [R/plots-funnel.R](../../R/plots-funnel.R) |
 | Refers to | [`.mixture_intervals()`](dot-mixture_intervals.md) |
-| Referred to by | [`.chart_conditioned()`](dot-chart_conditioned.md), [`.chart_forest()`](dot-chart_forest.md) |
+| Referred to by | [`.chart_conditioned()`](dot-chart_conditioned.md), [`.chart_forest()`](dot-chart_forest.md), [`rm_selected_chart_quantiles()`](rm_selected_chart_quantiles.md) |
 | Name also occurs in | `.chart_conditioned()`, `.chart_forest()`, `.forest_mixture()` |
 
 ## Model and estimand of selected mixture quantiles

@@ -7,7 +7,7 @@ Recovers fitted and simulated truth or individual block means after observing th
 | --- | --- |
 | Function | `.reconstruct_selection()` in [R/predict.R](../../R/predict.R) |
 | Refers to | [`.conditional_effect_moments()`](dot-conditional_effect_moments.md), [`.gaussian_update()`](dot-gaussian_update.md) |
-| Referred to by | [`.blup_draws()`](dot-blup_draws.md), [`.conditional_effect_moments()`](dot-conditional_effect_moments.md), [`.selection_predict()`](dot-selection_predict.md) |
+| Referred to by | [`.blup_draws()`](dot-blup_draws.md), [`.conditional_effect_moments()`](dot-conditional_effect_moments.md), [`.selection_predict()`](dot-selection_predict.md), [`rm_mv_block_score()`](rm_mv_block_score.md), [`rm_mv_cond_moments()`](rm_mv_cond_moments.md) |
 | Name also occurs in | `.fitted_selection()`, `.selection_predict()`, `.selection_replication()` |
 
 ## Model and estimand of selection reconstruction

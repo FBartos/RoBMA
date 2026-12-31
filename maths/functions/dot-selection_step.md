@@ -6,8 +6,8 @@ Used by `.selected_moments()` and [`.sampling_deletion()`](dot-sampling_deletion
 | | |
 | --- | --- |
 | Function | `.selection_step()` in [R/selection-delete.R](../../R/selection-delete.R) |
-| Refers to | [`.sampling_deletion()`](dot-sampling_deletion.md) |
-| Referred to by | [`.sampling_deletion()`](dot-sampling_deletion.md), [`.studentized()`](dot-studentized.md) |
+| Refers to | [`.sampling_deletion()`](dot-sampling_deletion.md), [`rm_selection_step()`](rm_selection_step.md) |
+| Referred to by | [`.sampling_deletion()`](dot-sampling_deletion.md), [`.studentized()`](dot-studentized.md), [`rm_selection_step()`](rm_selection_step.md) |
 | Name also occurs in | `.selected_moments()`, `.selected_predictive()`, `.selection_error_integral()` |
 
 ## Model and estimand of a selection step
@@ -26,7 +26,7 @@ limit, the log masses on each side before division by $`A`$.
 
 **Step 1.** Standardize the edges to $`a_j=(c_j-\mu)/\sigma`$. The density factor
 $`1/\sigma`$ cancels the Jacobian. With standard normal CDF and density
-$`\Phi,\phi`$, `rm_selection_step()` sums in log space:
+$`\Phi,\phi`$, [`rm_selection_step()`](rm_selection_step.md) sums in log space:
 
 ```math
 A=\sum_j w_j[\Phi(a_j)-\Phi(a_{j+1})].

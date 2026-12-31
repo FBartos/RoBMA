@@ -6,8 +6,8 @@ Generates joint outcomes for [`.selection_predict()`](dot-selection_predict.md) 
 | | |
 | --- | --- |
 | Function | `.selected_joint_rng()` in [R/selected-joint-rng.R](../../R/selected-joint-rng.R) |
-| Refers to | [`.publication_anchor()`](dot-publication_anchor.md), [`.publication_tilt_nested()`](dot-publication_tilt_nested.md), [`.selection_predict()`](dot-selection_predict.md) |
-| Referred to by | [`.publication_anchor()`](dot-publication_anchor.md), [`.selection_predict()`](dot-selection_predict.md) |
+| Refers to | [`.publication_anchor()`](dot-publication_anchor.md), [`.publication_tilt_nested()`](dot-publication_tilt_nested.md), [`.selection_predict()`](dot-selection_predict.md), [`rm_selected_joint_rng_block()`](rm_selected_joint_rng_block.md) |
+| Referred to by | [`.publication_anchor()`](dot-publication_anchor.md), [`.selection_predict()`](dot-selection_predict.md), [`rm_selected_joint_rng_block()`](rm_selected_joint_rng_block.md) |
 | Name also occurs in | `.selection_predict()`, `.selection_replication()` |
 
 ## Model and estimand of joint response draws
@@ -45,7 +45,7 @@ w_j[\Phi(a_j)-\Phi(a_{j+1})].
 endpoints, inverts, and restores direction. Reflect right tails first.
 
 **Step 3.** Best events use [`.publication_anchor()`](dot-publication_anchor.md). Product blocks first try
-`rm_selected_joint_rng_block()`. `.publication_product()` cancels
+[`rm_selected_joint_rng_block()`](rm_selected_joint_rng_block.md). `.publication_product()` cancels
 positive deterministic factors and uses the factor methods described
 in [`.publication_tilt_nested()`](dot-publication_tilt_nested.md) where available.
 
