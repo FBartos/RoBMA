@@ -217,7 +217,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-cluster.R` and `tests/testthat/test-maths-m7.R`
+#' `tests/testthat/test-target-kernels.R` and `tests/testthat/test-cluster.R`
 #' @noRd
 .count_graph <- function(family, weighted) {
   bin <- family == "binomial"
@@ -288,8 +288,10 @@
 #' A block variance share can contribute to several kernels.
 #'
 #' @section Derivation:
-#' 1. For a component plan use its `expressions` for expanded coefficients
-#'    and `shares` for block totals through `.evaluate_components()`.
+#' 1. With component scales, a kernel with shape coefficient \eqn{a}, block
+#'    share \eqn{q} and root SDs \eqn{d_i} contributes \eqn{qa d_i d_l K_{il}}.
+#'    The graph uses \eqn{qa} with root SDs. In R, `.mv_weights()` returns
+#'    \eqn{a} and `.component_scales()` supplies \eqn{\sqrt q\,d_i} on each axis.
 #' 2. For a compiled structure pass it to `BayesTools::bt_covariance_code()`
 #'    and pass the same structure and draws to `BayesTools::bt_covariance_at()`
 #'    for the corresponding weights.
@@ -305,7 +307,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-mv-fastpaths.R`
+#' `tests/testthat/test-component-scale.R` and `tests/testthat/test-mv-fastpaths.R`
 #' @noRd
 .mv_kernel <- function(spec) {
   plan <- spec$mv$component_plan
@@ -389,7 +391,7 @@
 #'
 #' @section Model and estimand of the multivariate fitting law:
 #' After integrating Gaussian sources the response is \eqn{N(m,M)} with
-#' `meanY` \eqn{m} including the bias shift and \eqn{M=V+ZGZ^\top}.
+#' \eqn{m} including the bias shift and \eqn{M=V+ZGZ^\top}.
 #' Each independent block of dimension \eqn{k} has log density
 #' \deqn{-\tfrac12\left[k\log(2\pi)+\log|M|+(y-m)^\top M^{-1}(y-m)\right].}
 #'
@@ -689,9 +691,10 @@
 #'    on `size` minus \eqn{R} proposes merges in decreasing depth order.
 #'    Set tip depths to the diagonal and internal depths to `size` minus height.
 #' 2. Subtract parent depth (zero above the root) to obtain `length`.
-#'    Collapse negligible internal edges and rebuild the paths via `parent`.
-#'    Accept only after comparing \eqn{P\,\mathrm{diag}(l)P^\top} with `R`
-#'    at the stated numerical tolerance.
+#'    For \eqn{s=\max_i R_{ii}} (`size`), collapse internal edges of length
+#'    at most \eqn{10^{-10}s} and require tip lengths above \eqn{10^{-8}s}.
+#' 3. Rebuild the paths via `parent`. Accept only if every entry of
+#'    \eqn{P\,\mathrm{diag}(l)P^\top} agrees with \eqn{R} within \eqn{10^{-9}s}.
 #'
 #' @section What must not change:
 #' An unavailable tree leaves the group covariance in the dense calculation.
@@ -1309,10 +1312,7 @@
 #'
 #' @section Checks:
 #' `tests/testthat/test-evidence.R`
-#' @name update.brma
 #' @noRd
-NULL
-
 update.brma <- function(object, formula. = NULL, ..., sample_extend = NULL, adapt = NULL,
                         slab = NULL, autofit_control = NULL, convergence_checks = NULL,
                         recompute = c("all", "drop"), parallel = NULL, cores = NULL,
@@ -1404,7 +1404,8 @@ print.RoBMA_data <- function(x, n = 6, ...) {
 #'    \eqn{\lambda_i+c\tau^2} and the absolute determinant is one.
 #' 2. For one kernel and positive definite \eqn{V=LL^\top}, diagonalize
 #'    \eqn{L^{-1}KL^{-\top}=P\Delta P^\top}. Then \eqn{T=P^\top L^{-1}}
-#'    gives \eqn{T(V+aK)T^\top=I+a\Delta} with `genScale` \eqn{a}.
+#'    gives \eqn{T(V+aK)T^\top=I+a\Delta} with `genScale` \eqn{a=\tau^2 c}
+#'    for kernel coefficient \eqn{c}.
 #'    The log correction is \eqn{-\sum_i\log L_{ii}} per block.
 #' 3. Otherwise rotate each block by the sampling eigenvectors, transform
 #'    every kernel to \eqn{Q^\top K_j Q} and use `.covariance_graph()`.
@@ -1417,7 +1418,7 @@ print.RoBMA_data <- function(x, n = 6, ...) {
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-maths-m7.R` and `tests/testthat/test-parity-review.R`
+#' `maths/checks/m7-whitening.wl` and `tests/testthat/test-maths-m7-graphs.R`
 #' @noRd
 .rotated_graph <- function(spec, code, data) {
   K <- spec$mv$kernel
@@ -1532,10 +1533,13 @@ print.RoBMA_data <- function(x, n = 6, ...) {
 #'
 #' @section Derivation:
 #' 1. Collect the coefficients of \eqn{Z_g^2} and \eqn{Z_g} in the joint
-#'    log density. `randomInfo` and `randomScore` give the row terms of
+#'    log density to obtain the precision and score
 #' \deqn{q=1+\sum_{i\in g}\tau_i^2/s_i^2,\qquad h=\sum_{i\in g}\tau_i(y_i-m_i)/s_i^2.}
 #' 2. Completing the square gives \eqn{Z_g\mid y\sim N(h/q,1/q)}.
 #'    Map each requested label to the corresponding `conditionalZ` node.
+#' 3. In latent mode `randomScore` subtracts sampled noise along with \eqn{m_i}
+#'    while retaining the full sampling variance, so the draws can differ
+#'    from this conditional law.
 #'
 #' @section What must not change:
 #' These normalized children integrate to one. They do not add another
@@ -1545,7 +1549,7 @@ print.RoBMA_data <- function(x, n = 6, ...) {
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-random-backend.R`
+#' `tests/testthat/test-model-resolution.R` (automatic parameterization)
 #' @noRd
 .gaussian_intercept_monitors <- function(spec) {
   mv <- spec$mv
