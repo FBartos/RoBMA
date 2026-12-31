@@ -7,6 +7,43 @@
 
 .allocation_alpha <- function(law, labels) .allocation_input(BayesTools::bt_allocation_weights(law, labels))
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Variance shares of siblings
+#'
+#' Constructs the beta coordinates used for a split and the marginal law of each child.
+#'
+#' @section Model and estimand of a Dirichlet split:
+#' For \eqn{K} children of one parent let \eqn{w_j} be the fraction
+#' of its variance assigned before gating. In label order the joint law is
+#' \deqn{p(w)=\frac{\Gamma(A_1)}{\prod_{j=1}^K\Gamma(\alpha_j)}\prod_{j=1}^K w_j^{\alpha_j-1},\qquad A_j=\sum_{k=j}^K\alpha_k,\qquad w_K=1-\sum_{j<K}w_j.}
+#' The density is on the first \eqn{K-1} simplex coordinates.
+#'
+#' @section Derivation:
+#' 1. `.allocation_alpha()` passes `weights` and `labels` to
+#'    `BayesTools::bt_allocation_weights()` for ordered concentrations
+#'    `alpha`, one per child by default.
+#' 2. Start with \eqn{R_1=1} (`remaining`). Set \eqn{w_j=R_j b_j}
+#'    (`values`) and \eqn{R_{j+1}=R_j(1-b_j)}. The last share is
+#'    \eqn{R_K}, also giving one for a single child.
+#' 3. The derivative of the first shares with respect to the fractions
+#'    is triangular with determinant \eqn{\prod_{j<K}R_j}. Substitution
+#'    gives the independent priors in `laws`, since each \eqn{1-b_j}
+#'    enters every later share and all later diagonal derivatives.
+#' \deqn{p(b)=\prod_{j<K}\frac{b_j^{\alpha_j-1}(1-b_j)^{A_{j+1}-1}}{B(\alpha_j,A_{j+1})}.}
+#' 4. Putting child \eqn{j} first gives its marginal in `children`,
+#'    \eqn{\mathrm{Beta}(\alpha_j,A_1-\alpha_j)} for \eqn{K>1}.
+#'
+#' @section What must not change:
+#' The fractions are independent. The shares sum to one and are dependent.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `maths/checks/allocation.wl` and `maths/checks/allocation-marginals.wl`.
+#' `tests/testthat/test-maths-m8.R` and `tests/testthat/test-maths-m8-allocation.R`.
+#' @noRd
 .split_variance <- function(labels, weights, prefix) {
   alpha <- .allocation_alpha(weights, labels)
   values <- setNames(vector("list", length(labels)), labels)
@@ -66,6 +103,43 @@
   list(roots = roots[order(match(vapply(roots, function(root) root$blocks[1L], ""), keys))], allocation = nodes)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Variance from root to block
+#'
+#' Records both the expression for each variance and the splits used to obtain it.
+#'
+#' @section Model and estimand of the block variance multiplier:
+#' Given root SD \eqn{t_r}, each child receives its assigned variance,
+#' possibly removed by a gate. For a block \eqn{j} on path \eqn{P_j},
+#' the variance scale before the coefficient split is
+#' \deqn{t_r^2 m_j,\qquad m_j=\prod_{e\in P_j} n_e w_e I_e.}
+#' Here \eqn{w_e} is a local fraction, \eqn{I_e} is one unless closed,
+#' and \eqn{n_e} is the declared variance multiplier (one for total variance).
+#'
+#' @section Derivation:
+#' 1. `.allocation_roots()` and this function pass block declarations
+#'    and one SD slot per key to `BayesTools::bt_allocation_tree()`.
+#'    Follow parents to identify each independent SD. Uncovered blocks
+#'    with their own SD start with multiplier one.
+#' 2. Without explicit splits, a shared root uses `.split_variance()`
+#'    across formulas, then within each formula across its groups.
+#'    Thus a formula with \eqn{k} groups among \eqn{F} formulas assigns
+#'    mean fraction \eqn{1/(Fk)} to each group.
+#' 3. For each declared root start `walk` at one. Multiply `weight` by
+#'    the local share, gate and `node$multiplier` to obtain `amount`.
+#'    Pass it to the next split or store it in `values` with its `paths`.
+#'    `within` reserves coefficient splits for `.kernel_plan()`.
+#'
+#' @section What must not change:
+#' Closing a parent zeros every descendant. No sibling gains that variance.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-milestone6-allocations.R` and `tests/testthat/test-maths-m8.R`.
+#' @noRd
 .allocation_tree <- function(forms, keys, settings, separate = FALSE) {
   declarations <- settings$allocation
   if (inherits(declarations, "bt_allocation")) declarations <- list(declarations)
@@ -134,6 +208,38 @@
   list(values = values, paths = paths, laws = laws, root = root, within = within, owners = owners, labels = labels, gates = gates)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Covariance terms for several random blocks
+#'
+#' Builds one expansion for the fitted graph and for evaluation on posterior draws.
+#'
+#' @section Model and estimand of the allocated covariance expansion:
+#' Independent Gaussian blocks contribute additively. For block \eqn{j}
+#' let \eqn{D_j} contain its root SDs on the diagonal, \eqn{m_j} be
+#' its block multiplier, and \eqn{\sum_k c_{jk}K_{jk}} its row covariance
+#' at unit scale. The random covariance is
+#' \deqn{T=\sum_{j,k}m_j c_{jk}D_j K_{jk}D_j.}
+#'
+#' @section Derivation:
+#' 1. `.allocation_tree()` supplies `tree$values`. An intercept
+#'    contributes the group kernel in `blocks` with \eqn{c_{j1}=1}.
+#' 2. For coefficients, `.random_design()` supplies `plan$kernels` and
+#'    `plan$expressions` including the within-block split. Substitute
+#'    block-specific parameter IDs and multiply each expression by
+#'    its block variance multiplier once.
+#' 3. `owner` links each kernel to the block that supplies its row SDs.
+#'    `.mv_covariance()` applies both diagonal factors.
+#'
+#' @section What must not change:
+#' A cross term can have a signed coefficient. Its coefficient is not a variance fraction.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-milestone6-allocations.R`.
+#' @noRd
 .kernel_plan <- function(forms, blocks, settings, data, standardize, coding, separate = FALSE) {
   keys <- names(blocks)
   tree <- .allocation_tree(forms, keys, settings, separate)
@@ -207,6 +313,30 @@
   block
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Block and kernel weights at each draw
+#'
+#' @section Model and estimand of the evaluated allocation:
+#' For one draw, return the block variance multiplier \eqn{m_j} or,
+#' when `expanded`, the coefficient of each kernel given the row SDs.
+#' Write \eqn{c_{jk}} for the within-block coefficient of kernel \eqn{k}.
+#'
+#' @section Derivation:
+#' 1. Evaluate `shares` by block or `expressions` by kernel. With a
+#'    common SD, `.kernel_plan()` gives \eqn{m_j c_{jk}}. With component
+#'    scales, `.component_scale_kernels()` gives R just \eqn{c_{jk}}
+#'    because `.component_scales()` multiplies both SDs by \eqn{\sqrt{m_j}}.
+#'    The graph uses root SDs and \eqn{m_j c_{jk}}.
+#' 2. Multiply by the owner's formula switch only when allocation gates
+#'    are absent, since `.allocation_tree()` embeds those gates already.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-maths-m8.R` and `tests/testthat/test-maths-m8-allocation.R`.
+#' @noRd
 .evaluate_components <- function(mv, draws, expanded) {
   plan <- mv$component_plan
   terms <- if (expanded) plan$expressions else plan$shares
@@ -221,6 +351,25 @@
 }
 
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Inclusion along an allocation path
+#'
+#' @section Model and estimand of the allocation gates:
+#' A gated child has \eqn{I_e\sim\mathrm{Bernoulli}(p_e)}. Its path
+#' is active when \eqn{\prod_{e\in P_j}I_e=1}.
+#'
+#' @section Derivation:
+#' Set `priors` and `nulls` to points at one and zero with weights
+#' `p` and `1-p`, and keep every gate in `gate_paths` even though
+#' `switches` identifies only the last gate of each path.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-hypothesis-allocations.R`.
+#' @noRd
 .bind_allocation_gates <- function(mv, variance) {
   gates <- mv$component_plan$gates
   labels <- vapply(gates, function(g) g$label, "")
