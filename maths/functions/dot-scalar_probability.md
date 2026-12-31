@@ -56,4 +56,4 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-maths-m10.R` and `tests/testthat/test-milestone6-allocations.R`.
+`tests/testthat/test-maths-scalar-tests.R` and `tests/testthat/test-milestone6-allocations.R`.

@@ -75,7 +75,7 @@ public:
   //'
   //' @section Checks:
   //' * `tests/testthat/test-selection-grouped.R`
-  //' * `tests/testthat/test-maths-m2.R`
+  //' * `tests/testthat/test-maths-selection.R`
   //' @noRd
   double logDensity(const double *x, jags::PDFType, const Args& p, const Index& len) const override {
     const SelectionArgs sa = SelectionArgs::from_args(p);
@@ -529,7 +529,7 @@ public:
   //' @section Checks:
   //' * `tests/testthat/test-mv-fastpaths.R`
   //' * `tests/testthat/test-selection-target.R`
-  //' * `tests/testthat/test-maths-m11.R`
+  //' * `tests/testthat/test-maths-native-selection.R`
   //' @noRd
   double logDensity(const double* x, jags::PDFType, const Args& p, const Index& len) const override {
     const int M = static_cast<int>(len[0]);

@@ -549,7 +549,7 @@
 #' * `tests/testthat/test-selection-grouped.R`
 #' * `tests/testthat/test-selection-cache.R`
 #' * `tests/testthat/test-mv-fastpaths.R`
-#' * `tests/testthat/test-maths-m2-graph.R`
+#' * `tests/testthat/test-maths-selection-graph.R`
 #'
 #' @param a Prepared analysis with selection, scale and latent plans.
 #' @return JAGS data, code and working parameters for the sampler.

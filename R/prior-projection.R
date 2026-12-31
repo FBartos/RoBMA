@@ -83,7 +83,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' * `tests/testthat/test-maths-m5.R`
+#' * `tests/testthat/test-maths-prior-variance.R`
 #' * `tests/testthat/test-prior-display.R`
 #'
 #' @param law Base law with positive scales, node masses and optional centers.
@@ -210,8 +210,8 @@
 #' None recorded
 #'
 #' @section Checks:
-#' * `maths/checks/m5.wl`
-#' * `tests/testthat/test-maths-m5.R`
+#' * `maths/checks/prior-variance.wl`
+#' * `tests/testthat/test-maths-prior-variance.R`
 #'
 #' @param root Law of the primitive SD coordinate.
 #' @param slope,shift Affine coefficients of the root.
@@ -367,7 +367,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' * `tests/testthat/test-maths-m5.R`
+#' * `tests/testthat/test-maths-prior-variance.R`
 #'
 #' @param law Root prior, affine coefficients and beta shapes.
 #' @param x SD evaluation points.
@@ -1325,7 +1325,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' * `tests/testthat/test-maths-m5.R`
+#' * `tests/testthat/test-maths-prior-variance.R`
 #'
 #' @param a Prepared analysis.
 #' @param weights Contribution weights.

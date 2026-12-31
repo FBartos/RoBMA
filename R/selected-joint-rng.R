@@ -79,7 +79,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-selected-joint-rng.R` and `tests/testthat/test-maths-m3.R`.
+#' `tests/testthat/test-selected-joint-rng.R` and `tests/testthat/test-maths-reconstruction.R`.
 #'
 #' @param mu,M Gaussian mean and covariance.
 #' @param se,b Original SEs and publication bins.
@@ -840,7 +840,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-selected-joint-rng.R` and `tests/testthat/test-maths-m3.R`.
+#' `tests/testthat/test-selected-joint-rng.R` and `tests/testthat/test-maths-reconstruction.R`.
 #'
 #' @param a Prepared prediction target.
 #' @param location,covariance Candidate means and covariances by draw.

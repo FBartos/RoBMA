@@ -58,4 +58,4 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-influence.R`, `tests/testthat/test-maths-m3.R`.
+`tests/testthat/test-influence.R`, `tests/testthat/test-maths-reconstruction.R`.

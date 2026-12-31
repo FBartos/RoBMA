@@ -69,4 +69,4 @@ None recorded
 ## Checks
 
 * `tests/testthat/test-introspection.R`
-* `tests/testthat/test-maths-m1.R`
+* `tests/testthat/test-maths-likelihood.R`

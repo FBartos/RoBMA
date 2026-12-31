@@ -40,4 +40,4 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-jeffreys.R` and `tests/testthat/test-maths-m8.R`.
+`tests/testthat/test-jeffreys.R` and `tests/testthat/test-maths-declared-priors.R`.

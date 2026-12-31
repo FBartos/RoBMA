@@ -122,7 +122,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-influence.R`, `tests/testthat/test-maths-m3.R`.
+#' `tests/testthat/test-influence.R`, `tests/testthat/test-maths-reconstruction.R`.
 #'
 #' @param mu,sd Normal means and standard deviations.
 #' @param edges,w Descending endpoints and weights in that order.
@@ -398,7 +398,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `maths/checks/selection-conditioning.wl`, `tests/testthat/test-maths-m3.R` and `tests/testthat/test-cluster.R`.
+#' `maths/checks/selection-conditioning.wl`, `tests/testthat/test-maths-reconstruction.R` and `tests/testthat/test-cluster.R`.
 #'
 #' @param a,source Analysis and frame from `.selection_frame()`.
 #' @param values Candidate values, one substitution at a time.
@@ -513,7 +513,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-selection-predictions.R` and `tests/testthat/test-maths-m3.R`.
+#' `tests/testthat/test-selection-predictions.R` and `tests/testthat/test-maths-reconstruction.R`.
 #'
 #' @param a Prepared analysis.
 #' @param values,score_only Queries and score flag for `.sampling_deletion()`.

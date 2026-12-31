@@ -135,7 +135,7 @@ extern "C" SEXP rm_selection(SEXP y, SEXP par, SEXP normalizer) {
 //' None recorded
 //'
 //' @section Checks:
-//' `tests/testthat/test-maths-m3.R`.
+//' `tests/testthat/test-maths-reconstruction.R`.
 //'
 //' @param covariance Gaussian block in column-major order.
 //' @param noise Standard normal coordinates.

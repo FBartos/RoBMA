@@ -64,7 +64,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-maths-m10.R` and `tests/testthat/test-density.R`.
+#' `tests/testthat/test-maths-scalar-tests.R` and `tests/testthat/test-density.R`.
 #' @noRd
 .posterior_direction <- function(a, rows, z, moving, state, lower, upper, weights, direction, at, laws, method) {
   own <- Filter(function(ids) all(names(weights) %in% ids), list(a$design$ids, a$scale$ids))
@@ -299,7 +299,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `maths/checks/density-m10.wl`, `tests/testthat/test-maths-m10.R`,
+#' `maths/checks/density-scalar-tests.wl`, `tests/testthat/test-maths-scalar-tests.R`,
 #' `tests/testthat/test-density.R`, `tests/testthat/test-ordered-levels.R`
 #' and `tests/testthat/test-shared-sd-density.R`.
 #' @noRd

@@ -23,4 +23,4 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-maths-m8.R`.
+`tests/testthat/test-maths-declared-priors.R`.

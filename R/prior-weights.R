@@ -35,7 +35,7 @@
 #'
 #' @section Checks:
 #' * `tests/testthat/test-prior-display.R`
-#' * `tests/testthat/test-maths-m2.R`
+#' * `tests/testthat/test-maths-selection.R`
 #'
 #' @param bias Bias plan.
 #' @param local Use local cuts for one branch.
@@ -101,7 +101,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' * `tests/testthat/test-maths-m2.R`
+#' * `tests/testthat/test-maths-selection.R`
 #' * `tests/testthat/test-prior-display.R`
 #'
 #' @param law One prior component law.
@@ -154,7 +154,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' * `tests/testthat/test-maths-m2.R`
+#' * `tests/testthat/test-maths-selection.R`
 #' * `tests/testthat/test-prior-display.R`
 #'
 #' @param bias Bias plan.

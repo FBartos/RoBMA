@@ -39,4 +39,4 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-maths-m7.R`
+`tests/testthat/test-maths-sampling-graph.R`

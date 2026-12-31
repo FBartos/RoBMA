@@ -59,4 +59,4 @@ None recorded
 ## Checks
 
 * `tests/testthat/test-selection-grouped.R`
-* `tests/testthat/test-maths-m2.R`
+* `tests/testthat/test-maths-selection.R`

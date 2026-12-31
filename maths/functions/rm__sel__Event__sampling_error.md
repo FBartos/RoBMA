@@ -49,5 +49,5 @@ None recorded
 ## Checks
 
 * `maths/checks/selection-identities.wl`
-* `tests/testthat/test-maths-m2.R`
+* `tests/testthat/test-maths-selection.R`
 * `tests/testthat/test-selection-cache.R`

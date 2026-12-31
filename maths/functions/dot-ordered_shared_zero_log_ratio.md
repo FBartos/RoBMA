@@ -53,4 +53,4 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-maths-m6.R`.
+`tests/testthat/test-maths-ordered-tests.R`.

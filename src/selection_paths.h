@@ -174,7 +174,7 @@ struct Workspace {
 //'
 //' @section Checks:
 //' * `tests/testthat/test-parity-review.R`
-//' * `tests/testthat/test-maths-m2.R`
+//' * `tests/testthat/test-maths-selection.R`
 //'
 //' @param p Oriented means, triangular factor, eligibility, cuts, weights and shifts.
 //' @param u Uniforms by innovation and path.

@@ -57,4 +57,4 @@ Do not reuse full-data draws of integrated effects as deleted-data draws.
 ## Checks
 
 `tests/testthat/test-cluster.R`, `tests/testthat/test-parity-review.R`
-and `tests/testthat/test-maths-m7.R`
+and `tests/testthat/test-maths-sampling-graph.R`

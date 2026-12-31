@@ -70,5 +70,5 @@ None recorded
 ## Checks
 
 * `maths/checks/effect-transform.wl`
-* `tests/testthat/test-maths-m9.R`
+* `tests/testthat/test-maths-marginal-means.R`
 * `tests/testthat/test-density.R`

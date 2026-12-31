@@ -51,4 +51,4 @@ None recorded
 
 * `tests/testthat/test-mv-fastpaths.R`
 * `tests/testthat/test-selection-target.R`
-* `tests/testthat/test-maths-m11.R`
+* `tests/testthat/test-maths-native-selection.R`

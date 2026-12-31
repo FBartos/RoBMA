@@ -47,7 +47,7 @@ namespace jeffreys {
 //' None recorded
 //'
 //' @section Checks:
-//' `maths/checks/jeffreys.wl` and `tests/testthat/test-maths-m8.R`.
+//' `maths/checks/jeffreys.wl` and `tests/testthat/test-maths-declared-priors.R`.
 //' @noRd
 inline double clustered(double t, const double* v, const double* a, double share,
                         const double* group, int n, int groups) {
@@ -109,7 +109,7 @@ inline double clustered(double t, const double* v, const double* a, double share
 //' None recorded
 //'
 //' @section Checks:
-//' `maths/checks/jeffreys.wl` and `tests/testthat/test-maths-m8.R`.
+//' `maths/checks/jeffreys.wl` and `tests/testthat/test-maths-declared-priors.R`.
 //' @noRd
 inline double dense(double t, const double* V, const double* S, int m, std::vector<double>& work) {
   const double t2 = t * t;
@@ -179,7 +179,7 @@ inline double dense(double t, const double* V, const double* S, int m, std::vect
 //' None recorded
 //'
 //' @section Checks:
-//' `maths/checks/jeffreys.wl` and `tests/testthat/test-maths-m8.R`.
+//' `maths/checks/jeffreys.wl` and `tests/testthat/test-maths-declared-priors.R`.
 //' @noRd
 inline double log_density(double t, double trace, double rank) {
   return .5 * std::log(trace / rank) - std::log(t);

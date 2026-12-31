@@ -68,7 +68,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-maths-m8.R`.
+#' `tests/testthat/test-maths-declared-priors.R`.
 #' @noRd
 .group_kernel <- function(group, K, Rscale) {
   if (is.null(K)) return(outer(as.integer(group),as.integer(group),"==") * 1)
@@ -707,7 +707,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-maths-m8.R` and `tests/testthat/test-component-scale.R`.
+#' `tests/testthat/test-maths-declared-priors.R` and `tests/testthat/test-component-scale.R`.
 #' @noRd
 .study_scales <- function(a, draws, newdata = NULL) {
   n <- if (is.null(newdata)) length(a$y) else nrow(newdata)
@@ -743,7 +743,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-maths-m8.R`.
+#' `tests/testthat/test-maths-declared-priors.R`.
 #' @noRd
 .tau_draws <- function(a, newdata = NULL) {
   if (isTRUE(newdata)) return(matrix(rowMeans(.study_scales(a, a$draws)), ncol = 1L))
@@ -765,7 +765,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-maths-m8.R`.
+#' `tests/testthat/test-maths-declared-priors.R`.
 #' @noRd
 .sampling_cov <- function(a) if (is.null(a$V)) diag(a$se^2, length(a$se)) else a$V
 
@@ -798,7 +798,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-maths-m8.R`.
+#' `tests/testthat/test-maths-declared-priors.R`.
 #' @noRd
 .latent_cov <- function(a, i) {
   draw <- a$draws[i, , drop = FALSE]
@@ -842,7 +842,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-maths-m8.R`.
+#' `tests/testthat/test-maths-declared-priors.R`.
 #' @noRd
 .component_switches <- function(mv, variance) {
   null <- variance$nulls$tau
@@ -890,7 +890,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-maths-m8.R`.
+#' `tests/testthat/test-maths-declared-priors.R`.
 #' @noRd
 .between_share <- function(a, draws) {
   if (is.null(a$mv$between)) return(draws[, "rho"])
@@ -919,7 +919,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-maths-m8.R`.
+#' `tests/testthat/test-maths-declared-priors.R`.
 #' @noRd
 .total_sd <- function(a, tau) {
   if (!length(a$mv$switches)) return(tau)

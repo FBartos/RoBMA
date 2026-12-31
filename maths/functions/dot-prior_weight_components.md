@@ -52,4 +52,4 @@ None recorded
 ## Checks
 
 * `tests/testthat/test-prior-display.R`
-* `tests/testthat/test-maths-m2.R`
+* `tests/testthat/test-maths-selection.R`

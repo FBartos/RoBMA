@@ -1,5 +1,5 @@
 (* Two correlated measurements with a common random intercept.
-   The compiled equation is exercised in test-maths-m7-graphs.R. *)
+   The compiled equation is exercised in test-maths-sampling-graph-gates.R. *)
 ClearAll["Global`*"];
 sampling = {{4, 2}, {2, 2}};
 kernel = {{1, 1}, {1, 1}};

@@ -32,4 +32,4 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-maths-m8.R` and `tests/testthat/test-component-scale.R`.
+`tests/testthat/test-maths-declared-priors.R` and `tests/testthat/test-component-scale.R`.

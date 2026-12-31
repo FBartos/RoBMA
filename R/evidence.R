@@ -203,7 +203,7 @@ add_loo <- function(object, ...) UseMethod("add_loo")
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-maths-m7.R` and `tests/testthat/test-evidence.R`
+#' `tests/testthat/test-maths-sampling-graph.R` and `tests/testthat/test-evidence.R`
 #' @noRd
 .gaussian_evidence <- function(y, se, design, coefficients) {
   normal <- vapply(coefficients, function(law) {
@@ -458,7 +458,7 @@ add_loo <- function(object, ...) UseMethod("add_loo")
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-maths-m7.R` and `tests/testthat/test-milestone6-product-bridge.R`
+#' `tests/testthat/test-maths-sampling-graph.R` and `tests/testthat/test-milestone6-product-bridge.R`
 #' @noRd
 .log_evidence <- function(analysis) {
   if ((!is.null(analysis$family) && analysis$family != "normal") || !is.null(analysis$bias) ||
@@ -527,7 +527,7 @@ add_loo <- function(object, ...) UseMethod("add_loo")
 #' None recorded
 #'
 #' @section Checks:
-#' `maths/checks/m7.wl`, `tests/testthat/test-evidence.R` and
+#' `maths/checks/sampling-graph.wl`, `tests/testthat/test-evidence.R` and
 #' `tests/testthat/test-milestone6-product-bridge.R`
 #' @noRd
 .bias_branch_spec <- function(a, j) {

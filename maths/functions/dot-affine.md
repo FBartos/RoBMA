@@ -55,4 +55,4 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-target-identity.R` and `tests/testthat/test-maths-m9.R`
+`tests/testthat/test-target-identity.R` and `tests/testthat/test-maths-marginal-means.R`

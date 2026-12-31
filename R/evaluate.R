@@ -82,7 +82,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-maths-m7.R`
+#' `tests/testthat/test-maths-sampling-graph.R`
 #' @noRd
 .within <- function(a, draws, tau) {
   if (a$multilevel) sqrt(.within_share(a, draws)) * tau else tau
@@ -283,7 +283,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-maths-m7.R`
+#' `tests/testthat/test-maths-sampling-graph.R`
 #' @noRd
 .pair_log_rows <- function(a, draws, mu, tau) {
   half <- (.cluster_location(a, draws, mu, tau) + .within(a,draws,tau) *
@@ -496,8 +496,8 @@
 #' `2026-10-26-weighted-cluster-loo`
 #'
 #' @section Checks:
-#' * `maths/checks/m7.wl`
-#' * `tests/testthat/test-maths-m7.R`
+#' * `maths/checks/sampling-graph.wl`
+#' * `tests/testthat/test-maths-sampling-graph.R`
 #'
 #' @param a The prepared analysis.
 #' @param unit `"cluster"` or `"estimate"`.
@@ -662,7 +662,7 @@
 #'
 #' @section Checks:
 #' `tests/testthat/test-cluster.R`, `tests/testthat/test-parity-review.R`
-#' and `tests/testthat/test-maths-m7.R`
+#' and `tests/testthat/test-maths-sampling-graph.R`
 #' @noRd
 log_lik.brma <- function(object, unit = "estimate", ...) {
   a <- .analysis(object)

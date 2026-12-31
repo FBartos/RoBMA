@@ -43,4 +43,4 @@ None recorded
 ## Checks
 
 * `tests/testthat/test-phase-ab-regressions.R`
-* `tests/testthat/test-maths-m11.R`
+* `tests/testthat/test-maths-native-selection.R`

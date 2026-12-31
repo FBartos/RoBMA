@@ -70,7 +70,7 @@
 #'
 #' @section Checks:
 #' `maths/checks/ordered-density.wl`, `maths/checks/ordered-density-branches.wl`,
-#' `tests/testthat/test-maths-m6.R` and `tests/testthat/test-maths-m6-branches.R`.
+#' `tests/testthat/test-maths-ordered-tests.R` and `tests/testthat/test-maths-ordered-tests-branches.R`.
 #'
 #' @param a Prepared analysis.
 #' @param row_ids Posterior rows.

@@ -25,4 +25,4 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-maths-m9.R`
+`tests/testthat/test-maths-marginal-means.R`

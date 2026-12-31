@@ -120,4 +120,4 @@ None recorded
 
 ## Checks
 
-`maths/checks/ordered-density.wl` and `tests/testthat/test-maths-m6.R`.
+`maths/checks/ordered-density.wl` and `tests/testthat/test-maths-ordered-tests.R`.

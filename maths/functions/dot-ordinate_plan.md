@@ -164,6 +164,6 @@ None recorded
 
 ## Checks
 
-`maths/checks/density-m10.wl`, `tests/testthat/test-maths-m10.R`,
+`maths/checks/density-scalar-tests.wl`, `tests/testthat/test-maths-scalar-tests.R`,
 `tests/testthat/test-density.R`, `tests/testthat/test-ordered-levels.R`
 and `tests/testthat/test-shared-sd-density.R`.

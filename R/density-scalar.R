@@ -26,7 +26,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-maths-m10.R`.
+#' `tests/testthat/test-maths-scalar-tests.R`.
 #' @noRd
 .split_oriented_law <- function(split) {
   law <- split$law
@@ -108,8 +108,8 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `maths/checks/density-m10.wl`, `maths/checks/density-m10-variance.wl`,
-#' `tests/testthat/test-maths-m10.R` and `tests/testthat/test-maths-m10-variance.R`.
+#' `maths/checks/density-scalar-tests.wl`, `maths/checks/density-m10-variance.wl`,
+#' `tests/testthat/test-maths-scalar-tests.R` and `tests/testthat/test-maths-scalar-tests-variance.R`.
 #' @noRd
 .split_log_density_combined <- function(split, value, total, variance_scale = FALSE) {
   law <- split$law
@@ -201,7 +201,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-astra-final-fixes.R` and `tests/testthat/test-maths-m10.R`.
+#' `tests/testthat/test-astra-final-fixes.R` and `tests/testthat/test-maths-scalar-tests.R`.
 #' @noRd
 .select_varying_split <- function(s, at, variance_scale) {
   splits <- Filter(Negate(is.null), c(list(s$split, s$secondary), s$additional))
@@ -313,7 +313,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `maths/checks/density-m10.wl`, `tests/testthat/test-maths-m10.R`,
+#' `maths/checks/density-scalar-tests.wl`, `tests/testthat/test-maths-scalar-tests.R`,
 #' `tests/testthat/test-density.R` and `tests/testthat/test-astra-final-fixes.R`.
 #' @noRd
 .scalar_plan <- function(a, projection, rows, method, variance_scale = FALSE, at = NULL) {

@@ -101,5 +101,5 @@ to the variance of the powered kernel in step 1.
 
 ## Checks
 
-* `maths/checks/m7.wl`
-* `tests/testthat/test-maths-m7.R`
+* `maths/checks/sampling-graph.wl`
+* `tests/testthat/test-maths-sampling-graph.R`

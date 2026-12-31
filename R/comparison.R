@@ -659,7 +659,7 @@ loo_compare.RoBMA_loo <- function(x, ..., unit = "estimate") {
 #'
 #' @section Checks:
 #' * `tests/testthat/test-comparison.R`
-#' * `tests/testthat/test-maths-m1-reference.R`
+#' * `tests/testthat/test-maths-likelihood-reference.R`
 #'
 #' @param x,... Fitted models or compatible scores after the first fit.
 #' @param unit Deletion unit.
@@ -899,6 +899,7 @@ BIC.brma <- function(object, ...) {
 #' @param ... Further arguments to the selected method.
 #' @return A Bayes factor, posterior model probabilities, log evidence, a
 #'   bridge record or predictive weights, depending on the generic.
+NULL
 
 .evidence_values <- function(models) {
   analyses <- lapply(models, .analysis)

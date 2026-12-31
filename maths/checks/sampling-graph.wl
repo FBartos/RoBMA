@@ -1,4 +1,4 @@
-(* Run with math -script maths/checks/m7.wl. All identities use exact inputs. *)
+(* Run with math -script maths/checks/sampling-graph.wl. All identities use exact inputs. *)
 ClearAll["Global`*"];
 zero[x_] := TrueQ[And @@ (Together[#] === 0 & /@ Flatten[{x}])];
 check[name_, value_] := (Print[name, "  ", value]; TrueQ[value]);

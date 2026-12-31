@@ -314,10 +314,10 @@
 #' None recorded
 #'
 #' @section Checks:
-#' * `maths/checks/m5.wl`
-#' * `maths/checks/m5-identities.wl`
-#' * `tests/testthat/test-maths-m5.R`
-#' * `tests/testthat/test-maths-m5-identities.R`
+#' * `maths/checks/prior-variance.wl`
+#' * `maths/checks/prior-variance-identities.wl`
+#' * `tests/testthat/test-maths-prior-variance.R`
+#' * `tests/testthat/test-maths-prior-variance-identities.R`
 #' * `tests/testthat/test-graphics.R`
 #'
 #' @param law Unit row, share law and correlation law.

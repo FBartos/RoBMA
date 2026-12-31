@@ -94,7 +94,7 @@ inline double log_norm_tail_neg(double z_neg) {
 //'
 //' @section Checks:
 //' * `tests/testthat/test-phase-ab-regressions.R`
-//' * `tests/testthat/test-maths-m11.R`
+//' * `tests/testthat/test-maths-native-selection.R`
 //' @noRd
 inline double log_norm_interval(double lo, double hi) {
   if (!(hi > lo)) return -std::numeric_limits<double>::infinity();
@@ -295,7 +295,7 @@ std::vector<BlockSlice> slice_blocks(const MvInputs& mv, SEXP part_s) {
 //' None recorded
 //'
 //' @section Checks:
-//' * `tests/testthat/test-maths-m11.R`
+//' * `tests/testthat/test-maths-native-selection.R`
 //' * `tests/testthat/test-phase-ab-regressions.R`
 //' @noRd
 inline void assemble_block_cov(const MvInputs& mv, const BlockSlice& sl, int i,
@@ -511,8 +511,8 @@ inline double log_phi_interval_cpp(double lo, double hi) {
 //' None recorded
 //'
 //' @section Checks:
-//' * `tests/testthat/test-maths-m11.R`
-//' * `tests/testthat/test-maths-m1.R`
+//' * `tests/testthat/test-maths-native-selection.R`
+//' * `tests/testthat/test-maths-likelihood.R`
 //' * `maths/checks/native-gaussian.wl`
 //' @noRd
 extern "C" SEXP rm_mv_terms(SEXP y_s, SEXP loc_s, SEXP V_s, SEXP kernels_s,
@@ -1086,7 +1086,7 @@ extern "C" SEXP rm_mv_gls_geometry(SEXP y_s, SEXP V_s, SEXP kernels_s, SEXP weig
 //' None recorded
 //'
 //' @section Checks:
-//' * `tests/testthat/test-maths-m11.R`
+//' * `tests/testthat/test-maths-native-selection.R`
 //' * `maths/checks/native-gaussian.wl`
 //' @noRd
 extern "C" SEXP rm_mv_cond_moments(SEXP base_s, SEXP delta_s, SEXP V_s, SEXP kernels_s,
@@ -1233,7 +1233,7 @@ extern "C" SEXP rm_mv_cond_moments(SEXP base_s, SEXP delta_s, SEXP V_s, SEXP ker
 //' None recorded
 //'
 //' @section Checks:
-//' * `tests/testthat/test-maths-m4.R`
+//' * `tests/testthat/test-maths-prediction.R`
 //' * `tests/testthat/test-phase-ab-regressions.R`
 //' @noRd
 extern "C" SEXP rm_mixture_intervals(SEXP loc_s, SEXP scale_s, SEXP probs_s) {
@@ -1481,7 +1481,7 @@ extern "C" SEXP rm_mixture_intervals(SEXP loc_s, SEXP scale_s, SEXP probs_s) {
 //' None recorded
 //'
 //' @section Checks:
-//' * `tests/testthat/test-maths-m11.R`
+//' * `tests/testthat/test-maths-native-selection.R`
 //' * `tests/testthat/test-phase-ab-regressions.R`
 //' @noRd
 inline bool eval_selection_log_norm(double sm, double inv_sd, int n_bins, bool open_ends,
@@ -1589,7 +1589,7 @@ inline bool eval_selection_log_norm(double sm, double inv_sd, int n_bins, bool o
 //' None recorded
 //'
 //' @section Checks:
-//' * `tests/testthat/test-maths-m11.R`
+//' * `tests/testthat/test-maths-native-selection.R`
 //' * `tests/testthat/test-phase-ab-regressions.R`
 //' @noRd
 extern "C" SEXP rm_normal_selection_loglik(SEXP y_s, SEXP se_s, SEXP loc_s, SEXP within_s,
@@ -2156,7 +2156,7 @@ inline void neumaier_add(double& sum, double& comp, double val) {
 //'
 //' @section Checks:
 //' * `tests/testthat/test-phase-ab-regressions.R`
-//' * `tests/testthat/test-maths-m4.R`
+//' * `tests/testthat/test-maths-prediction.R`
 //' @noRd
 int solve_selected_quantiles(const double* probs, int P, const double* mu, const double* sd,
                              const double* inv_sd, int n, const double* adj, int K,
@@ -2739,7 +2739,7 @@ extern "C" SEXP rm_selected_mixture_quantiles(SEXP probs_s, SEXP mu_s, SEXP sd_s
 //'
 //' @section Checks:
 //' * `tests/testthat/test-phase-ab-regressions.R`
-//' * `tests/testthat/test-maths-m4.R`
+//' * `tests/testthat/test-maths-prediction.R`
 //' @noRd
 extern "C" SEXP rm_selected_chart_quantiles(SEXP probs_s, SEXP mu_s, SEXP sd_s,
                                             SEXP mass_s, SEXP omega_s, SEXP limits_s,
@@ -4595,7 +4595,7 @@ inline void zcl_add_gaussian_grid(const ZclGridPlan& plan, const double* run_q,
 //'
 //' @section Checks:
 //' * `tests/testthat/test-phase-ab-regressions.R`
-//' * `tests/testthat/test-maths-m11.R`
+//' * `tests/testthat/test-maths-native-selection.R`
 //' @noRd
 inline double zcl_sel_norm(double m, double sigma, const double* cuts, int n_cuts, const double* w) {
   const double inv_s = 1.0 / sigma;
@@ -4785,7 +4785,7 @@ inline bool zcl_gk15_panel(double a, double b, double c, double s, double sigma,
 //'
 //' @section Checks:
 //' * `tests/testthat/test-phase-ab-regressions.R`
-//' * `tests/testthat/test-maths-m11.R`
+//' * `tests/testthat/test-maths-native-selection.R`
 //' @noRd
 int zcl_integrate_1d(double c, double s, double sigma, const double* cuts, int n_cuts,
                      const double* w, bool want_d, double thr, double rel_tol,
@@ -5043,7 +5043,7 @@ int zcl_integrate_1d(double c, double s, double sigma, const double* cuts, int n
 //'
 //' @section Checks:
 //' * `tests/testthat/test-phase-ab-regressions.R`
-//' * `tests/testthat/test-maths-m11.R`
+//' * `tests/testthat/test-maths-native-selection.R`
 //' * `maths/checks/native-gaussian.wl`
 //' @noRd
 int zcl_integrate_density(double c, double s, double sigma, const double* cuts, int n_cuts,
@@ -5298,7 +5298,7 @@ int zcl_integrate_density(double c, double s, double sigma, const double* cuts, 
 //'
 //' @section Checks:
 //' * `tests/testthat/test-phase-ab-regressions.R`
-//' * `tests/testthat/test-maths-m11.R`
+//' * `tests/testthat/test-maths-native-selection.R`
 //' * `tests/testthat/test-zplot-conditioning.R`
 //' @noRd
 extern "C" SEXP rm_z_cluster(SEXP center_s, SEXP outer_s, SEXP inner_s, SEXP cuts_s,
@@ -5563,7 +5563,7 @@ inline double log_add(double x, double y) {
 //' None recorded
 //'
 //' @section Checks:
-//' * `tests/testthat/test-maths-m11.R`
+//' * `tests/testthat/test-maths-native-selection.R`
 //' * `maths/checks/native-gaussian.wl`
 //' @noRd
 extern "C" SEXP rm_selection_step(SEXP mu_s, SEXP sd_s, SEXP edges_s, SEXP weight_s,

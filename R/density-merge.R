@@ -38,7 +38,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-maths-m6.R`, `tests/testthat/test-maths-m6-branches.R`
+#' `tests/testthat/test-maths-ordered-tests.R`, `tests/testthat/test-maths-ordered-tests-branches.R`
 #' and `tests/testthat/test-ordered-levels.R`.
 #'
 #' @param plan_a,plan_b Conditional plans for disjoint branches.
@@ -224,7 +224,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `maths/checks/ordered-density-branches.wl`, `tests/testthat/test-maths-m6-branches.R`
+#' `maths/checks/ordered-density-branches.wl`, `tests/testthat/test-maths-ordered-tests-branches.R`
 #' and `tests/testthat/test-ordered-levels.R`.
 #'
 #' @param a Prepared analysis with posterior draws and fitted designs.

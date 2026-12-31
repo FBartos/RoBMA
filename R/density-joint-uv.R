@@ -81,7 +81,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `maths/checks/ordered-density.wl` and `tests/testthat/test-maths-m6.R`.
+#' `maths/checks/ordered-density.wl` and `tests/testthat/test-maths-ordered-tests.R`.
 #'
 #' @param a Prepared analysis with posterior draws and fitted designs.
 #' @param unit Ordered term with its total and allocation identifiers.

@@ -899,7 +899,7 @@ rstudent.brma <- function(model, unit = "estimate", conditioning_depth = "margin
 #'
 #' @section Checks:
 #' * `tests/testthat/test-influence.R`
-#' * `tests/testthat/test-maths-m1.R`
+#' * `tests/testthat/test-maths-likelihood.R`
 #'
 #' @param X Draw by quantity matrix.
 #' @param w Draw by deletion matrix.
@@ -954,7 +954,7 @@ rstudent.brma <- function(model, unit = "estimate", conditioning_depth = "margin
 #'
 #' @section Checks:
 #' * `tests/testthat/test-influence.R`
-#' * `tests/testthat/test-maths-m1.R`
+#' * `tests/testthat/test-maths-likelihood.R`
 #'
 #' @param moments Scaled location draws and deletion shifts.
 #' @param labels Estimate names.
@@ -1308,7 +1308,7 @@ dfbetas.brma <- function(model, type = "mods", standardized_coefficients = FALSE
 #'
 #' @section Checks:
 #' * `tests/testthat/test-influence.R`
-#' * `tests/testthat/test-maths-m1.R`
+#' * `tests/testthat/test-maths-likelihood.R`
 #'
 #' @param X Posterior draws of fitted coordinates.
 #' @param w Normalized PSIS weights.

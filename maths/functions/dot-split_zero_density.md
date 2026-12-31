@@ -64,4 +64,4 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-maths-m10.R` and `tests/testthat/test-astra-final-fixes.R`.
+`tests/testthat/test-maths-scalar-tests.R` and `tests/testthat/test-astra-final-fixes.R`.

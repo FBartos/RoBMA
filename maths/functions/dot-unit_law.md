@@ -54,6 +54,6 @@ None recorded
 ## Checks
 
 * `tests/testthat/test-exchangeable.R`
-* `tests/testthat/test-maths-m1.R`
+* `tests/testthat/test-maths-likelihood.R`
 * `maths/checks/shared-factor.wl`
 * `maths/checks/projected-correlation.wl`

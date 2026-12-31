@@ -538,7 +538,7 @@ remove_selection_cache <- function(object) {
 #'
 #' @section Checks:
 #' * `tests/testthat/test-introspection.R`
-#' * `tests/testthat/test-maths-m1.R`
+#' * `tests/testthat/test-maths-likelihood.R`
 #'
 #' @param log_mass Log reporting weights over fresh contexts.
 #' @return Effective fraction, total variation, log IQR and two Monte Carlo errors.

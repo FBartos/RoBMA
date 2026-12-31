@@ -50,5 +50,5 @@ None recorded
 
 ## Checks
 
-`maths/checks/m7.wl`, `tests/testthat/test-evidence.R` and
+`maths/checks/sampling-graph.wl`, `tests/testthat/test-evidence.R` and
 `tests/testthat/test-milestone6-product-bridge.R`

@@ -65,5 +65,5 @@ None recorded
 ## Checks
 
 * `maths/checks/marginal-variance.wl`
-* `tests/testthat/test-maths-m9.R`
+* `tests/testthat/test-maths-marginal-means.R`
 * `tests/testthat/test-marginal-pi.R`

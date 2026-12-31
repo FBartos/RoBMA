@@ -375,7 +375,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `maths/checks/ordered-density.wl` and `tests/testthat/test-maths-m6.R`.
+#' `maths/checks/ordered-density.wl` and `tests/testthat/test-maths-ordered-tests.R`.
 #'
 #' @param law_T Total prior law.
 #' @param y_target Nonzero residual.
@@ -735,7 +735,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `maths/checks/ordered-density.wl` and `tests/testthat/test-maths-m6.R`.
+#' `maths/checks/ordered-density.wl` and `tests/testthat/test-maths-ordered-tests.R`.
 #'
 #' @param law Active prior for the total.
 #' @param sgn Side of zero, positive or negative one.
@@ -918,7 +918,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-maths-m6.R`.
+#' `tests/testthat/test-maths-ordered-tests.R`.
 #'
 #' @param law Active prior for the total.
 #' @param n_gl Quadrature order per panel.
@@ -1097,7 +1097,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-maths-m6.R`.
+#' `tests/testthat/test-maths-ordered-tests.R`.
 #'
 #' @param a Prepared analysis.
 #' @param row_id Posterior draw index.
@@ -1187,7 +1187,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-maths-m6.R`.
+#' `tests/testthat/test-maths-ordered-tests.R`.
 #'
 #' @param a Prepared analysis.
 #' @param row_ids Posterior indices.

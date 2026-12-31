@@ -59,4 +59,4 @@ None recorded
 ## Checks
 
 * `tests/testthat/test-phase-ab-regressions.R`
-* `tests/testthat/test-maths-m4.R`
+* `tests/testthat/test-maths-prediction.R`

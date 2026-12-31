@@ -52,4 +52,4 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-redundant-estimates.R` and `tests/testthat/test-maths-m8.R`.
+`tests/testthat/test-redundant-estimates.R` and `tests/testthat/test-maths-declared-priors.R`.

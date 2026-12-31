@@ -53,4 +53,4 @@ None recorded
 
 ## Checks
 
-* `tests/testthat/test-maths-m5.R`
+* `tests/testthat/test-maths-prior-variance.R`

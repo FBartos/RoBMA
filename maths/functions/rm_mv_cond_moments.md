@@ -45,5 +45,5 @@ None recorded
 
 ## Checks
 
-* `tests/testthat/test-maths-m11.R`
+* `tests/testthat/test-maths-native-selection.R`
 * `maths/checks/native-gaussian.wl`

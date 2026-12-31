@@ -67,5 +67,5 @@ None recorded
 
 * `tests/testthat/test-cluster.R`
 * `tests/testthat/test-midpoint-grid.R`
-* `tests/testthat/test-maths-m1.R`
-* `tests/testthat/test-maths-m1-reference.R`
+* `tests/testthat/test-maths-likelihood.R`
+* `tests/testthat/test-maths-likelihood-reference.R`

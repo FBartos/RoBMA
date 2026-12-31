@@ -59,5 +59,5 @@ None recorded
 ## Checks
 
 * `tests/testthat/test-selection-target.R`
-* `tests/testthat/test-maths-m2.R`
-* `tests/testthat/test-maths-m2-graph.R`
+* `tests/testthat/test-maths-selection.R`
+* `tests/testthat/test-maths-selection-graph.R`

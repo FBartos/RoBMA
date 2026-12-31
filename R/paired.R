@@ -29,7 +29,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' * `tests/testthat/test-maths-m1.R`
+#' * `tests/testthat/test-maths-likelihood.R`
 #'
 #' @param n Rule order, at least three.
 #' @return Nodes and log offsets in two columns.
@@ -258,8 +258,8 @@
 #' @section Checks:
 #' * `tests/testthat/test-cluster.R`
 #' * `tests/testthat/test-midpoint-grid.R`
-#' * `tests/testthat/test-maths-m1.R`
-#' * `tests/testthat/test-maths-m1-reference.R`
+#' * `tests/testthat/test-maths-likelihood.R`
+#' * `tests/testthat/test-maths-likelihood-reference.R`
 #'
 #' @param a Prepared paired analysis.
 #' @param location,within Draw by estimate matrices of means and conditional SDs.

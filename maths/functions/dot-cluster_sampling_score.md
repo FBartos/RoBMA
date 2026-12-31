@@ -86,4 +86,4 @@ None recorded
 
 ## Checks
 
-`maths/checks/selection-conditioning.wl`, `tests/testthat/test-cluster.R` and `tests/testthat/test-maths-m3.R`.
+`maths/checks/selection-conditioning.wl`, `tests/testthat/test-cluster.R` and `tests/testthat/test-maths-reconstruction.R`.

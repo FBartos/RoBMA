@@ -67,4 +67,4 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-zplot.R`, `tests/testthat/test-maths-m3.R` and `maths/checks/selection-conditioning.wl`.
+`tests/testthat/test-zplot.R`, `tests/testthat/test-maths-reconstruction.R` and `maths/checks/selection-conditioning.wl`.

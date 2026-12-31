@@ -49,6 +49,6 @@ None recorded
 
 ## Checks
 
-* `maths/checks/m4.wl`
-* `tests/testthat/test-maths-m4.R`
+* `maths/checks/prediction.wl`
+* `tests/testthat/test-maths-prediction.R`
 * `tests/testthat/test-prediction-parity.R`

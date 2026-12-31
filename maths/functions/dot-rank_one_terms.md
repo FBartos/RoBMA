@@ -55,6 +55,6 @@ None recorded
 
 ## Checks
 
-* `tests/testthat/test-maths-m1.R`
+* `tests/testthat/test-maths-likelihood.R`
 * `tests/testthat/test-model-resolution.R`
 * `maths/checks/shared-factor.wl`

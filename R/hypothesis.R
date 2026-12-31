@@ -450,7 +450,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-target-identity.R` and `tests/testthat/test-maths-m9.R`
+#' `tests/testthat/test-target-identity.R` and `tests/testthat/test-maths-marginal-means.R`
 #' @noRd
 .affine <- function(text, object, standardized, component, row = NULL) {
   label <- function(name) {
@@ -589,7 +589,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-maths-m9.R`
+#' `tests/testthat/test-maths-marginal-means.R`
 #' @noRd
 .point_masses <- function(x, mass) {
   sorted <- sort(unique(x))
@@ -646,7 +646,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-maths-m9.R` and `tests/testthat/test-ordered-levels.R`
+#' `tests/testthat/test-maths-marginal-means.R` and `tests/testthat/test-ordered-levels.R`
 #' @noRd
 .prior_partition_masses <- function(a, target, thresholds, conditional, separate_atoms = FALSE,
                                     eval_weights = NULL) {
@@ -755,7 +755,7 @@
 #'
 #' @section Checks:
 #' `tests/testthat/test-density.R`, `tests/testthat/test-jeffreys.R`,
-#' `tests/testthat/test-maths-m9.R`, `tests/testthat/test-maths-m9-jacobian.R`
+#' `tests/testthat/test-maths-marginal-means.R`, `tests/testthat/test-maths-marginal-means-jacobian.R`
 #' and `maths/checks/variance-jacobian.wl`
 #' @noRd
 .point_evidence <- function(a, target, threshold, conditional, method, control, label) {
@@ -981,7 +981,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-region-precision.R` and `tests/testthat/test-maths-m9.R`
+#' `tests/testthat/test-region-precision.R` and `tests/testthat/test-maths-marginal-means.R`
 #' @noRd
 .hypothesis_source <- function(object, standardized, conditional, method, control, component, parameter, row = NULL) {
   a <- .inference_context(object)

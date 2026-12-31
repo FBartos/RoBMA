@@ -58,7 +58,7 @@ prior_none <- function(prior_weights = 1) {
 #'
 #' @section Checks:
 #' * `tests/testthat/test-prior-display.R`
-#' * `tests/testthat/test-maths-m2.R`
+#' * `tests/testthat/test-maths-selection.R`
 #'
 #' @param distribution Scalar prior family.
 #' @param parameters Family parameters.
@@ -97,7 +97,7 @@ prior_PET <- function(distribution, parameters, truncation = list(lower = 0, upp
 #'
 #' @section Checks:
 #' * `tests/testthat/test-prior-display.R`
-#' * `tests/testthat/test-maths-m2.R`
+#' * `tests/testthat/test-maths-selection.R`
 #'
 #' @param distribution Scalar prior family.
 #' @param parameters Family parameters.
@@ -164,7 +164,7 @@ wf_cumulative <- function(alpha = NULL) list(type = "cumulative", alpha = alpha)
 #'
 #' @section Checks:
 #' * `tests/testthat/test-prior-display.R`
-#' * `tests/testthat/test-maths-m2.R`
+#' * `tests/testthat/test-maths-selection.R`
 #'
 #' @param omega Relative weights in increasing p-value order.
 #' @return A fixed weight declaration.
@@ -195,7 +195,7 @@ wf_fixed <- function(omega) list(type = "fixed", omega = omega)
 #' None recorded
 #'
 #' @section Checks:
-#' * `tests/testthat/test-maths-m2.R`
+#' * `tests/testthat/test-maths-selection.R`
 #' * `tests/testthat/test-evidence.R`
 #'
 #' @param prior Scalar BayesTools law.
@@ -386,6 +386,8 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
 #'   weight_rule = "product",
 #'   group = NULL
 #' )
+NULL
+
 .same_selection <- function(x, y) {
   fields <- c("estimate_random_effects", "other_random_effects", "known_sampling_variance", "weight_rule",
               if (identical(x$weight_rule, "best")) "group")
@@ -498,7 +500,7 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
 #' None recorded
 #'
 #' @section Checks:
-#' * `tests/testthat/test-maths-m2.R`
+#' * `tests/testthat/test-maths-selection.R`
 #' * `tests/testthat/test-selection-target.R`
 #'
 #' @param branches Bias mechanisms.
@@ -774,8 +776,8 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
 #'
 #' @section Checks:
 #' * `tests/testthat/test-selection-target.R`
-#' * `tests/testthat/test-maths-m2.R`
-#' * `tests/testthat/test-maths-m2-graph.R`
+#' * `tests/testthat/test-maths-selection.R`
+#' * `tests/testthat/test-maths-selection-graph.R`
 #'
 #' @param plan Bias plan or NULL.
 #' @param y Outcomes.

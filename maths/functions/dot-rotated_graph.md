@@ -40,4 +40,4 @@ None recorded
 
 ## Checks
 
-`maths/checks/m7-whitening.wl` and `tests/testthat/test-maths-m7-graphs.R`
+`maths/checks/sampling-graph-whitening.wl` and `tests/testthat/test-maths-sampling-graph-gates.R`

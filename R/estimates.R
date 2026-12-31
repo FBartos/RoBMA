@@ -274,7 +274,7 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
 #' None recorded
 #'
 #' @section Checks:
-#' * `tests/testthat/test-maths-m4.R`
+#' * `tests/testthat/test-maths-prediction.R`
 #' * `tests/testthat/test-estimates.R`
 #'
 #' @param location,scale Draw by target matrices of means and SDs.
@@ -734,7 +734,7 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
 #' @section Checks:
 #' * `tests/testthat/test-influence.R`
 #' * `tests/testthat/test-target-kernels.R`
-#' * `maths/checks/m4.wl`
+#' * `maths/checks/prediction.wl`
 #'
 #' @param a Prepared analysis.
 #' @param i Posterior row.
@@ -865,8 +865,8 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
 #' None recorded
 #'
 #' @section Checks:
-#' * `tests/testthat/test-maths-m4.R`
-#' * `maths/checks/m4.wl`
+#' * `tests/testthat/test-maths-prediction.R`
+#' * `maths/checks/prediction.wl`
 #' * `tests/testthat/test-estimates.R`
 #'
 #' @param a Prepared analysis.
@@ -1568,7 +1568,7 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
 #' None recorded
 #'
 #' @section Checks:
-#' * `tests/testthat/test-maths-m4.R`
+#' * `tests/testthat/test-maths-prediction.R`
 #' * `tests/testthat/test-estimates.R`
 #'
 #' @param a Prepared analysis.
@@ -1984,7 +1984,7 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
 #'
 #' @section Checks:
 #' * `tests/testthat/test-estimates.R`
-#' * `tests/testthat/test-maths-m4.R`
+#' * `tests/testthat/test-maths-prediction.R`
 #'
 #' @param object Fitted analysis.
 #' @param probs Summary probabilities.

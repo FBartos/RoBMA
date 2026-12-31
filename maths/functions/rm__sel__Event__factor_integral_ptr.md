@@ -62,6 +62,6 @@ None recorded
 
 ## Checks
 
-* `tests/testthat/test-maths-m2.R`
+* `tests/testthat/test-maths-selection.R`
 * `tests/testthat/test-mv-fastpaths.R`
 * `tests/testthat/test-selection-grouped.R`

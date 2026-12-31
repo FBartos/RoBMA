@@ -45,4 +45,4 @@ None recorded
 
 * `tests/testthat/test-selection-cache.R`
 * `tests/testthat/test-selection-grouped.R`
-* `tests/testthat/test-maths-m2.R`
+* `tests/testthat/test-maths-selection.R`

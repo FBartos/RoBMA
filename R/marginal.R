@@ -134,7 +134,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-marginal-pi.R` and `tests/testthat/test-maths-m9.R`
+#' `tests/testthat/test-marginal-pi.R` and `tests/testthat/test-maths-marginal-means.R`
 #' @noRd
 .grid <- function(a, term) {
   term <- .term(a, term)
@@ -744,7 +744,7 @@ marginal_grid <- function(object, parameter) {
 #'
 #' @section Checks:
 #' * `maths/checks/marginal-variance.wl`
-#' * `tests/testthat/test-maths-m9.R`
+#' * `tests/testthat/test-maths-marginal-means.R`
 #' * `tests/testthat/test-marginal-pi.R`
 #' @noRd
 .marginal_design_sd <- function(draws, d, base, ids, row_data, active_vars, logical_numeric = character()) {
@@ -967,7 +967,7 @@ marginal_grid <- function(object, parameter) {
 #'
 #' @section Checks:
 #' * `maths/checks/marginal-variance.wl`
-#' * `tests/testthat/test-maths-m9.R`
+#' * `tests/testthat/test-maths-marginal-means.R`
 #' * `tests/testthat/test-marginal-pi.R`
 #' @noRd
 .marginal_scale <- function(a, term, row_data, mv_weights = NULL, mv_shares = NULL) {

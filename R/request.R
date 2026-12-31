@@ -55,7 +55,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-maths-m8.R`.
+#' `tests/testthat/test-maths-declared-priors.R`.
 #' @noRd
 .unit_sd <- function(measure, supplied, se, ni) {
   if (!is.null(supplied)) {
@@ -130,7 +130,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-maths-m8.R` and `tests/testthat/test-model-resolution.R`.
+#' `tests/testthat/test-maths-declared-priors.R` and `tests/testthat/test-model-resolution.R`.
 #' @noRd
 .resolve <- function(kind, call, env) {
   constructor <- kind
@@ -661,7 +661,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-redundant-estimates.R` and `tests/testthat/test-maths-m8.R`.
+#' `tests/testthat/test-redundant-estimates.R` and `tests/testthat/test-maths-declared-priors.R`.
 #' @noRd
 .improper_redundancy <- function(spec, null = NULL, limit = 1024) {
   N <- .sampling_constraints(spec$V)
@@ -718,7 +718,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-redundant-estimates.R` and `tests/testthat/test-maths-m8.R`.
+#' `tests/testthat/test-redundant-estimates.R` and `tests/testthat/test-maths-declared-priors.R`.
 #' @noRd
 .sampling_eigen <- function(V) {
   vectors <- matrix(0, nrow(V), nrow(V))

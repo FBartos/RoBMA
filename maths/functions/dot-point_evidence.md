@@ -80,5 +80,5 @@ None recorded
 ## Checks
 
 `tests/testthat/test-density.R`, `tests/testthat/test-jeffreys.R`,
-`tests/testthat/test-maths-m9.R`, `tests/testthat/test-maths-m9-jacobian.R`
+`tests/testthat/test-maths-marginal-means.R`, `tests/testthat/test-maths-marginal-means-jacobian.R`
 and `maths/checks/variance-jacobian.wl`

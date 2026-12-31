@@ -1418,7 +1418,7 @@ print.RoBMA_data <- function(x, n = 6, ...) {
 #' None recorded
 #'
 #' @section Checks:
-#' `maths/checks/m7-whitening.wl` and `tests/testthat/test-maths-m7-graphs.R`
+#' `maths/checks/sampling-graph-whitening.wl` and `tests/testthat/test-maths-sampling-graph-gates.R`
 #' @noRd
 .rotated_graph <- function(spec, code, data) {
   K <- spec$mv$kernel

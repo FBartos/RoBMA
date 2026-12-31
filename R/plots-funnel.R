@@ -59,7 +59,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' * `tests/testthat/test-maths-m4.R`
+#' * `tests/testthat/test-maths-prediction.R`
 #' * `tests/testthat/test-plots.R`
 #'
 #' @param probs Requested quantiles.
@@ -232,7 +232,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' * `tests/testthat/test-maths-m4.R`
+#' * `tests/testthat/test-maths-prediction.R`
 #' * `tests/testthat/test-plots.R`
 #'
 #' @param probs Quantile probabilities.

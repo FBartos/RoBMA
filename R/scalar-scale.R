@@ -175,7 +175,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' * `tests/testthat/test-maths-m5.R`
+#' * `tests/testthat/test-maths-prior-variance.R`
 #'
 #' @param law,mu,sd Root law, mean and SD of the normal log shift.
 #' @param at Threshold on the SD scale.

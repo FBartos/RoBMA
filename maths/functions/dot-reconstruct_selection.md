@@ -44,4 +44,4 @@ None recorded
 ## Checks
 
 * `tests/testthat/test-selection-predictions.R`
-* `tests/testthat/test-maths-m4.R`
+* `tests/testthat/test-maths-prediction.R`

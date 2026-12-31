@@ -61,5 +61,5 @@ None recorded
 
 ## Checks
 
-`maths/checks/density-m10.wl`, `maths/checks/density-m10-variance.wl`,
-`tests/testthat/test-maths-m10.R` and `tests/testthat/test-maths-m10-variance.R`.
+`maths/checks/density-scalar-tests.wl`, `maths/checks/density-m10-variance.wl`,
+`tests/testthat/test-maths-scalar-tests.R` and `tests/testthat/test-maths-scalar-tests-variance.R`.

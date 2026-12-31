@@ -76,4 +76,4 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-maths-m10.R` and `tests/testthat/test-density.R`.
+`tests/testthat/test-maths-scalar-tests.R` and `tests/testthat/test-density.R`.

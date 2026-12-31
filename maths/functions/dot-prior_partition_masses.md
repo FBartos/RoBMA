@@ -61,4 +61,4 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-maths-m9.R` and `tests/testthat/test-ordered-levels.R`
+`tests/testthat/test-maths-marginal-means.R` and `tests/testthat/test-ordered-levels.R`

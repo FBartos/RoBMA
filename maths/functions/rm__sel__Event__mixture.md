@@ -54,4 +54,4 @@ None recorded
 ## Checks
 
 * `tests/testthat/test-parity-review.R`
-* `tests/testthat/test-maths-m2.R`
+* `tests/testthat/test-maths-selection.R`

@@ -38,4 +38,4 @@ An empty span gives zero.
 ## Checks
 
 * `tests/testthat/test-influence.R`
-* `tests/testthat/test-maths-m1.R`
+* `tests/testthat/test-maths-likelihood.R`

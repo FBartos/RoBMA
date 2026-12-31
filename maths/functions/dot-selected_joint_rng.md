@@ -72,4 +72,4 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-selected-joint-rng.R` and `tests/testthat/test-maths-m3.R`.
+`tests/testthat/test-selected-joint-rng.R` and `tests/testthat/test-maths-reconstruction.R`.

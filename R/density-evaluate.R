@@ -64,7 +64,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `maths/checks/density-m10.wl`, `tests/testthat/test-maths-m10.R`,
+#' `maths/checks/density-scalar-tests.wl`, `tests/testthat/test-maths-scalar-tests.R`,
 #' `tests/testthat/test-density.R` and `tests/testthat/test-ordered-levels.R`.
 #' @noRd
 .ordinate_result <- function(a, target, projected, at, method, control, label, plot = FALSE,
@@ -329,7 +329,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-density.R` and `tests/testthat/test-maths-m10.R`.
+#' `tests/testthat/test-density.R` and `tests/testthat/test-maths-scalar-tests.R`.
 #' @noRd
 .density_diagnostics_row <- function(a, method, label, at, control, eligible, result = NULL,
                                      reason = NA_character_) {

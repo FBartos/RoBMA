@@ -54,4 +54,4 @@ None recorded
 ## Checks
 
 `maths/checks/allocation.wl` and `maths/checks/allocation-marginals.wl`.
-`tests/testthat/test-maths-m8.R` and `tests/testthat/test-maths-m8-allocation.R`.
+`tests/testthat/test-maths-declared-priors.R` and `tests/testthat/test-maths-declared-priors-allocation.R`.

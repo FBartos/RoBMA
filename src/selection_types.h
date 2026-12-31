@@ -156,7 +156,7 @@ struct ActiveCuts {
 //' None recorded
 //'
 //' @section Checks:
-//' * `tests/testthat/test-maths-m2.R`
+//' * `tests/testthat/test-maths-selection.R`
 //' * `tests/testthat/test-mv-fastpaths.R`
 //'
 //' @param center Signed conditional mean.
@@ -306,7 +306,7 @@ struct Gaussian {
   //' None recorded
   //'
   //' @section Checks:
-  //' * `tests/testthat/test-maths-m2.R`
+  //' * `tests/testthat/test-maths-selection.R`
   //' * `tests/testthat/test-selection-grouped.R`
   //'
   //' @param y Observed vector.

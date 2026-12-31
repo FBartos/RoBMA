@@ -42,7 +42,7 @@
 #'
 #' @section Checks:
 #' `maths/checks/allocation.wl` and `maths/checks/allocation-marginals.wl`.
-#' `tests/testthat/test-maths-m8.R` and `tests/testthat/test-maths-m8-allocation.R`.
+#' `tests/testthat/test-maths-declared-priors.R` and `tests/testthat/test-maths-declared-priors-allocation.R`.
 #' @noRd
 .split_variance <- function(labels, weights, prefix) {
   alpha <- .allocation_alpha(weights, labels)
@@ -138,7 +138,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-milestone6-allocations.R` and `tests/testthat/test-maths-m8.R`.
+#' `tests/testthat/test-milestone6-allocations.R` and `tests/testthat/test-maths-declared-priors.R`.
 #' @noRd
 .allocation_tree <- function(forms, keys, settings, separate = FALSE) {
   declarations <- settings$allocation
@@ -335,7 +335,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-maths-m8.R` and `tests/testthat/test-maths-m8-allocation.R`.
+#' `tests/testthat/test-maths-declared-priors.R` and `tests/testthat/test-maths-declared-priors-allocation.R`.
 #' @noRd
 .evaluate_components <- function(mv, draws, expanded) {
   plan <- mv$component_plan
@@ -726,6 +726,8 @@
 #' random_new_levels(method = c("error", "zero", "sample"))
 #'
 #' random_sd_source(source, shape = c("scalar", "row"), positive = FALSE)
+NULL
+
 .validate_random_ownership <- function(prior, averaged) {
   if (!inherits(prior,"bt_random")) return(invisible(NULL))
   nodes <- prior$allocation

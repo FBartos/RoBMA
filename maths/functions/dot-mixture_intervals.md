@@ -45,5 +45,5 @@ None recorded
 
 ## Checks
 
-* `tests/testthat/test-maths-m4.R`
+* `tests/testthat/test-maths-prediction.R`
 * `tests/testthat/test-estimates.R`

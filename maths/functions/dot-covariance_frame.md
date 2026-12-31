@@ -39,4 +39,4 @@ None recorded
 
 * `tests/testthat/test-influence.R`
 * `tests/testthat/test-target-kernels.R`
-* `maths/checks/m4.wl`
+* `maths/checks/prediction.wl`

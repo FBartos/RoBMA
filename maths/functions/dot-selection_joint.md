@@ -68,4 +68,4 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-selection-cache.R`, `tests/testthat/test-restored-abilities.R` and `tests/testthat/test-maths-m3.R`.
+`tests/testthat/test-selection-cache.R`, `tests/testthat/test-restored-abilities.R` and `tests/testthat/test-maths-reconstruction.R`.

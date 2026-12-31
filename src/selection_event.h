@@ -93,7 +93,7 @@ struct Event {
   //'
   //' @section Checks:
   //' * `tests/testthat/test-selection-grouped.R`
-  //' * `tests/testthat/test-maths-m2.R`
+  //' * `tests/testthat/test-maths-selection.R`
   //'
   //' @return Log relative weight, possibly negative infinity.
   //' @noRd
@@ -171,7 +171,7 @@ struct Event {
   //'
   //' @section Checks:
   //' * `maths/checks/selection-identities.wl`
-  //' * `tests/testthat/test-maths-m2.R`
+  //' * `tests/testthat/test-maths-selection.R`
   //'
   //' @param y Observed vector.
   //' @param mu Mean vector.
@@ -236,7 +236,7 @@ struct Event {
   //' None recorded
   //'
   //' @section Checks:
-  //' * `tests/testthat/test-maths-m2.R`
+  //' * `tests/testthat/test-maths-selection.R`
   //' * `tests/testthat/test-selection-grouped.R`
   //'
   //' @param log_weight Log conditional weight.
@@ -407,7 +407,7 @@ struct Event {
   //' None recorded
   //'
   //' @section Checks:
-  //' * `tests/testthat/test-maths-m2.R`
+  //' * `tests/testthat/test-maths-selection.R`
   //' * `tests/testthat/test-selection-cache.R`
   //' * `tests/testthat/test-selection-grouped.R`
   //'

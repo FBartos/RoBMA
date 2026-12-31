@@ -47,7 +47,7 @@ NormalizerCache& normalizer_cache() {
 //' None recorded
 //'
 //' @section Checks:
-//' * `tests/testthat/test-maths-m2.R`
+//' * `tests/testthat/test-maths-selection.R`
 //' * `tests/testthat/test-selection-grouped.R`
 //'
 //' @param mu Original means.
@@ -176,7 +176,7 @@ double Event::conditional_ac(const double* mu, const double* loading, const doub
 //'
 //' @section Checks:
 //' * `tests/testthat/test-mv-fastpaths.R`
-//' * `tests/testthat/test-maths-m2.R`
+//' * `tests/testthat/test-maths-selection.R`
 //'
 //' @param cov Candidate covariance.
 //' @param load Output loadings.
@@ -429,7 +429,7 @@ bool Event::factor(const double *cov, Vec& load, Vec& sd) const {
 //' None recorded
 //'
 //' @section Checks:
-//' * `tests/testthat/test-maths-m2.R`
+//' * `tests/testthat/test-maths-selection.R`
 //' * `tests/testthat/test-mv-fastpaths.R`
 //' * `tests/testthat/test-selection-grouped.R`
 //'
@@ -553,7 +553,7 @@ double Event::draw(int i,double mean,double sd,double uniform,const Vec& mass_by
 //'
 //' @section Checks:
 //' * `tests/testthat/test-parity-review.R`
-//' * `tests/testthat/test-maths-m2.R`
+//' * `tests/testthat/test-maths-selection.R`
 //'
 //' @param mu Original means.
 //' @param g Candidate Gaussian factor.
@@ -703,7 +703,7 @@ std::vector<Vec> Event::shifts(const double *mu,const Gaussian& g) const {
 //'
 //' @section Checks:
 //' * `tests/testthat/test-parity-review.R`
-//' * `tests/testthat/test-maths-m2.R`
+//' * `tests/testthat/test-maths-selection.R`
 //'
 //' @param mu Original means.
 //' @param g Candidate Gaussian factor.
@@ -832,7 +832,7 @@ static double fold(double t) {
 //' None recorded
 //'
 //' @section Checks:
-//' * `tests/testthat/test-maths-m2.R`
+//' * `tests/testthat/test-maths-selection.R`
 //' * `tests/testthat/test-parity-review.R`
 //' * `tests/testthat/test-corrected-sampler.R`
 //'
@@ -1650,7 +1650,7 @@ double Event::normalizer_dense(const double *mu,const double *cov,const Gaussian
 //' @section Checks:
 //' * `tests/testthat/test-selection-cache.R`
 //' * `tests/testthat/test-selection-grouped.R`
-//' * `tests/testthat/test-maths-m2.R`
+//' * `tests/testthat/test-maths-selection.R`
 //'
 //' @param mu Candidate means.
 //' @param cov Full integrated covariance.
@@ -1719,7 +1719,7 @@ double Event::normalizer(const double *mu,const double *cov,const Gaussian& g) c
 //'
 //' @section Checks:
 //' * `maths/checks/selection-identities.wl`
-//' * `tests/testthat/test-maths-m2.R`
+//' * `tests/testthat/test-maths-selection.R`
 //' * `tests/testthat/test-selection-cache.R`
 //'
 //' @param y Outcomes.

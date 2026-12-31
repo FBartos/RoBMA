@@ -444,7 +444,7 @@
 #'
 #' @section Checks:
 #' * `tests/testthat/test-prior-display.R`
-#' * `tests/testthat/test-maths-m5.R`
+#' * `tests/testthat/test-maths-prior-variance.R`
 #'
 #' @param parts Smooth components only.
 #' @param label Curve identifier.
@@ -633,8 +633,8 @@
 #' None recorded
 #'
 #' @section Checks:
-#' * `tests/testthat/test-maths-m5.R`
-#' * `tests/testthat/test-maths-m5-identities.R`
+#' * `tests/testthat/test-maths-prior-variance.R`
+#' * `tests/testthat/test-maths-prior-variance-identities.R`
 #' * `tests/testthat/test-prior-display.R`
 #'
 #' @param components Weighted scalar laws.

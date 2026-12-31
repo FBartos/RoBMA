@@ -75,7 +75,7 @@ None recorded
 
 ## Checks
 
-* `maths/checks/m5.wl`
-* `tests/testthat/test-maths-m5.R`
+* `maths/checks/prior-variance.wl`
+* `tests/testthat/test-maths-prior-variance.R`
 * `tests/testthat/test-hypothesis-allocations.R`
 * `tests/testthat/test-milestone6-allocations.R`

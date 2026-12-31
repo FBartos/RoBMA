@@ -48,4 +48,4 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-milestone6-allocations.R` and `tests/testthat/test-maths-m8.R`.
+`tests/testthat/test-milestone6-allocations.R` and `tests/testthat/test-maths-declared-priors.R`.

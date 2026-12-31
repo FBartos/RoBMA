@@ -73,7 +73,7 @@ struct Pair {
   //' None recorded
   //'
   //' @section Checks:
-  //' `maths/checks/m7.wl` and `tests/testthat/test-maths-m7.R`
+  //' `maths/checks/sampling-graph.wl` and `tests/testthat/test-maths-sampling-graph.R`
   //' @noRd
   State evaluate(double x, double z) const {
     // x is logit(p) or log(rate), z the standard Normal deviation.
@@ -164,7 +164,7 @@ struct Pair {
   //' None recorded
   //'
   //' @section Checks:
-  //' `maths/checks/m7.wl` and `tests/testthat/test-maths-m7.R`
+  //' `maths/checks/sampling-graph.wl` and `tests/testthat/test-maths-sampling-graph.R`
   //' @noRd
   double integrate(const RuleView* rules, int n_rules) const {
     double x = fixed ? a : binomial ?
@@ -285,7 +285,7 @@ struct Pair {
 //' None recorded
 //'
 //' @section Checks:
-//' `tests/testthat/test-maths-m7.R`
+//' `tests/testthat/test-maths-sampling-graph.R`
 //' @noRd
 extern "C" SEXP rm_pair_scores(SEXP mean, SEXP sd, SEXP data, SEXP prior, SEXP rules) {
   if (TYPEOF(mean)!=REALSXP || !Rf_isMatrix(mean) || TYPEOF(sd)!=REALSXP || !Rf_isMatrix(sd)

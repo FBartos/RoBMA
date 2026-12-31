@@ -538,7 +538,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-jeffreys.R` and `tests/testthat/test-maths-m8.R`.
+#' `tests/testthat/test-jeffreys.R` and `tests/testthat/test-maths-declared-priors.R`.
 #' @noRd
 .jeffreys_rank <- function(spec) {
   own <- !is.null(spec$priors[["rho"]]) && length(spec$mv$kernel) == 2L
@@ -644,7 +644,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-maths-m8.R` and `tests/testthat/test-jeffreys.R`.
+#' `tests/testthat/test-maths-declared-priors.R` and `tests/testthat/test-jeffreys.R`.
 #' @noRd
 .jeffreys_factor <- function(a, draws, tau = .study_scales(a, draws)) {
   storage.mode(tau) <- "double"

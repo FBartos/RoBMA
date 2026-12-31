@@ -723,8 +723,8 @@
 #' None recorded
 #'
 #' @section Checks:
-#' * `maths/checks/m4.wl`
-#' * `tests/testthat/test-maths-m4.R`
+#' * `maths/checks/prediction.wl`
+#' * `tests/testthat/test-maths-prediction.R`
 #' * `tests/testthat/test-prediction-parity.R`
 #'
 #' @param G,V Latent and sampling covariance.
@@ -789,7 +789,7 @@
 #' @section Checks:
 #' * `tests/testthat/test-prediction-parity.R`
 #' * `tests/testthat/test-selection-predictions.R`
-#' * `tests/testthat/test-maths-m4.R`
+#' * `tests/testthat/test-maths-prediction.R`
 #'
 #' @param a Prepared analysis.
 #' @param bias_adjusted Remove regression bias in output.
@@ -1186,7 +1186,7 @@
 #'
 #' @section Checks:
 #' * `tests/testthat/test-selection-predictions.R`
-#' * `tests/testthat/test-maths-m4.R`
+#' * `tests/testthat/test-maths-prediction.R`
 #'
 #' @param a Prepared analysis.
 #' @param frame Conditional Gaussian sources.

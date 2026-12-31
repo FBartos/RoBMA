@@ -50,6 +50,6 @@ None recorded
 
 ## Checks
 
-* `tests/testthat/test-maths-m4.R`
-* `maths/checks/m4.wl`
+* `tests/testthat/test-maths-prediction.R`
+* `maths/checks/prediction.wl`
 * `tests/testthat/test-estimates.R`

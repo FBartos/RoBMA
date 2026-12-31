@@ -249,7 +249,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' * `tests/testthat/test-maths-m5.R`
+#' * `tests/testthat/test-maths-prior-variance.R`
 #' * `tests/testthat/test-explicit-sd.R`
 #'
 #' @param axis Shapes, fitted order and stick identifiers.

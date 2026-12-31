@@ -36,4 +36,4 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-maths-m3.R` and `tests/testthat/test-maths-m3-coordinates.R`.
+`tests/testthat/test-maths-reconstruction.R` and `tests/testthat/test-maths-reconstruction-coordinates.R`.

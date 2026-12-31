@@ -502,7 +502,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-astra-final-fixes.R` and `tests/testthat/test-maths-m10.R`.
+#' `tests/testthat/test-astra-final-fixes.R` and `tests/testthat/test-maths-scalar-tests.R`.
 #' @noRd
 .law_zero_order <- function(law) {
   if (law$lower > 0) return(Inf)
@@ -540,7 +540,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-maths-m10.R`.
+#' `tests/testthat/test-maths-scalar-tests.R`.
 #' @noRd
 .law_inv_moment <- function(law, power, slope = 1, shift = 0) {
   # Evaluate E[(shift + slope * R)^(-power)] for a positive affine root.
@@ -588,7 +588,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `maths/checks/density-m10-variance.wl` and `tests/testthat/test-maths-m10.R`.
+#' `maths/checks/density-m10-variance.wl` and `tests/testthat/test-maths-scalar-tests.R`.
 #' @noRd
 .law_variance_zero_density <- function(law, scale = 1) {
   # Density of V = (scale * T)^2 at v = 0+, i.e. lim_{x -> 0+} f_T(x / scale) / (2 * scale * x).
@@ -684,7 +684,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-maths-m10.R` and `tests/testthat/test-astra-final-fixes.R`.
+#' `tests/testthat/test-maths-scalar-tests.R` and `tests/testthat/test-astra-final-fixes.R`.
 #' @noRd
 .split_zero_density <- function(state, power = 1L) {
   split <- state$split
@@ -802,7 +802,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `maths/checks/density-m10.wl`, `tests/testthat/test-maths-m10.R`
+#' `maths/checks/density-scalar-tests.wl`, `tests/testthat/test-maths-scalar-tests.R`
 #' and `tests/testthat/test-milestone6-allocations.R`.
 #' @noRd
 .multi_split_zero_density <- function(state, power = 1L) {
@@ -905,7 +905,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-maths-m10.R` and `tests/testthat/test-milestone6-allocations.R`.
+#' `tests/testthat/test-maths-scalar-tests.R` and `tests/testthat/test-milestone6-allocations.R`.
 #' @noRd
 .scalar_probability <- function(state, at, need = "all") {
   state <- .normalize_scalar_branch(state)
@@ -1014,7 +1014,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-maths-m10.R` and `tests/testthat/test-density.R`.
+#' `tests/testthat/test-maths-scalar-tests.R` and `tests/testthat/test-density.R`.
 #' @noRd
 .scalar_prior <- function(target, threshold, conditional, need = "all") {
   w <- unname(target$weights[1L])
@@ -1088,7 +1088,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-maths-m10.R` and `tests/testthat/test-hypothesis-allocations.R`.
+#' `tests/testthat/test-maths-scalar-tests.R` and `tests/testthat/test-hypothesis-allocations.R`.
 #' @noRd
 .scalar_projection <- function(a, target, conditional) {
   branches <- .scalar_case_set(target, conditional)

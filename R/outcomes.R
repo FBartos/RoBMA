@@ -38,7 +38,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-maths-m7.R`
+#' `tests/testthat/test-maths-sampling-graph.R`
 #' @noRd
 .count_data <- function(column, measure) {
   bin <- identical(measure, "OR")

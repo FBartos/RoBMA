@@ -50,4 +50,4 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-maths-m7.R` and `tests/testthat/test-evidence.R`
+`tests/testthat/test-maths-sampling-graph.R` and `tests/testthat/test-evidence.R`

@@ -537,7 +537,7 @@ struct Projection {
   //' None recorded
   //'
   //' @section Checks:
-  //' `tests/testthat/test-phase-ab-regressions.R`, `tests/testthat/test-zplot.R` and `tests/testthat/test-maths-m3.R`.
+  //' `tests/testthat/test-phase-ab-regressions.R`, `tests/testthat/test-zplot.R` and `tests/testthat/test-maths-reconstruction.R`.
   //'
   //' @param out Destination for the summed density on the supplied grid.
   //' @return True on success, false to request the general projection.

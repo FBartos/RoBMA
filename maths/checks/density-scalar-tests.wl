@@ -1,5 +1,5 @@
 (* Exact identities for density-chart.R, density-evaluate.R, density-scalar.R
-   and scalar-evaluate.R. Run with math -script density-m10.wl. *)
+   and scalar-evaluate.R. Run with math -script density-scalar-tests.wl. *)
 zero[expr_] := TrueQ[Together[expr] === 0];
 
 (* Restrict a correlated Gaussian likelihood and two Normal priors to a line. *)

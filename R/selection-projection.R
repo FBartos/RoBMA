@@ -85,7 +85,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-zplot.R`, `tests/testthat/test-maths-m3.R` and `maths/checks/selection-conditioning.wl`.
+#' `tests/testthat/test-zplot.R`, `tests/testthat/test-maths-reconstruction.R` and `maths/checks/selection-conditioning.wl`.
 #'
 #' @param args Publication parameters including mean, SEs, ranks and weights.
 #' @param H,I Context and integrated covariance.

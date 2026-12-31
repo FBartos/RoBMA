@@ -57,4 +57,4 @@ None recorded
 
 ## Checks
 
-`maths/checks/jeffreys.wl` and `tests/testthat/test-maths-m8.R`.
+`maths/checks/jeffreys.wl` and `tests/testthat/test-maths-declared-priors.R`.

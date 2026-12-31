@@ -52,4 +52,4 @@ None recorded
 
 ## Checks
 
-`maths/checks/m7.wl` and `tests/testthat/test-maths-m7.R`
+`maths/checks/sampling-graph.wl` and `tests/testthat/test-maths-sampling-graph.R`
