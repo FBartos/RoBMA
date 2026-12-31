@@ -123,7 +123,7 @@
   integrated <- which(source_roles[owner] == "integrate")
   sampling <- role[["sampling"]] == "condition"
   simple <- !sampling && !any(best) && role[["estimate"]] == "integrate" &&
-    role[["other"]] == "condition" && (is.null(V) || !any(V[row(V) != col(V)] != 0)) &&
+    (role[["other"]] == "condition" || !"other" %in% levels) && (is.null(V) || !any(V[row(V) != col(V)] != 0)) &&
     is.null(mv$structure) && is.null(mv$component_plan) && length(retained) <= 1L
   if (simple && !is.null(mv)) {
     simple <- all(vapply(seq_along(keys), function(j) {
@@ -147,6 +147,10 @@
   links <- dependence + abs(known)
   if (any(best)) links <- links + outer(publication, publication, "==")
   partition <- .dependency_blocks(links)
+  # Repetitions share these effects, also if a group has a single estimate.
+  if (any(weights != 1) && "other" %in% levels[source_roles == "integrate"]) {
+    .invalid("Repetitions of a weighted estimate share the integrated random effects. Set other_random_effects = 'condition' in selection_model(), or omit 'weights'.")
+  }
   # A power of the likelihood is defined for each estimate only if they are selected independently.
   if (any(weights != 1) && (sampling || any(best) || any(lengths(partition) > 1L))) {
     .invalid(paste("Weights need estimates that are selected independently given the retained random effects.",
@@ -570,7 +574,8 @@
   }
   code <- character()
   if (length(s$expressions)) code <- sprintf("shape[%d] <- %s", seq_along(s$expressions), s$expressions)
-  addition <- ""
+  # The retained effects of an estimate by source
+  addition <- character(length(s$keys))
   cluster <- NULL
   for (j in s$retained) {
     indices <- which(s$owner == j)
@@ -592,19 +597,19 @@
           blocks_within_cluster && (a$averaged || const_spread)) {
         ids <- a$latent$indices[[paste0("context", j)]]
         if (const_spread) {
-          addition <- paste0(addition, " + ", loading, "*context", j, "[group", j, "[i]]")
+          addition[j] <- paste0(" + ", loading, "*context", j, "[group", j, "[i]]")
           cluster <- list(predictor = "selectedMean", loading = loading,
                           membership = mem, innovations = paste0("auxiliary", ids),
                           scale_share_mode = ssm)
         } else {
           code <- c(code, sprintf("for(i in 1:N){ selClusterLoading[i] <- %s }", loading))
-          addition <- paste0(addition, " + selClusterLoading[i]*context", j, "[group", j, "[i]]")
+          addition[j] <- paste0(" + selClusterLoading[i]*context", j, "[group", j, "[i]]")
           cluster <- list(predictor = "selectedMean", loading = "selClusterLoading[]",
                           membership = mem, innovations = paste0("auxiliary", ids),
                           scale_share_mode = ssm)
         }
       } else {
-        addition <- paste0(addition, " + ", loading, "*context", j, "[group", j, "[i]]")
+        addition[j] <- paste0(" + ", loading, "*context", j, "[group", j, "[i]]")
       }
       next
     }
@@ -672,7 +677,7 @@
                                 j, j, cf$p, j, j, cf$p))
       }
       scale_term <- if (const_spread) "tau" else paste0(node, "[i]")
-      addition <- paste0(addition, " + ", scale_term, "*contextU", j, "[i]")
+      addition[j] <- paste0(" + ", scale_term, "*contextU", j, "[i]")
       next
     }
     gf <- if (!is.null(s$group_factor)) s$group_factor[[j]] else NULL
@@ -688,7 +693,7 @@
       } else {
         loading <- paste0(node, "[i]*sqrt(shape[", indices, "])")
       }
-      addition <- paste0(addition, " + ", loading, "*contextG", j, "[group", j, "[i]]")
+      addition[j] <- paste0(" + ", loading, "*contextG", j, "[group", j, "[i]]")
       next
     }
     blocks <- if (!is.null(s$retained_blocks) && !is.null(s$retained_blocks[[j]])) {
@@ -742,10 +747,10 @@
           sprintf("for(p in 1:%d){ contextU%d[%s[p]] <- contextUb%db%d[p] }", m_b, j, r_key, j, b))
       }
     }
-    addition <- paste0(addition, " + ", node, "[i]*contextU", j, "[i]")
+    addition[j] <- paste0(" + ", node, "[i]*contextU", j, "[i]")
   }
   code <- c(code, sprintf("for(i in 1:N){ selectedMean[i] <- eta[i]%s + %d*selectEligible[i]*(PET*selectSE[i] + PEESE*selectSE[i]^2) }",
-                          addition, a$bias$sign))
+                          paste(addition, collapse = ""), a$bias$sign))
   if (unisel_ok) {
     v_diag <- diag(s$known)
     if (!length(s$integrated)) {
@@ -808,7 +813,25 @@
       loc_name <- "selLoc"
     }
     y_signed <- as.numeric(a$bias$sign * a$y)
-    power <- .case_power(a)
+    power <- .selection_power(a)
+    repeated <- .selection_repeated(a)
+    if (length(repeated)) {
+      # Each additional repetition of a weighted estimate has its own estimate-level effect.
+      args$cutoff <- as.numeric(a$bias$z[2:bins])
+      args$repeatY <- array(y_signed[repeated])
+      args$repeatRegion <- array(as.numeric(region[repeated]))
+      args$repeats <- array(a$weights[repeated] - 1)
+      at <- function(x) vapply(repeated, function(i) gsub("[i]", sprintf("[%d]", i), x, fixed = TRUE), "")
+      own <- match("estimate", s$keys)
+      others <- paste(addition[-own], collapse = "")
+      code <- c(code,
+        sprintf("repeatMean[%d] <- %d * (%s)", seq_along(repeated), a$bias$sign,
+                at(sprintf("eta[i]%s + %d*selectEligible[i]*(PET*selectSE[i] + PEESE*selectSE[i]^2)", others, a$bias$sign))),
+        sprintf("repeatY[%1$d] ~ drmselrepeat(repeatMean[%1$d], %2$s, cutoff[], w[branch,], repeatRegion[%1$d], repeats[%1$d])", seq_along(repeated),
+                at(paste0(if (const_spread) "tau" else "spread[i]", "*sqrt(shape[", which(s$owner == own), "]), prec[i], selectSE[i]"))))
+      # The factor depends on tau also at a constant effect.
+      if (!is.null(cluster)) cluster$scale_share_mode <- -1L
+    }
     if ((bins == 1L || all(a$bias$exempt)) && all(power == 1)) {
       args$obsUni <- y_signed
       code <- c(code, sprintf("for(i in 1:N){ obsUni[i] ~ dnorm(%s[i], prec[i]) }", loc_name))

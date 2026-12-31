@@ -382,7 +382,7 @@
     return(target)
   }
   if (component == "random") .invalid("Select a declared random-effect target.")
-  if (parameter == "log_tau_intercept") .unsupported("A logarithmic intercept test. Use tau on the fitted SD scale")
+  if (parameter == "log_tau_intercept") .unsupported("A logarithmic intercept test", "Use tau on the fitted SD scale.")
   explicit_scale <- FALSE
   exact_loc <- if (marginal) parameter %in% object$terms else parameter %in% a$design$terms
   exact_scale <- !marginal && !is.null(a$scale) && parameter %in% setdiff(a$scale$terms, "intercept")

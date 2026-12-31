@@ -39,8 +39,8 @@ the `inverse` and `jacobian` pairs are
 
 **Step 3.** For $`f_X(x)\sim C x^{k-1}`$ as $`x\downarrow0`$, the square
 has density asymptotic to $`(C/2)y^{k/2-1}`$. Thus a pole occurs
-when $`k<2`$. For an allocated beta product use the stored
-variance limit `zero_d2` before dividing by $`|a|`$.
+when $`k<2`$, and $`C/2`$ is the limit for $`k=2`$.
+`.square_zero_density()` supplies it before dividing by $`|a|`$.
 
 ## What must not change
 

@@ -33,9 +33,18 @@ Gaussian cluster LOO target, observation-law distinction, and recomputation poli
 Do not reuse one target's covariance or likelihood merely because dimensions
 match.
 
-An integer likelihood weight `w` repeats the conditional likelihood contribution
-`w` times with the declared latent-effect and grouping structure held fixed.
-Positive fractional likelihood powers remain supported. Each original retained
+An integer likelihood weight `w` repeats the estimate `w` times. Each
+repetition has its own estimate-level effect and sampling error, and all
+repetitions share the cluster effect: the power applies to the density with the
+estimate-level effect integrated out. In normal models without selection, cluster
+effects therefore use the precision `1 + sum(w b^2 / (h + s^2))`. Selection models keep the sampled
+cluster effects. The estimate-level effect of the row
+uses `s^2`, never `s^2/w`. In count models each repetition also has its own
+midpoint. The graph samples the effect and midpoint of one repetition, and
+`drmpairs` adds `(w - 1)` times the marginal log likelihood of the pair.
+Selection that conditions on the estimate-level effect samples the effect of one repetition too,
+and `drmselrepeat` adds `(w - 1)` times the log density of a repetition with this effect integrated out.
+Decision: 2026-12-31-weights-repeat-estimate-effects. Positive fractional likelihood powers remain supported. Each original retained
 row remains one observation for estimate-level diagnostics; do not expand it into
 copies or multiply its residual or Q-Q contribution by its likelihood weight.
 Estimate-unit LOO removes the row's entire powered contribution, `f_i^w_i`, for
@@ -166,18 +175,9 @@ Conditional means remain available through `blup()` and
 
 For admitted Gaussian selection models, fitted integrated truth is reconstructed
 conditional on the supplied global and retained-source posterior row using the
-normalized kernel `N(u;0,tau²) N(y;c+u,s²)^w`. Conditioning uses represented
-positive finite `s²/w`; underflow/overflow is numerical unavailability, never a
-structural zero. This chosen post-fit augmentation preserves the global
-posterior and does not interchange likelihood powering and latent integration.
-Estimate-depth estimate and response truth targets alone attach prediction-only
-`latent_augmentation` metadata with policy `normalized_powered_gaussian` and
-row-aligned `likelihood_weights` (omission/unit weights become ones). A retained
-complete sampling error identifies truth by `y-e` and carries no such marker,
-including when a random source is declared integrated. Fully retained truth,
-conditional means, terms, marginal/newdata and fresh cluster
-effects carry no reconstruction claim. Response sampling retains raw `s²`;
-log-score, full-joint and LOO metadata do not acquire this prediction marker.
+normalized kernel `N(u;0,tau²) N(y;c+u,s²)`, whatever the likelihood weight. A
+retained complete sampling error identifies truth by `y-e`, including when a
+random source is declared integrated. Response sampling retains raw `s²`.
 
 Declared singleton prediction sampling batches row-ordered normals only when
 all variances are finite and nonnegative; otherwise the original per-draw

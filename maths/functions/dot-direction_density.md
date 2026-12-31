@@ -33,6 +33,8 @@ $`|r|\le1`$ becomes
 
 Put `h` $`=\sqrt{q(1-q)}`$ and $`u=b^2+\delta q+|C|h(2x-1)`$.
 Then `density` integrates $`2h f_U(u)f_R(r)/v`$ over $`0<x<1`$.
+A bound of the share, or of the correlation (the roots of step 3),
+inside this interval splits it, since the integrand jumps there.
 
 **Step 2.** For uniform priors on the share and correlation the integral is
 $`[\arcsin(2u-1)]_{u_-}^{u_+}/(2|C|)`$. With

@@ -29,15 +29,14 @@ remaining priors, including [`.jeffreys_factor()`](dot-jeffreys_factor.md) for a
    over effects of order $`t`$. Setting $`\beta=t b`$
    contributes the volume factor $`t^p`$.
 3. Thus the tail needs the moment of order $`p-\sum_i w_i`$
-   below `tau_tail` from `.tail_index()`. If all deviations are
-   conditioned on, powering the sampling density first gives
-   a normal density with variance $`v_i/w_i`$ multiplied by
-   $`(2\pi v_i)^{(1-w_i)/2}/\sqrt{w_i}`$. Adding the random
-   variance on integration applies to this Gaussian factor alone.
-   For independent product rows, power the entire selected density
-   $`f(y_i\mid u)\omega_{k(y_i)}/Z_i(u)`$ before integrating
-   retained effects $`u`$. Here $`Z_i(u)`$ is the conditional
-   mean publication weight. Dependent candidates need a joint
+   below `tau_tail` from `.tail_index()`. A weight counts repetitions of an
+   estimate with their own estimate-level effects. If publication conditions on
+   these effects, one repetition has its effect $`u`$ in the draws, and
+   $`L_i=\int f(y_i\mid u)\omega_{k(y_i)}/Z_i(u)\,\varphi(u)\,du`$ is the density
+   of each of the other $`w_i-1`$, with $`Z_i(u)`$ the conditional
+   mean publication weight. Integrating the first over $`u`$ as well gives
+   $`L_i^{w_i}`$, again of order $`t^{-w_i}`$ for weights bounded away from zero.
+   Dependent candidates need a joint
    normalizer. Exempt rows retain their base density.
 4. Check selection branches with [`.selection_propriety()`](dot-selection_propriety.md). For a
    Jeffreys SD require one always-present scale, no likelihood powers,

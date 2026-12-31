@@ -6,7 +6,7 @@
 | Function | `.law_variance_zero_density()` in [R/scalar-evaluate.R](../../R/scalar-evaluate.R) |
 | Refers to | none |
 | Referred to by | [`.scalar_plan()`](dot-scalar_plan.md), [`.scalar_prior()`](dot-scalar_prior.md), [`.split_zero_density()`](dot-split_zero_density.md) |
-| Name also occurs in | `.multi_split_zero_density()`, `.scalar_plan()`, `.scalar_prior()`, `.split_zero_density()` |
+| Name also occurs in | `.multi_split_zero_density()`, `.scalar_plan()`, `.scalar_prior()`, `.split_zero_density()`, `.square_zero_density()` |
 
 ## Model and estimand of the variance ordinate at zero
 

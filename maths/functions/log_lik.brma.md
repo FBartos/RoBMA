@@ -6,8 +6,8 @@ Each column supplies a draw-wise log score for one deletion.
 | | |
 | --- | --- |
 | Function | `log_lik.brma()` in [R/evaluate.R](../../R/evaluate.R) |
-| Refers to | [`.cluster_terms()`](dot-cluster_terms.md), [`.loo_predictive_normal()`](dot-loo_predictive_normal.md), [`.new_cluster_scores()`](dot-new_cluster_scores.md), [`.normal_log_rows()`](dot-normal_log_rows.md), [`.sampling_deletion()`](dot-sampling_deletion.md), [`.selection_cluster_score()`](dot-selection_cluster_score.md), [`.selection_deletion()`](dot-selection_deletion.md) |
-| Referred to by | [`.new_cluster_scores()`](dot-new_cluster_scores.md), [`.refresh_evidence()`](dot-refresh_evidence.md), [`.selection_cluster_score()`](dot-selection_cluster_score.md), [`.selection_deletion()`](dot-selection_deletion.md) |
+| Refers to | [`.cluster_terms()`](dot-cluster_terms.md), [`.loo_predictive_normal()`](dot-loo_predictive_normal.md), [`.new_cluster_scores()`](dot-new_cluster_scores.md), [`.normal_log_rows()`](dot-normal_log_rows.md), [`.sampling_deletion()`](dot-sampling_deletion.md), [`.selection_cluster_score()`](dot-selection_cluster_score.md), [`.selection_deletion()`](dot-selection_deletion.md), [`.selection_repetitions()`](dot-selection_repetitions.md) |
+| Referred to by | [`.new_cluster_scores()`](dot-new_cluster_scores.md), [`.refresh_evidence()`](dot-refresh_evidence.md), [`.selection_cluster_score()`](dot-selection_cluster_score.md), [`.selection_deletion()`](dot-selection_deletion.md), [`.selection_repetitions()`](dot-selection_repetitions.md) |
 | Name also occurs in | none |
 
 ## Model and estimand of the deletion matrix
@@ -25,7 +25,7 @@ to $`\exp(-\ell_D)`$ by cancellation in Bayes' formula.
 uses [`.cluster_terms()`](dot-cluster_terms.md). Known covariance uses the conditional normal
 density from [`.loo_predictive_normal()`](dot-loo_predictive_normal.md) for each estimate.
 
-**Step 2.** For counts let $`A_i(g)`$ integrate the powered pair over its own
+**Step 2.** For counts let $`A_i(g)`$ be the weighted pair, integrated over its own
 midpoint and deviation at cluster effect $`g`$. `.count_scores()`
 gives $`\log A_i(g)`$ at the fitted effect. [`.new_cluster_scores()`](dot-new_cluster_scores.md) gives
 
@@ -41,7 +41,8 @@ effects separately even when the selection tilt cancels.
 **Step 4.** With sampling integrated, [`.selection_deletion()`](dot-selection_deletion.md) gives the conditional
 Gaussian and remaining step weights. For best selection cap the candidate
 rank at the best eligible retained rank in its publication. Apply any
-permitted power to the normalized factor. Simple row selection uses
+permitted power to the normalized factor. For a retained estimate-level effect this is one
+repetition, and [`.selection_repetitions()`](dot-selection_repetitions.md) adds the others with the effect integrated out. Simple row selection uses
 [`.normal_log_rows()`](dot-normal_log_rows.md) given fitted effects. For clusters,
 [`.selection_cluster_score()`](dot-selection_cluster_score.md) preserves outside competitors.
 

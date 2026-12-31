@@ -28,9 +28,10 @@ is $`(K-\mathrm{rank}(X))/\mathrm{tr}(P)`$.
 
 ## What must not change
 
-Use sampling SEs without case powers. A supplied sampling covariance,
-invalid SEs or any represented design with zero residual degrees of
-freedom makes every reference missing and omits `I2` and `H2` throughout.
+Use sampling SEs without case powers. A supplied sampling covariance or
+invalid SEs make every reference missing. A represented design with zero
+residual degrees of freedom makes only its own references missing. `I2`
+and `H2` then average over the other models, and are omitted without any.
 
 ## Decisions
 

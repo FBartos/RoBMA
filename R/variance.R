@@ -130,16 +130,21 @@
   if (!is.null(label) && (!is.character(label) || length(label)!=1L || is.na(label) || !nzchar(label))) {
     .invalid("Supply a nonempty random block name.")
   }
-  kind <- if (is.null(opts$covariance)) "us" else opts$covariance
-  if (!is.character(kind) || length(kind)!=1L || !kind %in% c("id","diag","us","un","cs","hcs","ar","ar1","har","car")) {
-    .invalid("Specify a known random covariance type.")
-  }
-  kind <- switch(kind, un="us", ar1="ar", kind)
+  kind <- .covariance_kind(if (is.null(opts$covariance)) "us" else opts$covariance)
+  if (is.null(kind)) .invalid("Specify a known random covariance type.")
   if (!is.null(opts$hom)) {
     if (!kind %in% c("cs","ar")) .invalid("Use 'hom' only with cs or ar1.")
     if (!.flag(opts$hom,"hom")) kind <- paste0("h", kind)
   }
   list(block=fields[[1L]], kind=kind, label=label)
+}
+
+# The names of covariance structures in formulas and priors, also those of metafor
+.covariance_kind <- function(x) {
+  if (!is.character(x) || length(x) != 1L || is.na(x)) return(NULL)
+  x <- tolower(x)
+  if (!x %in% c("id", "diag", "us", "un", "cs", "hcs", "ar", "ar1", "har", "car")) return(NULL)
+  switch(x, un = "us", ar1 = "ar", x)
 }
 
 .random_syntax <- function(formula) {
@@ -157,10 +162,8 @@
   } else if (kind %in% c("|","||")) {
     kind <- if (kind == "|") "us" else "diag"
   } else {
-    if (length(block)!=2L || !kind %in% c("id","diag","us","un","cs","hcs","ar1","ar","har","car")) {
-      .unsupported("This random covariance formula")
-    }
-    kind <- switch(kind, un="us", ar1="ar", kind)
+    kind <- .covariance_kind(kind)
+    if (length(block)!=2L || is.null(kind)) .unsupported("This random covariance formula")
     block <- block[[2L]]
   }
   if (!is.call(block) || length(block)!=3L || !as.character(block[[1L]]) %in% c("|","||")) {
@@ -237,7 +240,7 @@
   if (is.null(correlation)) correlation <- cov$cor
   if (is.null(correlation) && is.null(config$covariance)) correlation <- defaults$cor
   cor_scale <- if (is.null(cov$cor_scale)) "fisher_z" else cov$cor_scale
-  if (!is.null(cov$structure) && !identical(cov$structure,block$kind)) {
+  if (!is.null(cov$structure) && !identical(.covariance_kind(cov$structure),block$kind)) {
     .invalid("The prior covariance structure does not match the formula.")
   }
   if (!is.null(config$sd_source)) .unsupported("Custom coefficient scale sources")

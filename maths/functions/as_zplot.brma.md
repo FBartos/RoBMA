@@ -27,8 +27,6 @@ D=\frac{\sum_i\int_{|z|>t}r_i(z)\,dz}{\sum_i\int r_i(z)\,dz}.
    and z SD $`s_i^*`$. Ordinary marginal product selection divides
    the Gaussian density by its reporting probability. Vector and
    conditional selection use the unit-mass preselection law.
-   `other_random_effects = "integrate"` can trigger the vector
-   convention even for an ordinary product with no such effects.
 2. For a fresh retained cluster integrate the weighted tails and
    masses separately with [`.z_cluster()`](dot-z_cluster.md).
 3. Divide the mean tail integral by `weight`, the mean total mass.

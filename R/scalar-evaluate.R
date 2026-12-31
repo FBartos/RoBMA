@@ -692,16 +692,15 @@
 #'
 #' @section Derivation:
 #' 1. `BayesTools::bt_zero_order()` gives \eqn{a} for a share that is not reversed. For
-#'    reversed shares expand \eqn{f(1-u)} at zero, using the second Beta shape or a
-#'    moment zero at one.
+#'    reversed shares expand \eqn{f(1-u)} at zero, using the second Beta shape, a
+#'    moment zero at one, or the faster decay of an inverse-moment prior located at one.
 #' 2. With original Beta shapes \eqn{a,b}, or forward Gamma shape and rate \eqn{a,r},
 #'    the respective leading constants recovered at interior `x0` are
 #'    \deqn{C_{\rm B}=\frac{f(x_0)}{x_0^{a-1}(1-x_0)^{b-1}},\qquad C_{\rm G}=\frac{f(x_0)e^{rx_0}}{x_0^{a-1}}.}
 #'    These retain the truncation constant. For a forward beta-prime
 #'    share of scale \eqn{s}, divide the truncated density by
 #'    \eqn{x_0^{a-1}(1+x_0/s)^{-a-b}} to obtain \eqn{C}.
-#' 3. The fallback instead returns zero for orders other than one,
-#'    losing the finite SD density at \eqn{a=1/2}.
+#' 3. The fallback returns zero for the other orders above one.
 #'
 #' @section What must not change:
 #' Order and leading coefficient are distinct. A zero placeholder for
@@ -736,6 +735,13 @@
       log_c <- BayesTools::bt_log_density(law, x0) - (a - 1) * log(x0) + r * x0
       return(list(order = a, coeff = exp(log_c)))
     }
+    if (law$distribution == "betaprime") {
+      a <- law$parameters$alpha
+      x0 <- min(0.5, 0.5 * law$upper)
+      log_c <- BayesTools::bt_log_density(law, x0) - (a - 1) * log(x0) +
+        (a + law$parameters$beta) * log1p(x0 / law$parameters$scale)
+      return(list(order = a, coeff = exp(log_c)))
+    }
     ord <- BayesTools::bt_zero_order(law)
     if (ord == 1) return(list(order = 1, coeff = exp(BayesTools::bt_log_density(law, 0))))
     return(list(order = ord, coeff = 0))
@@ -751,6 +757,7 @@
   if (law$distribution == "moment" && law$parameters$location == 1) {
     return(list(order = 2 * law$parameters$order + 1, coeff = 0))
   }
+  if (law$distribution == "invmoment" && law$parameters$location == 1) return(list(order = Inf, coeff = 0))
   list(order = 1, coeff = exp(BayesTools::bt_log_density(law, 1)))
 }
 
@@ -1113,9 +1120,9 @@
 #'    or `.multi_split_zero_density()` as applicable. For \eqn{X=T e^S}
 #'    with independent \eqn{S\sim N(\mu,\sigma^2)}, conditioning on
 #'    \eqn{S} gives \eqn{f_{X^2}(0+)=f_{T^2}(0+)e^{-2\mu+2\sigma^2}}
-#'    by averaging the inverse scale \eqn{e^{-2S}}.
-#'    The scale-shift fallback uses the SD density alone, dropping
-#'    the entire contribution of a randomly shifted order-two root.
+#'    by averaging the inverse scale \eqn{e^{-2S}}. The SD density
+#'    alone does not determine this limit, because it is zero for a
+#'    root of order two, whose variance density is finite.
 #'    Exchange strict tails for \eqn{w<0}.
 #' 3. For each output \eqn{A}, multiply the corresponding row of `values`
 #'    by the normalized `probability` vector:
@@ -1155,6 +1162,10 @@
           direct = if (s$shift == 0 && s$slope > 0) {
             .law_variance_zero_density(s$law, s$slope)
           } else if (p$density > 0) Inf else p$density,
+          scale_shift = {
+            mix <- s$scale_shift$prior
+            .law_variance_zero_density(s$law) * sum(mix$probability * exp(2 * (mix$sd^2 - mix$mean)))
+          },
           if (p$density > 0) Inf else p$density
         )
       }

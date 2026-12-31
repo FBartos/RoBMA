@@ -16,7 +16,7 @@ test_that("Gaussian BLUP, fitted and pooled views use the same draws", {
               prior_heterogeneity = prior("point", list(.2)), sample = 200L, chains = 2L,
               adapt = 500L, burnin = 150L, seed = 41L, convergence_checks = NULL, silent = TRUE)
   mu <- as.matrix(predict(fit, quiet = TRUE))
-  gain <- .2^2 / (.2^2 + d$se^2 / d$w)
+  gain <- .2^2 / (.2^2 + d$se^2)
   deviation <- sweep(sweep(-mu, 2L, d$y, "+"), 2L, gain, "*")
   expect_equal(names(stats::fitted(fit)), d$study)
   expect_lt(max(abs(stats::fitted(fit) - colMeans(mu))), 1e-5)
@@ -309,4 +309,78 @@ test_that("nested random groups preserve parent-first order, avoid separator col
   expect_equal(g_new$kernel[[2L]], g_fit$kernel[[2L]], tolerance = 1e-12)
   re_mix <- ranef(f_mix)
   expect_identical(colnames(re_mix$study), c("u_study[1]", "u_study[2]"))
+})
+
+test_that("a saturated model leaves I2 to the other models", {
+  d <- data.frame(y = c(-.1, .4, .2, .3), se = c(.1, .15, .2, .12), a = c(0, 1, 0, 1), b = c(.3, -1, .8, .1))
+  # PET and PEESE add a fourth coefficient
+  f <- suppressWarnings(RoBMA(yi = y, sei = se, mods = ~ a + b, data = d, measure = "SMD", sample = 1000L, burnin = 50L,
+                            adapt = 100L, chains = 1L, seed = 3L, convergence_checks = NULL, silent = TRUE))
+  a <- .analysis(f)
+  reference <- .reference_variance(a, seq_len(nrow(a$draws)))
+  table <- summary_heterogeneity(f)
+  expect_true(anyNA(reference) && !all(is.na(reference)))
+  tau2 <- as.numeric(a$draws[, "tau"])^2
+  expect_equal(table$estimates["I2", "Mean"], mean(100 * tau2 / (tau2 + reference), na.rm = TRUE), tolerance = 1e-6)
+  expect_match(capture.output(print(table)), "of models with as many coefficients as estimates", all = FALSE)
+})
+
+test_that("random effects are conditioned on the stated components", {
+  d <- data.frame(y = c(.1, .3, -.1, .2, .4, 0, .5, .2), v = .04, study = rep(1:4, 2), obs = 1:8)
+  f <- suppressWarnings(BMA.mv(yi = y, V = v, random = list(~ 1 | study, ~ 1 | obs), data = d, measure = "SMD", sample = 400L,
+                               burnin = 50L, adapt = 100L, chains = 1L, seed = 1L, convergence_checks = NULL, silent = TRUE))
+  a <- .analysis(f)
+  every <- ranef(f)
+  effect <- a$events[, "intercept"]
+  study <- .block_active(a, "study")
+  rows <- function(x) unclass(x)[, 1L]
+  expect_equal(rows(ranef(f, conditional = list(effect = TRUE))$study), rows(every$study)[effect], ignore_attr = TRUE)
+  expect_equal(rows(ranef(f, conditional = list(heterogeneity = TRUE))$study), rows(every$study)[study], ignore_attr = TRUE)
+  expect_equal(rows(ranef(f, conditional = list(effect = TRUE, heterogeneity = TRUE))$study), rows(every$study)[effect & study],
+               ignore_attr = TRUE)
+  expect_equal(rows(ranef(f, component = "total", expand = TRUE, conditional = list(heterogeneity = TRUE))),
+               rows(ranef(f, component = "total", expand = TRUE))[.heterogeneity_event(a)], ignore_attr = TRUE)
+  expect_equal(ranef(f, conditional = list(effect = FALSE)), every)
+  # Nested effects share an inclusion that differs from that of the other formula.
+  n <- suppressWarnings(BMA.mv(yi = y, V = v, random = list(~ 1 | study/lab, ~ 1 | obs), data = cbind(d, lab = rep(1:2, each = 4)),
+                               measure = "SMD", sample = 400L, burnin = 50L, adapt = 100L, chains = 1L, seed = 1L,
+                               convergence_checks = NULL, silent = TRUE))
+  b <- .analysis(n)
+  on <- .block_active(b, names(b$mv$blocks)[1L])
+  expect_false(all(on == .heterogeneity_event(b)))
+  parts <- ranef(n, conditional = list(heterogeneity = TRUE))
+  for (id in c("study:lab", "study")) expect_equal(rows(parts[[id]]), rows(ranef(n)[[id]])[on], ignore_attr = TRUE)
+  for (wrong in list(TRUE, FALSE, list(), list(TRUE), list(scale = TRUE), NA)) {
+    expect_error(ranef(f, conditional = wrong), "list(effect = TRUE, heterogeneity = TRUE)", fixed = TRUE, class = "RoBMA_input_error")
+  }
+})
+
+test_that("a likelihood weight repeats an estimate with its own estimate-level effect", {
+  d <- data.frame(y = c(.31, -.27, .1, .22, -.05), se = c(.17, .18, .21, .25, .15), g = c(1, 1, 2, 2, 2), w = c(3, 1, 1, 2, 1))
+  fit <- function(data, ...) {
+    brma(yi = y, sei = se, cluster = g, data = data, measure = "SMD", prior_effect = prior("point", list(.2)),
+         prior_heterogeneity = prior("point", list(.3)), prior_heterogeneity_allocation = prior("point", list(.6)),
+         chains = 1L, sample = 10L, burnin = 0L, adapt = 0L, silent = TRUE, seed = 1L, convergence_checks = NULL, ...)
+  }
+  copies <- rep(1:5, d$w)
+  weighted <- fit(d, weights = d$w)
+  repeated <- fit(d[copies, ])
+  expect_equal(unname(as.matrix(blup(weighted))[1L, copies]), unname(as.matrix(blup(repeated))[1L, ]), tolerance = 1e-6)
+  cluster <- function(x) unname(as.matrix(ranef(x, expand = TRUE)$cluster)[1L, ])
+  expect_equal(cluster(weighted)[copies], cluster(repeated), tolerance = 1e-6)
+  expect_equal(unname(residuals(weighted, conditioning_depth = "cluster"))[copies],
+               unname(residuals(repeated, conditioning_depth = "cluster")), tolerance = 1e-6)
+})
+
+test_that("weighted selection fits shrink an estimate with its original sampling variance", {
+  d <- data.frame(y = c(.31, -.27, .1, .42), se = c(.17, .18, .21, .15), g = c(1, 1, 2, 2), w = c(3, .5, 1, 2))
+  fit <- bselmodel(yi = y, sei = se, cluster = g, weights = w, data = d, measure = "SMD", effect_direction = "positive",
+                   prior_bias = prior_weightfunction("one-sided", .05, wf_fixed(c(1, .6))),
+                   prior_effect = prior("point", list(.2)), prior_heterogeneity = prior("point", list(.3)),
+                   prior_heterogeneity_allocation = prior("point", list(.6)), chains = 1L, sample = 25L, burnin = 50L,
+                   adapt = 500L, silent = TRUE, seed = 1L, convergence_checks = NULL)
+  cluster <- .blup_draws(.analysis(fit), component = "cluster")
+  within <- .4 * .3^2
+  expected <- sweep(sweep(-cluster, 2L, d$y, "+"), 2L, within / (within + d$se^2), "*")
+  expect_lt(max(abs(as.matrix(blup(fit)) - cluster - expected)), 1e-6)
 })

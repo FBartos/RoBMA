@@ -221,6 +221,26 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
   probs
 }
 
+# The draws of `ranef(conditional = list(effect = , heterogeneity = ))`, or NULL
+# for all of them. Other values, such as TRUE and FALSE, are errors.
+# Heterogeneity is the inclusion of the reported random effect, as in
+# `pooled_heterogeneity()`. 'key' is the internal name of its block.
+# Model and estimand in `.estimate_rows()`.
+.random_condition <- function(a, conditional, key = NULL) {
+  if (!is.list(conditional) || !length(conditional) || is.null(names(conditional)) || anyDuplicated(names(conditional)) ||
+      !all(names(conditional) %in% c("effect", "heterogeneity"))) {
+    .invalid("State what 'ranef()' conditions on as a list, such as conditional = list(effect = TRUE, heterogeneity = TRUE).")
+  }
+  on <- vapply(names(conditional), function(name) .flag(conditional[[name]], name), logical(1L))
+  if (!any(on)) return(NULL)
+  keep <- rep(TRUE, nrow(a$draws))
+  if (isTRUE(on["effect"])) keep <- keep & .estimate_rows(a, TRUE)
+  if (isTRUE(on["heterogeneity"])) {
+    keep <- keep & .estimate_rows(a, TRUE, if (isTRUE(key %in% names(a$mv$blocks))) .block_active(a, key) else "tau")
+  }
+  keep
+}
+
 # Model and estimand in `.estimate_rows()`.
 .estimate_result <- function(a, values, names, component, title, probs, conditional,
                              term = "intercept", mixture = NULL) {
@@ -911,18 +931,20 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
 #' \eqn{h_i=(1-\rho)\tau_i^2}, \eqn{b_i=\sqrt{\rho}\tau_i} and sampling variance
 #' \eqn{s_i^2}. The target adds the conditional mean of the requested random
 #' terms to `base`, the fixed location with or without the bias shift.
-#' The unselected cluster BLUP uses working error variance \eqn{s_i^2/w_i}.
-#' Its cluster precision can differ from the fitted posterior precision
-#' \eqn{1+\sum_{i\in g}w_i b_i^2/(h_i+s_i^2)}, which powers each row
-#' after integrating its within-cluster deviation.
+#' A weight \eqn{w_i} counts repetitions of the estimate. Each has its own
+#' \eqn{u_i} and sampling error, and all share \eqn{\gamma_g}. Without selection
+#' the fitted posterior precision of \eqn{\gamma_g} is therefore
+#' \eqn{1+\sum_{i\in g}w_i b_i^2/(h_i+s_i^2)}. With selection the sampled
+#' \eqn{\gamma_g} is used instead. \eqn{u_i} belongs to one
+#' repetition with sampling variance \eqn{s_i^2}.
 #'
 #' @section Derivation:
 #' 1. Always form `delta` as \eqn{r_i=y_i-m_i} using `observed`.
-#'    Integrating \eqn{u_i} in the update gives `variance` \eqn{v_i=h_i+s_i^2/w_i}.
-#' 2. Expand \eqn{\gamma^2+\sum_{i\in g}(r_i-b_i\gamma)^2/v_i}.
-#'    Its quadratic coefficient is \eqn{1+\sum b_i^2/v_i} and its linear
-#'    coefficient is \eqn{-2\sum b_i r_i/v_i}. Hence `between` is
-#'    \deqn{B_i=b_i\frac{\sum_{j\in g} b_j r_j/v_j}{1+\sum_{j\in g} b_j^2/v_j}.}
+#'    Integrating \eqn{u_i} gives `variance` \eqn{v_i=h_i+s_i^2}.
+#' 2. Expand \eqn{\gamma^2+\sum_{i\in g}w_i(r_i-b_i\gamma)^2/v_i}.
+#'    Its quadratic coefficient is \eqn{1+\sum w_i b_i^2/v_i} and its linear
+#'    coefficient is \eqn{-2\sum w_i b_i r_i/v_i}. Hence `between` is
+#'    \deqn{B_i=b_i\frac{\sum_{j\in g} w_j b_j r_j/v_j}{1+\sum_{j\in g} w_j b_j^2/v_j}.}
 #' 3. Regress \eqn{u_i} on \eqn{r_i-b_i\gamma_g} at fixed \eqn{\gamma_g}, then average
 #'    over that effect. Add \eqn{h_i(r_i-B_i)/v_i} at estimate depth.
 #'    Without clustering take \eqn{b_i=0}. Known covariance uses
@@ -932,10 +954,11 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
 #'
 #' @section What must not change:
 #' Keep residuals on the observed scale even when removing bias from the
-#' output. Gaussian BLUPs omit conditional simulation noise.
+#' output. Gaussian BLUPs omit conditional simulation noise. The weights enter
+#' the cluster effect only, after adding the within-cluster variance.
 #'
 #' @section Decisions:
-#' None recorded
+#' 2026-12-31-weights-repeat-estimate-effects
 #'
 #' @section Checks:
 #' * `tests/testthat/test-estimates.R`
@@ -965,7 +988,7 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
   tau <- .prediction_scales(a)
   if (is.null(a$V) || .selected(a)) {
     within <- .within(a, a$draws, tau)^2
-    variance <- sweep(within, 2L, a$se^2 / .case_power(a), "+")
+    variance <- sweep(within, 2L, a$se^2, "+")
     between <- matrix(0, nrow(delta), ncol(delta))
     if (a$multilevel && .selected(a)) {
       between <- .cluster_location(a, a$draws, between, tau)
@@ -973,7 +996,7 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
       loading <- sqrt(a$draws[, "rho"]) * tau
       for (j in split(seq_along(a$y), a$cluster)) {
         load <- loading[, j, drop = FALSE]
-        cross <- load / variance[, j, drop = FALSE]
+        cross <- sweep(load / variance[, j, drop = FALSE], 2L, .case_power(a)[j], "*")
         score <- rowSums(cross * delta[, j, drop = FALSE])
         between[, j] <- load * (score / (1 + rowSums(cross * load)))
       }
@@ -1128,8 +1151,10 @@ fitted.brma <- function(object, unit = "estimate", conditioning_depth = "margina
 #'
 #' @details \code{true_effects()} delegates to \code{blup()}. Both keep the
 #' retained row order. For independent Gaussian estimates without a selection
-#' model, the shrinkage factor is \eqn{\tau^2/(\tau^2+s^2/w)}, with sampling SE
-#' \eqn{s} and likelihood weight \eqn{w}. A known sampling covariance requires
+#' model, the shrinkage factor is \eqn{\tau^2/(\tau^2+s^2)}, with sampling SE
+#' \eqn{s}. Likelihood weights do not change it, since each repetition of a
+#' weighted estimate has its own effect. They do change the cluster effects.
+#' A known sampling covariance requires
 #' joint conditioning. For count models the results use the sampled latent
 #' effects. For Gaussian fits the columns contain conditional means at each
 #' posterior draw, so intervals describe variation in those means. Bias
@@ -1203,8 +1228,10 @@ blup.brma <- function(object, bias_adjusted = FALSE, output_measure = NULL, tran
 #'
 #' @details \code{true_effects()} delegates to \code{blup()}. Both keep the
 #' retained row order. For independent Gaussian estimates without a selection
-#' model, the shrinkage factor is \eqn{\tau^2/(\tau^2+s^2/w)}, with sampling SE
-#' \eqn{s} and likelihood weight \eqn{w}. A known sampling covariance requires
+#' model, the shrinkage factor is \eqn{\tau^2/(\tau^2+s^2)}, with sampling SE
+#' \eqn{s}. Likelihood weights do not change it, since each repetition of a
+#' weighted estimate has its own effect. They do change the cluster effects.
+#' A known sampling covariance requires
 #' joint conditioning. For count models the results use the sampled latent
 #' effects. For Gaussian fits the columns contain conditional means at each
 #' posterior draw, so intervals describe variation in those means. Bias
@@ -1334,9 +1361,10 @@ true_effects.brma <- function(object, bias_adjusted = FALSE, output_measure = NU
 #' In \eqn{y=m+\sum_j u_j+e} the target for block \eqn{j} is its contribution
 #' on the observation scale, conditionally averaged for integrated Gaussian
 #' effects. The total is their sum.
-#' By default keep all draws. With `conditional = TRUE`, condition every
-#' contribution and the total on intercept inclusion, or the union of
-#' location terms if there is no intercept event.
+#' By default keep all draws. The list `conditional` conditions on `effect`,
+#' the intercept inclusion or the union of location terms if there is no
+#' intercept event, on `heterogeneity`, the inclusion of the reported random
+#' effect (any for the total), or on both.
 #'
 #' @section Derivation:
 #' 1. With known covariance use `.mv_random_shifts()` or the decomposition
@@ -1380,8 +1408,7 @@ NULL
 #' Contributions are on the fitted analysis scale. The total is the
 #' estimate-depth location less the fixed location, evaluated draw by draw,
 #' \eqn{u_i = \hat{\theta}_i - \hat{\mu}_i}. Removing the same PET or PEESE
-#' shift from both leaves the deviation unchanged. Conditional filtering uses
-#' the location event, even for a single random component.
+#' shift from both leaves the deviation unchanged.
 #'
 #' For a dedicated cluster fit, `"cluster"` selects the common contribution and
 #' `"estimate"` the remaining deviation. For formula blocks, grouped output can
@@ -1404,9 +1431,14 @@ NULL
 #' a fitted random formula is one contribution per observed group and indicator
 #' combination. Use \code{TRUE} for varying slopes or scales.
 #'
-#' @param ... For model averaging, use `conditional = TRUE` to retain draws with
-#' the location intercept included, or any location term when there is no
-#' intercept event.
+#' @param conditional A list that states for model averaging which draws to
+#' retain: those that include the `effect`, the `heterogeneity`, or both. An
+#' entry that is left out is `FALSE`, and `TRUE` or `FALSE` instead of the list is
+#' an error. `effect` is the location intercept, or any location term when there
+#' is no intercept event. `heterogeneity` is the reported random effect, or any
+#' random effect for the total.
+#'
+#' @param ... Not used.
 #'
 #' @return A \code{brma_samples} object for a single selected/simplified
 #' component, or a named list of \code{brma_samples} objects for decomposed
@@ -1435,10 +1467,10 @@ NULL
 #' }
 #' @method ranef brma
 ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
-                       component = "all", simplify = TRUE, expand = TRUE, ...) {
+                       component = "all", simplify = TRUE, expand = TRUE,
+                       conditional = list(effect = FALSE, heterogeneity = FALSE), ...) {
   a <- .analysis(object)
-  dots <- .postfit_dots(list(...), "ranef()", "conditional")
-  conditional <- if ("conditional" %in% names(dots)) dots$conditional else FALSE
+  .postfit_dots(list(...), "ranef()", character())
   if (missing(expand)) expand <- !length(a$mv$blocks)
   .flag(expand, "expand")
   .flag(simplify, "simplify")
@@ -1446,12 +1478,13 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
   if (!is.character(component) || length(component) != 1L || is.na(component)) {
     .invalid("Select a single random-effect component.")
   }
-  component_draws <- function(x, prefix, labels = .study_names(a), key = NULL) {
+  component_draws <- function(x, prefix, labels = .study_names(a), key = NULL, block = key) {
     component <- if (is.null(key)) "random" else paste0("random/", key)
     title <- if (is.null(key)) "Random Effects" else if (is.null(a$mv)) {
       if (key == "cluster") "Cluster-Level Random Effects" else "Estimate-Level Random Effects"
     } else paste0("Random Effects (", key, ")")
-    .estimate_result(a, x, paste0(prefix, "[", labels, "]"), component, title, probs, conditional)
+    event <- .random_condition(a, conditional, block)
+    .estimate_result(a, x, paste0(prefix, "[", labels, "]"), component, title, probs, !is.null(event), event)
   }
   if (length(a$mv$blocks)) {
     keys <- names(a$mv$blocks)
@@ -1481,7 +1514,7 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
     parts <- lapply(keys, function(key) {
       index <- .group_output(a, a$mv$terms[[key]], expand, match(key, names(a$mv$terms)))
       id <- .component_labels(a$mv, key, "id")
-      component_draws(shifts[[key]][, index$rows, drop = FALSE], paste0("u_", id), index$labels, id)
+      component_draws(shifts[[key]][, index$rows, drop = FALSE], paste0("u_", id), index$labels, id, key)
     })
     names(parts) <- .component_labels(a$mv, keys, "id")
     if (component != "all") return(parts[[1L]])
@@ -1560,9 +1593,10 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
 #'    `residual_space` divided rowwise by `a`'s SEs.
 #'
 #' @section What must not change:
-#' Use sampling SEs without case powers. A supplied sampling covariance,
-#' invalid SEs or any represented design with zero residual degrees of
-#' freedom makes every reference missing and omits `I2` and `H2` throughout.
+#' Use sampling SEs without case powers. A supplied sampling covariance or
+#' invalid SEs make every reference missing. A represented design with zero
+#' residual degrees of freedom makes only its own references missing. `I2`
+#' and `H2` then average over the other models, and are omitted without any.
 #'
 #' @section Decisions:
 #' None recorded
@@ -1581,7 +1615,7 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
   for (group in .design_classes(a, rows)) {
     basis <- qr(group$X / a$se)
     df <- length(a$se) - basis$rank
-    if (!df) return(rep(NA_real_, length(rows)))
+    if (!df) next
     residual_space <- qr.Q(basis, complete = TRUE)[, basis$rank + seq_len(df), drop = FALSE]
     reference[group$index] <- df / sum((residual_space / a$se)^2)
   }
@@ -2226,7 +2260,7 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), compon
                      tau2 = total, "tau2 [within]" = total * (1 - rho), "tau2 [between]" = total * rho)
   }
   reference <- .reference_variance(a, seq_len(nrow(variance)))
-  if (!anyNA(reference)) {
+  if (!all(is.na(reference))) {
     measures$I2 <- 100 * rowMeans(variance / (variance + reference))
     if (!is.null(a$cluster)) {
       measures[["I2 [within]"]] <- measures$I2 * (1 - rho)
@@ -2276,7 +2310,8 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), compon
   undefined <- vapply(measures, function(x) sum(is.na(x)), integer(1L))
   if (any(undefined > 0L)) {
     ids <- names(undefined)[undefined > 0L]
-    fn <- c(fn, paste(ids, "omits", undefined[ids], paste0("draws ", omitted, ".")))
+    reason <- ifelse(grepl("^[IH]2", ids), "of models with as many coefficients as estimates.", paste0(omitted, "."))
+    fn <- c(fn, paste(ids, "omits", undefined[ids], "draws", reason))
   }
   fn <- unique(c(fn, extra_footnotes[nzchar(extra_footnotes)]))
 

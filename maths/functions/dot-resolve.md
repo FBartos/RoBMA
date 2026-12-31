@@ -35,9 +35,9 @@ from [`.scale_plan()`](dot-scale_plan.md) and $`N^+`$ doubles the positive norma
 `default` reads the corresponding fractions from `RoBMA.get_option()`.
 
 **Step 2.** For medicine, pass the subfield (default Cochrane), parameter
-and measure to `BayesTools::prior_informed()`. The lookup also accepts
-van Erp and Oosterwijk, which substitute a psychology SMD law
-for both requested parameters. Medical subgroups use the calibrated
+and measure to `BayesTools::prior_informed()`. Refuse the psychology
+priors of this lookup, van Erp and Oosterwijk, which have the same law
+for both parameters. Medical subgroups use the calibrated
 centered Student law for effects and inverse gamma for SDs
 (half-normal for risk differences). Moderator scales use half
 the effect scale by default. For several centered contrasts

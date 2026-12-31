@@ -11,6 +11,7 @@
   component = "all",
   simplify = TRUE,
   expand = TRUE,
+  conditional = list(effect = FALSE, heterogeneity = FALSE),
   ...
 )
 }
@@ -30,9 +31,14 @@ such as \code{"cluster"} or \code{"estimate"} in a clustered model.}
 a fitted random formula is one contribution per observed group and indicator
 combination. Use \code{TRUE} for varying slopes or scales.}
 
-\item{...}{For model averaging, use \code{conditional = TRUE} to retain draws with
-the location intercept included, or any location term when there is no
-intercept event.}
+\item{conditional}{A list that states for model averaging which draws to
+retain: those that include the \code{effect}, the \code{heterogeneity}, or both. An
+entry that is left out is \code{FALSE}, and \code{TRUE} or \code{FALSE} instead of the list is
+an error. \code{effect} is the location intercept, or any location term when there
+is no intercept event. \code{heterogeneity} is the reported random effect, or any
+random effect for the total.}
+
+\item{...}{Not used.}
 }
 \value{
 A \code{brma_samples} object for a single selected/simplified
@@ -54,8 +60,7 @@ multiple blocks. Without a random formula, the default is observation order.
 Contributions are on the fitted analysis scale. The total is the
 estimate-depth location less the fixed location, evaluated draw by draw,
 \eqn{u_i = \hat{\theta}_i - \hat{\mu}_i}. Removing the same PET or PEESE
-shift from both leaves the deviation unchanged. Conditional filtering uses
-the location event, even for a single random component.
+shift from both leaves the deviation unchanged.
 
 For a dedicated cluster fit, \code{"cluster"} selects the common contribution and
 \code{"estimate"} the remaining deviation. For formula blocks, grouped output can

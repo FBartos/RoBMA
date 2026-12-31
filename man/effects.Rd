@@ -49,7 +49,7 @@ hypothesis(object, ...)
     parallel = NULL, cores = NULL, silent = NULL, evaluate = TRUE)
 }
 \arguments{
-\item{object}{Current fitted analysis or marginal result. A vector or single-column matrix of posterior draws can be used with a matching scalar prior.}
+\item{object}{Current fitted analysis or marginal result.}
 \item{unit}{Estimate-level scores or, with the cluster argument, joint scores for deleting a whole cluster. Gaussian cluster scores use analytic integration. For counts the cluster score integrates a fresh common deviation over the product of conditional likelihoods. Selection scores retain sources declared conditional and integrate the declared population sources. Deleting a sampling-conditioned observation also removes its realized error. Refined count quadrature must agree within 1e-5 log units. An unresolved score raises an integration error.}
 \item{newdata}{A new data frame or TRUE to average the design rows.}
 \item{type}{Choose terms, terms.scale, scale, location, cluster, estimate or response for prediction. For marginal results select averaged or conditional. For a single model with a spike-and-slab prior both average over the spike.}
@@ -91,9 +91,7 @@ fit in turn or in parallel threads. Without \code{sample_extend},
 settings changes leave the draws and existing results intact. Partial
 control lists override only the named settings. Keep \code{formula.}
 null and \code{evaluate} true.}
-\item{...}{Arguments passed to the specific method. For standalone posterior draws,
-supply a scalar law via \code{prior} and the name via \code{parameter}.
-These tests use KDE or a Normal approximation.}
+\item{...}{Arguments passed to the specific method.}
 }
 \details{
 For predictions, \code{type = "terms"} evaluates fixed location effects.

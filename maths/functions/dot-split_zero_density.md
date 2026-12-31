@@ -7,8 +7,8 @@ Handles fixed and continuous roots and both units of heterogeneity.
 | --- | --- |
 | Function | `.split_zero_density()` in [R/scalar-evaluate.R](../../R/scalar-evaluate.R) |
 | Refers to | [`.law_inv_moment()`](dot-law_inv_moment.md), [`.law_variance_zero_density()`](dot-law_variance_zero_density.md), [`.multi_split_zero_density()`](dot-multi_split_zero_density.md) |
-| Referred to by | [`.multi_split_zero_density()`](dot-multi_split_zero_density.md), [`.scalar_prior()`](dot-scalar_prior.md), [`.scalar_probability()`](dot-scalar_probability.md) |
-| Name also occurs in | `.allocated_sd()`, `.beta_product_probability()`, `.beta_product_scale_density()`, `.scalar_prior()`, `.scalar_probability()` |
+| Referred to by | [`.allocated_sd()`](dot-allocated_sd.md), [`.multi_split_zero_density()`](dot-multi_split_zero_density.md), [`.scalar_prior()`](dot-scalar_prior.md), [`.scalar_probability()`](dot-scalar_probability.md) |
+| Name also occurs in | `.allocated_sd()`, `.allocated_zero_density()`, `.beta_product_probability()`, `.beta_product_scale_density()`, `.scalar_prior()`, `.scalar_probability()` |
 
 ## Model and estimand of a split endpoint
 

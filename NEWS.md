@@ -11,6 +11,8 @@
 - Include prediction intervals (`PI_*`) in `summary()` output for `marginal_means()` on fitted `brma` models.
 - Support point hypotheses and prior overlays for random-share ordered-level contrasts.
 - Support point hypothesis tests and prior overlays for nested heterogeneity allocations with more than two shares.
+- Give each repetition of a weighted pair of arms its own estimate-level effect and midpoint in binomial and Poisson models.
+- Give each repetition of an estimate with a likelihood weight its own estimate-level effect in the random effects, residuals and predictions of normal models, and in the fit of weight functions with `estimate_random_effects = "condition"`.
 - Enable `conditioning_depth = "cluster"` and `"estimate"` z-curves for weight-function selection models, displaying the fitted selected density by default.
 - Sample the coefficients, the heterogeneity and the PET or PEESE slope of normal models jointly, also with clusters.
 - Move between models of publication bias together with all their parameters in `RoBMA()`.
@@ -40,6 +42,9 @@
 - Report heterogeneity with a scale formula at the scale intercept in plots, tests and `as_draws()`, as in `summary_heterogeneity()`.
 - Accept every coefficient name that `summary()` prints, such as `log(x)`, `poly(x, 2)1`, `factor(k)[6]` and `study: x`, in `hypothesis()` and plots.
 - Return `as_draws()` coefficients in the original units of the predictors, as `summary()` does. `standardized_coefficients = TRUE` returns the standardized ones, and `conditional = TRUE` sets draws without the term to `NA`.
+- Choose what the random effects of `ranef()` condition on with `conditional = list(effect = TRUE, heterogeneity = TRUE)`. `TRUE` and `FALSE` are errors.
+- `hypothesis()` needs a fitted model or the result of `marginal_means()` and does not accept posterior draws anymore.
+- Refuse the psychology priors "van Erp" and "Oosterwijk" as subfields of medicine.
 - Average the conditional `rho` of clustered models over the draws with heterogeneity.
 - Average conditional variance shares and correlations over the models in which they vary.
 - Use the option `default_bias_weightfunction.alpha` for all default weight functions, not only those of `bselmodel()`.

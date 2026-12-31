@@ -72,8 +72,6 @@ conditioning on $`S`$ gives
 f_{T^2 e^{2S}}(0+)=f_{T^2}(0+) E[e^{-2S}]=f_{T^2}(0+) e^{-2\mu+2\sigma^2}.
 ```
 
-For a random shift, [`.scalar_prior()`](dot-scalar_prior.md) currently returns zero when
-the SD density vanishes, losing any nonzero variance limit.
 An atom at the null precludes this density comparison.
 
 ## What must not change
