@@ -554,7 +554,7 @@ test_that("tests in original units accept heavy tails of the total", {
   heavy <- random_variance_allocation("split", terms = c("kind", "lab_kind"), sd = prior("cauchy", list(0, .5), list(0, Inf)))
   fit <- brma.mv(y, v, mods = ~ lat, scale = ~ year, data = bcg, measure = "RR", prior_effect = effect, prior_mods = prior_R2(), random = ~ 1 | kind / lab,
                  prior_heterogeneity = prior_random(heavy), sample = 400L, seed = 1L, silent = TRUE, convergence_checks = NULL)
-  test <- suppressWarnings(as.data.frame(hypothesis(fit, "tau(kind) = .1", standardized_coefficients = FALSE, density_method = "IWMDE")))
+  test <- suppressWarnings(as.data.frame(hypothesis(fit, "tau(kind) = .1", standardized_coefficients = FALSE)))
   expect_true(is.finite(test$BF10))
 })
 
