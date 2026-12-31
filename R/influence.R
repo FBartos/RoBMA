@@ -757,7 +757,7 @@ residuals.brma <- function(object, type = "outcome", unit = "estimate",
 #' predictive SD need not equal the normal quantile.
 #'
 #' @section Decisions:
-#' `decision-rationale.md`
+#' `2026-10-26-weighted-cluster-loo`
 #'
 #' @section Checks:
 #' * `tests/testthat/test-influence.R`
@@ -950,7 +950,7 @@ rstudent.brma <- function(model, unit = "estimate", conditioning_depth = "margin
 #' An empty span gives zero.
 #'
 #' @section Decisions:
-#' `decision-rationale.md`
+#' None recorded
 #'
 #' @section Checks:
 #' * `tests/testthat/test-influence.R`
@@ -1414,7 +1414,7 @@ covratio.brma <- function(model, type = "mods", component = NULL, parameter = NU
 #' RMS is undefined and the code averages its original SD with deletion weights.
 #'
 #' @section Decisions:
-#' `decision-rationale.md`
+#' None recorded
 #'
 #' @section Checks:
 #' * `tests/testthat/test-influence.R`
@@ -1574,7 +1574,7 @@ influence.brma <- function(model, ...) {
 #' only from summaries of that column.
 #'
 #' @section Decisions:
-#' `decision-rationale.md`
+#' None recorded
 #'
 #' @section Checks:
 #' * `tests/testthat/test-influence.R`

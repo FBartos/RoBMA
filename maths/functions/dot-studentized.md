@@ -51,7 +51,7 @@ predictive SD need not equal the normal quantile.
 
 ## Decisions
 
-`decision-rationale.md`
+`2026-10-26-weighted-cluster-loo`
 
 ## Checks
 

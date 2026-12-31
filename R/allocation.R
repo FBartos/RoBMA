@@ -437,14 +437,14 @@
 #' in `us(1 + x | study)`.
 #'
 #' Monitoring applies to sampled quantities. Integrated effects need not have
-#' stored draws. Prediction for unseen grouping levels follows the declared
-#' new-level policy when conditioning on that block.
+#' stored draws.
 #'
 #' Use `prior_lkj()` as the correlation prior for an unstructured coefficient
 #' block. For a scalar correlation, specify an ordinary prior in
 #' `random_covariance()` and state its scale. Use `random_monitor()` to request
-#' latent or realized effects and `random_new_levels()` to specify what happens
-#' at unseen grouping levels.
+#' latent or realized effects. The policy of `random_new_levels()` is stored with
+#' the prior and does not change predictions of RoBMA: marginal predictions draw new
+#' random effects, and conditional predictions need the fitted rows.
 #'
 #' With total variance allocation, each active block receives its assigned
 #' fraction of the parent variance. Mean variance allocation across K SD
@@ -474,8 +474,8 @@
 #' supplies the top-level default. In \code{random_block()}, \code{NULL} inherits
 #' that default.
 #'
-#' @param new_levels a \code{random_new_levels()} object controlling prediction
-#' for grouping levels absent from the fitted data. In \code{random_block()},
+#' @param new_levels a \code{random_new_levels()} object, stored with the prior.
+#' It does not change predictions of RoBMA. In \code{random_block()},
 #' \code{NULL} inherits the top-level policy.
 #'
 #' @param allocation a \code{random_variance_allocation()} object or list of such
@@ -566,11 +566,13 @@
 #'
 #' @param correlation Request monitoring of correlation matrices.
 #'
-#' @param lkj_primitives Request monitoring of primitive LKJ coordinates.
+#' @param lkj_primitives Request monitoring of primitive LKJ coordinates. These
+#' requests do not select the columns of the draws. Use \code{include_auxiliary =
+#' TRUE} in the draw converters for the primitive coordinates.
 #'
-#' @param method new-level prediction method. \code{"error"} rejects unseen
-#' levels, \code{"zero"} assigns zero random contribution, and \code{"sample"}
-#' draws from the fitted random-effect distribution.
+#' @param method policy of BayesTools for grouping levels absent from the fitted
+#' data, \code{"error"}, \code{"zero"} or \code{"sample"}. It does not change
+#' predictions of RoBMA.
 #'
 #' @param source A single identifier for the existing scale source.
 #'
@@ -656,7 +658,7 @@
 #'   )
 #' )
 #'
-#' # Monitoring and new-level prediction policies are explicit when customized.
+#' # Declare monitoring and the stored policy for new levels.
 #' prediction_prior <- prior_random(
 #'   sd = sd_prior,
 #'   monitor = random_monitor(latent = TRUE, coefficients = FALSE),

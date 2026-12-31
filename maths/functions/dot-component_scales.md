@@ -52,7 +52,7 @@ scale, so zero stays zero. Independent blocks add covariances.
 
 ## Decisions
 
-`decision-rationale.md`
+None recorded
 
 ## Checks
 

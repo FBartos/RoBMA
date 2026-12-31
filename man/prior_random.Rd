@@ -93,8 +93,8 @@ random_covariance(cor = ...)}.}
 supplies the top-level default. In \code{random_block()}, \code{NULL} inherits
 that default.}
 
-\item{new_levels}{a \code{random_new_levels()} object controlling prediction
-for grouping levels absent from the fitted data. In \code{random_block()},
+\item{new_levels}{a \code{random_new_levels()} object, stored with the prior.
+It does not change predictions of RoBMA. In \code{random_block()},
 \code{NULL} inherits the top-level policy.}
 
 \item{allocation}{a \code{random_variance_allocation()} object or list of such
@@ -185,11 +185,13 @@ can be convenient for inspection but memory intensive.}
 
 \item{correlation}{Request monitoring of correlation matrices.}
 
-\item{lkj_primitives}{Request monitoring of primitive LKJ coordinates.}
+\item{lkj_primitives}{Request monitoring of primitive LKJ coordinates. These
+requests do not select the columns of the draws. Use \code{include_auxiliary =
+TRUE} in the draw converters for the primitive coordinates.}
 
-\item{method}{new-level prediction method. \code{"error"} rejects unseen
-levels, \code{"zero"} assigns zero random contribution, and \code{"sample"}
-draws from the fitted random-effect distribution.}
+\item{method}{policy of BayesTools for grouping levels absent from the fitted
+data, \code{"error"}, \code{"zero"} or \code{"sample"}. It does not change
+predictions of RoBMA.}
 
 \item{source}{A single identifier for the existing scale source.}
 
@@ -244,14 +246,14 @@ the SDs of a single heterogeneous block, for example the intercept and slope
 in \code{us(1 + x | study)}.
 
 Monitoring applies to sampled quantities. Integrated effects need not have
-stored draws. Prediction for unseen grouping levels follows the declared
-new-level policy when conditioning on that block.
+stored draws.
 
 Use \code{prior_lkj()} as the correlation prior for an unstructured coefficient
 block. For a scalar correlation, specify an ordinary prior in
 \code{random_covariance()} and state its scale. Use \code{random_monitor()} to request
-latent or realized effects and \code{random_new_levels()} to specify what happens
-at unseen grouping levels.
+latent or realized effects. The policy of \code{random_new_levels()} is stored with
+the prior and does not change predictions of RoBMA: marginal predictions draw new
+random effects, and conditional predictions need the fitted rows.
 
 With total variance allocation, each active block receives its assigned
 fraction of the parent variance. Mean variance allocation across K SD
@@ -333,7 +335,7 @@ autoregressive_prior <- prior_random(
   )
 )
 
-# Monitoring and new-level prediction policies are explicit when customized.
+# Declare monitoring and the stored policy for new levels.
 prediction_prior <- prior_random(
   sd = sd_prior,
   monitor = random_monitor(latent = TRUE, coefficients = FALSE),

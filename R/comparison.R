@@ -168,7 +168,7 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
 #' over rows generally differs from a joint log likelihood.
 #'
 #' @section Decisions:
-#' `decision-rationale.md`
+#' `2026-10-26-weighted-cluster-loo`
 #'
 #' @section Checks:
 #' * `tests/testthat/test-comparison.R`
@@ -965,6 +965,9 @@ NULL
 #' first. Repeated estimates give paired log differences and a separate
 #' difference of the per-model medians, exponentiated unless `log = TRUE`. A
 #' shorter series is recycled with a warning.
+#' With an improper prior the marginal likelihood is defined only up to a
+#' constant. Comparisons need the same improper priors on the same parameters,
+#' with moderators in the same units and coding.
 #'
 #' @param x1 Fitted numerator model.
 #'
@@ -1065,6 +1068,9 @@ as.data.frame.bf.brma <- function(x, row.names = NULL, optional = FALSE, ...) {
 #' likelihood powers and sampling covariance. Compare at least two models.
 #' Additional objects of other classes are ignored with a warning. Repeated
 #' estimates are compared within each repetition.
+#' With an improper prior the marginal likelihood is defined only up to a
+#' constant. Comparisons need the same improper priors on the same parameters,
+#' with moderators in the same units and coding.
 #'
 #' @param x A fitted meta-analysis.
 #'

@@ -31,7 +31,7 @@ RMS is undefined and the code averages its original SD with deletion weights.
 
 ## Decisions
 
-`decision-rationale.md`
+None recorded
 
 ## Checks
 

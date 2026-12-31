@@ -332,8 +332,9 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
 #'
 #' In the best rule, the smallest eligible p-value determines the bin even for
 #' nonmonotone weights. Integrated covariance cannot connect different
-#' publication groups. Conditioning on sampling errors requires positive fixed
-#' weights. Non-unit observation powers require the product rule, integrated
+#' publication groups. Conditioning on sampling errors requires that all
+#' weights of `wf_fixed()` are positive. Cumulative and independent weights are
+#' allowed. Non-unit observation powers require the product rule, integrated
 #' sampling errors and a separate normalization event for each estimate.
 #' Independence here is conditional on retained sources. A shared conditioned
 #' cluster effect can still induce dependence between rows. Each power applies

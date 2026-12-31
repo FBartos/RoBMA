@@ -43,7 +43,7 @@ only from summaries of that column.
 
 ## Decisions
 
-`decision-rationale.md`
+None recorded
 
 ## Checks
 

@@ -56,7 +56,7 @@ over rows generally differs from a joint log likelihood.
 
 ## Decisions
 
-`decision-rationale.md`
+`2026-10-26-weighted-cluster-loo`
 
 ## Checks
 

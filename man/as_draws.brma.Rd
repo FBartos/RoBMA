@@ -105,7 +105,9 @@ block with diagonal sampling covariance, no selection and latent monitoring
 enabled, the standardized group effects are actual conditional Normal draws
 retained with the same posterior row. Their conditional law includes all
 observed rows of that group. They are integrated out in the marginal
-likelihood. For two multivariate variance components the latent allocation
+likelihood. With \code{known_v_parameterization = "latent"} they are drawn given
+sampled errors and can differ from this law, so use \code{\link[=ranef]{ranef()}} for the effects
+instead. For two multivariate variance components the latent allocation
 rho is missing where its parent variance is absent or a switch disables a
 component. Use the component variance proportions for the allocation after
 switching. Scalar prior mixtures use branch indices starting at one. The

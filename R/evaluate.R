@@ -42,10 +42,13 @@
 #'
 #' @section What must not change:
 #' * PET multiplies the standard error, and PEESE its square.
-#' * \eqn{\mu_i} is the bias-adjusted location. Functions that report it must not call this one.
+#' * \eqn{\mu_i} is the bias-adjusted location and is reported without the shift. Residuals for the shrinkage of effects, also of bias-adjusted ones, subtract the shifted location of the observed estimates.
 #'
 #' @section Decisions:
 #' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-maths-selection.R` and `tests/testthat/test-maths-selection-graph.R`
 #' @noRd
 .bias_shift <- function(a, draws, location) {
   b <- a$bias

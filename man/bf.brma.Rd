@@ -33,6 +33,9 @@ likelihood powers and sampling covariance. Call \code{\link[=add_marglik]{add_ma
 first. Repeated estimates give paired log differences and a separate
 difference of the per-model medians, exponentiated unless \code{log = TRUE}. A
 shorter series is recycled with a warning.
+With an improper prior the marginal likelihood is defined only up to a
+constant. Comparisons need the same improper priors on the same parameters,
+with moderators in the same units and coding.
 }
 \examples{
 \dontrun{

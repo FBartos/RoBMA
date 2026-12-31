@@ -63,9 +63,11 @@ A heterogeneity summary reports fitted variance shares or level-specific SDs
 and the correlations of the fitted structure. For indicator levels with no
 observed rows, the SD calculation uses the mean squared scale over all
 retained rows. With several components, the first table summarizes total
-variance and its allocation. A structured total without scale predictors
-uses the mean row variance at the observed designs, in contrast to the
-average design in \code{\link[=pooled_heterogeneity]{pooled_heterogeneity()}}. The summaries include all
+variance and its allocation. It adds the mean squared SDs of the components,
+without the values of random slope predictors. With \code{component =
+"total"}, a structured model without scale predictors gives the mean row
+variance at the observed designs instead, and \code{\link[=pooled_heterogeneity]{pooled_heterogeneity()}}
+uses the average design. With random slopes these totals differ. The summaries include all
 sampled models. Where a measure is undefined at zero variance, the table
 notes how many draws were omitted for that measure.
 

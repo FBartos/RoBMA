@@ -1964,8 +1964,10 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
 #' \deqn{\tau^2=\bar v,\quad \tau=\sqrt{\bar v},\quad I^2=\frac{100}{K}\sum_i\frac{v_i}{v_i+v_0},\quad H^2=1+\bar v/v_0.}
 #'
 #' @section Derivation:
-#' 1. Add independent variances for a total. For a structured total without
-#'    scale predictors use the row projections from `.row_scale()`.
+#' 1. Add independent variances for a total. The first of several tables adds
+#'    the mean squared block scales, before the random designs apply. For
+#'    `component = "total"` of a structured model without scale predictors use
+#'    the row projections from `.row_scale()`, so the two totals can differ.
 #'    `.random_measures()` supplies coefficient summaries.
 #' 2. Divide each heterogeneity variance by its total with sampling
 #'    variance for `I2`. Averaging total divided by sampling variance gives
@@ -2014,9 +2016,11 @@ NULL
 #' and the correlations of the fitted structure. For indicator levels with no
 #' observed rows, the SD calculation uses the mean squared scale over all
 #' retained rows. With several components, the first table summarizes total
-#' variance and its allocation. A structured total without scale predictors
-#' uses the mean row variance at the observed designs, in contrast to the
-#' average design in [pooled_heterogeneity()]. The summaries include all
+#' variance and its allocation. It adds the mean squared SDs of the components,
+#' without the values of random slope predictors. With \code{component =
+#' "total"}, a structured model without scale predictors gives the mean row
+#' variance at the observed designs instead, and [pooled_heterogeneity()]
+#' uses the average design. With random slopes these totals differ. The summaries include all
 #' sampled models. Where a measure is undefined at zero variance, the table
 #' notes how many draws were omitted for that measure.
 #'

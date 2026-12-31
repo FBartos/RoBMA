@@ -33,7 +33,7 @@ An empty span gives zero.
 
 ## Decisions
 
-`decision-rationale.md`
+None recorded
 
 ## Checks
 

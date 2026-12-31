@@ -28,8 +28,12 @@ Add the signed slope times the row's `offset`, setting the offset to zero for ex
 ## What must not change
 
 * PET multiplies the standard error, and PEESE its square.
-* $`\mu_i`$ is the bias-adjusted location. Functions that report it must not call this one.
+* $`\mu_i`$ is the bias-adjusted location and is reported without the shift. Residuals for the shrinkage of effects, also of bias-adjusted ones, subtract the shifted location of the observed estimates.
 
 ## Decisions
 
 None recorded
+
+## Checks
+
+`tests/testthat/test-maths-selection.R` and `tests/testthat/test-maths-selection-graph.R`
