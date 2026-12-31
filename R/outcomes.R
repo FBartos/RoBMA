@@ -8,6 +8,38 @@
   as.numeric(x)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Raw arm data and descriptive effect sizes
+#'
+#' Prepare both the likelihood data and a normal approximation for displays.
+#'
+#' @section Model and estimand of the descriptive count contrast:
+#' For independent binomial arms the target is the difference of log odds.
+#' For independent Poisson arms it is the difference of log rates. Return
+#' a continuity-corrected plug-in estimate `y` and approximate standard error `se`.
+#'
+#' @section Derivation:
+#' 1. For OR, recover the event and nonevent counts \eqn{a,b,c,d} from
+#'    cells or arm totals. If any cell vanishes add one half to all four.
+#'    With these `cells` the estimate is \eqn{\log(ad/bc)}.
+#'    The logit derivative \eqn{1/[p(1-p)]} and binomial proportion
+#'    variance \eqn{p(1-p)/n} give \eqn{1/a+1/b} for arm one.
+#'    Add independent arm variances to get \eqn{\mathrm{se}^2=1/a+1/b+1/c+1/d}.
+#' 2. For IRR add one half to both event counts if either vanishes.
+#'    At fixed exposures \eqn{t_j} use \eqn{\log(x_1/t_1)-\log(x_2/t_2)}.
+#'    The log derivative and Poisson variance give \eqn{x_j/x_j^2} per arm,
+#'    hence \eqn{\mathrm{se}^2=1/x_1+1/x_2}.
+#'
+#' @section What must not change:
+#' `counts` retains the original events and totals or exposures for `.count_graph()`.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-maths-m7.R`
+#' @noRd
 .count_data <- function(column, measure) {
   bin <- identical(measure, "OR")
   if (!bin && measure != "IRR") .invalid("GLMMs require OR or IRR.")
@@ -46,6 +78,38 @@
        family = if (bin) "binomial" else "poisson")
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Priors for arm midpoints
+#'
+#' Resolve the common prior law used independently for each pair.
+#'
+#' @section Model and estimand of the midpoint prior:
+#' For OR, the midpoint on the link scale is \eqn{\mathrm{logit}(\pi_i)}
+#' with a proper probability prior. For IRR the midpoint is a log rate
+#' \eqn{\phi_i}. The two predictors in `.pair_log_rows()` average to this
+#' midpoint for every value of the contrast.
+#'
+#' @section Derivation:
+#' 1. Use `prior_baserate` or \eqn{\pi_i\sim\mathrm{Beta}(1,1)}.
+#'    Restrict an admissible unbounded continuous law to the probability
+#'    interval, normalizing by its retained mass. Fixed probabilities are interior.
+#' 2. Use `prior_lograte` or \eqn{\phi_i\sim N(c,s^2)} with `default_lograte.sd`
+#'    as \eqn{s}. For pooled events `total` \eqn{X} and exposure \eqn{T},
+#'    the common-rate score \eqn{X-T e^c=0} gives `center` \eqn{=\log X-\log T}.
+#'    Zero events require an explicit prior.
+#' 3. Pass `law` and the midpoint name to `BayesTools::bt_law_jags()` for validation.
+#'
+#' @section What must not change:
+#' The default Poisson center uses all retained counts. Deletion calculations
+#' integrate against that fitted law, without re-estimating the center.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-midpoint-grid.R`
+#' @noRd
 .midpoint <- function(counts, family, get_arg) {
   if (family == "normal") return(NULL)
   if (family == "binomial") {
@@ -79,6 +143,33 @@
   bt_law_jags(law, "midpoint")
   law
 }
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Sampling error from independent and shared sources
+#'
+#' Declare the sampling covariance before row selection.
+#'
+#' @section Model and estimand of the sampling factor representation:
+#' For independent standard normal vectors \eqn{e,z}, sampling error is
+#' \eqn{\epsilon=D^{1/2}e+Lz}, with \eqn{D=\mathrm{diag}(\text{diagonal})}
+#' and \eqn{L} the `loading` matrix. The target is its covariance.
+#'
+#' @section Derivation:
+#' The cross terms have mean zero. Store the two parts of \eqn{V=D+LL^\top}
+#' so that row selection can act on both covariance axes.
+#'
+#' @section What must not change:
+#' The selection rule applies to the whole sampling error.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-model-resolution.R`
+#' @name known_v_factor
+#' @noRd
+NULL
 
 #' @title Declare a diagonal-plus-factor sampling covariance
 #'
@@ -163,7 +254,43 @@ known_v_factor <- function(diagonal, loading) {
 #' \insertAllCited{}
 #' @usage
 #' prior_informed(name, parameter = NULL, type = "smd")
+NULL
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' One prior declaration per formula term
+#'
+#' Use the fitted basis. `.fixed_design()` calls `.resolve_contrasts()` for
+#' declared parsing and resolves term coding separately for R parsing.
+#'
+#' @section Model and estimand of the grouped slope prior:
+#' For design columns \eqn{X_t} of term \eqn{t}, the fitted contribution
+#' is \eqn{X_t\beta_t}. Resolve a law for the full vector \eqn{\beta_t}
+#' in this basis. A shared shrinkage group can span several such terms.
+#'
+#' @section Derivation:
+#' 1. Exclude the intercept. Reserve explicit omissions with zero points
+#'    before passing `design` and `declared` to `BayesTools::bt_expand_priors()`.
+#'    Expansion checks the basis before conversion. For example, a scalar
+#'    Student law fails for a three-level orthonormal factor. Collect the
+#'    accepted laws by term and restore the omissions.
+#' 2. On centered factor axes a joint spherical Student law has density
+#'    proportional to \eqn{(1+\|\beta_t\|^2/(\nu s^2))^{-(\nu+k)/2}}
+#'    for zero center, dimension \eqn{k}, scale \eqn{s} and degrees of freedom
+#'    \eqn{\nu}. `BayesTools::prior_factor()` with `"mt"` or `"mcauchy"`
+#'    (\eqn{\nu=1}) uses one shared inverse-chi scale and requires zero
+#'    location and no truncation. Preserve multipliers and inclusion weights.
+#' 3. For a numeric term recover the scalar law when a factor wrapper supplies it.
+#'
+#' @section What must not change:
+#' A joint Student law generally differs from a product of scalar Student laws.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-joint-priors.R` and `tests/testthat/test-restored-behaviour.R`
+#' @noRd
 .group_priors <- function(design, input) {
   if (is.null(input)) return(NULL)
   terms <- setdiff(unique(design$terms), "intercept")
@@ -304,6 +431,45 @@ known_v_factor <- function(diagonal, loading) {
 #'   slab_df = 4,
 #'   contrast = NULL
 #' )
+NULL
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Heterogeneity regression and prior groups
+#'
+#' Resolve the priors that determine `.study_scales()`.
+#'
+#' @section Model and estimand of the row SD regression:
+#' For standardized or original design row \eqn{z_i} excluding the intercept,
+#' the heterogeneity SD is \eqn{\tau_i=\tau_0\exp(z_i^\top\alpha)}.
+#' For a component this gives its root SD. `.component_scales()` multiplies
+#' it by the square root of the block's variance share.
+#'
+#' @section Derivation:
+#' 1. The log-SD intercept corresponds to a baseline SD \eqn{\tau_0}.
+#'    A named alternative intercept passes through `.scale_intercept()`
+#'    as a positive SD law. Otherwise the heterogeneity declaration supplies it.
+#'    No log-density Jacobian is needed because the prior is on the SD itself.
+#' 2. `.group_priors()` supplies slope declarations. A missing default
+#'    alternative is \eqn{N(0,s^2)} with the configured informed or unit
+#'    information slope SD. `.rescale_law()` passes each law and `multiplier`
+#'    to `BayesTools::bt_rescale()`.
+#' 3. Align priors and nulls by design ID and group columns by `scale:` term.
+#'    A default averaging null fixes the slope at zero. Explicit omission
+#'    can leave one law alone. A single-model spike supplies its own null.
+#'
+#' @section What must not change:
+#' A common scale needs an alternative with positive SD support. Outside
+#' multivariate models a point-zero SD null is rejected for a single model
+#' and removed with a warning under averaging. Where admitted, a zero
+#' baseline gives zero row SDs. A zero slope gives a multiplier of one.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-component-scale.R` and `tests/testthat/test-restored-behaviour.R`
+#' @noRd
 .scale_plan <- function(formula, data, multiplier, get_arg, scale, coding, multiple, prefix = "log_tau") {
   if (is.null(formula)) return(NULL)
   if (!inherits(formula, "formula")) .invalid("Supply scale as a one-sided formula.")
@@ -414,7 +580,31 @@ known_v_factor <- function(diagonal, loading) {
 #'   id = NULL,
 #'   prior_weights = 1
 #' )
+NULL
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Factor contrasts under declared formula parsing
+#'
+#' @section Model and estimand of the declared factor basis:
+#' The contrast matrix fixes the design columns \eqn{X_t} for term \eqn{t}.
+#' Its coefficient prior induces a law on the contribution \eqn{X_t\beta_t}.
+#' Alternative and null priors must use the same basis.
+#'
+#' @section Derivation:
+#' 1. Start with a common coding or one per factor. A prior on a term with
+#'    one factor sets that axis. Check both prior lists for conflicts.
+#'    A catch-all pool covers factors unnamed in its list.
+#' 2. Interactions with several factors inherit their axes. A declared
+#'    contrast must match at least one axis, and all axes for a regularized
+#'    pool without a factor law.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-joint-priors.R` and `tests/testthat/test-model-resolution.R`
+#' @noRd
 .resolve_contrasts <- function(formula, data, coding, alternative, null) {
   factors <- intersect(all.vars(formula), names(data)[vapply(data, .categorical, logical(1))])
   if (!length(factors)) return("treatment")

@@ -245,7 +245,8 @@ The wrappers \code{random()} and \code{re()} accept a block name.
 Compound symmetry can index observed cells of multiple columns with
 \code{cs(outcome + arm | study)} or \code{hcs(outcome + arm | study)}. In averaging, two separate intercept formulas are switched independently after allocation. Nested terms share one switch. In a model with two separate switches, tau_slab denotes the common SD before switching and tau_total the realized SD. Regional hypotheses about tau use tau_total. A requested point comparison on the gated total requires an explicit alternative model.}
 \item{R, Rscale}{Known group covariances by block and whether to standardize them to correlations.}
-\item{known_v_parameterization}{Sampling representation. For centered and mean-centered random effects, directly sampled SDs without an inclusion gate start at their prior median. Use auto for a marginal Gaussian calculation, block_mvn for independent covariance blocks, whitened for an orthogonal rotation of the outcome, mean and covariance blocks without scale regression, or latent for an explicit sampling factor.}
+\item{known_v_parameterization}{Sampling representation. For centered and mean-centered random effects, directly sampled SDs without an inclusion gate start at their prior median. Use auto for a marginal Gaussian calculation, block_mvn for independent covariance blocks, or latent for an explicit sampling factor.
+For correlated sampling errors without scale regression, whitened applies an orthogonal rotation or, for an eligible single kernel, Cholesky whitening followed by rotation. Densities on the original scale account for the change of variables.}
 \item{weights}{Positive likelihood powers per estimate. With a weight function, they need estimates
 that are selected independently given the random effects conditioned on, so they are unavailable with
 \code{known_sampling_variance = "condition"}, \code{weight_rule = "best"} and integrated random effects

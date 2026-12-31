@@ -1,5 +1,54 @@
 # One compiler maps the declared scale, latent sources and observation block.
 # Parameter names in the public record are independent of JAGS array names.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Observation graph for the fitted posterior
+#'
+#' Combine the resolved mean, variance and publication models.
+#'
+#' @section Model and estimand of the fitted outcome distribution:
+#' For a fitted contrast \eqn{y_i} with known sampling SD \eqn{s_i}, the
+#' Gaussian working scale is the supplied GEN value, standardized mean
+#' difference (SMD), Fisher transformed correlation (ZCOR), risk difference
+#' (RD), or log ratio of odds (OR), risks (RR), hazards (HR) or incidence
+#' rates (IRR). The estimand is the posterior under the declared priors and
+#' the likelihood on that scale. Raw OR and IRR arms use `.count_graph()`.
+#' For independent Gaussian errors given retained effects,
+#' \deqn{y_i\mid\gamma,\beta,\tau_i\sim N(m_i,v_i),\quad m_i=x_i^\top\beta+b_i\gamma_{g(i)}+\delta_i,\quad v_i=s_i^2+u_i^2.}
+#' Here \eqn{\delta_i} is the signed PET or PEESE offset. Selection tilts
+#' this base law. Known sampling covariance permits joint Gaussian blocks.
+#'
+#' @section Derivation:
+#' 1. `eta` is the fixed predictor. `spread` is the row SD or constant
+#'    `tau`. With standard normal cluster innovations, between and within
+#'    variance shares \eqn{B,W} give \eqn{b_i=\tau_i\sqrt B} and
+#'    \eqn{u_i=\tau_i\sqrt W}. Without clusters use \eqn{B=0,W=1}.
+#'    `linear` includes the cluster contribution. The scalar path factors
+#'    constant loadings out of the loop. `prec` is \eqn{1/v_i}.
+#' 2. For power \eqn{w_i}, let \eqn{f_i} be the unselected normal density
+#'    and \eqn{C_i=1/(\sqrt{2\pi}s_i)} its data-only upper bound. Observing
+#'    a Poisson zero of mean \eqn{\lambda_i} contributes \eqn{(f_i/C_i)^{w_i}} for
+#' \deqn{\lambda_i=-w_i\log(f_i/C_i)=\tfrac{w_i}{2}\left[\log(1+u_i^2/s_i^2)+(y_i-m_i)^2/v_i\right].}
+#'    `.normal_log_rows()` retains the full constant outside fitting.
+#' 3. `.observation_code()` handles ordinary and selected row nodes.
+#'    `.selection_graph()` builds declared joint reporting events.
+#'    With correlated outcomes `.multivariate_graph()` or `.random_graph()`
+#'    represents the same marginal covariance under the chosen parameterization.
+#' 4. Pass design, equations, data, alternative and null priors, scales,
+#'    auxiliaries, monitors and any improper-prior declaration to
+#'    `BayesTools::bt_regression()`. `.jeffreys_code()` supplies the SD law
+#'    before selection when requested.
+#'
+#' @section What must not change:
+#' Preserve the measured response scale. No density transformation of supplied
+#' log ratios or Fisher values is made. Apply publication powers after normalization.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-mv-fastpaths.R` and `tests/testthat/test-cluster.R`
+#' @noRd
 .compile <- function(spec) {
   aliases <- if (!is.null(spec$mv$shared_sd)) c(tau=spec$mv$shared_sd)
   bias <- spec$bias_graph
@@ -141,6 +190,35 @@
   list(model=model, working=working)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Conditional observation nodes for the count models
+#'
+#' Generate the two arm factors of `.pair_log_rows()`.
+#'
+#' @section Model and estimand of the count fitting graph:
+#' Given cluster-adjusted `linear` \eqn{c_i} and within SD \eqn{u_i},
+#' let \eqn{d_i=c_i+u_i\theta_i} with \eqn{\theta_i\sim N(0,1)}.
+#' The conditional target is \eqn{(f_1 f_2)^{w_i}} with one shared midpoint.
+#'
+#' @section Derivation:
+#' 1. `half` is \eqn{d_i/2}. Binomial probabilities are
+#'    \eqn{\mathrm{logit}^{-1}(\mathrm{logit}(\pi_i)\pm d_i/2)}.
+#'    Poisson means are \eqn{n_{ji}\exp(\phi_i\pm d_i/2)}.
+#'    Arm one takes the plus sign. Thus the log contrast is \eqn{d_i}.
+#' 2. Use the actual count nodes without weights. Otherwise the probability
+#'    of a Poisson zero at mean \eqn{-w_i(\log f_1+\log f_2)} is exactly
+#'    the required factor, including the factorials.
+#'
+#' @section What must not change:
+#' The power applies to neither `theta` nor the midpoint prior.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-target-kernels.R` and `tests/testthat/test-cluster.R`
+#' @noRd
 .count_graph <- function(family, weighted) {
   bin <- family == "binomial"
   code <- c("for(i in 1:N){", "half[i] <- (linear[i] + within[i] * theta[i]) / 2")
@@ -159,6 +237,28 @@
 
 # Sparsity follows from the declared covariance kernels, including terms
 # with zero occupancy in the current chain.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Independent Gaussian blocks
+#'
+#' Track possible dependence before evaluating any draw.
+#'
+#' @section Model and estimand of the covariance partition:
+#' For a symmetric adjacency matrix `M` containing all possible nonzero
+#' covariances, find the finest partition with zero covariance between
+#' blocks. The conditional Gaussian joint density factors over those blocks.
+#'
+#' @section Derivation:
+#' Repeatedly adjoin all neighbors of `part` until it is closed. Remove the
+#' connected component from `left` and repeat. A zero coefficient in one
+#' draw cannot split the declared graph.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-mv-fastpaths.R`
+#' @noRd
 .dependency_blocks <- function(M) {
   n <- nrow(M)
   left <- seq_len(n)
@@ -176,6 +276,39 @@
   sets
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Covariance basis and its coefficients
+#'
+#' Pair the fitting expressions with the draw evaluators `.mv_weights()` and `.mv_shares()`.
+#'
+#' @section Model and estimand of the random covariance basis:
+#' For fixed kernels \eqn{K_j} and parameter-dependent coefficients
+#' \eqn{a_j}, the unscaled covariance shape is \eqn{\sum_j a_j K_j}.
+#' A block variance share can contribute to several kernels.
+#'
+#' @section Derivation:
+#' 1. With component scales, a kernel with shape coefficient \eqn{a}, block
+#'    share \eqn{q} and root SDs \eqn{d_i} contributes \eqn{qa d_i d_l K_{il}}.
+#'    The graph uses \eqn{qa} with root SDs. In R, `.mv_weights()` returns
+#'    \eqn{a} and `.component_scales()` supplies \eqn{\sqrt q\,d_i} on each axis.
+#' 2. For a compiled structure pass it to `BayesTools::bt_covariance_code()`
+#'    and pass the same structure and draws to `BayesTools::bt_covariance_at()`
+#'    for the corresponding weights.
+#' 3. Ordinary one-block weight is one. Two blocks have shares
+#'    \eqn{1-\rho,\rho}, multiplied by their switches when present.
+#'    No kernels means zero added covariance.
+#'
+#' @section What must not change:
+#' Retain the declared kernel order and zero shares. Expanded coefficients
+#' can encode cross-covariances and need not be probabilities.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-component-scale.R` and `tests/testthat/test-mv-fastpaths.R`
+#' @noRd
 .mv_kernel <- function(spec) {
   plan <- spec$mv$component_plan
   if (!is.null(plan)) {
@@ -207,6 +340,31 @@
   matrix(as.numeric(length(a$mv$blocks)>0),nrow(draws),1L)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Covariance on a subset of rows
+#'
+#' Assemble either the true-effect covariance or the response covariance.
+#'
+#' @section Model and estimand of the marginal covariance matrix:
+#' For random contribution \eqn{Zu} with \eqn{u\sim N(0,G)} and independent
+#' sampling error of covariance \eqn{V}, return \eqn{ZGZ^\top} or
+#' \eqn{M=V+ZGZ^\top} on `rows`.
+#'
+#' @section Derivation:
+#' 1. Let \eqn{D_j} be diagonal with the row SDs of the `owner` of kernel
+#'    \eqn{K_j}. Scaling both variables in each covariance gives
+#' \deqn{ZGZ^\top=\sum_j a_j D_j K_j D_j,\qquad (D_j K_j D_j)_{il}=\tau_{ji}\tau_{jl}K_{j,il}.}
+#' 2. Multiply each kernel by its `weights` entry and the corresponding
+#'    `tcrossprod`. For a common `tau`, factor this outer product outside
+#'    the sum. Include `V` exactly once if `sampling` is true.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-mv-fastpaths.R`
+#' @noRd
 .mv_covariance <- function(a, tau, weights, rows, sampling = TRUE) {
   M <- if (sampling) a$V[rows,rows,drop=FALSE] else matrix(0,length(rows),length(rows))
   kernels <- a$mv$kernel
@@ -225,6 +383,37 @@
   M + tcrossprod(tau[rows]) * shape
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Gaussian likelihood with correlated sampling errors
+#'
+#' Dispatch equivalent representations of each covariance block.
+#'
+#' @section Model and estimand of the multivariate fitting law:
+#' After integrating Gaussian sources the response is \eqn{N(m,M)} with
+#' \eqn{m} including the bias shift and \eqn{M=V+ZGZ^\top}.
+#' Each independent block of dimension \eqn{k} has log density
+#' \deqn{-\tfrac12\left[k\log(2\pi)+\log|M|+(y-m)^\top M^{-1}(y-m)\right].}
+#'
+#' @section Derivation:
+#' 1. For a known shared sampling factor use `.rank_one_graph()` where
+#'    applicable. Whitening calls `.rotated_graph()` with constant scales.
+#' 2. With latent sampling, `.sampling_factor()` gives \eqn{V=D+LL^\top}.
+#'    Substitute \eqn{m+Lz} and \eqn{D} for \eqn{m,V} with independent
+#'    standard normal `sharedNoise` \eqn{z}. Marginalization restores \eqn{M}.
+#' 3. Use `.eig2_fixed_graph()` without random kernels. When the covariance
+#'    admits it, `.eig2_graph()` or `.grouped_graph()` reduces the calculation.
+#'    Otherwise use `.covariance_graph()`.
+#'
+#' @section What must not change:
+#' Partition according to all sources, even when some are sampled explicitly.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-mv-fastpaths.R`
+#' @noRd
 .multivariate_graph <- function(spec) {
   data <- list()
   code <- "for(i in 1:N){ meanY[i] <- linear[i] }"
@@ -267,6 +456,41 @@
 #   M_h = diag(v_h + w0) + w1 Z_h Z_h^T + S_h (w2 I_G + w3 R_G) S_h^T
 # Avoids passing observation-level m x m matrices into JAGS (eliminating OOM on
 # large phylogenetic/crossed datasets such as dat.moura2021).
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Gaussian blocks with crossed group memberships
+#'
+#' Compress the covariance by group for diagonal sampling errors.
+#'
+#' @section Model and estimand of the grouped Gaussian factor:
+#' With membership matrices \eqn{Z,S} and group covariance \eqn{R},
+#' the target is the `.multivariate_graph()` block density with
+#' \deqn{M=\mathrm{diag}(v+w_0)+w_1ZZ^\top+S(w_2 I+w_3R)S^\top.}
+#'
+#' @section Derivation:
+#' 1. Identify scalar identity kernels, repeated memberships and a possible
+#'    group matrix by expanding `R_small` with `canon`. Sum squared SDs
+#'    times kernel coefficients and scalar factors into `grpW0` through
+#'    `grpW3`. Missing terms have weight zero.
+#' 2. Set \eqn{A=\mathrm{diag}(v+w_0)+w_1ZZ^\top}. Within each membership
+#'    the rank-one update of `.eig2_graph()` gives the determinant and solve.
+#'    Factor \eqn{w_2I+w_3R=FF^\top} using the eigensystem of \eqn{R}
+#'    and put \eqn{U=SF}. With \eqn{C=I+U^\top A^{-1}U}, elimination gives
+#' \deqn{|M|=|A||C|,\qquad M^{-1}=A^{-1}-A^{-1}UC^{-1}U^\top A^{-1}.}
+#' 3. Pass memberships and the eigensystem to `drmmv_grouped` or the
+#'    equivalent branch representation of `.covariance_tree()` to `drmmv_tree`.
+#'    For a singleton the variance is \eqn{v_i+w_0+w_1+w_2+w_3R_{gg}}.
+#'
+#' @section What must not change:
+#' Repeated levels share the same random variable. Preserve both grouping
+#' partitions when they cross.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-mv-fastpaths.R`
+#' @noRd
 .grouped_graph <- function(spec, code, data) {
   if (!is.null(spec$scale) || isTRUE(spec$mv$singular) || !is.null(spec$mv$structure) ||
       any(!vapply(spec$mv$components, is.null, logical(1)))) return(NULL)
@@ -451,6 +675,36 @@
 # A phylogenetic covariance holds the length that two species share on their
 # paths from the root. Return the parent and branch length of every node, tips
 # first and children before their parents, or NULL when R is not such a matrix.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Shared branch representation of a group covariance
+#'
+#' Recover a tree only when it reproduces the supplied covariance.
+#'
+#' @section Model and estimand of the tree kernel:
+#' For independent Gaussian increments of branch variances \eqn{l_e} and
+#' tip path indicators \eqn{P_{ie}}, the covariance must satisfy
+#' \eqn{R_{ij}=\sum_e P_{ie}l_eP_{je}}.
+#'
+#' @section Derivation:
+#' 1. A common ancestor has depth equal to shared path length. Single linkage
+#'    on `size` minus \eqn{R} proposes merges in decreasing depth order.
+#'    Set tip depths to the diagonal and internal depths to `size` minus height.
+#' 2. Subtract parent depth (zero above the root) to obtain `length`.
+#'    For \eqn{s=\max_i R_{ii}} (`size`), collapse internal edges of length
+#'    at most \eqn{10^{-10}s} and require tip lengths above \eqn{10^{-8}s}.
+#' 3. Rebuild the paths via `parent`. Accept only if every entry of
+#'    \eqn{P\,\mathrm{diag}(l)P^\top} agrees with \eqn{R} within \eqn{10^{-9}s}.
+#'
+#' @section What must not change:
+#' An unavailable tree leaves the group covariance in the dense calculation.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-mv-fastpaths.R`
+#' @noRd
 .covariance_tree <- function(R) {
   G <- nrow(R)
   size <- max(diag(R))
@@ -481,6 +735,28 @@
 
 # Fixed-V multivariate likelihood partitioned by connected blocks of V.
 # Avoids dense N x N dmnorm when V is block-diagonal or diagonal.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Blocks without random covariance
+#'
+#' Factor the known sampling law for fitting.
+#'
+#' @section Model and estimand of the fixed covariance density:
+#' For \eqn{Y\sim N(m,V)} compute the joint factor of `.multivariate_graph()`
+#' over connected blocks of `V`.
+#'
+#' @section Derivation:
+#' With \eqn{V=Q\,\mathrm{diag}(\lambda)Q^\top} the rotated residual
+#' \eqn{Q^\top(y-m)} has independent variances \eqn{\lambda_j} and unit
+#' absolute Jacobian. Pass `eigQ` and `eigLam` with both variance additions
+#' zero to the law of `.eig2_graph()`. Singletons use precision \eqn{1/V_{ii}}.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-mv-fastpaths.R`
+#' @noRd
 .eig2_fixed_graph <- function(spec, code, data) {
   part <- spec$mv$partition
   if (length(part) == 1L && length(part[[1L]]) == length(spec$y) &&
@@ -551,6 +827,38 @@
 # nonnegative intercept-only kernel weights, and positive-definite V_h.
 # O(m) per block for diagonal V_h; O(m^2) when rotating dense V_h (zero Cholesky/inverse).
 # Covers standard 2-component multilevel MV models (brma.mv, BMA.mv, bPET.mv, bPEESE.mv, BMA.mv_bycomp).
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Diagonal plus shared-intercept likelihood after rotation
+#'
+#' Reduce an eligible block to one scalar covariance update.
+#'
+#' @section Model and estimand of the rotated rank-one likelihood:
+#' Use the joint Gaussian factor of `.multivariate_graph()` with
+#' \eqn{M=V+aI+b\mathbf1\mathbf1^\top} for constant nonnegative variance
+#' contributions \eqn{a,b} within a block.
+#'
+#' @section Derivation:
+#' 1. Sum each scalar identity kernel coefficient times its variance into
+#'    `eigA` and each constant kernel contribution into `eigB`.
+#'    Diagonalize \eqn{V=Q\,\mathrm{diag}(\lambda)Q^\top}. Set
+#'    \eqn{r=Q^\top(y-m)}, \eqn{u=Q^\top\mathbf1} (`eigU`) and
+#'    \eqn{D=\mathrm{diag}(\lambda+a)}. Rotation has unit absolute Jacobian.
+#' 2. In this basis \eqn{M} becomes \eqn{D+buu^\top}. Whiten by
+#'    \eqn{D^{-1/2}}. Only the direction \eqn{D^{-1/2}u} has a changed
+#'    eigenvalue \eqn{q=1+b u^\top D^{-1}u}. Thus `drmmv_eig2` needs
+#' \deqn{\log|M|=\sum_j\log D_{jj}+\log q,\qquad r^\top(D+buu^\top)^{-1}r=r^\top D^{-1}r-b(u^\top D^{-1}r)^2/q.}
+#'
+#' @section What must not change:
+#' Use the same eigenbasis for residuals and the shared direction.
+#' A zero shared variance gives the diagonal result directly.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-mv-fastpaths.R`
+#' @noRd
 .eig2_graph <- function(spec, code, data) {
   if (!is.null(spec$scale) || isTRUE(spec$mv$singular) || !is.null(spec$mv$structure) ||
       any(!vapply(spec$mv$components, is.null, logical(1)))) return(NULL)
@@ -673,6 +981,35 @@
        working = list(blocks = part, predictor = "meanY", eig2 = eig2_w))
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Cholesky likelihood for general Gaussian blocks
+#'
+#' Generate each marginal density in the fitted row order.
+#'
+#' @section Model and estimand of the block Cholesky factor:
+#' For the covariance \eqn{M} in `.mv_covariance()`, the block likelihood
+#' is the density of \eqn{m+Lz} where \eqn{LL^\top=M} and \eqn{z\sim N(0,I_k)}.
+#'
+#' @section Derivation:
+#' 1. Sum kernels sharing both coefficient expression and scale node.
+#'    Restrict to the active sums on `rows`. Supply known covariance, weights,
+#'    kernel entries and aligned SDs to `rmblockchol` or factor fixed `V`.
+#' 2. `cholBlock` stores the lower triangle by rows. Solving \eqn{Lz=y-m}
+#'    and applying the Jacobian gives the `drmmvchol` log factor
+#' \deqn{-k\log(2\pi)/2-z^\top z/2-\sum_i\log L_{ii}.}
+#' 3. For one row use precision \eqn{1/L_{11}^2}. For noncontiguous rows
+#'    gather the center in exactly the order used for the covariance.
+#'
+#' @section What must not change:
+#' Equal coefficient expressions with different scale owners cannot be merged.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-mv-fastpaths.R`
+#' @noRd
 .covariance_graph <- function(spec, code, data) {
   expr <- spec$mv$expr
   kernels <- spec$mv$kernel
@@ -794,6 +1131,31 @@
   unique(c(name, if (spec$averaged) "RoBMA", if (!is.null(spec$mv)) "brma.mv", base, "brma"))
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Inclusion events in the posterior sample
+#'
+#' Attach the publication event to the other fitted gates.
+#'
+#' @section Model and estimand of the bias inclusion indicator:
+#' Given draw \eqn{s} with mechanism index \eqn{j_s}, bias inclusion is
+#' \eqn{I_s=1\{j_s\in A\}} for the declared alternative set \eqn{A}.
+#' The empirical inclusion probability is \eqn{\sum_s I_s/S}.
+#'
+#' @section Derivation:
+#' Read the joint population via `BayesTools::bt_samples()` and align the
+#' events with `BayesTools::bt_sample_info()`. Index `bias$alternative`
+#' with `bias_indicator` to store the event alongside the model gates.
+#'
+#' @section What must not change:
+#' Membership follows the branch declaration even when a slope equals zero.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-milestone6-product-bridge.R`
+#' @noRd
 .new_analysis <- function(spec, fit, results = list()) {
   population <- BayesTools::bt_samples(fit$population)
   draws <- as.matrix(population)
@@ -826,6 +1188,34 @@
   object$analysis
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Posterior population of the resolved analysis
+#'
+#' Bind sampling controls to the fitted probability model.
+#'
+#' @section Model and estimand of the fitted posterior draws:
+#' For model state \eqn{j}, parameters and retained effects \eqn{t}, sample
+#' from \eqn{p(j,t\mid y)\propto p(j)p(t\mid j)L_j(y\mid t)}
+#' given the retained rows, fitted designs, known sampling errors, case powers
+#' and resolved priors.
+#'
+#' @section Derivation:
+#' 1. `.resolve()` fixes those inputs. `.compile()` combines the likelihood
+#'    and priors. Keep all monitored coordinates aligned with this model.
+#' 2. Supply `model`, initial values where specified, modules and chain controls
+#'    to `BayesTools::bt_fit()` or to `BayesTools::bt_autofit()` with the
+#'    assessment rule. `.new_analysis()` records the resulting joint population.
+#'
+#' @section What must not change:
+#' Data-only and prior-only requests produce no posterior draws.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-cluster.R`
+#' @noRd
 .fit_request <- function(kind, call, env) {
   spec <- .resolve(kind, call, env)
   if (spec$only_data) return(structure(spec$raw_data, class = c("RoBMA_data","data.frame")))
@@ -893,6 +1283,36 @@
   as.integer(min(chains, cores))
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Extension of a fitted analysis
+#'
+#' Keep the posterior target fixed when requesting more samples.
+#'
+#' @section Model and estimand of the extended population:
+#' The target is the same \eqn{p(j,t\mid y)} as in `.fit_request()`.
+#' All retained outcomes, designs, priors, publication events, latent structure
+#' and likelihood powers remain in the model.
+#'
+#' @section Derivation:
+#' 1. For automatic extension pass the fit and diagnostic growth to
+#'    `BayesTools::bt_extension_draws()`. Pass the original fit, extension
+#'    size, adaptation and execution controls to `BayesTools::bt_refit()`.
+#' 2. Bind the new population with `.new_analysis()`. Recompute saved
+#'    diagnostics and evidence through `.refresh_evidence()` when requested,
+#'    otherwise drop them. Without extension `.same_population()` retains
+#'    the existing draws and results.
+#'
+#' @section What must not change:
+#' A change of labels or execution settings does not change conditioning.
+#' The method cannot fit a new formula or delete observations.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-evidence.R`
+#' @noRd
 update.brma <- function(object, formula. = NULL, ..., sample_extend = NULL, adapt = NULL,
                         slab = NULL, autofit_control = NULL, convergence_checks = NULL,
                         recompute = c("all", "drop"), parallel = NULL, cores = NULL,
@@ -967,6 +1387,39 @@ print.RoBMA_data <- function(x, n = 6, ...) {
 # single-kernel generalized diagonalization (T_h = P_h^T L_h^-1) adds a
 # data-only constant Jacobian |det L_h|^-1 (exact for MCMC; post-fit
 # likelihood consumers evaluate the original covariance directly).
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Gaussian likelihood in transformed coordinates
+#'
+#' Apply the same linear map to observations, means and covariance sources.
+#'
+#' @section Model and estimand of the transformed Gaussian density:
+#' For a fixed invertible `rotate` matrix \eqn{T} and \eqn{Y\sim N(m,M)},
+#' the graph evaluates \eqn{TY\sim N(Tm,TMT^\top)}.
+#' The original log density equals the transformed one plus \eqn{\log|\det T|}.
+#'
+#' @section Derivation:
+#' 1. For \eqn{V=Q\Lambda Q^\top} and a scalar identity addition
+#'    \eqn{c\tau^2 I}, set \eqn{T=Q^\top}. The `whiteVar` entries are
+#'    \eqn{\lambda_i+c\tau^2} and the absolute determinant is one.
+#' 2. For one kernel and positive definite \eqn{V=LL^\top}, diagonalize
+#'    \eqn{L^{-1}KL^{-\top}=P\Delta P^\top}. Then \eqn{T=P^\top L^{-1}}
+#'    gives \eqn{T(V+aK)T^\top=I+a\Delta} with `genScale` \eqn{a=\tau^2 c}
+#'    for kernel coefficient \eqn{c}.
+#'    The log correction is \eqn{-\sum_i\log L_{ii}} per block.
+#' 3. Otherwise rotate each block by the sampling eigenvectors, transform
+#'    every kernel to \eqn{Q^\top K_j Q} and use `.covariance_graph()`.
+#'
+#' @section What must not change:
+#' Only data constants may drop out of posterior sampling. `.mv_terms()`
+#' evaluates the original density for evidence and deletion.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `maths/checks/m7-whitening.wl` and `tests/testthat/test-maths-m7-graphs.R`
+#' @noRd
 .rotated_graph <- function(spec, code, data) {
   K <- spec$mv$kernel
   n <- length(spec$y)
@@ -1030,6 +1483,28 @@ print.RoBMA_data <- function(x, n = 6, ...) {
   .covariance_graph(spec,code,data)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Latent representation of known sampling error
+#'
+#' Split the same sampling covariance between independent and shared errors.
+#'
+#' @section Model and estimand of the latent sampling loadings:
+#' Seek \eqn{V=D+LL^\top} for the construction in `known_v_factor()`.
+#'
+#' @section Derivation:
+#' Use the supplied factor when available. Otherwise, for
+#' \eqn{V=Q\mathrm{diag}(\lambda)Q^\top}, choose \eqn{D=dI} with
+#' \eqn{d=\min_j\lambda_j/2} for positive definite `V` and zero for singular `V`.
+#' Each positive remainder gives one `loading` column
+#' \eqn{Q_j\sqrt{\lambda_j-d}}, whose outer product restores that direction.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-mv-fastpaths.R`
+#' @noRd
 .sampling_factor <- function(spec) {
   if (!is.null(spec$mv$factor)) {
     if (!length(spec$mv$kernel) && any(spec$mv$factor$diagonal <= 0)) {
@@ -1044,6 +1519,38 @@ print.RoBMA_data <- function(x, n = 6, ...) {
        loading = sweep(e$vectors[,positive,drop=FALSE], 2L, sqrt(e$values[positive] - d), "*"))
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Conditional draws of a monitored random intercept
+#'
+#' Identify the standard normal innovations generated by `.compile()`.
+#'
+#' @section Model and estimand of the Gaussian monitor law:
+#' For a single membership kernel and independent sampling errors,
+#' \eqn{Y_i=m_i+\tau_i Z_g+\epsilon_i} with \eqn{Z_g\sim N(0,1)}
+#' and \eqn{\epsilon_i\sim N(0,s_i^2)}. Monitor \eqn{Z_g} conditional on
+#' the fitted observations and global parameters.
+#'
+#' @section Derivation:
+#' 1. Collect the coefficients of \eqn{Z_g^2} and \eqn{Z_g} in the joint
+#'    log density to obtain the precision and score
+#' \deqn{q=1+\sum_{i\in g}\tau_i^2/s_i^2,\qquad h=\sum_{i\in g}\tau_i(y_i-m_i)/s_i^2.}
+#' 2. Completing the square gives \eqn{Z_g\mid y\sim N(h/q,1/q)}.
+#'    Map each requested label to the corresponding `conditionalZ` node.
+#' 3. In latent mode `randomScore` subtracts sampled noise along with \eqn{m_i}
+#'    while retaining the full sampling variance, so the draws can differ
+#'    from this conditional law.
+#'
+#' @section What must not change:
+#' These normalized children integrate to one. They do not add another
+#' observation factor to the marginal likelihood.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-model-resolution.R` (automatic parameterization)
+#' @noRd
 .gaussian_intercept_monitors <- function(spec) {
   mv <- spec$mv
   if (length(mv$blocks) != 1L || !is.null(mv$structure) || !is.null(spec$component_scale) ||
