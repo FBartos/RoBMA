@@ -1535,7 +1535,8 @@
 #' 2. The depth decides first. Marginal depth, the default, draws new
 #'    random effects for all rows, shared by equal labels, with and without
 #'    `newdata`. Cluster depth can keep the cluster effects and estimate depth
-#'    all effects of a random formula. In `newdata` the labels then decide: a
+#'    all effects of a random formula. Declared depth is the deepest one with
+#'    labels, from `.declared_depth()`. In `newdata` the labels then decide: a
 #'    fitted group keeps its effect, drawn by `.linked_effects()` or from the
 #'    fitted clusters. `NA` or a missing grouping column gives an independent
 #'    new group per row and a label in `new_groups` one new group for its rows.
@@ -1603,19 +1604,20 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
   type <- choices[pmatch(type, choices)]
   if (is.na(type)) .invalid("Select a unique prediction type.")
   newdata <- .prediction_data(newdata)
-  conditioning_depth <- .postfit_choice(conditioning_depth, c("marginal", "cluster", "estimate"), "conditioning_depth")
+  requested <- .postfit_choice(conditioning_depth, c("marginal", "cluster", "estimate", "declared"), "conditioning_depth")
+  conditioning_depth <- if (requested == "declared") .declared_depth(a) else requested
   components <- type == "terms.scale" && (length(a$mv$blocks) > 0L || (isTRUE(newdata) && !is.null(a$V)))
   pooled_cluster <- type == "cluster" && isTRUE(newdata)
   if (type %in% c("blup", "cluster", "true")) {
     depth <- if (type != "cluster") "estimate" else if (pooled_cluster) "marginal" else "cluster"
-    if (specified && conditioning_depth != depth) {
+    if (specified && requested != depth) {
       .invalid(sprintf("type = '%s' fixes conditioning_depth = '%s'.", type, depth))
     }
     conditioning_depth <- depth
   }
   type <- switch(type, marginal = "terms", effect = "estimate", outcome = "response",
                  terms.scale = "scale", blup = "location", cluster = "location", true = "estimate", type)
-  if (type %in% c("terms", "scale") && conditioning_depth != "marginal") {
+  if (type %in% c("terms", "scale") && requested != "marginal") {
     .invalid("Terms are marginal predictors. Select a location or estimate for fitted effects.")
   }
   transformed <- !is.null(output_measure) || .normalize_effect_transform(transform) != "IDENTITY"
@@ -1634,7 +1636,7 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
   if (!is.null(new_groups)) {
     if (!is.data.frame(newdata)) .invalid("'new_groups' needs a data frame 'newdata'.")
     if (!a$multilevel && !length(a$mv$blocks)) .invalid("The model has no grouping variable for 'new_groups'.")
-    if (!linked) .invalid("'new_groups' needs conditioning_depth = \"cluster\" or \"estimate\". By default all groups of 'newdata' are new.")
+    if (!linked) .invalid("'new_groups' needs conditioning_depth = \"declared\". By default all groups of 'newdata' are new.")
   }
   context <- .prediction_context(a, newdata, type, bias_adjusted, V_new, new_groups, fresh = !linked, quiet = quiet)
   newdata <- context$data
@@ -1670,8 +1672,7 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
       value <- .prediction_draws(a, context, mu, .prediction_scales(a, newdata), if (linked) "marginal" else conditioning_depth,
                                  type == "response", bias_adjusted, as_measure)
       if (!quiet && !specified && is.data.frame(newdata) && .names_fitted_groups(a, newdata)) {
-        message(sprintf("The groups in 'newdata' get new effects. Use conditioning_depth = \"%s\" to keep the effects of fitted groups.",
-                        if (length(a$mv$blocks)) "estimate" else "cluster"))
+        message("The groups in 'newdata' get new effects. Use conditioning_depth = \"declared\" to keep the effects of fitted groups.")
       }
     }
     if (as_measure) value <- .effect_transform(value, a$measure, output_measure, transform)

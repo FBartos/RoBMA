@@ -166,8 +166,22 @@ test_that("the depth decides before the labels of new rows", {
     set.seed(1)
     marginal <- predict(fit, rows, type = "estimate", conditioning_depth = "marginal")
     set.seed(1)
-    expect_message(default <- predict(fit, rows, type = "estimate"), sprintf('conditioning_depth = "%s"', depth))
+    expect_message(default <- predict(fit, rows, type = "estimate"), 'conditioning_depth = "declared"')
     expect_identical(default, marginal)
+    # only the labels decide
+    for (new in list(NULL, rows, data.frame(study = c("A", NA), est = NA))) {
+      draw <- function(depth) {
+        set.seed(1)
+        predict(fit, new, type = "estimate", conditioning_depth = depth)
+      }
+      expect_identical(draw("declared"), draw(depth))
+    }
+    expect_error(predict(fit, data.frame(study = "Z", est = 1), type = "estimate", conditioning_depth = "declared"), "Use NA for a new group",
+                 class = "RoBMA_input_error")
+    shared <- as.matrix(predict(fit, data.frame(study = c("Z", "Z"), est = "Z"), type = "estimate", conditioning_depth = "declared", new_groups = "Z"))
+    expect_gt(stats::cor(shared)[1L, 2L], .5)
+    expect_error(predict(fit, conditioning_depth = "declared"), "marginal predictors", class = "RoBMA_input_error")
+    expect_error(predict(fit, type = "blup", conditioning_depth = "declared"), "fixes conditioning_depth", class = "RoBMA_input_error")
     expect_silent(predict(fit, rows, type = "estimate", quiet = TRUE))
     expect_silent(predict(fit, rows, type = "estimate", conditioning_depth = "marginal"))
     # an unknown label is a new group at marginal depth
@@ -181,7 +195,13 @@ test_that("the depth decides before the labels of new rows", {
   expect_error(predict(fits$estimate, rows, type = "estimate", conditioning_depth = "cluster"), "fitted with cluster", class = "RoBMA_input_error")
   simple <- suppressWarnings(brma(yi = y, vi = v, data = groups_data, measure = "SMD", sample = 50L, chains = 1L, adapt = 50L, burnin = 50L,
                                   seed = 1L, silent = TRUE, convergence_checks = NULL))
-  expect_silent(predict(simple, rows, type = "estimate"))
+  for (new in list(NULL, rows)) {
+    set.seed(1)
+    expect_silent(default <- predict(simple, new, type = "estimate"))
+    set.seed(1)
+    expect_identical(predict(simple, new, type = "estimate", conditioning_depth = "declared"), default)
+  }
+  expect_error(predict(simple, conditioning_depth = "declared"), "marginal predictors", class = "RoBMA_input_error")
   expect_error(predict(simple, rows, type = "estimate", new_groups = "Z"), "no grouping variable", class = "RoBMA_input_error")
   expect_error(predict(simple, rows, type = "estimate", conditioning_depth = "estimate"), "omit 'newdata'", class = "RoBMA_unavailable")
 })

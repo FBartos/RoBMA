@@ -31,7 +31,8 @@ effects (Gaussian BLUPs or sampled count-model effects) by depth.
 **Step 2.** The depth decides first. Marginal depth, the default, draws new
 random effects for all rows, shared by equal labels, with and without
 `newdata`. Cluster depth can keep the cluster effects and estimate depth
-all effects of a random formula. In `newdata` the labels then decide: a
+all effects of a random formula. Declared depth is the deepest one with
+labels, from `.declared_depth()`. In `newdata` the labels then decide: a
 fitted group keeps its effect, drawn by [`.linked_effects()`](dot-linked_effects.md) or from the
 fitted clusters. `NA` or a missing grouping column gives an independent
 new group per row and a label in `new_groups` one new group for its rows.

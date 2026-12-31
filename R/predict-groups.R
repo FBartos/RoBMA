@@ -1,6 +1,13 @@
 # Groups of new rows in `predict(newdata = )` at cluster or estimate depth. A fitted
 # group keeps its effect. NA, a missing column and the labels in `new_groups` are new groups.
 
+# The deepest level whose effects have labels in the data: all blocks of a random
+# formula, the clusters, or none.
+# Model and estimand in `predict.brma()`.
+.declared_depth <- function(a) {
+  if (length(a$mv$blocks)) "estimate" else if (a$multilevel) "cluster" else "marginal"
+}
+
 # New rows can keep only effects that their labels identify.
 # Model and estimand in `predict.brma()`.
 .check_linked <- function(a, data, type, depth) {

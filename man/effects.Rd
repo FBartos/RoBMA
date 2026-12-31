@@ -60,7 +60,7 @@ hypothesis(object, ...)
 \item{conditional}{Condition on the effect for prediction or on the final contrast event for inference. For a single model with a spike-and-slab prior, inference averages over the spike with either setting, and conditional prediction is not available.}
 \item{V_new}{Sampling covariance for new Gaussian responses.}
 \item{new_groups}{Labels of new groups or clusters in \code{newdata} that several rows share, if \code{conditioning_depth} keeps fitted effects.}
-\item{conditioning_depth}{Fitted effects to keep: \code{"marginal"} for none, \code{"cluster"} for the effects of \code{cluster} or \code{"estimate"} for all effects. See Details for its use with \code{newdata}.}
+\item{conditioning_depth}{Fitted effects to keep: \code{"marginal"} for none, \code{"cluster"} for the effects of \code{cluster}, \code{"estimate"} for all effects or \code{"declared"} for those of all labelled groups. See Details for its use with \code{newdata}.}
 \item{parameter}{Term to evaluate or name of a standalone sample.}
 \item{hypothesis_control}{Options of the test in the summary of the marginal means, a list of any of
 \code{hypothesis}, a single hypothesis in which \code{.} is the marginal mean of the row (\code{". = 0"} by default),
@@ -117,11 +117,14 @@ same label share an effect. The prediction interval of
 within the clusters.
 \item \code{"estimate"} keeps all fitted effects. With \code{newdata} it needs a
 model with a random formula, whose groups have labels.
+\item \code{"declared"} lets the labels alone decide in every model. It equals
+\code{"estimate"} with a random formula, \code{"cluster"} with \code{cluster} and
+\code{"marginal"} in a model without group labels.
 }
 The original data as \code{newdata} give the same prediction as no \code{newdata}.
 The default of glmmBMA differs: its predictions keep the effects of all fitted groups.
 
-At cluster and estimate depth, the labels in \code{newdata} decide which rows
+At declared, cluster and estimate depth, the labels in \code{newdata} decide which rows
 have a fitted effect:
 \itemize{
 \item A group in the fitted data keeps its fitted effect.

@@ -169,7 +169,8 @@ Document this wherever those GLMM targets are exposed.
 `newdata` selects design and identity, not conditioning. `conditioning_depth`
 decides first which levels can keep fitted effects. At marginal depth, matching
 labels preserve joint new-draw dependence and never reuse fitted effects. At cluster
-and estimate depth, the labels in `newdata` then decide per row: a fitted group keeps
+and estimate depth, the labels in `newdata` then decide per row (`"declared"` selects the
+deepest depth with labels, or marginal without any): a fitted group keeps
 its effect, `NA` or a missing column is a new group, rows with a label from
 `new_groups` share a new group, and other labels are an error. The original data as
 `newdata` have the law of `newdata = NULL` at every depth. Reject a depth whose
