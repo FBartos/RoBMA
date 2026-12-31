@@ -19,7 +19,7 @@ log_lik(object, ...)
 
 \method{predict}{brma}(object, newdata = NULL, type = "terms", as_measure = TRUE, output_measure = NULL,
     transform = NULL, probs = c(0.025, 0.5, 0.975), bias_adjusted = TRUE, quiet = FALSE,
-    conditional = FALSE, V_new = NULL, new_groups = NULL, conditioning_depth = "marginal", ...)
+    conditional = FALSE, V_new = NULL, conditioning_depth = "marginal", new_groups = NULL, ...)
 
 marginal_grid(object, parameter)
 
@@ -58,7 +58,7 @@ hypothesis(object, ...)
 \item{bias_adjusted}{Remove the regression bias adjustment from the predictor.}
 \item{quiet}{Suppress optional messages and the warnings about groups in \code{newdata}.}
 \item{conditional}{Condition on the effect for prediction or on the final contrast event for inference. For a single model with a spike-and-slab prior, inference averages over the spike with either setting, and conditional prediction is not available.}
-\item{V_new}{Sampling covariance for new Gaussian responses.}
+\item{V_new}{Sampling covariance for new Gaussian responses and unadjusted selection predictions.}
 \item{new_groups}{Labels of new groups or clusters in \code{newdata} that several rows share, if \code{conditioning_depth} keeps fitted effects.}
 \item{conditioning_depth}{Fitted effects to keep: \code{"marginal"} for none, \code{"cluster"} for the effects of \code{cluster}, \code{"estimate"} for all effects or \code{"declared"} for those of all labelled groups. See Details for its use with \code{newdata}.}
 \item{parameter}{Term to evaluate or name of a standalone sample.}
@@ -122,7 +122,8 @@ model with a random formula, whose groups have labels.
 \code{"estimate"} with a random formula, \code{"cluster"} with \code{cluster} and
 \code{"marginal"} in a model without group labels.
 }
-The original data as \code{newdata} give the same prediction as no \code{newdata}.
+At every depth that accepts \code{newdata}, the original data give predictions from the
+same distribution as no \code{newdata}. For known sampling covariance, responses also need \code{V_new}.
 The default of glmmBMA differs: its predictions keep the effects of all fitted groups.
 
 At declared, cluster and estimate depth, the labels in \code{newdata} decide which rows
@@ -141,7 +142,8 @@ of its estimates, so \code{newdata} cannot name them. If the
 value of \code{cluster} was not a column of the data, supply the labels as the
 column \code{cluster}. Supply all group
 labels for known \code{R}. A group of \code{R} without estimates is
-predicted from its relatives. Use fitted levels of an indexed covariance.
+predicted from its relatives. A column named \code{cluster} is used only if the
+fitted grouping column is missing. Use fitted levels of an indexed covariance.
 
 \code{type = "cluster"} returns posterior draws of the location of each fitted
 cluster and, like \code{type = "blup"}, requires fitted rows. Use \code{blup()} for
@@ -164,7 +166,7 @@ draws. Set \code{as_measure = FALSE} to return both arm counts per row.
 With \code{bias_adjusted = FALSE}, regression offsets depend on the
 target sampling errors. A fit with exempt rows requires logical
 \code{bias_exempt} flags in new data when applying the bias mechanism.
-Unadjusted selection predictions keep the effects of fitted groups, sample
+At cluster and estimate depth, unadjusted selection predictions keep the effects of fitted groups. They sample
 a fresh publication event and then reconstruct its latent effects conditional on the selected response.
 Grouped best-result selection uses the declared publication identifier.
 For a product event with a common Gaussian factor and independent residuals,

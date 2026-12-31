@@ -43,7 +43,7 @@ sources can link groups. Do not copy fitted sampling errors into replications.
 
 ## Decisions
 
-None recorded
+* `2026-12-31-groups-in-new-data`
 
 ## Checks
 

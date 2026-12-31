@@ -30,6 +30,15 @@
                              labels[match(text[same], text)], labels[same], name))
 }
 
+# Group labels as names of a covariance. as.character(1e5) is the label "100000", also
+# within the label "1e+05.1" of a nested group.
+.covariance_labels <- function(x) {
+  x <- BayesTools::bt_group_text(x)
+  number <- gregexpr("(?<=^|[.])-?[0-9]+e[+-][0-9]+(?=$|[.])", x, perl = TRUE)
+  regmatches(x, number) <- lapply(regmatches(x, number), BayesTools::bt_group_text)
+  x
+}
+
 # Resolve random grouping once. The same row covariance expressions are
 # used in the sampled graph, the prediction law and conditional scoring.
 .random_groups <- function(expr, data, env) {
@@ -92,9 +101,8 @@
   if (isTRUE(attr(group, "ambiguous_dot_labels", exact = TRUE))) {
     .invalid("Distinct nested grouping combinations collide under '.' labels for the group covariance.")
   }
-  # as.character(1e5) as a name of R is the label "100000"
-  if (is.matrix(K) && !is.null(rownames(K)) && !is.null(colnames(K))) dimnames(K) <- lapply(dimnames(K), BayesTools::bt_group_text)
-  levels(group) <- BayesTools::bt_group_text(levels(group))
+  if (is.matrix(K) && !is.null(rownames(K)) && !is.null(colnames(K))) dimnames(K) <- lapply(dimnames(K), .covariance_labels)
+  levels(group) <- .covariance_labels(levels(group))
   if (!is.matrix(K) || !is.numeric(K) || any(!is.finite(K)) || nrow(K) != ncol(K) ||
       is.null(rownames(K)) || is.null(colnames(K)) || anyDuplicated(rownames(K)) ||
       anyDuplicated(colnames(K)) || !setequal(rownames(K), colnames(K)) ||

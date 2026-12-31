@@ -32,7 +32,7 @@
         raw_cols <- if (!is.null(g_facs) && length(g_facs) == length(cols)) {
           lapply(g_facs, function(f) as.character(f)[rows_lvl])
         } else {
-          lapply(cols, function(nm) as.character(data[[nm]])[rows_lvl])
+          lapply(cols, function(nm) as.character(.group_factor(data[[nm]], nm))[rows_lvl])
         }
         fitted_tuples <- setNames(do.call(paste, c(raw_cols, list(sep = "\x1f"))), lvls)
       }
@@ -160,7 +160,9 @@
     key <- names(mv$blocks)[j]
     spec <- mv$prediction_groups[[key]]
     if (is.null(spec)) .invalid("A fitted grouping declaration is unavailable.")
-    group <- .prediction_group(spec, newdata)
+    rows <- newdata
+    if (!is.null(spec$R)) for (name in intersect(spec$columns, names(rows))) rows[[name]] <- .fitted_units(rows[[name]], a$raw_data[[name]])
+    group <- .prediction_group(spec, rows)
     groups[[key]] <- group
     R <- .group_kernel(group, spec$R, spec$scaling)
     plan <- .effect_plan(a, j)
@@ -914,7 +916,7 @@
     } else if (depth != "estimate") "Location Term Posterior Prediction" else
       if (a$family == "normal") "True Effects (BLUP Means)" else "True Effect Posterior Draws",
     estimate = "True Effect Posterior Prediction",
-    response = if (!is.null(a$selection) && depth == "estimate") {
+    response = if (!is.null(a$selection) && depth == "estimate" && !target$new_rows) {
       "Fitted True-Effect Replication Posterior Prediction"
     } else if (a$family == "normal") "Observations Posterior Prediction" else
       if (as_measure) "Observed Effect-Size Estimator Posterior Prediction" else "Observed Counts Posterior Prediction"
@@ -1050,19 +1052,15 @@
   }
   ids <- .cluster_identifiers(a, data)
   if (is.null(ids)) return(seq_len(nrow(data)))
-  as.integer(.prediction_group(list(columns = "cluster"), data.frame(cluster = ids)))
+  group <- .prediction_group(list(columns = "cluster"), data.frame(cluster = ids))
+  match(group, unique(group))
 }
 
+# The fitted column, or the column `cluster` without it.
 # Model and estimand in `predict.brma()`.
 .cluster_identifiers <- function(a, data) {
-  ids <- data[["cluster"]]
-  variable <- a$cluster_variable
-  if (!is.null(variable) && !is.null(data[[variable]])) {
-    if (!is.null(ids) && !identical(BayesTools::bt_group_text(ids), BayesTools::bt_group_text(data[[variable]]))) {
-      .invalid("New cluster identifiers disagree.")
-    }
-    ids <- data[[variable]]
-  }
+  ids <- if (!is.null(a$cluster_variable)) data[[a$cluster_variable]]
+  if (is.null(ids)) ids <- data[["cluster"]]
   if (!is.null(ids) && (!is.atomic(ids) || !is.null(dim(ids)))) .invalid("Invalid cluster identifiers.")
   ids
 }
@@ -1149,12 +1147,7 @@
         .invalid(paste("Supply the publication grouping variable", key, "in newdata."))
       }
       groups <- match(ids, unique(ids))
-    } else if (a$multilevel) {
-      if (!any(c("cluster", a$cluster_variable) %in% names(data))) {
-        .invalid("Best selection requires cluster labels in newdata.")
-      }
-      groups <- target$cluster
-    }
+    } else if (a$multilevel) groups <- target$cluster
     if (any(network[outer(groups, groups, "!=")] != 0)) {
       .invalid("A covariance dependency crosses the new publication groups.")
     }
@@ -1423,7 +1416,7 @@
 #' sources can link groups. Do not copy fitted sampling errors into replications.
 #'
 #' @section Decisions:
-#' None recorded
+#' * `2026-12-31-groups-in-new-data`
 #'
 #' @section Checks:
 #' * `tests/testthat/test-selection-predictions.R`
@@ -1502,7 +1495,7 @@
 .prediction_target <- function(a, context, type, depth, V_new) {
   has_blocks <- length(a$mv$blocks) > 0L
   list(type = type, conditioning_depth = depth, known_v = !is.null(a$V),
-       random_formula = has_blocks, v_new = !is.null(V_new),
+       random_formula = has_blocks, v_new = !is.null(V_new), new_rows = is.data.frame(context$data),
        mean_target = switch(depth, marginal = "fixed_location", cluster = "cluster_location",
                             estimate = "fitted_latent_effect"),
        covariance_target = if (type == "response") {
@@ -1578,15 +1571,15 @@
 #' @param quiet Suppress messages.
 #' @param conditional Restrict to inclusion.
 #' @param V_new New sampling covariance.
-#' @param new_groups Labels of new groups shared by rows.
 #' @param conditioning_depth Retained fitted sources.
+#' @param new_groups Labels of new groups shared by rows.
 #' @param ... Extra arguments.
 #' @return Posterior samples or component samples.
 #' @noRd
 predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TRUE,
                          output_measure = NULL, transform = NULL, probs = c(.025, .5, .975),
                          bias_adjusted = TRUE, quiet = FALSE, conditional = FALSE, V_new = NULL,
-                         new_groups = NULL, conditioning_depth = "marginal", ...) {
+                         conditioning_depth = "marginal", new_groups = NULL, ...) {
   specified <- !missing(conditioning_depth)
   a <- .analysis(object)
   if (...length()) {
@@ -1635,6 +1628,9 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
   if (linked) .check_linked(a, newdata, type, conditioning_depth)
   if (!is.null(new_groups)) {
     if (!is.data.frame(newdata)) .invalid("'new_groups' needs a data frame 'newdata'.")
+    if (!is.atomic(new_groups) || !is.null(dim(new_groups)) || anyNA(new_groups)) {
+      .invalid("'new_groups' is a vector of labels. Use NA in 'newdata' for a new group per row.")
+    }
     if (!a$multilevel && !length(a$mv$blocks)) .invalid("The model has no grouping variable for 'new_groups'.")
     if (!linked && !quiet) .warn_marginal("'new_groups' is not used with conditioning_depth = \"marginal\", which draws new effects for all groups.")
   }

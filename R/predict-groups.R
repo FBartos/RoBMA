@@ -12,7 +12,7 @@
 # Model and estimand in `predict.brma()`.
 .check_linked <- function(a, data, type, depth) {
   if (isTRUE(data)) .invalid("newdata = TRUE requires conditioning_depth = \"marginal\".")
-  if (type == "location") .unsupported("A fitted location with 'newdata'", "Use type = \"estimate\".")
+  if (type == "location") .unsupported("A fitted location with 'newdata'", "Use type = \"estimate\" with conditioning_depth = \"declared\".")
   if (depth == "estimate" && !length(a$mv$blocks)) {
     .unsupported("Estimate depth with 'newdata'", c("The estimates of this model have no labels that 'newdata' could name.",
                  if (a$multilevel) "Use conditioning_depth = \"cluster\"." else "Use conditioning_depth = \"marginal\", or omit 'newdata'."))
@@ -53,11 +53,17 @@
            BayesTools_invalid_group = function(e) .invalid(conditionMessage(e)))
 }
 
-# The labels `x` as the fitted rows write them: 60 seconds are "1" if the fitted
-# times are in minutes, and "1e+02" is the fitted "100".
-.fitted_labels <- function(x, fitted, name) {
+# Times as the fitted rows write them: 60 seconds are 1 if the fitted times are in minutes.
+.fitted_units <- function(x, fitted) {
   if (inherits(x, "difftime") && inherits(fitted, "difftime")) units(x) <- units(fitted)
   if (inherits(x, "POSIXct") && inherits(fitted, "POSIXct")) attr(x, "tzone") <- attr(fitted, "tzone")
+  x
+}
+
+# The labels `x` as the fitted rows write them. "1e+02" is the fitted "100".
+.fitted_labels <- function(x, fitted, name) {
+  if (!is.atomic(x) || !is.null(dim(x))) .invalid("Invalid grouping identifier.")
+  x <- .fitted_units(x, fitted)
   known <- levels(.group_factor(fitted, name))
   label <- if (is.double(x) && !is.object(x)) BayesTools::bt_group_text(x) else as.character(factor(x))
   same <- match(BayesTools::bt_group_text(label), BayesTools::bt_group_text(known))
@@ -87,7 +93,7 @@
       c(as.character(.group_factor(fitted[[name]], name)), .fitted_labels(data[[name]], fitted[[name]], name))
     })
     group <- .prediction_group(spec, as.data.frame(joint, optional = TRUE))
-    outside <- setdiff(BayesTools::bt_group_text(levels(group)), BayesTools::bt_group_text(rownames(spec$R)))
+    outside <- setdiff(.covariance_labels(levels(group)), .covariance_labels(rownames(spec$R)))
     if (length(outside)) .invalid(sprintf("The group covariance has no row for \"%s\".", outside[1L]))
     kernel <- .group_kernel(group, spec$R, spec$scaling)
     group <- as.integer(group)
@@ -157,7 +163,8 @@
 #' \eqn{u_*=\sum_j u_{j*}} given the fitted estimates \eqn{y=c+\sum_j u_{jf}+e},
 #' \eqn{e\sim N(0,V)}. A row whose group is new has no part here. With a
 #' known group covariance \eqn{R} the part of a group without fitted rows is
-#' \eqn{R_{*f}R_{ff}^{-1}} times the coefficients of the fitted groups.
+#' \eqn{R_{*f}R_{ff}^{-1}} times the coefficients of the fitted groups. For a
+#' singular \eqn{R_{ff}} the inverse is the pseudoinverse.
 #'
 #' @section Derivation:
 #' 1. Blocks retained by a selection model or sampled with the clusters are

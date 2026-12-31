@@ -191,9 +191,14 @@ test_that("the depth decides before the labels of new rows", {
     set.seed(1)
     expect_warning(listed <- predict(fit, new, type = "estimate", new_groups = "Z"), "'new_groups' is not used", class = "RoBMA_marginal_groups")
     expect_identical(listed, plain)
-    expect_error(predict(fit, rows, type = "blup"), "fitted location", class = "RoBMA_unavailable")
+    expect_error(predict(fit, rows, type = "blup"), 'conditioning_depth = "declared"', class = "RoBMA_unavailable")
     expect_error(predict(fit, TRUE, type = "estimate", conditioning_depth = depth), "newdata = TRUE", class = "RoBMA_input_error")
   }
+  # this type keeps the fitted effects by itself
+  set.seed(1)
+  expect_silent(true <- predict(fits$estimate, rows, type = "true"))
+  set.seed(1)
+  expect_identical(as.matrix(true), as.matrix(predict(fits$estimate, rows, type = "estimate", conditioning_depth = "estimate")))
   expect_warning(predict(fits$estimate, data.frame(study = "A", est = NA), type = "estimate"), "new effects", class = "RoBMA_marginal_groups")
   expect_error(predict(fits$cluster, rows, type = "estimate", conditioning_depth = "estimate"), 'depth = "cluster"', class = "RoBMA_unavailable")
   expect_error(predict(fits$estimate, rows, type = "estimate", conditioning_depth = "cluster"), "fitted with cluster", class = "RoBMA_input_error")
@@ -347,4 +352,88 @@ test_that("new rows find the fitted groups by any form of their labels", {
   same <- transform(groups_data, study = c("100", "1e+02")[c(1, 1, 2, 2, 1, 1, 2, 2)])
   expect_error(fit(quote(study), same), "same number", class = "RoBMA_input_error")
   expect_error(brma.mv(yi = y, V = diag(v), random = ~ 1 | study, data = same, measure = "SMD"), "same number", class = "RoBMA_input_error")
+})
+
+test_that("group scales and count models keep fitted effects of new rows", {
+  point <- function(x) prior("point", list(x))
+  data <- transform(groups_data, obs = 1:8)
+  V <- diag(data$v)
+  V[1, 3] <- V[3, 1] <- .015
+  fit <- suppressWarnings(brma.mv(yi = y, V = V, data = data, measure = "SMD", random = list(study = ~ 1 | study, obs = ~ 1 | obs),
+    prior_effect = point(.2), scale = list(study = ~ x, obs = ~ 1), standardize_continuous_predictors = FALSE,
+    prior_scale = list(study = list(intercept = point(.3), x = point(.2)), obs = list(intercept = point(.2))),
+    chains = 1L, sample = 6000L, adapt = 100L, burnin = 50L, seed = 1L, silent = TRUE, convergence_checks = NULL))
+  new <- data.frame(study = c("A", "A", "B", "Z", "Z", NA), obs = c(1, rep(NA, 5)), x = c(1, 2, 3, 0, 1, 2))
+  study <- c(data$study, "A", "A", "B", "Z", "Z", "n")
+  obs <- c(1:8, 1, 9:13)
+  law <- groups_law(tcrossprod(.3 * exp(.2 * c(data$x, new$x))) * outer(study, study, "==") + .04 * outer(obs, obs, "=="), V)
+  set.seed(1)
+  expect_law(predict(fit, new, type = "estimate", conditioning_depth = "declared", new_groups = "Z"), law$mean, law$cov)
+
+  # without variation within clusters, the effect of a new row is that of its cluster
+  counts <- data.frame(study = groups_data$study, w = rep(c(.5, 2), 4L), ai = c(2, 3, 5, 4, 2, 2, 1, 2), ci = c(3, 2, 4, 1, 2, 1, 2, 3), n1i = 6, n2i = 8)
+  fit <- suppressWarnings(brma.glmm(ai = ai, ci = ci, n1i = n1i, n2i = n2i, cluster = study, weights = w, data = counts, measure = "OR",
+    prior_effect = point(.2), prior_heterogeneity = point(.45), prior_heterogeneity_allocation = point(1), chains = 1L, sample = 250L,
+    adapt = 100L, burnin = 50L, seed = 1L, silent = TRUE, convergence_checks = NULL))
+  draws <- as.matrix(predict(fit, data.frame(study = c("A", "Z", "Z", NA)), type = "estimate", conditioning_depth = "declared", new_groups = "Z"))
+  expect_equal(draws[, 1L], as.matrix(predict(fit, type = "cluster"))[, 1L], ignore_attr = TRUE)
+  expect_equal(draws[, 2L], draws[, 3L], ignore_attr = TRUE)
+  expect_lt(abs(stats::cor(draws[, 2L], draws[, 4L])), .3)
+})
+
+test_that("the grouping columns are read in the same way at every depth", {
+  id <- c(1L, 1L, 2L, 2L, 2L, 3L, 3L, 4L)
+  related <- function(data, random, R) suppressWarnings(brma.mv(yi = y, V = diag(v), random = random, R = R, Rscale = "none", data = data, measure = "SMD",
+    prior_effect = prior("point", list(.2)), prior_heterogeneity = prior("point", list(.5)), sample = 1000L, chains = 1L, adapt = 50L,
+    burnin = 50L, seed = 1L, silent = TRUE, convergence_checks = NULL))
+  # 60 seconds are the group of 1 minute and not that of 60 minutes
+  R <- diag(c(1, 4, 9, 16))
+  dimnames(R) <- rep(list(c("1", "60", "2", "3")), 2L)
+  timed <- transform(groups_data, study = as.difftime(c(1, 60, 2, 3)[id], units = "mins"))
+  fit <- related(timed, ~ 1 | study, list(study = R))
+  for (depth in c("marginal", "estimate")) {
+    draws <- lapply(list(as.difftime(1, units = "mins"), as.difftime(60, units = "secs")), function(time) {
+      set.seed(1)
+      as.matrix(predict(fit, data.frame(study = time), type = "estimate", conditioning_depth = depth, quiet = TRUE))
+    })
+    expect_equal(draws[[1L]], draws[[2L]])
+  }
+  # paste() writes the covariance name of a nested group with 1e+05
+  nested <- transform(groups_data, study = id * 1e5)
+  R <- diag(8L)
+  dimnames(R) <- rep(list(paste(nested$study, nested$est, sep = ".")), 2L)
+  expect_match(rownames(R)[1L], "1e+05.1", fixed = TRUE)
+  fit <- related(nested, ~ 1 | study:est, list(est_study = R))
+  expect_identical(dim(as.matrix(predict(fit, nested, type = "estimate", conditioning_depth = "estimate"))), c(1000L, 8L))
+
+  # invalid labels of related groups
+  R <- diag(4L)
+  dimnames(R) <- rep(list(LETTERS[1:4]), 2L)
+  fit <- related(groups_data, ~ 1 | study, list(study = R))
+  for (new_groups in list(NA, list("Z"), matrix("Z"))) {
+    expect_error(predict(fit, data.frame(study = "A"), type = "estimate", conditioning_depth = "estimate", new_groups = new_groups), "vector of labels",
+                 class = "RoBMA_input_error")
+  }
+  expect_error(predict(fit, data.frame(study = I(matrix("A", 2L, 2L))), type = "estimate", conditioning_depth = "estimate"), class = "RoBMA_input_error")
+
+  # the fitted column has precedence over another column named cluster
+  data <- transform(groups_data, cluster = est)
+  fit <- suppressWarnings(brma(yi = y, vi = v, cluster = study, data = data, measure = "SMD", sample = 50L, chains = 1L, adapt = 50L, burnin = 50L,
+                               seed = 1L, silent = TRUE, convergence_checks = NULL))
+  expect_identical(.matched_clusters(.analysis(fit), data, NULL), id)
+  expect_identical(.prediction_cluster(.analysis(fit), data[c(8, 1, 8), ]), c(1L, 2L, 1L))
+  # the depth keeps its position among the arguments
+  expect_no_error(predict(fit, NULL, "estimate", TRUE, NULL, NULL, .5, TRUE, TRUE, FALSE, NULL, "cluster"))
+
+  # best selection without a cluster column has one new cluster per row
+  best <- suppressWarnings(bselmodel(yi = groups_data$y, vi = groups_data$v, cluster = study, data = groups_data, measure = "SMD", effect_direction = "positive",
+    prior_bias = prior_weightfunction("one-sided", .025, wf_fixed(c(1, .3)), model = selection_model(weight_rule = "best")),
+    sample = 50L, chains = 1L, adapt = 50L, burnin = 50L, seed = 1L, silent = TRUE, convergence_checks = NULL))
+  for (depth in c("marginal", "cluster")) for (type in c("estimate", "response")) {
+    draws <- lapply(list(data.frame(sei = c(.2, .2)), data.frame(study = c(NA, NA), sei = .2)), function(new) {
+      set.seed(1)
+      as.matrix(predict(best, new, type = type, conditioning_depth = depth, bias_adjusted = FALSE))
+    })
+    expect_equal(draws[[1L]], draws[[2L]])
+  }
 })
