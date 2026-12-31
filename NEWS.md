@@ -40,6 +40,7 @@
 - Report heterogeneity with a scale formula at the scale intercept in plots, tests and `as_draws()`, as in `summary_heterogeneity()`.
 - Accept every coefficient name that `summary()` prints, such as `log(x)`, `poly(x, 2)1`, `factor(k)[6]` and `study: x`, in `hypothesis()` and plots.
 - Return `as_draws()` coefficients in the original units of the predictors, as `summary()` does. `standardized_coefficients = TRUE` returns the standardized ones, and `conditional = TRUE` sets draws without the term to `NA`.
+- Describe all conducted studies by the EDR and Missing N of `as_zplot()` in every selection model. Models with several estimates per study reported the EDR of the published studies and no Missing N.
 - Include the full uncertainty about the effects in the intervals of `ranef()`, `blup()` and `true_effects()`, as `metafor::blup()` does.
 - Choose what the random effects of `ranef()` condition on with `conditional = list(effect = TRUE, heterogeneity = TRUE)`. `TRUE` and `FALSE` are errors.
 - `hypothesis()` needs a fitted model or the result of `marginal_means()` and does not accept posterior draws anymore.

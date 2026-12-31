@@ -225,7 +225,7 @@ test_that("a likelihood weight leaves the effects of one repetition unchanged", 
     # The fitted z density averages the selected density of a new report
     # over the conditional law of each effect.
     z <- c(-1, 0, 2)
-    curve <- .z_slices(1:2, a, z, rep(0L, 3L), set_selection_likelihood_control(), "estimate", FALSE, !is.null(a$selection))
+    curve <- .z_slices(1:2, a, z, rep(0L, 3L), set_selection_likelihood_control(), "estimate", FALSE)
     density <- function(z, m, s, se) stats::integrate(function(t) {
       phi <- (m + s * t) / se
       stats::dnorm(t) * stats::dnorm(z, phi) * (if (z > stats::qnorm(.95)) 1 else .6) / (.6 + .4 * stats::pnorm(phi - stats::qnorm(.95)))

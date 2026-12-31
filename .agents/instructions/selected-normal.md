@@ -240,7 +240,10 @@ labels are not selection specifications: inspect each call's explicit settings
 and current defaults. Old scenario evidence does not certify a changed target.
 Changed roles/workloads require new evidence before equivalence claims.
 Integration diagnostics remain separate from model sensitivity. Relative
-weights identify neither absolute publication probability nor missing count.
+weights do not identify an absolute publication probability. The z-plot assumes
+that estimates in the reference bin are always published: at marginal depth its
+EDR and Missing N describe all conducted studies in every selection model, and
+estimates published together go missing together (`.z_conducted()`).
 
 Dense product normalizers may use common/group factor quadrature with a checked
 covariance approximation. Monotone weights permit covariance-order bounds;

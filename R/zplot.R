@@ -10,12 +10,18 @@
 #' missing count convention where applicable.
 #'
 #' @details Each retained estimate contributes one design point with equal
-#' initial weight, regardless of likelihood powers or cluster size. For each
-#' posterior draw, the expected discovery rate is the total reference mass
-#' beyond the two thresholds divided by the total reference mass. Thus, for
-#' univariate extrapolation, the design-specific tail probabilities are
-#' weighted by their extrapolated masses. The reference removes the PET or
-#' PEESE shift. On the z scale the standard error is absorbed into the normal
+#' initial weight, regardless of likelihood powers or cluster size.
+#'
+#' In every selection model the reference describes all conducted studies, published or not. A published estimate
+#' stands for one over its publication probability conducted ones, where estimates in the reference interval
+#' of the weight function are always published. The expected discovery rate is the average power of the
+#' conducted studies without selection, and Missing N is the number of estimates that were never published.
+#' Estimates that are published together also go missing together. These are the estimates that share
+#' integrated variation, such as all estimates of a study under
+#' \code{selection_model(other_random_effects = "integrate")}, or a publication under best-result selection. Missing N then
+#' counts all estimates of the missing studies and can be large. Models with \code{selection_model()} settings
+#' that need simulated random effects or sampling errors use a fixed random number stream.
+#' The reference removes the PET or PEESE shift. On the z scale the standard error is absorbed into the normal
 #' mean and standard deviation. For random coefficients each observation uses
 #' its marginal variance at the fitted design row. A Gaussian cluster model
 #' uses the fitted cluster mean and a new within-cluster deviation at cluster
@@ -33,17 +39,12 @@
 #' event has a supported single-factor or nested structure, the projection
 #' reuses its normalizer across displayed outcomes and grid points during
 #' Gauss-Hermite refinement. Remaining cases use direct Gaussian conditioning
-#' and numerical integration. For ordinary marginal product selection, including the
-#' specialized cluster model, the extrapolated density omits the numerator
-#' weight and need not integrate to one. Conditional cluster selection at
-#' marginal depth averages the normalized law over a fresh Gaussian context.
-#' For multivariate selection, grouped best-result selection, other vector
-#' events, and conditional (\code{"cluster"} or \code{"estimate"}) selection
-#' targets, the reference is the normalized pre-selection Gaussian predictive
-#' law at the requested depth, and no missing count is reported. The element
-#' \code{target$reference} of the summary names the reference used. The expected
-#' discovery rate normalizes this reference. The missing-count statistic
-#' depends on an assumed reference-bin reporting probability and does not
+#' and numerical integration. The extrapolated density of the conducted studies integrates to their number
+#' per published study. At the conditioning depths \code{"cluster"} and \code{"estimate"} of selection models the
+#' reference replicates the published studies. It is the normalized Gaussian predictive
+#' law before selection, and no missing count is reported. The element
+#' \code{target$reference} of the summary names the reference used. Missing N
+#' depends on the assumed publication probability of one in the reference interval and does not
 #' identify a literal number of missing studies. Plot limits do not truncate
 #' these summary integrals.
 #'
@@ -159,11 +160,9 @@ zplot <- function(object, ...) UseMethod("zplot")
 }
 
 # Model and estimand in `as_zplot.brma()`.
-.z_vector_target <- function(a) {
+.z_selection_target <- function(a) {
   if (!is.null(a$selection)) return(.selection_z_target(a))
   if (!.selected(a) || is.null(a$mv)) return(NULL)
-  # A multivariate selection fit retains the pre-selection Gaussian
-  # reference even for a diagonal sampling covariance and product weights.
   source <- if (is.null(a$mv$between)) rep("integrate", length(a$mv$terms)) else
     ifelse(seq_along(a$mv$terms) == a$mv$between, "condition", "integrate")
   list(fitted = "product", publication_groups = NULL, row_index = seq_along(a$y),
@@ -425,6 +424,148 @@ zplot <- function(object, ...) UseMethod("zplot")
   res$values
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Studies conducted behind the published ones
+#'
+#' Extrapolation of `.z_slices()` and `as_zplot.brma()` for models with a general selection plan.
+#'
+#' @section Model and estimand of the conducted studies:
+#' Before publication \eqn{Y=C+U} with retained variation \eqn{C\sim N(m,H)}, which includes the sampling errors if
+#' selection conditions on them, and integrated variation \eqn{U\sim N(0,I)}. The estimates of a publication unit \eqn{g}
+#' are published together with probability \eqn{A_g(c)=E[W_g(Y)|C=c]} relative to the reference weight one. A published
+#' unit with context \eqn{c} represents \eqn{1/A_g(c)} conducted ones. The intensity of z scores of the conducted studies is
+#' \deqn{r_i(z)=E_C\left[\frac{f_{Z_i|C}(z)}{A_{g(i)}(C)}\right].}
+#' It gives the mean mass \eqn{w=k^{-1}\sum_i\int r_i} and the discovery rate \eqn{\sum_i\int_{|z|>t}r_i/\sum_i\int r_i}.
+#'
+#' @section Derivation:
+#' 1. Under product selection, estimates that share integrated variation form a unit. Under the rule "best" the unit is the
+#'    publication group. A unit follows from the model and not from the values of a draw, so that a heterogeneity of zero
+#'    does not split a study. The published law is normalized given \eqn{C}, so that \eqn{C} keeps its
+#'    distribution \eqn{N(m,H)} among the published units.
+#' 2. `.selection_eval_block()` gives \eqn{\log A_g}. Without retained variation there is a single context \eqn{C=m}.
+#'    Otherwise average over independent contexts from `.block_innovation()` and `.gaussian_rows()`. Their number
+#'    decreases with the number of posterior draws, because the errors average out over the draws.
+#' 3. Exempt estimates are always published and have \eqn{A=1}.
+#' 4. With integrated sampling errors \eqn{I_{ii}\ge s_i^2}, and the average of the normal densities is smooth in \eqn{z}.
+#'    With retained errors use \eqn{r_i(z)=f_{Z_i}(z)E[1/A(C)|Z_i=z]} and estimate the expectation by the average of
+#'    \eqn{1/A} with weights proportional to \eqn{f_{Z_i|C}(z)}, where the SD of this kernel is at least .1.
+#'    An integrated variance of zero makes \eqn{A} a step function. The variance of
+#'    \eqn{10^{-8}s_i^2} gives the same steps.
+#'
+#' @section What must not change:
+#' Do not count a unit more often than its estimates are published together.
+#'
+#' @section Decisions:
+#' `2026-12-31-zplot-describes-conducted-studies`
+#'
+#' @section Checks:
+#' * `tests/testthat/test-zplot-conducted.R`
+#'
+#' @param a Prepared analysis with a selection plan.
+#' @param rows Draw indices.
+#' @param threshold Discovery cutoff.
+#' @param grid Z coordinates, instead of the threshold.
+#' @return Per-draw mass and tail integral, or the intensity on the grid.
+#' @noRd
+.z_conducted <- function(a, rows, threshold = NULL, grid = NULL) {
+  batches <- .selection_batches(a, length(rows))
+  contexts <- .z_contexts(a, length(rows))
+  batches <- if (is.null(batches)) list(seq_along(rows)) else batches
+  .fixed_stream(do.call(rbind, lapply(batches, function(i) .z_conducted_batch(a, rows[i], contexts, threshold, grid))))
+}
+
+# Model and estimand in `.z_conducted()`.
+.z_contexts <- function(a, n) {
+  if (!length(a$selection$retained) && !a$selection$sampling) return(1L)
+  min(1000L, max(8L, ceiling(2e4 / n)))
+}
+
+# Sets of estimates that are published together
+# Model and estimand in `.z_conducted()`.
+.publication_units <- function(a, best) {
+  s <- a$selection
+  if (best) return(unname(split(seq_along(a$y), s$publication_groups)))
+  kernels <- if (is.null(a$mv)) list(diag(length(a$y)), outer(a$cluster, a$cluster, "==") * 1) else a$mv$kernel
+  links <- if (s$sampling) diag(length(a$y)) else abs(s$known)
+  .dependency_blocks(Reduce("+", lapply(kernels[s$integrated], abs), init = links))
+}
+
+# Model and estimand in `.z_conducted()`.
+.z_conducted_batch <- function(a, rows, contexts, threshold, grid) {
+  s <- a$selection
+  k <- length(a$y)
+  n <- length(rows)
+  draws <- a$draws[rows, , drop = FALSE]
+  mu <- BayesTools::bt_contributions(a$model, draws) %*% t(a$design$matrix)
+  frame <- .selection_frame(a, draws, mu, .study_scales(a, draws), skip_reconstruction = TRUE)
+  variances <- function(x) {
+    total <- matrix(diag(x$fixed), n, k, byrow = TRUE)
+    for (l in seq_along(x$kernels)) {
+      total <- total + x$weights[, l] * x$roots[[x$index[l]]]^2 * rep(diag(x$kernels[[l]]), each = n)
+    }
+    total
+  }
+  inner <- sqrt(variances(frame$cov))
+  covariance <- frame$cov
+  if (s$sampling) diag(covariance$fixed) <- diag(covariance$fixed) + 1e-8 * a$se^2
+  selected <- a$bias$kind[draws[, "bias_indicator"]] == "selection"
+  best <- s$best[draws[, "bias_indicator"]]
+  events <- list()
+  for (rule in c(FALSE, TRUE)) {
+    at <- which(selected & best == rule)
+    if (length(at)) events <- c(events, lapply(.publication_units(a, rule), function(unit) list(at = at, unit = unit)))
+  }
+  owner <- s$owner[s$owner %in% s$retained]
+  mass <- tail <- numeric(n)
+  centers <- inverses <- vector("list", contexts)
+  z <- function(x) sweep(x, 2L, a$se, "/")
+  for (q in seq_len(contexts)) {
+    context <- matrix(0, n, k)
+    for (j in s$retained) {
+      l <- which(owner == j)
+      context <- context + .block_innovation(frame$retained_cov$kernels[l], frame$retained_cov$weights[, l, drop = FALSE],
+                                             frame$retained_cov$roots[[frame$retained_cov$index[l[1L]]]])
+    }
+    if (s$sampling) context <- context + .gaussian_rows(n, s$known)
+    location <- .bias_shift(a, draws, mu + context)
+    inverse <- matrix(1, n, k)
+    for (event in events) {
+      open <- event$unit[!a$bias$exempt[event$unit]]
+      if (!length(open)) next
+      inverse[event$at, open] <- exp(-.selection_eval_block(a, draws, event$unit, event$at, location, covariance, TRUE))
+    }
+    center <- z(mu + context)
+    if (is.null(grid)) {
+      discovery <- stats::pnorm(-threshold, center, z(inner)) + stats::pnorm(threshold, center, z(inner), lower.tail = FALSE)
+      mass <- mass + rowMeans(inverse) / contexts
+      tail <- tail + rowMeans(inverse * discovery) / contexts
+    } else {
+      centers[[q]] <- center
+      inverses[[q]] <- inverse
+    }
+  }
+  if (is.null(grid)) return(cbind(mass, tail, deparse.level = 0L))
+  if (!s$sampling) {
+    sd <- z(inner)[, rep(seq_len(k), contexts), drop = FALSE]
+    return(.Call(C_rm_z_slices, as.double(grid), do.call(cbind, centers), sd, do.call(cbind, inverses), NULL, NULL))
+  }
+  total <- z(sqrt(inner^2 + variances(frame$retained_cov) + rep(diag(s$known), each = n)))
+  bandwidth <- pmax(z(inner), .1)
+  result <- matrix(0, n, length(grid))
+  for (j in seq_len(k)) {
+    at <- do.call(cbind, lapply(centers, function(x) x[, j]))
+    value <- do.call(cbind, lapply(inverses, function(x) x[, j]))
+    for (g in seq_along(grid)) {
+      kernel <- -.5 * ((grid[g] - at) / bandwidth[, j])^2
+      kernel <- exp(kernel - kernel[cbind(seq_len(n), max.col(kernel, ties.method = "first"))])
+      result[, g] <- result[, g] + stats::dnorm(grid[g], mu[, j] / a$se[j], total[, j]) *
+        rowSums(kernel * value) / rowSums(kernel) / k
+    }
+  }
+  result
+}
+
 # For conditional depth on an independent-product selection model, any retained
 # cluster effect is already sampled from its selected posterior (no extra 1/A),
 # while an integrated within-cluster or study effect has an exact Gaussian
@@ -503,21 +644,20 @@ zplot <- function(object, ...) UseMethod("zplot")
 #' @section Derivation:
 #' 1. With `.z_population()` compute the tail for each normal law,
 #'    \eqn{\Phi((-t-m_i)/s_i^*)+\Phi((m_i-t)/s_i^*)} for z mean \eqn{m_i}
-#'    and z SD \eqn{s_i^*}. Ordinary marginal product selection divides
-#'    the Gaussian density by its reporting probability. Vector and
-#'    conditional selection use the unit-mass preselection law.
+#'    and z SD \eqn{s_i^*}. Marginal product selection of single estimates divides
+#'    the Gaussian density by its reporting probability. Conditional depths of selection models
+#'    use the unit-mass preselection law.
 #' 2. For a fresh retained cluster integrate the weighted tails and
-#'    masses separately with `.z_cluster()`.
+#'    masses separately with `.z_cluster()`. Models with a general selection plan use `.z_conducted()`.
 #' 3. Divide the mean tail integral by `weight`, the mean total mass.
-#'    Store `edr` for each draw. Only the univariate convention retains
-#'    the mass for a missing-count summary.
+#'    Store `edr` for each draw. Marginal depth retains the mass for the missing count.
 #'
 #' @section What must not change:
 #' Give estimates equal initial weight. Normalize within each draw and
 #' integrate over the full line, independently of plot limits.
 #'
 #' @section Decisions:
-#' None recorded
+#' `2026-12-31-zplot-describes-conducted-studies`
 #'
 #' @section Checks:
 #' * `tests/testthat/test-zplot.R`
@@ -543,37 +683,32 @@ as_zplot.brma <- function(object, significance_level = stats::qnorm(.975), max_s
   .no_dots(...)
   a <- .analysis(object)
   data <- .z_design(object, significance_level, conditioning_depth, integration_control)
-  projection <- .z_vector_target(a)
+  projection <- .z_selection_target(a)
   rows <- .chart_rows(nrow(a$draws), max_samples)
   conditional_selected <- conditioning_depth != "marginal" && .selected(a)
-  if (.z_retained(a) && is.null(projection) && conditioning_depth == "marginal") {
-    terms <- .z_cluster(a, rows, TRUE, data$integration_control, threshold = significance_level)
+  if (conditioning_depth == "marginal" && (.z_retained(a) || !is.null(a$selection))) {
+    terms <- if (is.null(a$selection)) {
+      .z_cluster(a, rows, TRUE, data$integration_control, threshold = significance_level)
+    } else {
+      .z_conducted(a, rows, threshold = significance_level)
+    }
     weight <- terms[, 1L]
     edr <- terms[, 2L] / weight
   } else {
-    pop <- .z_population(a, rows, TRUE, conditioning_depth, !is.null(projection) || conditional_selected)
+    pop <- .z_population(a, rows, TRUE, conditioning_depth, conditional_selected)
     discovery <- stats::pnorm(-significance_level, pop$mu, pop$sd) +
       stats::pnorm(significance_level, pop$mu, pop$sd, lower.tail = FALSE)
     weight <- rowMeans(pop$inverse)
     edr <- rowMeans(pop$inverse * discovery) / weight
   }
   .plot_require(all(is.finite(weight)) && all(is.finite(edr)), "Invalid extrapolation probabilities.")
-  target <- list(fitted = NULL, reference = "univariate_extrapolation",
+  target <- list(fitted = NULL, reference = "conducted_studies",
                  conditioning_depth = conditioning_depth, publication_groups = NULL,
                  source_roles = NULL, sampling_structure = NULL, row_index = NULL,
-                 missing_count = "univariate_convention", missing_count_reason = NULL)
-  if (!is.null(projection)) {
-    target[names(projection)] <- projection
-    target$reference <- if (conditional_selected) "conditional_pre_selection_gaussian" else "pre_selection_gaussian"
-    target$missing_count <- "unavailable"
-    target$missing_count_reason <- if (conditional_selected) {
-      "Relative selection weights and conditional selection targets do not identify an absolute missing-study count."
-    } else {
-      "Relative selection weights do not identify an absolute publication probability."
-    }
-    weight <- NULL
-  } else if (conditional_selected) {
-    target$fitted <- "product"
+                 missing_count = "full_reference_reporting", missing_count_reason = NULL)
+  if (!is.null(projection)) target[names(projection)] <- projection
+  if (conditional_selected) {
+    if (is.null(projection)) target$fitted <- "product"
     target$reference <- "conditional_pre_selection_gaussian"
     target$missing_count <- "unavailable"
     target$missing_count_reason <- "Conditional selection targets do not identify an absolute missing-study count."
@@ -610,8 +745,8 @@ as_zplot.brma <- function(object, significance_level = stats::qnorm(.975), max_s
 #' @section Model and estimand of the Soric diagnostic:
 #' Let \eqn{D} be discovery probability, \eqn{\alpha=2\Phi(-t)} the null
 #' discovery rate and \eqn{N} the observed count. The Soric bound assigns
-#' all nondiscoveries to nulls. The conventional missing count compares
-#' the extrapolated total at unit reference-bin reporting with \eqn{N}.
+#' all nondiscoveries to nulls. The missing count compares
+#' the number of conducted estimates at unit reference-bin reporting with \eqn{N}.
 #'
 #' @section Derivation:
 #' 1. A null fraction \eqn{\pi_0} contributes \eqn{\pi_0(1-\alpha)} to
@@ -622,11 +757,11 @@ as_zplot.brma <- function(object, significance_level = stats::qnorm(.975), max_s
 #'    `BayesTools::bt_summary()` for means, SDs and quantiles.
 #'
 #' @section What must not change:
-#' A relative reporting law alone cannot identify an absolute missing
-#' count. Omit it for vector and conditional selection targets.
+#' The missing count rests on the convention that estimates in the reference bin are always published.
+#' Omit it at conditional depths of selection models.
 #'
 #' @section Decisions:
-#' None recorded
+#' `2026-12-31-zplot-describes-conducted-studies`
 #'
 #' @section Checks:
 #' * `tests/testthat/test-zplot.R`
@@ -643,17 +778,18 @@ NULL
 #' @title Summarize discovery and false discovery rates
 #'
 #' @description Creates summary tables for zplot estimates including EDR, Soric
-#' FDR, and the conventional missing-count diagnostic when applicable.
+#' FDR, and the number of missing estimates.
 #'
-#' @details The expected discovery rate (EDR) is the normalized reference
-#' probability beyond the two-sided threshold. For two-sided null probability
+#' @details The expected discovery rate (EDR) is the average power of all conducted studies, published or not,
+#' at the two-sided threshold. For two-sided null probability
 #' `alpha`, the Soric false discovery rate `(1 - EDR) / EDR * alpha / (1 -
 #' alpha)` is the upper bound that attributes all nondiscoveries to null
-#' effects. Zero EDR prevents this calculation. Where available, Missing N
-#' multiplies the observed count by the mean extrapolated mass minus one. It is
-#' negative if relative weights above one bring this mass below one. It depends on the assumed reference-bin reporting probability. The calculation
-#' uses the number of retained estimates, including multiple estimates from a
-#' single study. With unit extrapolation weights, Missing N is zero. All three
+#' effects. Zero EDR prevents this calculation. Missing N is the number of conducted estimates that were
+#' never published. A published estimate stands for one over its publication probability conducted ones, assuming
+#' that estimates in the reference interval of the weight function are always published. It is
+#' negative if relative weights above one make the published estimates more numerous than the conducted ones. Estimates
+#' that are published together also go missing together (see [as_zplot()]). Missing N is zero without selection
+#' and is not available at conditional depths of selection models. All three
 #' statistics are calculated within draws before summarizing across draws.
 #'
 #' @param object,x A `zplot_brma` object.
@@ -873,8 +1009,8 @@ as.data.frame.summary.zplot_brma <- function(x, row.names = NULL, optional = FAL
 #'    `.z_population()` times `inverse` and, on eligible fitted rows,
 #'    the bin weights. Compare signed z with each cut. At equality
 #'    use the requested side or the branch's reflected boundary rule.
-#' 3. Extrapolation removes numerator weights. The vector and conditional
-#'    targets of `as_zplot.brma()` also omit inverse weights. `.chart_zlines()`
+#' 3. Extrapolation removes numerator weights. Marginal depth of a general selection plan uses `.z_conducted()`.
+#'    Conditional targets of `as_zplot.brma()` also omit inverse weights. `.chart_zlines()`
 #'    takes column means and `.chart_hd()` limits over posterior rows.
 #'
 #' @section What must not change:
@@ -896,10 +1032,9 @@ as.data.frame.summary.zplot_brma <- function(x, row.names = NULL, optional = FAL
 #' @param control Integration controls.
 #' @param depth Conditioning depth.
 #' @param extrapolate Use reference law.
-#' @param vector Use vector-event convention.
 #' @return A draw by grid matrix.
 #' @noRd
-.z_slices <- function(rows, a, grid, side, control, depth, extrapolate, vector) {
+.z_slices <- function(rows, a, grid, side, control, depth, extrapolate) {
   conditional_selected <- depth != "marginal" && .selected(a)
   if (!extrapolate && !is.null(a$selection)) {
     values <- .selection_z_density(a, rows, grid, side, control, depth = depth)
@@ -910,10 +1045,9 @@ as.data.frame.summary.zplot_brma <- function(x, row.names = NULL, optional = FAL
   if (!extrapolate && conditional_selected) {
     return(.z_conditional_selected(a, rows, depth, control, grid, side))
   }
-  if (.z_retained(a) && depth == "marginal" && (!extrapolate || !vector)) {
-    return(.z_cluster(a, rows, extrapolate, control, grid, side))
-  }
-  pop <- .z_population(a, rows, extrapolate, depth, (vector || conditional_selected) && extrapolate)
+  if (depth == "marginal" && !is.null(a$selection)) return(.z_conducted(a, rows, grid = grid))
+  if (.z_retained(a) && depth == "marginal") return(.z_cluster(a, rows, extrapolate, control, grid, side))
+  pop <- .z_population(a, rows, extrapolate, depth, conditional_selected && extrapolate)
   selected <- !extrapolate && !is.null(pop$selection)
   w_grid <- NULL
   studies <- NULL
@@ -958,7 +1092,6 @@ as.data.frame.summary.zplot_brma <- function(x, row.names = NULL, optional = FAL
   }
   # Keep both one-sided limits even if a cut lies exactly on a requested tick.
   side <- as.integer(duplicated(grid)) - as.integer(duplicated(grid, fromLast = TRUE))
-  vector <- !is.null(.z_vector_target(a))
   workers <- if (parallel) min(length(rows), cores) else 1L
   if (workers > 1L) {
     pool <- parallel::makePSOCKcluster(workers)
@@ -966,19 +1099,18 @@ as.data.frame.summary.zplot_brma <- function(x, row.names = NULL, optional = FAL
     parallel::clusterCall(pool, .libPaths, .libPaths())
     jobs <- lapply(parallel::splitIndices(length(rows), workers), function(i) rows[i])
     parts <- parallel::parLapply(pool, jobs, .z_slices, a, grid, side, design$integration_control,
-                                 conditioning_depth, extrapolate, vector)
+                                 conditioning_depth, extrapolate)
     slices <- do.call(rbind, parts)
   } else {
     slices <- .z_slices(rows, a, grid, side, design$integration_control,
-                        conditioning_depth, extrapolate, vector)
+                        conditioning_depth, extrapolate)
   }
   bound <- .chart_hd(slices, probs)
   line <- data.frame(x = grid, y = colMeans(slices), y_lCI = bound[1L, ], y_uCI = bound[2L, ])
   list(curve = line, plot_ci = plot_ci, col = col, extrapolate = extrapolate,
        target = list(probs = probs, depth = conditioning_depth, draws = length(rows),
                      reference = if (!extrapolate) "fitted" else if (conditioning_depth != "marginal" && .selected(a))
-                       "conditional_pre_selection_gaussian" else if (vector) "pre_selection_gaussian"
-                       else "univariate_extrapolation"))
+                       "conditional_pre_selection_gaussian" else "conducted_studies"))
 }
 
 .chart_zplot <- function(object, probs = c(.025, .975),

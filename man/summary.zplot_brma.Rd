@@ -28,17 +28,18 @@ estimate counts. Printing a z-plot returns the summary invisibly.
 }
 \description{
 Creates summary tables for zplot estimates including EDR, Soric
-FDR, and the conventional missing-count diagnostic when applicable.
+FDR, and the number of missing estimates.
 }
 \details{
-The expected discovery rate (EDR) is the normalized reference
-probability beyond the two-sided threshold. For two-sided null probability
+The expected discovery rate (EDR) is the average power of all conducted studies, published or not,
+at the two-sided threshold. For two-sided null probability
 \code{alpha}, the Soric false discovery rate \code{(1 - EDR) / EDR * alpha / (1 - alpha)} is the upper bound that attributes all nondiscoveries to null
-effects. Zero EDR prevents this calculation. Where available, Missing N
-multiplies the observed count by the mean extrapolated mass minus one. It is
-negative if relative weights above one bring this mass below one. It depends on the assumed reference-bin reporting probability. The calculation
-uses the number of retained estimates, including multiple estimates from a
-single study. With unit extrapolation weights, Missing N is zero. All three
+effects. Zero EDR prevents this calculation. Missing N is the number of conducted estimates that were
+never published. A published estimate stands for one over its publication probability conducted ones, assuming
+that estimates in the reference interval of the weight function are always published. It is
+negative if relative weights above one make the published estimates more numerous than the conducted ones. Estimates
+that are published together also go missing together (see \code{\link[=as_zplot]{as_zplot()}}). Missing N is zero without selection
+and is not available at conditional depths of selection models. All three
 statistics are calculated within draws before summarizing across draws.
 }
 \seealso{

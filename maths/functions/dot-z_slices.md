@@ -6,8 +6,8 @@ Computes density draws and pointwise summaries for z plot lines.
 | | |
 | --- | --- |
 | Function | `.z_slices()` in [R/zplot.R](../../R/zplot.R) |
-| Refers to | [`.chart_hd()`](dot-chart_hd.md), [`.selection_z_density()`](dot-selection_z_density.md), [`.z_cluster()`](dot-z_cluster.md), [`.z_population()`](dot-z_population.md), [`as_zplot.brma()`](as_zplot.brma.md) |
-| Referred to by | [`.selection_z_density()`](dot-selection_z_density.md), [`rm_z_slices()`](rm_z_slices.md) |
+| Refers to | [`.chart_hd()`](dot-chart_hd.md), [`.selection_z_density()`](dot-selection_z_density.md), [`.z_cluster()`](dot-z_cluster.md), [`.z_conducted()`](dot-z_conducted.md), [`.z_population()`](dot-z_population.md), [`as_zplot.brma()`](as_zplot.brma.md) |
+| Referred to by | [`.selection_z_density()`](dot-selection_z_density.md), [`.z_conducted()`](dot-z_conducted.md), [`rm_z_slices()`](rm_z_slices.md) |
 | Name also occurs in | `.chart_zlines()` |
 
 ## Model and estimand of z density ordinates
@@ -35,8 +35,8 @@ publication event. Average normalized densities over retained contexts.
    [`.z_population()`](dot-z_population.md) times `inverse` and, on eligible fitted rows,
    the bin weights. Compare signed z with each cut. At equality
    use the requested side or the branch's reflected boundary rule.
-3. Extrapolation removes numerator weights. The vector and conditional
-   targets of [`as_zplot.brma()`](as_zplot.brma.md) also omit inverse weights. `.chart_zlines()`
+3. Extrapolation removes numerator weights. Marginal depth of a general selection plan uses [`.z_conducted()`](dot-z_conducted.md).
+   Conditional targets of [`as_zplot.brma()`](as_zplot.brma.md) also omit inverse weights. `.chart_zlines()`
    takes column means and [`.chart_hd()`](dot-chart_hd.md) limits over posterior rows.
 
 ## What must not change

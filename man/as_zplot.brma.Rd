@@ -50,12 +50,18 @@ missing count convention where applicable.
 }
 \details{
 Each retained estimate contributes one design point with equal
-initial weight, regardless of likelihood powers or cluster size. For each
-posterior draw, the expected discovery rate is the total reference mass
-beyond the two thresholds divided by the total reference mass. Thus, for
-univariate extrapolation, the design-specific tail probabilities are
-weighted by their extrapolated masses. The reference removes the PET or
-PEESE shift. On the z scale the standard error is absorbed into the normal
+initial weight, regardless of likelihood powers or cluster size.
+
+In every selection model the reference describes all conducted studies, published or not. A published estimate
+stands for one over its publication probability conducted ones, where estimates in the reference interval
+of the weight function are always published. The expected discovery rate is the average power of the
+conducted studies without selection, and Missing N is the number of estimates that were never published.
+Estimates that are published together also go missing together. These are the estimates that share
+integrated variation, such as all estimates of a study under
+\code{selection_model(other_random_effects = "integrate")}, or a publication under best-result selection. Missing N then
+counts all estimates of the missing studies and can be large. Models with \code{selection_model()} settings
+that need simulated random effects or sampling errors use a fixed random number stream.
+The reference removes the PET or PEESE shift. On the z scale the standard error is absorbed into the normal
 mean and standard deviation. For random coefficients each observation uses
 its marginal variance at the fitted design row. A Gaussian cluster model
 uses the fitted cluster mean and a new within-cluster deviation at cluster
@@ -73,17 +79,12 @@ displayed curve. Under the best rule, a sibling may win. Where the Gaussian
 event has a supported single-factor or nested structure, the projection
 reuses its normalizer across displayed outcomes and grid points during
 Gauss-Hermite refinement. Remaining cases use direct Gaussian conditioning
-and numerical integration. For ordinary marginal product selection, including the
-specialized cluster model, the extrapolated density omits the numerator
-weight and need not integrate to one. Conditional cluster selection at
-marginal depth averages the normalized law over a fresh Gaussian context.
-For multivariate selection, grouped best-result selection, other vector
-events, and conditional (\code{"cluster"} or \code{"estimate"}) selection
-targets, the reference is the normalized pre-selection Gaussian predictive
-law at the requested depth, and no missing count is reported. The element
-\code{target$reference} of the summary names the reference used. The expected
-discovery rate normalizes this reference. The missing-count statistic
-depends on an assumed reference-bin reporting probability and does not
+and numerical integration. The extrapolated density of the conducted studies integrates to their number
+per published study. At the conditioning depths \code{"cluster"} and \code{"estimate"} of selection models the
+reference replicates the published studies. It is the normalized Gaussian predictive
+law before selection, and no missing count is reported. The element
+\code{target$reference} of the summary names the reference used. Missing N
+depends on the assumed publication probability of one in the reference interval and does not
 identify a literal number of missing studies. Plot limits do not truncate
 these summary integrals.
 

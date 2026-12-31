@@ -586,6 +586,7 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | --- | --- |
 | [`.z_population()`](functions/dot-z_population.md) | Gaussian prediction on the z scale |
 | [`.z_cluster()`](functions/dot-z_cluster.md) | Integrating selected z densities |
+| [`.z_conducted()`](functions/dot-z_conducted.md) | Studies conducted behind the published ones |
 | [`as_zplot.brma()`](functions/as_zplot.brma.md) | Discovery probability in the reference literature |
 | [`summary.zplot_brma()`](functions/summary.zplot_brma.md) | Discovery and missing-count summaries |
 | [`.chart_hist()`](functions/dot-chart_hist.md) | Observed z histogram |

@@ -659,17 +659,19 @@
   }
   # Rounding error of the entries of the sum
   limit <- 1e-12 * drop(abs(weights) %*% vapply(kernels, function(K) max(abs(K)), numeric(1L)))
-  rest <- array(tcrossprod(weights, matrix(unlist(kernels), size^2)), c(n, size, size))
+  variance <- tcrossprod(weights, matrix(vapply(kernels, diag, numeric(size)), size))
+  root <- array(0, c(n, size, size))
   result <- matrix(0, n, size)
   for (step in seq_len(size)) {
-    variance <- matrix(vapply(seq_len(size), function(j) rest[, j, j], numeric(n)), n)
     if (any(variance < -100 * limit)) .invalid("Prediction covariance must be positive semidefinite.")
     pivot <- max.col(variance, ties.method = "first")
     largest <- variance[cbind(seq_len(n), pivot)]
-    column <- matrix(rest[cbind(rep(seq_len(n), size), rep(seq_len(size), each = n), rep(pivot, size))], n)
+    column <- Reduce("+", Map(function(K, l) weights[, l] * K[pivot, , drop = FALSE], kernels, seq_along(kernels)))
+    for (l in seq_len(step - 1L)) column <- column - root[, , l] * root[cbind(seq_len(n), pivot, l)]
     column <- column * ifelse(largest > limit, 1 / sqrt(abs(largest)), 0)
+    root[, , step] <- column
     result <- result + column * stats::rnorm(n)
-    for (j in seq_len(size)) rest[, , j] <- rest[, , j] - column * column[, j]
+    variance <- variance - column^2
   }
   result
 }
