@@ -213,6 +213,7 @@ test_that("the depth decides before the labels of new rows", {
   expect_identical(as.matrix(true), as.matrix(predict(fits$estimate, rows, type = "estimate", conditioning_depth = "estimate")))
   expect_warning(predict(fits$estimate, data.frame(study = "A", est = NA), type = "estimate"), "new effects", class = "RoBMA_marginal_groups")
   expect_error(predict(fits$cluster, rows, type = "estimate", conditioning_depth = "estimate"), 'depth = "cluster"', class = "RoBMA_unavailable")
+  expect_error(predict(fits$cluster, rows, type = "true"), 'type = "estimate" or "response" with conditioning_depth = "cluster"', class = "RoBMA_unavailable")
   expect_error(predict(fits$estimate, rows, type = "estimate", conditioning_depth = "cluster"), "fitted with cluster", class = "RoBMA_input_error")
   simple <- suppressWarnings(brma(yi = y, vi = v, data = groups_data, measure = "SMD", sample = 50L, chains = 1L, adapt = 50L, burnin = 50L,
                                   seed = 1L, silent = TRUE, convergence_checks = NULL))
@@ -461,7 +462,9 @@ test_that("the grouping columns are read in the same way at every depth", {
                  class = "RoBMA_input_error")
   }
   for (depth in c("marginal", "estimate")) for (quiet in c(TRUE, FALSE)) {
-    expect_error(predict(fit, data.frame(study = I(matrix("A", 2L, 2L))), type = "estimate", conditioning_depth = depth, quiet = quiet), class = "RoBMA_input_error")
+    for (labels in list(matrix("A", 2L, 2L), list("A", "B"))) {
+      expect_error(predict(fit, data.frame(study = I(labels)), type = "estimate", conditioning_depth = depth, quiet = quiet), class = "RoBMA_input_error")
+    }
   }
 
   # the fitted column has precedence over another column named cluster
