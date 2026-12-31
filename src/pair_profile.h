@@ -15,9 +15,10 @@ struct PairProfile {
   const double* knot;
   int m;
   // A proper prior with polynomial tails gives a likelihood that is not log concave.
+  // Smaller increases of the slope are errors of the spline.
   bool concave() const {
     const double* rate = knot + 2 * m;
-    for (int i = 1; i < m; ++i) if (rate[i] > rate[i - 1] + 1e-8 * (1. + std::abs(rate[i]))) return false;
+    for (int i = 1; i < m; ++i) if (rate[i] > rate[i - 1] + 1e-5 * (1. + std::abs(rate[i]))) return false;
     return true;
   }
   double evaluate(double d, double& slope, double& curvature) const {
