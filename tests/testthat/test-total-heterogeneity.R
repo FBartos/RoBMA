@@ -238,6 +238,8 @@ test_that("a division that is not defined is refused", {
   expect_error(try_fit(mods = ~ lat, prior_mods = prior_R2(inclusion = list(size = .5))), "size", class = "RoBMA_input_error")
   expect_error(fitted_model(BMA, mods = ~ lat, prior_mods = prior_R2(), prior_mods_null = prior("point", list(0))), class = "RoBMA_input_error")
   expect_error(try_fit(mods = ~ lat, prior_mods = prior_R2(prior("point", list(.5)))), class = "RoBMA_unavailable")
+  expect_error(try_fit(mods = ~ lat, prior_mods = list(lat = prior_R2())), "prior_mods = prior_R2()", fixed = TRUE, class = "RoBMA_input_error")
+  expect_error(brma(y, v, mods = ~ lat, scale = ~ year, prior_scale = prior_R2(), data = bcg, measure = "RR"), "prior_mods = prior_R2()", fixed = TRUE, class = "RoBMA_input_error")
   expect_error(brma(y, v, mods = ~ lat, prior_mods = prior_R2(), prior_heterogeneity = prior_jeffreys("scale"), data = bcg, measure = "RR"),
                class = "RoBMA_improper_prior")
   expect_error(brma(y, v, mods = ~ 0 + kind, prior_mods = prior_R2(), set_contrast_factor_predictors = "independent", prior_heterogeneity = total, data = bcg, measure = "RR"),
@@ -490,6 +492,20 @@ test_that("alternatives of the total have their own model probabilities", {
   expect_equal(mean(!is.na(given[, "R2"])), mean(!is.na(given[, "mu_lat"])))
   bf <- function(statement) as.data.frame(hypothesis(fit, statement, conditional = TRUE))$BF10
   expect_equal(bf("R2 = 0"), bf("R2 = .00001"), tolerance = .01)
+})
+
+test_that("draws with small effects of all moderators do not prevent a point test", {
+  set.seed(6)
+  data <- data.frame(age = round(rnorm(40, 40, 8), 1), year = round(runif(40, 1990, 2020)), dose = round(rexp(40, .1), 1))
+  sample(40)
+  data$v <- runif(40, .01, .08)
+  data$y <- .3 + .005 * (data$age - 40) + rnorm(40, 0, sqrt(data$v + .03))
+  fit <- brma(y, v, mods = ~ age + year + dose, prior_mods = prior_R2(), prior_effect = effect, prior_heterogeneity = total, data = data, measure = "SMD",
+              sample = 1500L, burnin = 300L, adapt = 300L, chains = 2L, seed = 6L, silent = TRUE, convergence_checks = NULL)
+  bf <- function(statement) suppressWarnings(as.data.frame(hypothesis(fit, statement)))$BF10
+  # By importance sampling with 400000 draws of the prior
+  expect_equal(bf("dose = .005"), .477, tolerance = .05)
+  expect_equal(bf("age = .01"), .813, tolerance = .05)
 })
 
 test_that("a share of zero has its Bayes factor with several moderators", {

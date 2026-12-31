@@ -1,14 +1,12 @@
 \name{summary_R2}
 \alias{summary_R2}
 \alias{summary_R2.brma}
-\alias{summary_R2.default}
 \title{Division of the heterogeneity between moderators and random effects}
 \description{Shows how much of the heterogeneity of the true effects the
 moderators explain and how much is left for the random effects. It is computed
 from the posterior draws of any meta-regression, with any priors.}
 \usage{
 \method{summary_R2}{brma}(object, probs = c(.025, .5, .975), conditional = FALSE, ...)
-\method{summary_R2}{default}(object, ...)
 }
 \arguments{
 \item{object}{A fitted meta-regression.}

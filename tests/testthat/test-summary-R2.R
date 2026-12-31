@@ -43,5 +43,5 @@ test_that("summary_R2() of a model average uses the moderators of each draw", {
   given <- as.data.frame(summary_R2(fit, conditional = TRUE))
   expect_gt(row_of(given, "x"), row_of(table, "x"))
   expect_error(summary_R2(fit_split(brma, yi = y, vi = v)), class = "RoBMA_unavailable")
-  expect_error(summary_R2(1), class = "RoBMA_input_error")
+  expect_error(summary_R2(1), class = "bt_error")
 })

@@ -88,10 +88,18 @@ known_v_factor <- function(diagonal, loading) {
   structure(list(diagonal = diagonal, loading = loading), class = "known_v_factor")
 }
 
+# A prior of one term or of a scale regression cannot divide the heterogeneity.
+.refuse_r2 <- function(input) {
+  if (inherits(input, "bt_r2") || is.list(input) && any(vapply(input, inherits, NA, "bt_r2"))) {
+    .invalid("prior_R2() is the prior of all moderators together, supplied as 'prior_mods = prior_R2()'.")
+  }
+}
+
 # Freeze a declaration once per term. A named pool takes all unassigned
 # slopes or its declared set. Explicit omissions still own the named term.
 .group_priors <- function(design, input) {
   if (is.null(input)) return(NULL)
+  .refuse_r2(input)
   terms <- setdiff(unique(design$terms), "intercept")
   scalar <- inherits(input, "bt_law")
   if (scalar) {
@@ -170,6 +178,7 @@ known_v_factor <- function(diagonal, loading) {
     warning("Intercept cannot be omitted from the scale regression. Adding the scale intercept.", call. = FALSE)
     formula <- stats::update.formula(formula, ~ . + 1)
   }
+  .refuse_r2(get_arg("prior_scale"))
   supplied <- .mark_spikes(get_arg("prior_scale"))
   excluded <- get_arg("prior_scale_null")
   conflict <- function(key) {

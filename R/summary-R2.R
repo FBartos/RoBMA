@@ -20,8 +20,6 @@
 
 .column_list <- function(x) lapply(setNames(nm = colnames(x)), function(id) x[, id])
 
-summary_R2.default <- function(object, ...) .invalid("Supply a fitted brma analysis.")
-
 summary_R2.brma <- function(object, probs = c(.025, .5, .975), conditional = FALSE, ...) {
   a <- .analysis(object)
   .no_dots(...)
