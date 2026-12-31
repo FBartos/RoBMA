@@ -35,8 +35,11 @@ nodes $`t_k`$ the integral is
 **Step 4.** A midpoint prior with polynomial tails makes $`l`$ not log concave, and the
 integrand can have one mode near $`c`$ and one near the maximum of $`l`$. Then, and if the rules
 of step 3 still differ, `pair_profile_panels()` integrates between the knots. In each panel, no wider than
-$`(u^{-2}+|l''|)^{-1/2}`$, it uses eight Gauss-Legendre nodes. It covers $`c`$ and the
-maximum of $`l`$ with $`10u`$ on both sides, outside of which both factors decline.
+$`(u^{-2}+|l''|)^{-1/2}`$ (up to 100,000 panels per interval), it uses eight Gauss-Legendre nodes. It
+covers $`c`$ and the maximum of $`l`$ with $`10u`$ on both sides, outside of which both factors
+decline, but not more than $`u\sqrt{2(l_{\max}-e+45)}`$ around $`c`$, where $`e`$ is the largest
+exponent at $`c`$ and the knots. Beyond this the integrand is below $`e^{-45}`$ of its maximum.
+Intervals with an exponent below $`e-60`$ are skipped.
 
 ## What must not change
 
