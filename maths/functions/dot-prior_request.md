@@ -29,7 +29,8 @@ Use prior weights also when the object has posterior draws.
    inclusion event. A single model averaging its own spikes keeps both states.
 2. With gated random totals, `tau_slab` precedes switching and `tau_total`
    and `tau2_total` report retained SD and variance. `tau` and `tau2`
-   are the retained totals, as in tests and summaries.
+   are the retained totals, as in tests and summaries. With a scale
+   regression they are the SD at the scale intercept, before switching.
    A realized total or share uses [`.allocation_prior_cases()`](dot-allocation_prior_cases.md)
    or [`.random_prior()`](dot-random_prior.md). Explicit axes use [`.axis_prior()`](dot-axis_prior.md) and a scale
    intercept uses [`.scale_prior()`](dot-scale_prior.md). A paired midpoint takes its declared law.
