@@ -54,7 +54,8 @@ nondegenerate predictive distribution.}
 
 \item{row}{Vertical position of the summary.}
 
-\item{level}{Interval level as a percentage strictly between zero and 100.}
+\item{level}{Interval level. Values below one are proportions, values from one
+to below 100 are percentages, so \code{0.95} and \code{95} both give 95\% intervals.}
 
 \item{bias_adjusted}{Remove PET or PEESE shifts from the summary.}
 

@@ -1469,7 +1469,9 @@ print_prior <- function(x, ...) UseMethod("print_prior")
 
 #' @title Plot Prior Distributions
 #'
-#' @description Plot a standalone law or a model term. An analysis created with
+#' @description Plot a standalone scalar prior, a publication bias mechanism with
+#' parameters or a model term. Regularized, ordered and Dirichlet priors need the
+#' design of an analysis: use them in a model and select the term. An analysis created with
 #' \code{only_priors = TRUE} supports the same prior queries without any
 #' posterior draws.
 #'
@@ -2175,8 +2177,8 @@ print_prior.brma <- function(x, parameter, parameter_mods, parameter_scale, comp
 #' @title Display prior-only analyses and publication mechanisms
 #'
 #' @description Print or plot the priors from an analysis created with
-#' `only_priors = TRUE`. Plot a standalone bias mechanism or add it as an
-#' overlay.
+#' `only_priors = TRUE`. Plot a standalone selection, PET or PEESE mechanism
+#' or add it as an overlay. `prior_none()` has no plot of its own.
 #'
 #' @details For \code{parameter = "bias"}, selection branches give the weight
 #' band and PET or PEESE branches give the effect-size shift as a function of the

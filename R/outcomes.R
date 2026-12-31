@@ -213,8 +213,6 @@ known_v_factor <- function(diagonal, loading) {
   structure(list(diagonal = diagonal, loading = loading), class = "known_v_factor")
 }
 
-# Freeze a declaration once per term. A named pool takes all unassigned
-# slopes or its declared set. Explicit omissions still own the named term.
 #' @name prior_informed
 #' @aliases NULL prior_informed
 #' @title Informed Prior
@@ -256,6 +254,8 @@ known_v_factor <- function(diagonal, loading) {
 #' prior_informed(name, parameter = NULL, type = "smd")
 NULL
 
+# Freeze a declaration once per term. A named pool takes all unassigned
+# slopes or its declared set. Explicit omissions still own the named term.
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' One prior declaration per formula term
@@ -380,10 +380,6 @@ NULL
 #' coding of a factor in the interaction, specify it on that factor's main
 #' effect.
 #'
-#' @details A change of contrasts can
-#' change the prior spread of factor-level effects. Place a group under its own
-#' name in the formula prior list.
-#'
 #' @param family One of \code{"ridge"}, \code{"lasso"}, and \code{"horseshoe"}.
 #'
 #' @param scale A positive number fixing the global scale, or a proper scalar
@@ -408,7 +404,7 @@ NULL
 #'
 #' @return A structured BayesTools prior of class `bt_law`.
 #'
-#' @seealso [BayesTools::prior_regularized()]
+#' @seealso \code{\link[BayesTools]{prior_regularized}}
 #'
 
 #' @examples

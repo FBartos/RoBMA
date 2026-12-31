@@ -44,8 +44,8 @@ invisibly, a ggplot or overlay, or prepared values when requested.
 }
 \description{
 Print or plot the priors from an analysis created with
-\code{only_priors = TRUE}. Plot a standalone bias mechanism or add it as an
-overlay.
+\code{only_priors = TRUE}. Plot a standalone selection, PET or PEESE mechanism
+or add it as an overlay. \code{prior_none()} has no plot of its own.
 }
 \details{
 For \code{parameter = "bias"}, selection branches give the weight

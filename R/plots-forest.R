@@ -476,7 +476,8 @@ as_metafor_forest.brma <- function(x, level = 95, addpred = FALSE, newdata = NUL
 #'
 #' @param row Vertical position of the summary.
 #'
-#' @param level Interval level as a percentage strictly between zero and 100.
+#' @param level Interval level. Values below one are proportions, values from one
+#' to below 100 are percentages, so `0.95` and `95` both give 95% intervals.
 #'
 #' @param bias_adjusted Remove PET or PEESE shifts from the summary.
 #'

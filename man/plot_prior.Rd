@@ -66,7 +66,9 @@ with \code{as_data = TRUE}. A multiple-term request returns a named list for bas
 graphics or a BayesTools plot collection for ggplot.
 }
 \description{
-Plot a standalone law or a model term. An analysis created with
+Plot a standalone scalar prior, a publication bias mechanism with
+parameters or a model term. Regularized, ordered and Dirichlet priors need the
+design of an analysis: use them in a model and select the term. An analysis created with
 \code{only_priors = TRUE} supports the same prior queries without any
 posterior draws.
 }

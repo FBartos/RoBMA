@@ -52,11 +52,6 @@ contrasts. An interaction inherits its factors' fitted codings. To change the
 coding of a factor in the interaction, specify it on that factor's main
 effect.
 }
-\details{
-A change of contrasts can
-change the prior spread of factor-level effects. Place a group under its own
-name in the formula prior list.
-}
 \examples{
 global <- prior("cauchy", list(0, 0.2), list(0, Inf))
 moderator_priors <- list(
@@ -70,5 +65,5 @@ design_priors <- list(
 )
 }
 \seealso{
-\code{\link[BayesTools:prior_regularized]{BayesTools::prior_regularized()}}
+\code{\link[BayesTools]{prior_regularized}}
 }

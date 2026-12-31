@@ -159,7 +159,10 @@ galbraith <- function(x, ...) UseMethod("galbraith")
 #' @param sampling_bias Include the PET or PEESE shift at the reference
 #' standard error in the fitted location and all bands. Selection weighting
 #' applies only to the sampling interval. A selected sampling interval needs
-#' positive standard errors.
+#' positive standard errors and a reporting rule that a single observation
+#' determines. For joint selection with best-result groups, retained sources or
+#' correlated sampling errors, use `sampling_bias = FALSE`, which shows the
+#' interval without selection and without the PET or PEESE shift.
 #'
 #' @param sei Reference standard error. When \code{sei} or \code{vi} is plotted
 #' or used for grouping, the grid sets the pointwise precision. Supply no
@@ -352,7 +355,8 @@ bfunnel <- function(x, ...) UseMethod("bfunnel")
 #' @param ... Named forest arguments include `rows`, `top`, `ilab`, `ilab.lab`,
 #' `ilab.xpos`, `ilab.pos`, `header`, `at`, `alim` and `cex`.
 #'
-#' @param level Interval level as a percentage strictly between zero and 100.
+#' @param level Interval level. Values below one are proportions, values from one
+#' to below 100 are percentages, so `0.95` and `95` both give 95% intervals.
 #'
 #' @param addpred Include a prediction interval for a new true effect.
 #'

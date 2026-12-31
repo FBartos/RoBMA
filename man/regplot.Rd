@@ -88,7 +88,10 @@ the default. Choose among multiple partners by name.}
 \item{sampling_bias}{Include the PET or PEESE shift at the reference
 standard error in the fitted location and all bands. Selection weighting
 applies only to the sampling interval. A selected sampling interval needs
-positive standard errors.}
+positive standard errors and a reporting rule that a single observation
+determines. For joint selection with best-result groups, retained sources or
+correlated sampling errors, use \code{sampling_bias = FALSE}, which shows the
+interval without selection and without the PET or PEESE shift.}
 
 \item{sei}{Reference standard error. When \code{sei} or \code{vi} is plotted
 or used for grouping, the grid sets the pointwise precision. Supply no
