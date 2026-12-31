@@ -44,10 +44,10 @@ test_that("a divided total heterogeneity has the posterior and the marginal like
   fit <- add_marglik(fitted_model(brma, mods = ~ lat, prior_mods = prior_R2()))
   truth <- grid_model(1, n = 300L)
   draws <- unclass(posterior::as_draws_matrix(fit))
-  expect_true(all(c("tau_all", "R2") %in% colnames(draws)))
+  expect_true(all(c("total_heterogeneity", "R2") %in% colnames(draws)))
   expect_lt(abs(mean(draws[, "tau"]) - sum(truth$weight * truth$tau)), .012)
-  expect_lt(abs(mean(draws[, "tau_all"]) - sum(truth$weight * truth$total)), .012)
-  explained <- 1 - draws[, "tau"]^2 / draws[, "tau_all"]^2
+  expect_lt(abs(mean(draws[, "total_heterogeneity"]) - sum(truth$weight * truth$total)), .012)
+  explained <- 1 - draws[, "tau"]^2 / draws[, "total_heterogeneity"]^2
   expect_equal(unname(explained), unname(draws[, "R2"]), tolerance = 1e-8)
   slope <- unclass(posterior::as_draws_matrix(fit, standardized_coefficients = TRUE))[, "mu_lat"]
   expect_lt(abs(mean(slope) - sum(truth$weight * truth$slope[, 1L])), .01)
@@ -60,12 +60,14 @@ test_that("a divided total heterogeneity has the posterior and the marginal like
   result <- as.data.frame(hypothesis(fit, "lat = -.4", standardized_coefficients = TRUE))
   expect_lt(abs(log(result$BF10) - log(ratio)), .12)
 
-  parameters <- as.data.frame(summary(fit))$parameter
-  expect_true(all(c("tau", "tau_all", "R2") %in% parameters))
-  expect_true("tau_all" %in% as.data.frame(summary_heterogeneity(fit))$parameter)
+  # Only summary_R2() reports the division.
+  expect_false(any(c("total_heterogeneity", "R2") %in% as.data.frame(summary(fit))$parameter))
+  division <- as.data.frame(summary_R2(fit))
+  expect_equal(division$Mean[1:4], unname(c(mean(draws[, "total_heterogeneity"]), mean(sqrt(draws[, "total_heterogeneity"]^2 - draws[, "tau"]^2)),
+                                            mean(draws[, "tau"]), mean(draws[, "R2"]))), tolerance = 1e-6)
   expect_error(hypothesis(fit, "lat = 0"), class = "RoBMA_total_heterogeneity_point")
   expect_error(hypothesis(fit, "tau = 0"), class = "RoBMA_total_heterogeneity_point")
-  expect_error(hypothesis(fit, "tau_all < .2"), class = "RoBMA_unavailable")
+  expect_error(hypothesis(fit, "total_heterogeneity < .2"), class = "RoBMA_unavailable")
   expect_error(hypothesis(fit, "tau2 < .2"), class = "RoBMA_unavailable")
 })
 
@@ -108,7 +110,7 @@ test_that("other models divide the total heterogeneity", {
   )
   for (fit in fits) {
     draws <- unclass(posterior::as_draws_matrix(fit))
-    expect_true(all(c("tau_all", "R2") %in% colnames(draws)))
+    expect_true(all(c("total_heterogeneity", "R2") %in% colnames(draws)))
     expect_true(all(draws[, "R2"] >= 0 & draws[, "R2"] <= 1))
   }
   table <- as.data.frame(summary(fits[[6L]]))
@@ -122,7 +124,7 @@ test_that("moderators without an inclusion probability are excluded with the tot
   table <- as.data.frame(summary(fit))
   expect_false("lat" %in% table$parameter[table$component == "inclusion location"])
   expect_true("year" %in% table$parameter[table$component == "inclusion location"])
-  with <- posterior::as_draws_matrix(fit)[, "tau_all"] > 0
+  with <- posterior::as_draws_matrix(fit)[, "total_heterogeneity"] > 0
   above <- mean(unclass(posterior::as_draws_matrix(fit))[with, "mu_lat"] > 0)
   test <- as.data.frame(hypothesis(fit, "lat > 0", conditional = TRUE))
   expect_equal(test$BF10, above / (1 - above), tolerance = .02)
@@ -187,13 +189,11 @@ test_that("marginal means keep the intercept next to a predictor in large units"
 
 test_that("parts of the remaining heterogeneity have estimates and no prior", {
   fit <- fitted_model(brma, mods = ~ lat, prior_mods = prior_R2(), cluster = quote(lab), sample = 400L)
-  expect_true("tau_all" %in% as.data.frame(summary_heterogeneity(fit))$parameter)
   expect_no_error(plot(fit, parameter = "tau(between)", prior = FALSE, as_data = TRUE))
   for (part in c("tau(between)", "tau2")) expect_error(plot(fit, parameter = part, prior = TRUE), class = "RoBMA_unavailable")
   single <- fitted_model(brma.mv, mods = ~ lat, prior_mods = prior_R2(), random = ~ 1 | lab, sample = 400L)
-  expect_true("tau_all" %in% as.data.frame(summary_heterogeneity(single))$parameter)
+  expect_true("R2" %in% as.data.frame(summary_R2(single))$parameter)
   nested <- fitted_model(brma.mv, mods = ~ lat, prior_mods = prior_R2(), random = ~ 1 | kind / lab / year, sample = 400L)
-  expect_true("tau_all" %in% as.data.frame(summary_heterogeneity(nested)[[1L]])$parameter)
   expect_true(is.finite(as.data.frame(hypothesis(nested, "tau < .2"))$BF10))
   expect_error(hypothesis(nested, "tau_total < .2"), class = "RoBMA_unavailable")
   expect_no_error(plot(nested, parameter = "tau2", prior = FALSE, as_data = TRUE))
@@ -221,7 +221,7 @@ test_that("a division that is not defined is refused", {
   dimnames(known) <- rep(list(as.character(sort(unique(bcg$lab)))), 2L)
   expect_error(fitted_model(brma.mv, mods = ~ lat, prior_mods = prior_R2(), random = ~ 1 | lab, R = known, Rscale = "none"), class = "RoBMA_unavailable")
   same <- fitted_model(brma.mv, mods = ~ lat, prior_mods = prior_R2(), random = ~ cs(kind | lab), sample = 200L)
-  expect_true("tau_all" %in% as.data.frame(summary_heterogeneity(same))$parameter)
+  expect_true("R2" %in% as.data.frame(summary_R2(same))$parameter)
   blocks <- c("kind", "lab_kind")
   gated <- prior_random(random_variance_allocation("split", terms = blocks, sd = total, inclusion = stats::setNames(list(.5, .5), blocks)))
   expect_error(brma.mv(y, v, mods = ~ lat, prior_mods = prior_R2(), random = ~ 1 | kind / lab, prior_heterogeneity = gated, data = bcg, measure = "RR"),

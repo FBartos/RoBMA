@@ -1648,8 +1648,8 @@ print_prior.brma <- function(x, parameter, parameter_mods, parameter_scale, comp
       }
     }
     if (!is.null(a$budget)) {
-      requests[c("tau_all", "R2")] <- c("tau_all", "R2")
-      owner[c("tau_all", "R2")] <- "scale"
+      requests[c("total_heterogeneity", "R2")] <- c("total_heterogeneity", "R2")
+      owner[c("total_heterogeneity", "R2")] <- "scale"
     }
     if (!is.null(a$midpoint)) {
       id <- if (a$family == "binomial") "pi" else "phi"
@@ -1682,8 +1682,8 @@ print_prior.brma <- function(x, parameter, parameter_mods, parameter_scale, comp
     if (.is_random_spec_request(a, term, owner[i])) {
       return(.print_prior_random(a, standardized_coefficients, settings))
     }
-    if (!is.null(a$budget) && term %in% c("tau", "tau_all", "R2") && owner[i] != "mods") {
-      parts <- switch(term, tau = .coordinate_prior(a, "tau"), tau_all = .total_prior(a), list(.prior_component(a$budget$share)))
+    if (!is.null(a$budget) && term %in% c("tau", "total_heterogeneity", "R2") && owner[i] != "mods") {
+      parts <- switch(term, tau = .coordinate_prior(a, "tau"), total_heterogeneity = .total_prior(a), list(.prior_component(a$budget$share)))
       # The declared share is that of all moderators.
       if (term == "R2" && (any(a$budget$terms < 1) || a$budget$total_inclusion < 1)) term <- "R2 (all moderators included)"
       return(.print_measure(setNames(list(parts), term), settings$silent, settings$digits))

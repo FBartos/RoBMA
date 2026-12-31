@@ -3,7 +3,7 @@
   if (!is.character(parameter) || length(parameter) != 1L || is.na(parameter)) .invalid("Select a single term.")
   if (parameter %in% c("mu", "mu_intercept", "effect")) parameter <- "intercept"
   if (parameter == "heterogeneity") parameter <- "tau"
-  if (!is.null(a$budget) && parameter %in% c("tau_all", "R2")) .unsupported("A hypothesis or plot of 'tau_all' or 'R2'")
+  if (!is.null(a$budget) && parameter %in% c("total_heterogeneity", "R2")) .unsupported("A hypothesis or plot of 'total_heterogeneity' or 'R2'")
   if (!parameter %in% c(a$design$terms, "tau")) .invalid(paste("Unknown term", parameter))
   parameter
 }

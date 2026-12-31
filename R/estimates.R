@@ -1045,15 +1045,12 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), compon
       total_vars <- if (length(block_keys) > 1L) .block_variances(a, .prediction_scales(a)) else NULL
     }
 
-    # the total heterogeneity that the moderators divide, if any
-    divided <- if (!is.null(a$budget)) .total_draws(a)[, "tau_all"]
     result <- lapply(names(scales), function(id) {
       j <- match(id, block_keys)
       public <- .component_labels(a$mv, id, "id")
       extra_fn <- block_notes[[id]]
       if (id != "total" && !is.na(j) && !is.null(.effect_plan(a, j))) {
         measures <- .random_measures(a, scales[[id]], block = j)
-        if (length(block_keys) == 1L) measures$tau_all <- divided
         return(.heterogeneity_table(measures, probs, public, extra_footnotes = extra_fn))
       }
       projected <- !is.null(a$mv$structure) || any(!vapply(a$mv$components, is.null, logical(1)))
@@ -1068,14 +1065,12 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), compon
         block <- .random_measures(a, scales[[id]])
         measures <- c(measures, block[startsWith(names(block), "rho")])
       }
-      if (id == "total" || length(block_keys) == 1L) measures$tau_all <- divided
       .heterogeneity_table(measures, probs, public, extra_footnotes = extra_fn)
     })
     names(result) <- .component_labels(a$mv, names(scales), "id")
     if (length(result) == 1L) return(result[[1L]])
     labels <- .component_labels(a$mv, block_keys)
     allocation <- .allocation_measures(a, total_vars, labels)
-    allocation$tau_all <- divided
     name <- if (!a$mv$independent && length(a$mv$prediction_groups[[1L]]$columns) > 1L) {
       paste(a$mv$prediction_groups[[1L]]$columns, collapse = "/")
     } else {
@@ -1112,7 +1107,6 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), compon
                      "tau [within]" = sqrt(total * (1 - rho)), "tau [between]" = sqrt(total * rho),
                      tau2 = total, "tau2 [within]" = total * (1 - rho), "tau2 [between]" = total * rho)
   }
-  if (!is.null(a$budget)) measures$tau_all <- .total_draws(a)[, "tau_all"]
   reference <- .reference_variance(a, seq_len(nrow(variance)))
   if (!anyNA(reference)) {
     measures$I2 <- 100 * rowMeans(variance / (variance + reference))
@@ -1125,7 +1119,7 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), compon
   .heterogeneity_table(measures, probs, "heterogeneity", extra_footnotes = extra_fn)
 }
 
-.heterogeneity_table <- function(measures, probs, component, extra_footnotes = character(0)) {
+.heterogeneity_table <- function(measures, probs, component, extra_footnotes = character(0), title = NULL) {
   prob_chr <- as.character(probs)
   prob_cols <- make.unique(prob_chr)
   distinct <- unique(probs)
@@ -1165,7 +1159,7 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), compon
   }
   fn <- unique(c(fn, extra_footnotes[nzchar(extra_footnotes)]))
 
-  hdr <- if (!is.null(component) && !identical(component, "heterogeneity")) {
+  hdr <- if (!is.null(title)) title else if (!is.null(component) && !identical(component, "heterogeneity")) {
     paste0("Heterogeneity Estimates (", component, ")")
   } else {
     "Heterogeneity Estimates"
@@ -1252,10 +1246,10 @@ as.data.frame.summary_heterogeneity.brma_list <- function(x, row.names = NULL, o
   df
 }
 
-# The total heterogeneity and the share of its variance that the moderators explain
+# The total heterogeneity and the share of its variance that prior_R2() describes
 .total_draws <- function(a) {
   parts <- BayesTools::bt_total_budget_draws(a$budget, a$draws)
-  cbind(tau_all = parts$total, R2 = parts$R2)
+  cbind(total_heterogeneity = parts$total, R2 = parts$R2)
 }
 
 .heterogeneity_event <- function(a) {

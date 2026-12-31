@@ -698,14 +698,6 @@
     }
   }
 
-  if (!is.null(a$budget) && compact) {
-    total <- .total_draws(a)
-    for (id in colnames(total)) {
-      blocks[[id]] <- list(values = total[, id, drop = FALSE], labels = id, event = a$events[, a$budget$id], section = "common",
-                           role = if (id == "R2") "share" else "sd")
-    }
-  }
-
   result <- c(blocks, .bias_blocks(a))
   if (!standardized && length(fallback)) attr(result, "standardized") <- fallback
   result

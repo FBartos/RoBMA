@@ -294,7 +294,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     .invalid("A location model without an intercept cannot use an effect prior.")
   }
   reserved <- intersect(design$variables, c("bias", "effect", "mu", "mu_intercept", "heterogeneity",
-                                           "tau", if (!is.null(division)) c("tau_all", "R2"), "PET", "PEESE", "omega", "bias_indicator"))
+                                           "tau", if (!is.null(division)) c("total_heterogeneity", "R2"), "PET", "PEESE", "omega", "bias_indicator"))
   if (length(reserved)) .invalid(paste("Rename reserved moderator names:", paste(reserved, collapse = ", ")))
   scale <- if (!separate) .scale_plan(scale_formula, scale_data, multiplier, get_arg, get_arg("standardize_continuous_predictors", TRUE),
                        contrast, averaged)
