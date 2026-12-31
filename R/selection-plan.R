@@ -20,11 +20,11 @@
 #'
 #' @section Derivation:
 #' 1. Match `levels` to source roles shared by all selection branches.
-#'    Unclustered variation is
-#'    estimate-level. In a specialized cluster the kernels are the identity
-#'    and shared membership matrix, with variance multipliers
-#'    \eqn{1-\rho,\rho}. Multivariate models allow at most one one-to-one
-#'    (estimate-level) grouping. `owner` keeps every basis kernel
+#'    Unclustered variation is estimate-level. For clustered estimates
+#'    the identity and shared membership kernels have variance multipliers
+#'    \eqn{1-\rho,\rho}. In multivariate models at most one grouping can
+#'    be estimate-level, with a distinct group for each row.
+#'    `owner` keeps every basis kernel
 #'    of a source under the same role.
 #' 2. `ranks` maps common bins to local ranks. Best branches share one
 #'    partition from publication IDs, cluster labels or univariate singletons.
@@ -37,11 +37,11 @@
 #'    independent product case can use `.observation_code()` directly.
 #' 4. For singular sampling covariance, positive semidefinite summands
 #'    have \eqn{\ker(A+B)=\ker A\cap\ker B} by their quadratic forms.
-#'    An integrated component must restore full support. Only without
-#'    `structure` or `components` does the plan screen multirow blocks
-#'    of fixed support. It applies fixed log-scale predictors by diagonal
-#'    congruence, rescales nonzero kernels by positive constants and tests
-#'    the sum with `known` for positive definiteness.
+#'    Integrated variation must restore full support. When `structure`
+#'    and `components` are absent, screen multirow blocks with fixed
+#'    support. Apply fixed log-scale predictors by diagonal congruence,
+#'    rescale nonzero kernels by positive constants and test the sum with
+#'    `known` for positive definiteness.
 #' 5. For retained sources store membership, a group factor, a group and
 #'    coefficient factor, or connected row blocks. `psd_chol_lower` factors
 #'    a scaled matrix and restores the square root of the scale. These
@@ -518,7 +518,7 @@
 #'    \eqn{L_C L_C^\top=C=\sum_q a_q E_q} in the coefficient basis.
 #'    Taking row design products gives covariance before SD scaling
 #'    \deqn{\operatorname{Cov}(U_i,U_k)=G_{g(i),g(k)} Z_i C Z_k^\top.}
-#' 2. For retained blocks map standard normals through the square root
+#' 2. For other retained blocks map standard normals through the square root
 #'    of the weighted kernel sum (scalar for one row, otherwise `rmchol`
 #'    and `rmapply`).
 #'    Multiply by the owning spread and add each retained effect to `eta`.
@@ -549,6 +549,7 @@
 #' * `tests/testthat/test-selection-grouped.R`
 #' * `tests/testthat/test-selection-cache.R`
 #' * `tests/testthat/test-mv-fastpaths.R`
+#' * `tests/testthat/test-maths-m2-graph.R`
 #'
 #' @param a Prepared analysis with selection, scale and latent plans.
 #' @return JAGS data, code and working parameters for the sampler.
