@@ -214,9 +214,31 @@ test_that("a division that is not defined is refused", {
   expect_error(try_fit(mods = ~ lat, prior_mods = prior_R2(prior("point", list(.5)))), class = "BayesTools_total_budget_unavailable")
   expect_error(brma(y, v, mods = ~ lat, prior_mods = prior_R2(), prior_heterogeneity = prior_jeffreys("scale"), data = bcg, measure = "RR"),
                class = "RoBMA_improper_prior")
-  expect_error(fitted_model(brma.mv, mods = ~ lat, prior_mods = prior_R2(), random = ~ 1 + lat | lab), "random slopes", class = "RoBMA_unavailable")
+  for (random in c(~ 1 + lat | lab, ~ hcs(kind | lab))) {
+    expect_error(fitted_model(brma.mv, mods = ~ lat, prior_mods = prior_R2(), random = random), "random slopes", class = "RoBMA_unavailable")
+  }
+  same <- fitted_model(brma.mv, mods = ~ lat, prior_mods = prior_R2(), random = ~ cs(kind | lab), sample = 200L)
+  expect_true("tau_all" %in% as.data.frame(summary_heterogeneity(same))$parameter)
   blocks <- c("kind", "lab_kind")
   gated <- prior_random(random_variance_allocation("split", terms = blocks, sd = total, inclusion = stats::setNames(list(.5, .5), blocks)))
   expect_error(brma.mv(y, v, mods = ~ lat, prior_mods = prior_R2(), random = ~ 1 | kind / lab, prior_heterogeneity = gated, data = bcg, measure = "RR"),
                class = "RoBMA_unavailable")
+})
+
+test_that("a moderator that cannot be near zero has displays and tests", {
+  fit <- suppressWarnings(brma(y, v, mods = ~ lat, data = bcg, measure = "RR", prior_effect = effect, prior_heterogeneity = prior("uniform", list(.5, .6)),
+                               prior_mods = prior_R2(prior("beta", list(1, 1), list(.4, .8))), silent = TRUE, sample = 1500, seed = 1))
+  for (standardized in c(TRUE, FALSE)) {
+    expect_output(print_prior(fit, standardized_coefficients = standardized), "lat")
+    expect_no_error(plot_prior(fit, "lat", standardized_coefficients = standardized, as_data = TRUE))
+  }
+  bf <- function(method) suppressWarnings(as.data.frame(hypothesis(fit, "lat = -.42", standardized_coefficients = TRUE, density_method = method))$BF10)
+  expect_equal(bf("KDE"), bf("qCMDE"), tolerance = .15)
+})
+
+test_that("constants of a statement cancel", {
+  fit <- fitted_model(brma, mods = ~ lat, prior_mods = prior_R2(inclusion = .4), sample = 400L)
+  for (statement in c("lat = 0", "lat + .1 + .2 = .3", "lat = .1 + .2 - .3")) {
+    expect_error(hypothesis(fit, statement, conditional = FALSE), class = "BayesTools_point_mass_at_null")
+  }
 })

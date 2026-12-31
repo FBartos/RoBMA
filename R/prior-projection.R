@@ -635,7 +635,7 @@
   }
   p_cont <- part$continuous[1L]
   if (p_cont > 0) {
-    supp <- BayesTools::bt_continuous_support(model, active, conditional, event)
+    supp <- BayesTools::bt_continuous_support(model, active, conditional, event, connected = FALSE)
     singular <- FALSE
     if (supp[1L] <= 0 && supp[2L] >= 0) {
       p0 <- tryCatch(BayesTools::bt_linear_probability(model, active, 0,

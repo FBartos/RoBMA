@@ -312,15 +312,15 @@
 
 .affine_sum <- function(a, b) {
   if (!length(a$weights)) {
-    b$offset <- b$offset + a$offset
+    b$offset <- .add_coordinates(b$offset, a$offset)
     return(b)
   }
   if (!length(b$weights)) {
-    a$offset <- a$offset + b$offset
+    a$offset <- .add_coordinates(a$offset, b$offset)
     return(a)
   }
   if (!identical(names(a$weights), names(b$weights))) .invalid("These targets use different coordinate systems.")
-  a$offset <- a$offset + b$offset
+  a$offset <- .add_coordinates(a$offset, b$offset)
   if (!is.null(a$declared_base) && !is.null(b$declared_base)) {
     if (!length(a$declared_base)) {
       a$declared_base <- b$declared_base
@@ -574,7 +574,16 @@
       .density_stop("Continuous density estimation requires varying draws.")
     }
     bounds <- if (!is.null(target$cases)) .scalar_bounds(z) else {
-      BayesTools::bt_continuous_support(a$fit$model, target$weights, conditional, target$gate)
+      BayesTools::bt_continuous_support(a$fit$model, target$weights, conditional, target$gate, at = threshold)
+    }
+    share <- mean(active)
+    if (is.null(target$cases)) {
+      # Only the part of the support around the point contributes.
+      x <- BayesTools::bt_on_bounds(x, bounds)
+      inside <- x >= bounds[1L] & x <= bounds[2L]
+      if (sum(inside) < 2L) .density_stop("The posterior has no draws around the point.")
+      share <- share * mean(inside)
+      x <- x[inside]
     }
     if (variance_zero) bounds <- pmax(0, bounds)^2
     x_range <- range(x)
@@ -594,7 +603,7 @@
     if (method == "KDE" && (threshold < bounds[1L] || threshold > bounds[2L])) {
       .density_stop("The posterior density is unavailable at the point.")
     }
-    log_density <- log(mean(active)) +
+    log_density <- log(share) +
       BayesTools::bt_draws_log_density(x, threshold, method, if (method == "KDE") bounds else c(-Inf, Inf))
     if (!is.finite(log_density)) .density_stop("The posterior density is unavailable at the point.")
     density <- exp(log_density)
