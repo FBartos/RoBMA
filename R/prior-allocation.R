@@ -63,7 +63,7 @@
 #'    quantiles of both laws, so that a narrow or unbounded law is resolved. The limit at zero is that of
 #'    `.split_zero_density()`. At a finite upper bound \eqn{H\sqrt h}, with densities
 #'    \eqn{C_Td^{g-1}} of the total and \eqn{C_Ud^{b-1}} of the fraction at distance \eqn{d} from their
-#'    bounds \eqn{H} and \eqn{h}, the density of \eqn{T\sqrt U} is of order \eqn{g+b-2} in the distance. The limit is zero for
+#'    bounds \eqn{H} and \eqn{h}, the density of \eqn{T\sqrt U} is of order \eqn{g+b-1} in the distance. The limit is zero for
 #'    \eqn{g+b>1}, infinite for \eqn{g+b<1}, and otherwise
 #'    \eqn{C_TC_U(2\sqrt h/H)^b h^{-g/2}\mathrm B(g,b)} (`.allocated_upper_density()`). For other
 #'    supported paths, and for probabilities, average over nodes of \eqn{\sqrt U} by `.integrated_values()`.
