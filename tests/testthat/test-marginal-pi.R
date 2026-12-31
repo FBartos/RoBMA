@@ -388,3 +388,36 @@ test_that("marginal_means PI handles known R, logical R-parsed slopes, endpoint 
     expect_equal(mm_rs$PI_0.975, rep(stats::qnorm(0.975) * 0.2, 3L), tolerance = 1e-12)
   }
 })
+
+test_that("the mean and the heterogeneity of a row use the same predictor values", {
+  set.seed(1)
+  data <- data.frame(x = exp(rnorm(24, .5, .8)), z = rnorm(24), f = factor(rep(c("a", "b", "c"), 8)), se = .2)
+  data$y <- rnorm(24, .3 * log(data$x), sqrt(.04 + (.1 * data$x)^2))
+  fit <- function(mods, scale) {
+    suppressWarnings(brma(yi = data$y, sei = data$se, mods = mods, scale = scale, data = data, measure = "SMD", chains = 1L, sample = 60L,
+                          burnin = 50L, adapt = 50L, seed = 1L, silent = TRUE, convergence_checks = NULL))
+  }
+  rows <- function(object, term) {
+    a <- .analysis(object)
+    grid <- .grid(a, term)$data
+    list(grid = grid, tau = vapply(seq_len(nrow(grid)), function(i) .marginal_scale(a, term, grid[i, , drop = FALSE]), numeric(60)))
+  }
+  cases <- list(list(~ log(x), ~ x, "log(x)"), list(~ x, ~ log(x), "x"), list(~ log(x), ~ log(x), "log(x)"), list(~ log(x) + z, ~ x + z, "z"),
+                list(~ x + z, ~ cut(x, c(0, 1, 3, 50)), "x"), list(~ x + z, ~ cut(x, c(0, 1, 3, 50)), "z"),
+                list(~ cut(x, c(0, 1, 3, 50)), ~ poly(x, 2), "cut(x, c(0, 1, 3, 50))"))
+  for (case in cases) {
+    object <- fit(case[[1L]], case[[2L]])
+    own <- rows(object, case[[3L]])
+    expected <- vapply(seq_len(nrow(own$grid)), function(i) as.numeric(as.matrix(predict(object, newdata = own$grid[i, , drop = FALSE], type = "scale"))), numeric(60))
+    expect_equal(own$tau, expected, tolerance = 1e-10)
+  }
+
+  # Other factors are averaged, also those made from a column that the row does not fix.
+  object <- fit(~ z, ~ z + cut(x, c(0, 1, 3, 50)) + f)
+  own <- rows(object, "z")
+  levels <- expand.grid(x = c(.5, 2, 5), f = c("a", "b", "c"))
+  expected <- vapply(own$grid$z, function(z) {
+    rowMeans(vapply(seq_len(nrow(levels)), function(i) as.numeric(as.matrix(predict(object, newdata = cbind(levels[i, ], z = z), type = "scale"))), numeric(60)))
+  }, numeric(60))
+  expect_equal(own$tau, expected, tolerance = 1e-10)
+})

@@ -7,7 +7,7 @@ Combines the random blocks for one marginal row, draw by draw.
 | --- | --- |
 | Function | `.marginal_scale()` in [R/marginal.R](../../R/marginal.R) |
 | Refers to | [`.group_kernel()`](dot-group_kernel.md), [`.marginal_design_sd()`](dot-marginal_design_sd.md), [`.marginal_plan_q()`](dot-marginal_plan_q.md) |
-| Referred to by | [`.marginal_design_matrix()`](dot-marginal_design_matrix.md), [`.marginal_plan_q()`](dot-marginal_plan_q.md), [`summary.marginal_means.brma()`](summary.marginal_means.brma.md) |
+| Referred to by | [`.marginal_plan_q()`](dot-marginal_plan_q.md), [`summary.marginal_means.brma()`](summary.marginal_means.brma.md) |
 | Name also occurs in | `summary.marginal_means.brma()` |
 
 ## Model and estimand of the marginal predictive SD

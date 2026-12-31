@@ -6,7 +6,7 @@ Constructs a row for a model whose coding can differ from the location model.
 | | |
 | --- | --- |
 | Function | `.marginal_design_matrix()` in [R/marginal.R](../../R/marginal.R) |
-| Refers to | [`.marginal_design_sd()`](dot-marginal_design_sd.md), [`.marginal_scale()`](dot-marginal_scale.md) |
+| Refers to | [`.marginal_design_sd()`](dot-marginal_design_sd.md) |
 | Referred to by | [`.marginal_design_sd()`](dot-marginal_design_sd.md), [`.marginal_plan_q()`](dot-marginal_plan_q.md) |
 | Name also occurs in | `.marginal_design_sd()`, `.marginal_plan_q()` |
 
@@ -19,11 +19,13 @@ its row is $`(1-x)X_{\rm FALSE}+xX_{\rm TRUE}`$.
 
 ## Derivation
 
-1. [`.marginal_scale()`](dot-marginal_scale.md) splits the location term at colons.
-   `.marginal_design_spec()` treats a variable in `d$variables` as active
-   only if its name occurs both in that list and in `row_data`.
-   It collects nuisance factors in `average` and numeric settings for
-   logical factors in `logical_values`.
+1. `.marginal_inputs()` lists the data columns that the location grid fixes:
+   those that the term reads, such as `x` for `log(x)`, and those of the
+   numeric nuisance predictors, at their means. `.marginal_design_spec()` sets these columns
+   of `d$inputs` to the values in `row_data` and evaluates the predictors of
+   `d` from them. Other numeric columns are at their training means. It collects
+   nuisance factors in `average`, also those made from columns that are not fixed, and
+   numeric settings for logical factors in `logical_values`.
 2. Expand one such factor at a time. Distributivity gives products
    of the interpolation weights for interactions. At each leaf,
    `BayesTools::bt_design_at()` evaluates `d` at `df` with `average`.
@@ -32,9 +34,8 @@ its row is $`(1-x)X_{\rm FALSE}+xX_{\rm TRUE}`$.
 
 ## What must not change
 
-Match the original inputs across designs. Literal matching can leave
-`x` at its mean for a location term `log(x)`, and a transformed scale
-term can stop the summary if its input or a single term mean is missing.
+The location and the heterogeneity of a row use the same values of the data columns,
+whatever functions of them each formula has.
 
 ## Decisions
 
