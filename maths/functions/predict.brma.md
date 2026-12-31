@@ -6,7 +6,7 @@ Constructs location, scale, latent and response samples for `predict()`.
 | | |
 | --- | --- |
 | Function | `predict.brma()` in [R/predict.R](../../R/predict.R) |
-| Refers to | [`.count_response()`](dot-count_response.md), [`.estimate_rows()`](dot-estimate_rows.md), [`.pooled_scale()`](dot-pooled_scale.md), [`.prediction_random()`](dot-prediction_random.md), [`.selected_prediction()`](dot-selected_prediction.md), [`.selection_predict()`](dot-selection_predict.md) |
+| Refers to | [`.count_response()`](dot-count_response.md), [`.estimate_rows()`](dot-estimate_rows.md), [`.linked_effects()`](dot-linked_effects.md), [`.pooled_scale()`](dot-pooled_scale.md), [`.prediction_random()`](dot-prediction_random.md), [`.selected_prediction()`](dot-selected_prediction.md), [`.selection_predict()`](dot-selection_predict.md) |
 | Referred to by | [`.count_response()`](dot-count_response.md) |
 | Name also occurs in | none |
 
@@ -28,9 +28,12 @@ Unadjusted prediction includes applicable offsets using the target SE.
 `location` gives the fixed part, fitted cluster draws or fitted
 effects (Gaussian BLUPs or sampled count-model effects) by depth.
 
-**Step 2.** Explicit rows require marginal depth. Draw fresh random effects,
-sharing them for repeated labels. Missing grouping columns give
-independent levels unless a known group covariance requires labels.
+**Step 2.** Without `newdata`, `estimate` and `response` keep the fitted effects.
+Explicit rows keep those of their fitted groups, drawn by
+[`.linked_effects()`](dot-linked_effects.md) or from the fitted clusters. `NA` or a missing
+grouping column gives an independent new group per row and a label in
+`new_groups` one new group for its rows. Marginal depth draws fresh
+random effects for all rows, shared by equal labels.
 For a cluster model the contribution is
 
 ```math
@@ -59,7 +62,7 @@ Preserve full sampling dependence and original response variance.
 
 ## Decisions
 
-None recorded
+2026-12-31-groups-in-new-data
 
 ## Checks
 

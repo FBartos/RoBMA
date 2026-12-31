@@ -8,7 +8,7 @@ Maps a covariance indexed by group labels to pairs of retained estimates.
 | Function | `.group_kernel()` in [R/variance.R](../../R/variance.R) |
 | Refers to | none |
 | Referred to by | [`.marginal_scale()`](dot-marginal_scale.md), [`.mv_plan()`](dot-mv_plan.md) |
-| Name also occurs in | `.marginal_group_scale()`, `.mv_plan()`, `.prediction_geometry()`, `.selection_for_prediction()` |
+| Name also occurs in | `.joint_groups()`, `.marginal_group_scale()`, `.mv_plan()`, `.prediction_geometry()`, `.selection_for_prediction()` |
 
 ## Model and estimand of the group kernel
 

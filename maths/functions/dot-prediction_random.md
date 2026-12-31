@@ -6,9 +6,9 @@ Samples new random contributions and supplies Gaussian noise to prediction.
 | | |
 | --- | --- |
 | Function | `.prediction_random()` in [R/predict.R](../../R/predict.R) |
-| Refers to | [`.prediction_geometry()`](dot-prediction_geometry.md) |
-| Referred to by | [`.prediction_geometry()`](dot-prediction_geometry.md), [`predict.brma()`](predict.brma.md) |
-| Name also occurs in | `.prediction_draws()` |
+| Refers to | [`.linked_effects()`](dot-linked_effects.md), [`.prediction_geometry()`](dot-prediction_geometry.md) |
+| Referred to by | [`.linked_effects()`](dot-linked_effects.md), [`.prediction_geometry()`](dot-prediction_geometry.md), [`predict.brma()`](predict.brma.md) |
+| Name also occurs in | `.known_block_effects()`, `.linked_effects()`, `.prediction_draws()` |
 
 ## Model and estimand of fresh Gaussian rows
 
@@ -33,7 +33,7 @@ The marginal contribution is their joint rowwise sum.
 ## What must not change
 
 Preserve singular directions, repeated labels and cross-row dependence.
-New draws never reuse fitted effects at matching labels.
+These draws never use the fitted effects. [`.linked_effects()`](dot-linked_effects.md) does.
 
 ## Decisions
 
