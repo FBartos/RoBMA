@@ -187,6 +187,9 @@
   terms <- vapply(sites,function(x) if (is.null(x$term)) "" else x$term,"")
   trace <- policy$sampler.probabilities
   groups <- list()
+  # The moves along constant cluster effects take priors of tau and rho that do
+  # not depend on each other.
+  if ((.jeffreys_tau(spec) || !is.null(spec$budget$unit_variance)) && !is.null(working)) working$scale_share_mode <- -1L
   assign_group <- function(method, nodes, coarse=corrected, scale_share_mode=-1L) {
     keys <- intersect(nodes,available)
     if (!length(keys)) return()
@@ -424,9 +427,12 @@
 # The sampled random effects of the graph. The variance of a block is its
 # position in the tree of shares. Cluster effects of independent estimates are
 # not among them: they already move the intercept and the scale jointly.
+# Neither is the estimate-level effect of weighted estimates. The likelihood of
+# their additional repetitions depends on the predictor without this effect.
 .sampled_effects <- function(spec, free) {
   s <- spec$selection
-  blocks <- lapply(s$retained, function(j) {
+  retained <- if (length(.selection_repeated(spec))) s$retained[s$keys[s$retained] != "estimate"] else s$retained
+  blocks <- lapply(retained, function(j) {
     member <- s$membership[[j]]
     local <- s$coef_factor[[j]]
     known <- s$group_factor[[j]]
@@ -460,12 +466,14 @@
 # the normal model 'working'.
 .random_effect_moves <- function(spec, working = NULL) {
   model <- spec$model
-  if (!is.null(spec$random_backend) || !is.null(spec$component_scale) || !is.null(spec$scale) ||
+  if (!is.null(spec$random_backend) || !is.null(spec$component_scale) || !is.null(spec$scale) || !is.null(spec$budget$unit_variance) ||
       length(model$modifiers) || length(model$aliases)) return(NULL)
-  free <- function(id) .free_parameter(model, id)
+  # The moves take priors of the variances that do not depend on each other.
+  free <- function(id) !.jeffreys_tau(spec) && .free_parameter(model, id)
   blocks <- .sampled_effects(spec, free)
   if (!length(blocks)) return(NULL)
-  tree <- .variance_tree(spec, free)
+  # Additional repetitions depend on the variances, not only on the sampled effects.
+  tree <- if (!length(.selection_repeated(spec))) .variance_tree(spec, free)
   if (is.null(tree)) blocks <- lapply(blocks, function(block) block[names(block) != "leaf"])
   own_switches <- !is.null(tree) && all(tree$weights == 1) && !length(spec$mv$component_plan$gates)
   if (own_switches && length(spec$mv$switches)) tree$gates <- unname(spec$mv$switches)

@@ -7,7 +7,7 @@
 from a meta-analysis by
 \insertCite{andrews2021examining;textual}{RoBMA}}
 \format{
-A data.frame with 15 columns and 39 observations:
+A data.frame with 15 columns and 39 observations.
 \describe{
 \item{\code{study_id}}{Source row identifier.}
 \item{\code{slab}}{Study label.}
@@ -34,8 +34,7 @@ The data set contains raw correlation coefficients and
 sampling information using \pkg{metafor}-compatible column names
 (\code{ri}, \code{vi}, \code{sei}, \code{ni}, and \code{slab}), together with
 study-level moderators from the original data set. Three source rows have
-missing effect-size inputs and are omitted automatically by model-fitting
-functions that require complete outcomes. The original data set assessed the
+missing effect-size inputs. The original data set assessed the
 effect of household chaos on child executive functions
 \insertCite{andrews2021examining}{RoBMA} and was used as an example in
 \insertCite{bartos2023robust;textual}{RoBMA}.

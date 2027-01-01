@@ -8,8 +8,9 @@ penalty that simulates replicate outcomes requires a distribution with a
 sampling law. For likelihood-only nodes, verify observed deviance with
 `rjags::jags.samples(..., stat = "deviance", summary = "mean")`.
 
-See [maintainer decisions](decision-rationale.md) for why loose requests retain
-the deterministic calibration cap and why this does not certify QMC accuracy.
+The maintainer's private record `2026-10-26-loose-tolerances-keep-selection-accurate`
+explains the calibration cap of the earlier deterministic rules, described below, which the
+current integration rules do not have. Randomized integration is not certified either way.
 
 ## Exchange corrections in the JAGS 5 rewrite
 
@@ -210,13 +211,13 @@ Non-unit observation `weights` require sampling `integrate` and the supported
 independent-product weighted path. Unit weights are identical to omission and
 remain valid with sampling `condition`.
 
-Fitted integrated latent prediction uses the normalized powered Gaussian
-augmentation documented in the predictive-target contract, conditional on the
-unchanged supplied global and retained-source posterior row. Publication weights
-at the observed response are constant in that conditional; likelihood powers
-instead change its conditioning variance to `sei²/weights`. Population response
-sampling keeps the raw variance and existing PET/PEESE direction. Existing
-weighted admission refusals remain authoritative.
+Fitted integrated latent prediction conditions one repetition of the estimate on
+its observed response, given the unchanged supplied global and retained-source
+posterior row. Publication weights at the observed response are constant in that
+conditional, and it uses the original `sei²` whatever the likelihood weight.
+Population response sampling keeps the raw variance and existing PET/PEESE
+direction. Non-unit weights are refused with integrated random effects other
+than the estimate-level effects, also if every group has a single estimate.
 
 Publication grouping is active only for `weight_rule = "best"`. Product
 branches ignore `group`, do not bind its column or check its partition, and
@@ -273,7 +274,10 @@ labels are not selection specifications: inspect each call's explicit settings
 and current defaults. Old scenario evidence does not certify a changed target.
 Changed roles/workloads require new evidence before equivalence claims.
 Integration diagnostics remain separate from model sensitivity. Relative
-weights identify neither absolute publication probability nor missing count.
+weights do not identify an absolute publication probability. The z-plot assumes
+that the reference bin has weight one: at marginal depth its
+EDR and Missing N describe all conducted studies in every selection model, and
+estimates published together go missing together (`.z_conducted()`).
 
 Dense product normalizers may use common/group factor quadrature with a checked
 covariance approximation. Monotone weights permit covariance-order bounds;

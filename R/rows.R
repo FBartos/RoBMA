@@ -1,3 +1,4 @@
+
 .sanitize_frame <- function(df) {
   if (!is.data.frame(df)) return(df)
   strip_env <- function(x) {
@@ -51,6 +52,7 @@
 
 # Resolve retention once on the original rows. A numeric subset is a set
 # of row indices. Missing values in unused columns must have no effect.
+
 .row_selection <- function(subset, n) {
   if (is.null(subset)) return(rep(TRUE, n))
   if (is.null(dim(subset)) && !anyNA(subset)) {
@@ -63,6 +65,7 @@
 
 # Normalize each predictor source independently. A table supplies raw
 # variables for an additive model and is never a pre-expanded design.
+
 .predictor_input <- function(value, key, n, parsing) {
   if (inherits(value, "formula")) {
     .check_formula_source(value, key, parsing)
@@ -94,6 +97,7 @@
   list(formula = stats::as.formula(call("~", rhs), env = baseenv()), table = value)
 }
 
+
 .predictor_inputs <- function(mods, scale, n, mv, parsing) {
   location <- .predictor_input(if (is.null(mods)) ~1 else mods, "mods", n, parsing)
   separate <- is.list(scale) && !is.null(scale) && !is.data.frame(scale) && !inherits(scale, "formula")
@@ -110,10 +114,12 @@
   list(location = location, scales = scales, separate = separate)
 }
 
+
 .same_predictor <- function(x, y) {
   if (is.numeric(x) && is.numeric(y)) return(identical(as.numeric(x), as.numeric(y)))
   identical(unname(x), unname(y))
 }
+
 
 .training_frame <- function(data, n, use, missing, predictors, random, env) {
   if (!ncol(data)) data <- data.frame(row.names = seq_len(n))
@@ -209,6 +215,7 @@
 
 # A flat inspection table cannot show two different columns under one
 # name. Keep the aligned inputs by role when the flat view loses values.
+
 .inspect_predictors <- function(data, frame, predictors) {
   plotted <- frame$plot_data
   if (is.null(plotted)) return(data)
@@ -226,6 +233,60 @@
   data
 }
 
+# The covariance matrix with the matrices of a list on its diagonal, as in metafor.
+# See `.gaussian_inputs()` for independent covariance blocks.
+.block_diagonal <- function(V) {
+  square <- vapply(V, function(x) is.matrix(x) && is.numeric(x) && nrow(x) == ncol(x) && nrow(x) > 0L, NA)
+  if (!all(square)) .invalid("A list 'V' needs numeric square matrices.")
+  size <- vapply(V, nrow, 0L)
+  start <- cumsum(size) - size
+  result <- matrix(0, sum(size), sum(size))
+  for (j in seq_along(V)) {
+    rows <- start[j] + seq_len(size[j])
+    result[rows, rows] <- V[[j]]
+  }
+  result
+}
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Sampling covariance on retained Gaussian rows
+#'
+#' Used during model preparation before adding random-effect covariance.
+#'
+#' @section Model and estimand of sampling uncertainty:
+#' Conditional on true effects \eqn{\theta}, pre-selection sampling has law
+#' \eqn{Y\sim N(\theta,V)}. For the common row selection matrix \eqn{S}, the
+#' fitted observations have mean \eqn{S\theta} and covariance \eqn{SVS^\top}.
+#'
+#' @section Derivation:
+#' 1. For a known factor write the error as \eqn{Lz+e} with independent
+#'    standard normal factors and residual covariance \eqn{\mathrm{diag}(d)}.
+#'    Thus `V` is `tcrossprod(loading)` plus `diag(diagonal)`.
+#'    A list gives independent diagonal blocks. Variance vectors specify
+#'    diagonal covariance.
+#' 2. `.training_frame()` intersects the subset with complete required
+#'    inputs, omitting rows missing both uncertainty measures.
+#'    `.retained_gaussian_rows()` restricts both axes of \eqn{V} to the same
+#'    rows and uses \eqn{se_i=\sqrt{V_{ii}}}. With separate `vi` and `sei`,
+#'    `.gaussian_se()` checks agreement wherever both are observed and
+#'    uses `sqrt(vi)` when available, falling back to `sei`.
+#'
+#' @section What must not change:
+#' Preserve original order and structured index distances. Standard errors
+#' are marginal even when observations are correlated.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-retained-rows.R`
+#' * `tests/testthat/test-model-resolution.R`
+#'
+#' @param column Input accessor.
+#' @param n Original observation count.
+#' @return Sampling inputs and missingness before selection.
+#' @noRd
 .gaussian_inputs <- function(column, n) {
   V <- column("V")
   vi <- column("vi")
@@ -233,6 +294,7 @@
   if (is.null(V) == (is.null(vi) && is.null(se))) .invalid("Supply either 'V' or 'vi'/'sei'.")
   factor <- if (inherits(V, "known_v_factor")) V
   if (!is.null(factor)) V <- diag(factor$diagonal, nrow = length(factor$diagonal)) + tcrossprod(factor$loading)
+  if (is.list(V) && !is.data.frame(V) && length(V)) V <- .block_diagonal(V)
   if (is.matrix(V)) {
     if (!is.numeric(V) || !identical(dim(V),c(n,n))) .invalid("Supply a square V aligned with yi.")
     vi <- diag(V)
@@ -248,6 +310,7 @@
   missing <- if (is.null(vi)) is.na(se) else if (is.null(se)) is.na(vi) else is.na(vi) & is.na(se)
   list(V=V, vi=vi, se=se, factor=factor, missing=missing)
 }
+
 
 .gaussian_domain <- function(x, id, measure, rows = seq_along(x), allow_zero = FALSE) {
   maximum <- if (measure=="GEN") 1e9 else 1000
@@ -267,6 +330,8 @@
   invisible(NULL)
 }
 
+# See `.gaussian_inputs()` for covariance restriction.
+
 .retained_gaussian_rows <- function(y, sampling, use, measure, mv) {
   rows <- which(use)
   y <- as.numeric(y[use])
@@ -282,6 +347,7 @@
   }
   list(y=y, se=as.numeric(se), V=V, family="normal", factor=sampling$factor)
 }
+
 
 .count_inputs <- function(column, n, measure) {
   keys <- if (measure=="OR") c("ai","bi","ci","di","n1i","n2i") else c("x1i","x2i","t1i","t2i")
@@ -299,6 +365,8 @@
   }
   list(values=values, missing=missing)
 }
+
+# See `.gaussian_inputs()` for marginal SDs.
 
 .gaussian_se <- function(vi,se) {
   if (is.null(se)) se <- sqrt(vi)

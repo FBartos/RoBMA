@@ -6,7 +6,7 @@
 \title{881 estimates from 69 studies of a relationship between employment and
 educational outcomes collected by \insertCite{kroupova2024student;textual}{RoBMA}}
 \format{
-A data.frame with 11 columns and 881 observations:
+A data.frame with 11 columns and 881 observations.
 \describe{
 \item{\code{r}}{Partial correlation coefficient.}
 \item{\code{se}}{Standard error of r.}
@@ -34,7 +34,7 @@ employment, gender of the student population, study location, study design, whet
 the study controlled for endogeneity, and whether the study controlled for motivation.
 The original data set including additional variables and the publication are
 available from the project page.
-(Note that some standard errors and employment intensities are missing.)
+(Note that some correlations, standard errors and employment intensities are missing.)
 }
 \references{
 \insertAllCited{}

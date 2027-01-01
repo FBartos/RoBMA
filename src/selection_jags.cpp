@@ -2,6 +2,10 @@
 #include "selection_exchange.h"
 #include "thread_cache.h"
 #include "tiled_matrix.h"
+#include "jeffreys.h"
+#include "hermite.h"
+#include "pair_profile.h"
+#include "selection_repeat.h"
 #include <array>
 #include <unordered_map>
 
@@ -33,6 +37,49 @@ public:
   unsigned long length(const Index& len) const override {
     return len[arg_idx(SelectionArg::kMean)];
   }
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' The selected JAGS observation block
+  //'
+  //' `Event::logpdf()` scores the observed vector written by `.selection_graph()`.
+  //'
+  //' @section Model and estimand of the selected JAGS observation block:
+  //' Given parameters and retained effects, let \eqn{Y=m+e+u} with independent
+  //' \eqn{e\sim N(0,V)}, \eqn{u\sim N(0,K)} and \eqn{S=V+K}. Let \eqn{H}
+  //' multiply eligible row weights or the weights of the smallest p-values
+  //' in each publication group as in `Event::observed()`. Write \eqn{Z(a,C)=E_{N(a,C)}H(Y)}.
+  //' With sampling integrated the density is \eqn{\phi_S(y-m)H(y)/Z(m,S)}.
+  //' With sampling retained, tilt the conditional law given \eqn{e} by
+  //' \eqn{H(y)/Z(m+e,K)} and keep the population law of \eqn{e}.
+  //' Return the log factor at `x` and the supplied graph coordinates.
+  //'
+  //' @section Derivation:
+  //' 1. Factor the unselected joint law into the marginal of \eqn{Y} and
+  //'    \eqn{e\mid y\sim N(VS^{-1}(y-m),V-VS^{-1}V)}.
+  //' 2. In `drmconditioned`, `Event::sampling_error()` transforms independent
+  //'    graph innovations into \eqn{e_0,u_0} with covariances \eqn{V,K}.
+  //'    Gaussian regression then gives the conditional error
+  //' \deqn{e=e_0+VS^{-1}(y-m-e_0-u_0).}
+  //'    Their normal priors already enter the graph. `Event::evaluate()`
+  //'    fixes candidates with \eqn{K_{ii}=0} at \eqn{y_i} and reuses their
+  //'    eligible bins. If all rows are fixed, positive weights cancel and
+  //'    the node returns the Gaussian log density.
+  //' 3. Use \eqn{(a,C)=(m+e,K)} for retained sampling. With sampling integrated,
+  //'    `drmselected` uses \eqn{(m,S)} via a cached rank-one, nested or dense
+  //'    calculation. The log factor is
+  //' \deqn{-\tfrac12[n\log(2\pi)+\log|S|+(y-m)^\top S^{-1}(y-m)]+\log H(y)-\log Z(a,C).}
+  //'
+  //' @section What must not change:
+  //' Exempt rows stay in the Gaussian. Best uses rank even for nonmonotone weights.
+  //' Keep the reciprocal normalizer inside the expectation.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-selection-grouped.R`
+  //' * `tests/testthat/test-maths-selection.R`
+  //' @noRd
   double logDensity(const double *x, jags::PDFType, const Args& p, const Index& len) const override {
     const SelectionArgs sa = SelectionArgs::from_args(p);
     const Event event{static_cast<int>(len[arg_idx(SelectionArg::kMean)]),
@@ -55,6 +102,30 @@ public:
     return len.size()==2 && len[1]>0 && len[0]==len[1]*len[1];
   }
   unsigned long length(const Index& len,const Args&) const override { return len[1]; }
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' A Gaussian random effect
+  //'
+  //' Maps the standard normal coordinates in `.random_graph()` to correlated effects.
+  //'
+  //' @section Model and estimand of a Gaussian random effect:
+  //' For a covariance \eqn{S} and independent standard normal coordinates
+  //' \eqn{z}, `rmproject` returns a draw \eqn{u\sim N(0,S)} for the random graph.
+  //'
+  //' @section Derivation:
+  //' `Gaussian::transform()` applies the lower factor of \eqn{S} in
+  //' \eqn{u=Lz}, giving \eqn{E[u]=0} and \eqn{E[uu^\top]=LL^\top=S}.
+  //'
+  //' @section What must not change:
+  //' Allow singular covariance. The prior is on `arg[1]`, so no change of
+  //' density or Jacobian is needed.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-mv-fastpaths.R`
+  //' @noRd
   void evaluate(double *value,const Args& arg,const Index& len) const override {
     Vec out=Gaussian(int(len[1]),arg[0],true).transform(arg[1]);
     std::copy(out.begin(),out.end(),value);
@@ -79,6 +150,34 @@ public:
     const unsigned long m = dim_of(len);
     return m * (m + 1) / 2;
   }
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' The retained covariance factor
+  //'
+  //' Factors the retained kernels of `.selection_graph()` for reuse across innovations.
+  //'
+  //' @section Model and estimand of the retained covariance factor:
+  //' In the selection graph the covariance of a retained Gaussian source
+  //' before row scaling is \eqn{S=\sum_q w_q K_q}. `rmchol` returns a packed
+  //' lower triangle \eqn{L} with \eqn{LL^\top=S} for `ApplyChol::evaluate()`.
+  //'
+  //' @section Derivation:
+  //' 1. Accumulate `wq` times each column-major kernel `Kq` in lower rows.
+  //' 2. Solving \eqn{S_{ij}=\sum_{k\le j}L_{ik}L_{jk}} for \eqn{i\ge j} gives
+  //' \deqn{z=S_{ij}-\sum_{k<j}L_{ik}L_{jk},\qquad L_{jj}=\sqrt{z}\ (i=j),\qquad L_{ij}=z/L_{jj}\ (i>j,\ L_{jj}>0).}
+  //' 3. At a zero pivot the remaining conditional covariances must vanish by
+  //'    positive semidefiniteness. Use a zero column there, testing `z` on
+  //'    the scale of the original marginal SD product.
+  //'
+  //' @section What must not change:
+  //' A zero conditional variance is a deterministic constraint. Do not add a ridge.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-mv-fastpaths.R`
+  //' @noRd
   void evaluate(double *value, const Args& arg, const Index& len) const override {
     const int M = static_cast<int>(len[0]);
     const int m = static_cast<int>(dim_of(len));
@@ -137,6 +236,35 @@ public:
     return len.size() == 2 && len[1] > 0 && len[0] == len[1] * (len[1] + 1) / 2;
   }
   unsigned long length(const Index& len, const Args&) const override { return len[1]; }
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' The retained Gaussian innovation
+  //'
+  //' Applies a packed factor to one set of innovations in `.selection_graph()`.
+  //'
+  //' @section Model and estimand of the retained Gaussian innovation:
+  //' Given packed factor \eqn{L}, `rmapply` returns \eqn{Lz}. For raw
+  //' \eqn{z\sim N(0,I)} this has covariance \eqn{LL^\top}. For dependent
+  //' groups, the coefficient factor acts on already correlated rows.
+  //'
+  //' @section Derivation:
+  //' 1. Row \eqn{i} begins at zero-based offset \eqn{i(i+1)/2}, so `acc` is
+  //'    \eqn{\sum_{j=0}^i L_{ij}z_j}.
+  //' 2. Apply \eqn{L_G} to columns of an independent standard normal matrix
+  //'    \eqn{A}, then \eqn{L_C} to each resulting row. Independence gives
+  //'    the row covariance before external scaling.
+  //' \deqn{B=L_G A L_C^\top,\qquad \operatorname{Cov}(B_{g,\cdot},B_{h,\cdot})=(L_G L_G^\top)_{gh} L_C L_C^\top.}
+  //'
+  //' @section What must not change:
+  //' Keep the factor order of `BlockChol::evaluate()`. Only raw innovations
+  //' carry independent standard normal priors.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-mv-fastpaths.R`
+  //' @noRd
   void evaluate(double *value, const Args& arg, const Index& len) const override {
     const int m = static_cast<int>(len[1]);
     const double* L = arg[0];
@@ -199,6 +327,36 @@ public:
   double value() const { return sum_ + std::log(product_); }
 };
 
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
+//' The active step normalizer
+//'
+//' Integrates the changing steps of a single publication weight function.
+//'
+//' @section Model and estimand of the active step normalizer:
+//' For the oriented outcome \eqn{X\sim N(\mathrm{loc},1/\mathrm{prec})}
+//' and step weights `aw` ordered from high to low outcome, return
+//' \eqn{Z=E[w(X)]} for `UniSelected::logDensity()`.
+//'
+//' @section Derivation:
+//' 1. Equal neighbors merge. For descending active cuts `act` set
+//'    \eqn{z_j=(\mathrm{se}\,c_j-\mathrm{loc})\sqrt{\mathrm{prec}}},
+//'    \eqn{z_0=+\infty}, \eqn{z_{K+1}=-\infty}.
+//' 2. Standardization cancels the normal scale in the integral. The result is
+//' \deqn{Z=\sum_{j=0}^K \mathrm{aw}_j[\Phi(z_j)-\Phi(z_{j+1})].}
+//' 3. Subtract survival probabilities `sf` in the right tail. At one cut
+//'    take the lesser weight plus the difference times the probability of
+//'    the heavier side. With no cuts return the common weight.
+//'
+//' @section What must not change:
+//' The cutoff uses the sampling SE even when the candidate variance includes heterogeneity.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' * `tests/testthat/test-mv-fastpaths.R`
+//' @noRd
 inline double uni_active_normalizer(double loc, double prec, double se, const double* cutoff,
                                     int C, std::uint64_t cut_sig, const int* act, int K,
                                     const double* aw, std::uint16_t need_mask, UniSelSlot* slots) {
@@ -337,6 +495,45 @@ public:
     return true;
   }
   unsigned long length(const Index& len) const override { return len[0]; }
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' The independent selected JAGS rows
+  //'
+  //' Scores the observations in a `drmunisel` node at fixed graph parents.
+  //'
+  //' @section Model and estimand of the independent selected JAGS rows:
+  //' `.observation_code()` and the independent product route of `.selection_graph()`
+  //' sign outcomes and locations together, retaining unsigned SEs and observed
+  //' bin indices. Given retained effects, row \eqn{i} has oriented outcome `x`,
+  //' normal mean \eqn{m_i} (`loc`) and precision
+  //' \eqn{p_i} (`prec`) before publication. With weight \eqn{h_i} and
+  //' \eqn{Z_i=E[h_i(X_i)]}, return the log of the product of normalized
+  //' densities raised to case powers \eqn{a_i} (`power`).
+  //'
+  //' @section Derivation:
+  //' 1. The orientation has absolute Jacobian one. Standardizing the residual
+  //'    `d` contributes \eqn{\sqrt{p_i}}. `reg` indexes `w` for the observed
+  //'    bin. `uni_active_normalizer()` integrates the same steps.
+  //' \deqn{\ell=\sum_i a_i\left[\tfrac12(\log p_i-\log(2\pi)-p_i d_i^2)+\log h_i(x_i)-\log Z_i\right].}
+  //' 2. For exempt or constant steps the last two terms cancel. Skip zero
+  //'    powers before taking logs. A zero observed weight gives zero likelihood
+  //'    for an eligible row with positive power.
+  //' 3. For unit powers `LogProduct` collects precision and normalizer products.
+  //'    If a normalizer is tiny, sum log bin masses `lt` by subtracting their
+  //'    maximum before exponentiating and adding it back after taking the log.
+  //'
+  //' @section What must not change:
+  //' A power multiplies the whole contribution. Retained cluster effects enter
+  //' `loc` and stay fixed during normalization.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-mv-fastpaths.R`
+  //' * `tests/testthat/test-selection-target.R`
+  //' * `tests/testthat/test-maths-native-selection.R`
+  //' @noRd
   double logDensity(const double* x, jags::PDFType, const Args& p, const Index& len) const override {
     const int M = static_cast<int>(len[0]);
     const int C = static_cast<int>(len[3]);
@@ -476,6 +673,41 @@ public:
     return true;
   }
   unsigned long length(const Index& len) const override { return len[0]; }
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' The rotated Gaussian likelihood
+  //'
+  //' Scores blocks from `.eig2_graph()` and `.eig2_fixed_graph()` in the sampling eigenbasis.
+  //'
+  //' @section Model and estimand of the rotated Gaussian likelihood:
+  //' For \eqn{m} observations with mean `mean` and covariance
+  //' \eqn{M=V+aI+b\mathbf1\mathbf1^\top}, `drmmv_eig2` returns the joint log
+  //' density conditional on the two variance components and the mean.
+  //'
+  //' @section Derivation:
+  //' 1. Rotate the residual by \eqn{Q^\top} where \eqn{V=Q\operatorname{diag}(\lambda)Q^\top}.
+  //'    This has absolute Jacobian one. With `z` the rotated residual,
+  //'    \eqn{u=Q^\top\mathbf1} and \eqn{D=\operatorname{diag}(\lambda_i+a)},
+  //'    its covariance is \eqn{D+buu^\top}. Diagonal `V` needs no rotation.
+  //' 2. The determinant lemma gives `denom` \eqn{d=1+b u^\top D^{-1}u}
+  //'    and `logdet` \eqn{=\sum_i\log D_{ii}+\log d}.
+  //' 3. The inverse rank-one update gives the quadratic below. Expanding
+  //'    the square proves equality for \eqn{c=u^\top D^{-1}z/d} when \eqn{b>0}.
+  //' \deqn{z^\top D^{-1}z-b(u^\top D^{-1}z)^2/d=b c^2+\sum_i (z_i-bcu_i)^2/D_{ii}.}
+  //' 4. Return \eqn{-(m\log(2\pi)+\mathrm{logdet}+\mathrm{quad})/2}.
+  //'
+  //' @section What must not change:
+  //' At \eqn{b=0} the node sets \eqn{c=0} since only \eqn{bc} and \eqn{bc^2}
+  //' matter. `.eig2_fixed_graph()` supplies zero `u` with \eqn{a=b=0}.
+  //' Keep the positive diagonal requirement.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-mv-fastpaths.R`
+  //' * `maths/checks/native-gaussian.wl`
+  //' @noRd
   double logDensity(const double* x, jags::PDFType, const Args& p, const Index& len) const override {
     const int m = static_cast<int>(len[0]);
     const double* mean = p[0];
@@ -622,6 +854,56 @@ public:
     return true;
   }
   unsigned long length(const Index& len) const override { return len[0]; }
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' The crossed Gaussian likelihood
+  //'
+  //' Integrates study and group effects using matrices in group coordinates.
+  //'
+  //' @section Model and estimand of the crossed Gaussian likelihood:
+  //' For the two membership matrices \eqn{Z,S} of `.grouped_graph()`, let
+  //' \eqn{D=\operatorname{diag}(v_i+w_0)}, \eqn{A=D+w_1ZZ^\top} and
+  //' \eqn{C=w_2 I+w_3 R}. Given the means and variance components,
+  //' `drmmv_grouped` returns the log density of \eqn{x\sim N(\mu,A+SCS^\top)}.
+  //'
+  //' @section Derivation:
+  //' 1. Since \eqn{Z^\top D^{-1}Z} is diagonal with entries `sigma`,
+  //'    the determinant lemma and inverse update give
+  //' \deqn{\log|A|=\sum_i\log D_{ii}+\sum_k\log(1+w_1\sigma_k),\qquad A^{-1}=D^{-1}-D^{-1}Z\operatorname{diag}(f_k)Z^\top D^{-1},\quad f_k=\frac{w_1}{1+w_1\sigma_k}.}
+  //' 2. For \eqn{r=x-\mu} compute `t_k` from \eqn{Z^\top D^{-1}r} and
+  //'    `c_k` as \eqn{f_k t_k}. Then \eqn{A^{-1}r=D^{-1}(r-Zc)}.
+  //'    Expanding gives `quad_A` \eqn{=(r-Zc)^\top D^{-1}(r-Zc)+c^\top c/w_1},
+  //'    omitting the penalty if \eqn{w_1=0}. Form `q_g` \eqn{=S^\top A^{-1}r}
+  //'    and `P_mat` \eqn{=S^\top A^{-1}S} by group sums.
+  //' 3. Factor \eqn{B=C^{-1}+P} only for supplied \eqn{R}, \eqn{w_3>0} and
+  //'    \eqn{\lambda_{\min}(C)>10^{-12}\lambda_{\max}(C)}.
+  //'    Write \eqn{C=tU\operatorname{diag}(a+b\lambda_g)U^\top} with
+  //'    `total` \eqn{t=w_2+w_3} and shares \eqn{a=w_2/t,b=w_3/t}, using the supplied eigensystem
+  //'    of \eqn{R}. Invert the eigenvalues
+  //'    and add \eqn{G\log t} to `logdet_share`. Completing the square in
+  //'    the group effects with exponent \eqn{-(u^\top Bu-2q^\top u)/2}
+  //'    adds \eqn{\log|C|+\log|B|} to `logdet_A` and
+  //'    subtracts \eqn{q^\top B^{-1}q} from `quad_A`.
+  //' 4. Otherwise set \eqn{C=LL^\top} using square roots `s_eig`, taking
+  //'    \eqn{L=\sqrt{w_2}I} for absent \eqn{R} or \eqn{w_3=0}. Integrating
+  //'    standard normals gives \eqn{B=I+L^\top PL}. The determinant increment
+  //'    is \eqn{\log|B|} and `u_g` is \eqn{L^\top q} in the same quadratic.
+  //'    The Cholesky solve gives `quad_S` as a squared norm.
+  //' 5. For zero `C` both increments vanish. Return
+  //'    \eqn{-(m\log(2\pi)+\mathrm{logdet\_total}+\mathrm{quad})/2}.
+  //'
+  //' @section What must not change:
+  //' Keep repeated memberships, the full group correlation and singular
+  //' positive semidefinite group laws.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-mv-fastpaths.R`
+  //' * `tests/testthat/test-phase-ab-regressions.R`
+  //' * `maths/checks/native-gaussian.wl`
+  //' @noRd
   double logDensity(const double* x, jags::PDFType, const Args& p, const Index& len) const override {
     const int m = static_cast<int>(len[0]);
     const double* mean = p[0];
@@ -952,6 +1234,7 @@ struct SparseLDL {
       return position[i] < position[j];
     }) - row.begin());
   }
+  // See `MvTree::logDensity()` for the model and derivation.
   bool factor(double& logdet) {
     std::size_t t = 0;
     logdet = 0.0;
@@ -969,6 +1252,7 @@ struct SparseLDL {
     return true;
   }
   // rhs^T (matrix)^-1 rhs; overwrites rhs.
+  // See `MvTree::logDensity()` for the model and derivation.
   double quadratic(double* rhs) const {
     double out = 0.0;
     for (int v : order) {
@@ -1073,6 +1357,7 @@ private:
     }
     return c;
   }
+  // See `MvTree::logDensity()` for the model and derivation.
   static bool factor(Cache& c, const Args& p) {
     const double w0 = c.w[0], w1 = c.w[1], w2 = c.w[2], w3 = c.w[3];
     const double* length = p[5];
@@ -1135,6 +1420,50 @@ public:
     return true;
   }
   unsigned long length(const Index& len) const override { return len[0]; }
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' The tree Gaussian likelihood
+  //'
+  //' Integrates the branch increments and study effects of `.grouped_graph()`.
+  //'
+  //' @section Model and estimand of the tree Gaussian likelihood:
+  //' `drmmv_tree` returns the joint log density for `MvGrouped::logDensity()`
+  //' when \eqn{R_{ij}} is shared path length. Given the variance components,
+  //' independent Gaussian increments have variance \eqn{w_3 l_j} on branch
+  //' \eqn{j}, plus \eqn{w_2} at tips. A study contributes one shared standard
+  //' normal times \eqn{\sqrt{w_1}}. Row noise has variance \eqn{D_{ii}=v_i+w_0}.
+  //'
+  //' @section Derivation:
+  //' 1. Write \eqn{r=x-\mu=Fu+\epsilon}, with `u` here denoting node values
+  //'    and standard study effects. Each row of \eqn{F} reads its tip and
+  //'    scaled study, omitting absent effects. Shared increments give precisely
+  //'    the covariance \eqn{w_3 R} between tips.
+  //' 2. `MvTree::factor()` builds precision \eqn{P} from unit study diagonals
+  //'    and \eqn{(u_j-u_{\rm parent})^2/\mathrm{step}_j} for active increments.
+  //'    An absent parent has value zero. A retained root includes its
+  //'    stem variance \eqn{w_3 l_j}. The triangular map to increments has
+  //'    unit determinant, so \eqn{-\log|P|=\sum_{j:\mathrm{step}_j>0}\log\mathrm{step}_j}.
+  //'    Unused unit precisions cancel. At \eqn{w_3=0} active tips stand alone.
+  //' 3. Complete the square with \eqn{B=P+F^\top D^{-1}F} and `rhs`
+  //'    \eqn{h=F^\top D^{-1}r}. Integration cancels the latent normal constants.
+  //' \deqn{\ell=-\tfrac12[m\log(2\pi)+\log|D|-\log|P|+\log|B|+r^\top D^{-1}r-h^\top B^{-1}h].}
+  //' 4. `SparseLDL::factor()` eliminates each pivot \eqn{d} with column
+  //'    below it \eqn{a}, subtracting \eqn{aa^\top/d} from the remaining
+  //'    matrix. The sum of log pivots is `inner`. In the same order
+  //'    `SparseLDL::quadratic()` accumulates squared forward solutions divided
+  //'    by pivots, giving the last term to subtract from `quad`.
+  //'
+  //' @section What must not change:
+  //' A study shared across tips couples their precision equations. Preserve
+  //' the determinant contribution of every active branch.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-mv-fastpaths.R`
+  //' * `maths/checks/native-gaussian.wl`
+  //' @noRd
   double logDensity(const double* x, jags::PDFType, const Args& p, const Index& len) const override {
     const int m = static_cast<int>(len[0]), nodes = static_cast<int>(len[4]);
     Cache& c = find(p, m, nodes);
@@ -1185,6 +1514,34 @@ public:
     const unsigned long m = dim_of(len);
     return m * (m + 1) / 2;
   }
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' The total covariance factor
+  //'
+  //' Prepares a dense observation block for `MvChol::logDensity()` in `.covariance_graph()`.
+  //'
+  //' @section Model and estimand of the total covariance factor:
+  //' For a Gaussian block with known sampling covariance `known` and independent
+  //' random sources, `rmblockchol` returns packed \eqn{L} with
+  //' \eqn{LL^\top=M=V+\sum_q w_qD_qK_qD_q}, where \eqn{D_q} contains row SDs.
+  //'
+  //' @section Derivation:
+  //' 1. Add `wsi` times `sq[j]` times the kernel entry to each lower entry of
+  //'    `known`. A shared `sd` vector supplies every \eqn{D_q} when applicable.
+  //' 2. With \eqn{z=M_{ij}-\sum_{k<j}L_{ik}L_{jk}} the diagonal is
+  //'    \eqn{\sqrt z} and a lower off-diagonal is \eqn{z/L_{jj}}. Store rows
+  //'    consecutively for `MvChol::logDensity()`.
+  //'
+  //' @section What must not change:
+  //' The observation covariance must be positive definite. A failed pivot
+  //' invalidates the factor.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-mv-fastpaths.R`
+  //' @noRd
   void evaluate(double* value, const Args& arg, const Index& len) const override {
     const int m = static_cast<int>(dim_of(len));
     const int M = static_cast<int>(len[1]);
@@ -1256,6 +1613,32 @@ public:
     return true;
   }
   unsigned long length(const Index& len) const override { return len[0]; }
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' The factored JAGS likelihood
+  //'
+  //' Scores one observation vector given the factor from `BlockCovChol::evaluate()`.
+  //'
+  //' @section Model and estimand of the factored JAGS likelihood:
+  //' `drmmvchol` returns the joint log density of \eqn{x\sim N(\mu,LL^\top)}
+  //' at fixed `mean` and packed lower factor `L`.
+  //'
+  //' @section Derivation:
+  //' 1. Solve \eqn{Lu=x-\mu} by subtracting previous products from `v`
+  //'    then dividing by `lii`. This gives independent standard normals.
+  //' 2. The absolute Jacobian is \eqn{\prod_i L_{ii}^{-1}}. Thus `logdet`
+  //'    and `quad` give
+  //' \deqn{\ell=-\tfrac12[m\log(2\pi)+2\sum_i\log L_{ii}+\sum_i u_i^2].}
+  //'
+  //' @section What must not change:
+  //' `L` factors the covariance. Keep the log determinant even on a location update.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-mv-fastpaths.R`
+  //' @noRd
   double logDensity(const double* x, jags::PDFType, const Args& p, const Index& len) const override {
     const int m = static_cast<int>(len[0]);
     const double* mean = p[0];
@@ -1312,6 +1695,33 @@ public:
     return true;
   }
   unsigned long length(const Index& len, const Args&) const override { return len[0]; }
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' The candidate covariance matrix
+  //'
+  //' Assembles the total covariance for `.selection_graph()` when sampling is integrated.
+  //'
+  //' @section Model and estimand of the candidate covariance matrix:
+  //' `rmblockcov` returns the unselected covariance \eqn{M} conditional on
+  //' retained effects, with sampling covariance `known` and integrated kernel
+  //' terms `K` scaled by `w` and row SDs `sd`.
+  //'
+  //' @section Derivation:
+  //' Adding covariances of independent sources and scaling both axes gives
+  //' \deqn{M_{ij}=V_{ij}+\sum_q w_q s_{qi}s_{qj}K_{q,ij}.}
+  //' A scalar SD gives `ws2` \eqn{=w_qs^2}. A common vector supplies all
+  //' kernels, otherwise `per_kernel` selects the owning vector.
+  //'
+  //' @section What must not change:
+  //' Keep the full matrix in column order. Signed basis terms can enter a
+  //' valid covariance.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-mv-fastpaths.R`
+  //' @noRd
   void evaluate(double* value, const Args& arg, const Index& len) const override {
     const int m = static_cast<int>(dim_of(len));
     const int M = static_cast<int>(len[1]);
@@ -1349,6 +1759,271 @@ public:
   }
 };
 
+// The heterogeneity SD under its Jeffreys prior (jeffreys.h), a scalar node.
+class Jeffreys: public jags::VectorDist {
+public:
+  using VectorDist::VectorDist;
+  bool isSupportFixed(std::vector<bool> const&) const override { return true; }
+  unsigned long length(const Index&) const override { return 1; }
+  void randomSample(double*, const Args&, const Index&, jags::RNG*) const override {
+    throw std::runtime_error("The heterogeneity with an improper prior has no data or no start");
+  }
+  void support(double* lo, double* hi, const Args&, const Index&) const override {
+    lo[0] = 0.0;
+    hi[0] = infinity;
+  }
+protected:
+  // See `JeffreysClustered::logDensity()` for the model and derivation.
+  static double finish(double t, double trace, double rank) {
+    const double value = jeffreys::log_density(t, trace, rank);
+    return std::isfinite(value) ? value : -infinity;
+  }
+};
+
+//   tau ~ drmjeffreys(variance[], amount[], share, group[])
+class JeffreysClustered final: public Jeffreys {
+public:
+  JeffreysClustered(): Jeffreys("drmjeffreys", 4) {}
+  bool checkParameterLength(const Index& len) const override {
+    return len[0] > 0 && len[1] == len[0] && len[2] == 1 && len[3] == len[0];
+  }
+  bool checkParameterValue(const Args& p, const Index& len) const override {
+    for (unsigned long i = 0; i < len[0]; ++i) {
+      if (!(p[0][i] > 0.0 && p[1][i] >= 0.0 && std::isfinite(p[1][i]) && p[3][i] >= 1.0)) return false;
+    }
+    return p[2][0] >= 0.0 && p[2][0] <= 1.0;
+  }
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' The clustered Jeffreys prior
+  //'
+  //' Evaluates the `drmjeffreys` scale node written by `.jeffreys_code()`.
+  //'
+  //' @section Model and estimand of the clustered Jeffreys prior:
+  //' For \eqn{t>0} (`x[0]`), conditional on relative variances `amount`
+  //' \eqn{a_i} and share \eqn{\rho}, let \eqn{Y\sim N(\mu,M)} before selection.
+  //' Within independent groups \eqn{M=V+T}, with diagonal sampling variance
+  //' \eqn{V} and \eqn{T=t^2[(1-\rho)\operatorname{diag}(a)+\rho\sqrt a\sqrt a^\top]}.
+  //' `drmjeffreys` returns the log Jeffreys prior scaled by \eqn{1/\sqrt{2r}},
+  //' where \eqn{r} is the rank of the full random covariance.
+  //'
+  //' @section Derivation:
+  //' 1. With \eqn{M'=2T/t}, the normal covariance score is half a centered
+  //'    quadratic in a standard normal with matrix \eqn{M^{-1/2}M'M^{-1/2}}.
+  //'    Each squared independent normal has variance two, so diagonalizing gives
+  //' \deqn{I(t)=\tfrac12\operatorname{tr}[(M^{-1}M')^2]=2\operatorname{tr}[(M^{-1}T)^2]/t^2.}
+  //' 2. For each group write \eqn{M=D+ll^\top} with \eqn{l=t\sqrt{\rho a}}.
+  //'    The inverse update gives \eqn{M^{-1}T=I-M^{-1}V=W+uz^\top} with
+  //'    \eqn{W=I-D^{-1}V}, \eqn{u=D^{-1}l}, \eqn{z=Vu/(1+l^\top u)}.
+  //'    `jeffreys::clustered()` adds
+  //'    \eqn{\operatorname{tr}(W^2)+2z^\top Wu+(z^\top u)^2} to `trace`.
+  //' 3. `finish` returns \eqn{\tfrac12\log(\mathrm{trace}/r)-\log t}.
+  //'    Positive relative scales give `n` directions except at share one,
+  //'    where each group contributes one.
+  //'
+  //' @section What must not change:
+  //' This improper prior has a common large-scale coefficient. Use the
+  //' rank at the actual share, even at a point mass.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-jeffreys.R`
+  //' @noRd
+  double logDensity(const double* x, jags::PDFType, const Args& p, const Index& len) const override {
+    if (!(x[0] > 0.0) || !std::isfinite(x[0])) return -infinity;
+    const int n = static_cast<int>(len[0]), groups = static_cast<int>(*std::max_element(p[3], p[3] + n));
+    return finish(x[0], jeffreys::clustered(x[0], p[0], p[1], p[2][0], p[3], n, groups), p[2][0] == 1.0 ? groups : n);
+  }
+};
+
+//   tau ~ drmjeffreyscov(V[], K[], weight[], relative[], size[], rank)
+// holds the full matrices of the blocks one after another, K by kernel within
+// a block, and the relative SDs in the same order.
+class JeffreysCov final: public Jeffreys {
+public:
+  JeffreysCov(): Jeffreys("drmjeffreyscov", 6) {}
+  bool checkParameterLength(const Index& len) const override {
+    return len[0] > 0 && len[2] > 0 && len[1] == len[0] * len[2] && len[3] > 0 && len[4] > 0 && len[5] == 1;
+  }
+  bool checkParameterValue(const Args& p, const Index& len) const override {
+    double rows = 0.0, cells = 0.0;
+    for (unsigned long h = 0; h < len[4]; ++h) { rows += p[4][h]; cells += p[4][h] * p[4][h]; }
+    if (rows != static_cast<double>(len[3]) || cells != static_cast<double>(len[0]) || !(p[5][0] > 0.0)) return false;
+    return std::all_of(p[2], p[2] + len[2], [](double w) { return std::isfinite(w); }) &&
+           std::all_of(p[3], p[3] + len[3], [](double r) { return r >= 0.0 && std::isfinite(r); });
+  }
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' The block Jeffreys prior
+  //'
+  //' Evaluates the `drmjeffreyscov` scale node written by `.jeffreys_code()`.
+  //'
+  //' @section Model and estimand of the block Jeffreys prior:
+  //' `drmjeffreyscov` returns the conditional log prior of scale \eqn{t>0}
+  //' in the pre-selection Gaussian model \eqn{M=V+T}, \eqn{T=t^2S}, holding
+  //' shares, correlations and relative SDs fixed. With \eqn{r=\operatorname{rank}(S)}
+  //' its density is \eqn{\sqrt{\operatorname{tr}[(M^{-1}T)^2]/r}/t} by
+  //' `JeffreysClustered::logDensity()`.
+  //'
+  //' @section Derivation:
+  //' 1. For each block in `.jeffreys_code()` form `S` by summing `K` with
+  //'    coefficients `p[2]` and multiplying both axes by `relative`.
+  //' 2. With \eqn{M=LL^\top}, cyclic permutation in the trace gives
+  //'    \eqn{\operatorname{tr}[(M^{-1}T)^2]=\|L^{-1}TL^{-\top}\|_F^2}.
+  //'    `jeffreys::dense()` obtains this sum of squares by triangular solves.
+  //' 3. Sum `trace` across blocks, then `finish` returns
+  //'    \eqn{\tfrac12\log(\mathrm{trace}/r)-\log t} with rank `p[5][0]`.
+  //'
+  //' @section What must not change:
+  //' Use one rank and one logarithm for the whole model.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-jeffreys.R`
+  //' @noRd
+  double logDensity(const double* x, jags::PDFType, const Args& p, const Index& len) const override {
+    if (!(x[0] > 0.0) || !std::isfinite(x[0])) return -infinity;
+    const double *V = p[0], *K = p[1], *relative = p[3];
+    Vec S, work;
+    double trace = 0.0;
+    for (unsigned long h = 0; h < len[4]; ++h) {
+      const int m = static_cast<int>(p[4][h]);
+      const std::size_t mm = static_cast<std::size_t>(m) * m;
+      S.assign(mm, 0.0);
+      for (unsigned long q = 0; q < len[2]; ++q, K += mm) {
+        if (p[2][q] != 0.0) for (std::size_t i = 0; i < mm; ++i) S[i] += p[2][q] * K[i];
+      }
+      for (int j = 0; j < m; ++j) for (int i = 0; i < m; ++i) S[i + m * j] *= relative[i] * relative[j];
+      trace += jeffreys::dense(x[0], V, S.data(), m, work);
+      V += mm;
+      relative += m;
+    }
+    return finish(x[0], trace, p[5][0]);
+  }
+};
+
+class PairRepetitions final: public jags::VectorDist {
+public:
+  PairRepetitions(): VectorDist("drmpairs", 4) {}
+  bool isSupportFixed(std::vector<bool> const&) const override { return true; }
+  bool checkParameterLength(const Index& len) const override {
+    return len[0] == 1 && len[1] == 1 && len[2] == 1 && len[3] >= 6 && len[3] % 3 == 0;
+  }
+  bool checkParameterValue(const Args& p, const Index&) const override {
+    return std::isfinite(p[0][0]) && std::isfinite(p[1][0]) && p[1][0] >= 0 && std::isfinite(p[2][0]);
+  }
+  unsigned long length(const Index&) const override { return 1; }
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Additional repetitions of a pair of counts
+  //'
+  //' `.compile()` adds this `drmpairs` factor for each pair with a weight other than one.
+  //'
+  //' @section Model and estimand of the additional repetitions:
+  //' Let \eqn{f_1f_2} be the two arm masses given the midpoint \eqn{M} and the
+  //' log ratio \eqn{D}, as in `.pair_log_rows()`. Each repetition has its own
+  //' \eqn{M} and its own \eqn{D\sim N(c,u^2)}, and all share the mean `p[0]`,
+  //' which includes the cluster effect, and the within SD `p[1]`. With
+  //' \eqn{e=w-1} additional repetitions (`p[2]`) return
+  //' \deqn{e\log E_{M,D}[f_1f_2].}
+  //'
+  //' @section Derivation:
+  //' 1. The graph keeps one repetition with sampled \eqn{(M,D)}. Integrating
+  //'    it gives \eqn{E[f_1f_2]}, so with this factor the row contributes
+  //'    \eqn{E[f_1f_2]^w} to the posterior of the shared parameters. Given
+  //'    these, the sampled pair has the posterior of one repetition.
+  //' 2. \eqn{l(d)=\log E_M[f_1f_2\mid D=d]} depends on the data and the
+  //'    midpoint prior only. `p[3]` holds its knots, values and slopes from
+  //'    `.pair_profile()`, so each update needs
+  //'    \deqn{\log\int\exp[l(d)]\,N(d;c,u^2)\,dd.}
+  //'    `pair_profile_integral()` returns it.
+  //'
+  //' @section What must not change:
+  //' The exponent applies after both integrals. It is negative for weights
+  //' below one, where the total exponent \eqn{w} is still positive.
+  //'
+  //' @section Decisions:
+  //' `2026-12-31-weights-repeat-estimate-effects`
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-count-weights.R`
+  //' @noRd
+  double logDensity(const double*, jags::PDFType, const Args& p, const Index& len) const override {
+    return p[2][0] * rm::pair_profile_integral(rm::PairProfile{p[3], static_cast<int>(len[3] / 3)}, p[0][0], p[1][0]);
+  }
+  void randomSample(double*, const Args&, const Index&, jags::RNG*) const override {
+    throw std::logic_error("drmpairs requires observed outcomes");
+  }
+  void support(double* lo, double* hi, const Args&, const Index&) const override {
+    lo[0] = -infinity;
+    hi[0] = infinity;
+  }
+};
+
+class SelectedRepetitions final: public jags::VectorDist {
+public:
+  SelectedRepetitions(): VectorDist("drmselrepeat", 8) {}
+  bool isSupportFixed(std::vector<bool> const&) const override { return true; }
+  bool checkParameterLength(const Index& len) const override {
+    for (int j = 0; j < 8; ++j) if (j != 4 && j != 5 && len[j] != 1) return false;
+    return len[4] >= 1 && len[5] == len[4] + 1;
+  }
+  bool checkParameterValue(const Args& p, const Index& len) const override {
+    bool any = false;
+    for (unsigned long b = 0; b < len[5]; ++b) {
+      if (!std::isfinite(p[5][b]) || p[5][b] < 0.0) return false;
+      any = any || p[5][b] > 0.0;
+    }
+    return any && std::isfinite(p[0][0]) && std::isfinite(p[1][0]) && p[1][0] >= 0.0 && std::isfinite(p[2][0]) && p[2][0] > 0.0 &&
+           std::isfinite(p[3][0]) && p[3][0] > 0.0 && p[6][0] >= 0.0 && p[6][0] <= static_cast<double>(len[5]) && std::isfinite(p[7][0]);
+  }
+  unsigned long length(const Index&) const override { return 1; }
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Additional repetitions of a selected estimate
+  //'
+  //' `.selection_graph()` adds this `drmselrepeat` factor for each weighted estimate if publication conditions on its estimate-level effect.
+  //'
+  //' @section Model and estimand of the additional selected repetitions:
+  //' A weight \eqn{w} counts the estimate as \eqn{w} repetitions with their own estimate-level effects. Let \eqn{L} be the density
+  //' of one of them with this effect integrated out, as in `selected_repetition()`. At the signed mean `p[0]`, which includes the
+  //' other retained effects and the bias shift, effect SD `p[1]`, sampling precision `p[2]` and SE `p[3]` return
+  //' \deqn{(w-1)\log L.}
+  //'
+  //' @section Derivation:
+  //' The graph samples the effect of one repetition, whose `drmunisel` factor integrates to \eqn{L} over that effect. With this factor the
+  //' estimate contributes \eqn{L^w} to the posterior of the shared parameters, and the sampled effect has the posterior of one repetition.
+  //' `p[6]` is the bin of the outcome or zero for an exempt estimate, `p[7]` is \eqn{w-1}.
+  //'
+  //' @section What must not change:
+  //' The exponent applies after the integral. It is negative for weights below one, where the total exponent \eqn{w} is still positive.
+  //'
+  //' @section Decisions:
+  //' `2026-12-31-weights-repeat-estimate-effects`
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-selection-weights.R`
+  //' @noRd
+  double logDensity(const double* x, jags::PDFType, const Args& p, const Index& len) const override {
+    ActiveCuts ac;
+    ac.build(p[4], p[5], static_cast<int>(len[5]));
+    const int bin = static_cast<int>(p[6][0]);
+    const double value = rm::selected_repetition(x[0], p[0][0], p[1][0] * p[1][0], 1.0 / p[2][0], p[3][0], bin > 0 ? p[5][bin - 1] : 1.0, ac, bin > 0);
+    return value == -infinity ? value : p[7][0] * value;
+  }
+  void randomSample(double*, const Args&, const Index&, jags::RNG*) const override {
+    throw std::logic_error("drmselrepeat requires observed outcomes");
+  }
+  void support(double* lo, double* hi, const Args&, const Index&) const override {
+    lo[0] = -infinity;
+    hi[0] = infinity;
+  }
+};
+
 class Module final: public jags::Module {
 public:
   Module(): jags::Module("RoBMA") {
@@ -1364,6 +2039,10 @@ public:
     insert(new BlockCovChol);
     insert(new BlockCov);
     insert(new ApplyChol);
+    insert(new JeffreysClustered);
+    insert(new JeffreysCov);
+    insert(new PairRepetitions);
+    insert(new SelectedRepetitions);
   }
   ~Module() override {
     unload();
@@ -1373,6 +2052,55 @@ public:
 };
 Module module;
 } // namespace
+
+// The logarithm of the factor h of the prior h / tau per draw (jeffreys.h)
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
+//' The clustered Jeffreys replay factor
+//'
+//' Supplies the scale-dependent correction for bridge and conditional evaluations.
+//'
+//' @section Model and estimand of the clustered Jeffreys replay factor:
+//' For each draw `.jeffreys_factor()` needs only \eqn{\log h} in the
+//' pre-selection prior \eqn{h/t} of `JeffreysClustered::logDensity()`,
+//' conditional on share and row scales.
+//'
+//' @section Derivation:
+//' Set `amount` to squared row SDs including the common scale. This preserves
+//' \eqn{T} at unit argument to `jeffreys::clustered()`. Then
+//' `jeffreys::log_density()` at one gives
+//' \eqn{\log h=\tfrac12\log(\operatorname{tr}[(M^{-1}T)^2]/r)}.
+//'
+//' @section What must not change:
+//' The reciprocal prior already supplies \eqn{1/t}. Retain the group rank at share one.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' * `tests/testthat/test-jeffreys.R`
+//' @noRd
+extern "C" SEXP rm_jeffreys(SEXP tau_s, SEXP variance_s, SEXP share_s, SEXP group_s) {
+  const int S = Rf_nrows(tau_s), n = Rf_ncols(tau_s);
+  if (Rf_length(variance_s) != n || Rf_length(group_s) != n || Rf_length(share_s) != S) Rf_error("Invalid arguments to rm_jeffreys.");
+  SEXP out = PROTECT(Rf_allocVector(REALSXP, S));
+  {
+    Vec amount(n);
+    const double* group = REAL(group_s);
+    const int groups = static_cast<int>(*std::max_element(group, group + n));
+    for (int s = 0; s < S; ++s) {
+      for (int i = 0; i < n; ++i) {
+        const double t = REAL(tau_s)[s + static_cast<std::size_t>(i) * S];
+        amount[i] = t * t;
+      }
+      const double share = REAL(share_s)[s];
+      REAL(out)[s] = jeffreys::log_density(1.0, jeffreys::clustered(1.0, REAL(variance_s), amount.data(), share, group, n, groups),
+                                           share == 1.0 ? groups : n);
+    }
+  }
+  UNPROTECT(1);
+  return out;
+}
 
 // Element updates of one factorization for drmmv_tree, or NA above the limit.
 extern "C" SEXP rm_tree_work(SEXP study_s, SEXP tip_s, SEXP parent_s, SEXP limit_s) {
@@ -1391,6 +2119,41 @@ extern "C" SEXP rm_tree_work(SEXP study_s, SEXP tip_s, SEXP parent_s, SEXP limit
   return Rf_ScalarReal(work);
 }
 
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
+//' The selection proposal score
+//'
+//' Adapts the proposal normalizer of `Event::proposal()` to the BayesTools sampler.
+//'
+//' @section Model and estimand of the selection proposal score:
+//' For the selected Gaussian block in `Selected::logDensity()`, the proposal
+//' hook returns a log score with the same observation density and weight
+//' but a possibly approximate normalizer \eqn{\widetilde Z}. BayesTools
+//' `eval_likelihood()` supplies the child value, graph parents and grid.
+//'
+//' @section Derivation:
+//' 1. Recover the mean, total covariance and event from `parents`. The extra
+//'    parents in the conditioned case give the retained-error construction
+//'    in `Event::evaluate()`. Use the same candidate parameters \eqn{a,C}.
+//' 2. Pass the grid spacings and rule budget to `Event::proposal_logpdf()`.
+//'    Replacing only the normalizer gives `out_log_density`
+//' \deqn{\log\phi_S(y-m)+\log H(y)-\log\widetilde Z(a,C).}
+//' 3. An exact bypass uses \eqn{\widetilde Z=Z}. Otherwise round inputs and
+//'    limit the integration rules. A nonfinite result or caught domain or
+//'    runtime error sets \eqn{\log\widetilde Z=0} for that event and leaves
+//'    `used_surrogate` set.
+//'
+//' @section What must not change:
+//' The proposal approximation requires target correction. Never use it
+//' as the fitted likelihood.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' * `tests/testthat/test-corrected-sampler.R`
+//' * `tests/testthat/test-mv-fastpaths.R`
+//' @noRd
 extern "C" bt_status_t rm_eval_selection_proposal(
     void* /*user_data*/,
     const double* value,

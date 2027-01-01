@@ -6,7 +6,7 @@
 \title{582 effect sizes examining the ease-of-retrieval effect
 from a meta-analysis by \insertCite{weingarten2018does;textual}{RoBMA}}
 \format{
-A data.frame with 12 columns and 582 observations:
+A data.frame with 12 columns and 582 observations.
 \describe{
 \item{\code{r_xy}}{Correlation between manipulation and outcome.}
 \item{\code{N}}{Sample size.}

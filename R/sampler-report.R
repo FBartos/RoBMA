@@ -51,6 +51,61 @@
   }))
 }
 
+#' @title Inspect selection sampler activity
+#'
+#' @description Inspect correction counts in the current process or the sampler
+#' record of a fitted model.
+#'
+#' @details Without a fit, the sampler report counts process-local corrections
+#' since the last reset. With a fit it aggregates corrected samplers over chains
+#' and extensions. Counts for sampling exclude adaptation and include burn-in and
+#' iterations between thinned draws. For a block of d directions the judged rate
+#' is the acceptance fraction raised to `1 / min(d, 4)`. Elliptical slice updates
+#' use the raw rate. The overall rate weights these rates by proposal counts. The
+#' minimum covers samplers with at least 1,000 proposals. Undefined rates are
+#' missing. The \code{requested}, \code{effective} and \code{assignments}
+#' attributes separate settings from actual sampler ownership. \code{details}
+#' records the individual samplers, adaptation outcomes, exact updates and prior
+#' refreshes. \code{probabilities} contains the requested transition-time
+#' probabilities aligned with the retained draws. The \code{nested_weights}
+#' attribute describes any shared weight coordinates.
+#'
+#' For each corrected sweep, `sampling_simulated` counts proposals that
+#' attempted auxiliary draws for any block, even if an attempt limit led
+#' to integration. The remaining corrections count as `sampling_ordinary`.
+#' The corresponding accepted counts are `sampling_simulated_accepted` and
+#' `sampling_ordinary_accepted`. Column names in `details` omit the
+#' `sampling_` prefix. Extra shift and scale moves are excluded.
+#'
+#' For fits with discrete model choices the `movement` attribute contains
+#' `component`, `chain`, `state`, `draws`, `switches`, `visited` and
+#' `constant`. Each state's row repeats the switch count for the whole chain
+#' and component. The draw counts include unvisited states with zero draws.
+#' Without discrete choices the attribute is absent. A constant chain can
+#' reflect overwhelming evidence or poor mixing. Inspect the other chains and
+#' try alternative parameterizations before interpreting a boundary estimate.
+#'
+#' The `sampling_proposed` and `sampling_accepted` fields give raw counts for
+#' corrected updates. Each row of `details` identifies the run, chain, method,
+#' nodes and dimension, separating warm-up counts (`warm` and `warm_accepted`)
+#' from `proposed` and `accepted`. The `fallback` and `corrected` flags
+#' distinguish the adaptation decision from assignment to a corrected update.
+#' Both `fallback_samplers` and `fallback_low_acceptance` count rows marked as
+#' fallbacks. The `sampling_judged` field sums each judged rate times its
+#' proposal count. A fit with at least 1000 proposals can trigger
+#' `RoBMA_selection_sampler_low_acceptance` when the overall or minimum judged
+#' rate falls below `min_acceptance`. A missing rate indicates that no
+#' qualifying proposals were available.
+#'
+#' @param clear Reset process counters. Use `FALSE` with a fit.
+#'
+#' @param fit A fitted analysis. Omit \code{fit} for process information.
+#'
+#' @return A data frame of proposals, acceptances, correction rejections and the
+#' raw acceptance rate for the process. With a fit, a one-row summary of the
+#' corrected samplers, acceptance checks and record completeness.
+#'
+#' @seealso [selection_cache_info()]
 selection_sampler_info <- function(clear = FALSE, fit = NULL) {
   .flag(clear,"clear")
   if (is.null(fit)) {
@@ -132,6 +187,7 @@ selection_sampler_info <- function(clear = FALSE, fit = NULL) {
   if (key=="bias") return(seq_along(a$bias$kind))
   id <- names(a$model$groups)[match(key, a$model$groups)]
   n <- function(law) if (is.null(law)) 0L else max(1L,length(law$laws))
-  if (key %in% .mixture_terms(a)) return(seq_len(n(a$priors[[id]])+n(a$nulls[[id]])))
+  law <- if (identical(id, a$budget$id)) a$budget$total else a$priors[[id]]
+  if (key %in% .mixture_terms(a)) return(seq_len(n(law)+n(a$nulls[[id]])))
   1:2
 }
