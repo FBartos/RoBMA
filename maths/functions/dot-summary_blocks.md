@@ -6,7 +6,7 @@ Builds the coordinates used by [`summary.brma()`](summary.brma.md), [`coef.brma(
 | | |
 | --- | --- |
 | Function | `.summary_blocks()` in [R/summary.R](../../R/summary.R) |
-| Refers to | [`.random_measures()`](dot-random_measures.md), [`.scale_coordinates()`](dot-scale_coordinates.md), [`coef.brma()`](coef.brma.md), [`summary.brma()`](summary.brma.md) |
+| Refers to | [`.random_measures()`](dot-random_measures.md), [`.reported_terms()`](dot-reported_terms.md), [`.scale_coordinates()`](dot-scale_coordinates.md), [`coef.brma()`](coef.brma.md), [`summary.brma()`](summary.brma.md) |
 | Referred to by | [`.estimate_bt_table()`](dot-estimate_bt_table.md), [`coef.brma()`](coef.brma.md), [`summary.brma()`](summary.brma.md) |
 | Name also occurs in | `.random_draw_events()`, `coef.brma()`, `interpret.brma()`, `summary.brma()` |
 
@@ -20,7 +20,8 @@ are the coordinates of [`.random_measures()`](dot-random_measures.md).
 
 ## Derivation
 
-1. Resolve location contrasts in the reporting basis. All levels of
+1. Resolve location contrasts in the reporting basis with [`.reported_terms()`](dot-reported_terms.md),
+   as effects of levels or design columns. All levels of
    a factor use its term gate. If recentering induces an intercept,
    pass its basis row and fit to `BayesTools::bt_project()` for the
    event, and the model and draws to `BayesTools::bt_basis_inputs()`

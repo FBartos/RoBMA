@@ -7,8 +7,8 @@ Distinguishes a reported coefficient from its contribution to the predictor.
 | --- | --- |
 | Function | `.map_contributions()` in [R/marginal.R](../../R/marginal.R) |
 | Refers to | [`.term_matrix()`](dot-term_matrix.md) |
-| Referred to by | [`.grid()`](dot-grid.md) |
-| Name also occurs in | `.prior_request()`, `.target()` |
+| Referred to by | [`.grid()`](dot-grid.md), [`.reported_terms()`](dot-reported_terms.md) |
+| Name also occurs in | `.prior_request()`, `.reported_terms()`, `.target()` |
 
 ## Model and estimand of a projected contribution
 

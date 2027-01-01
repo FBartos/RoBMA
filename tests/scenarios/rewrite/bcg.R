@@ -273,11 +273,11 @@ dat$alloc_ord <- ordered(dat$alloc, levels = c("systematic", "alternate", "rando
 ordered_fit <- refit(mods = ~alloc_ord, prior_mods = list(alloc_ord = prior_ordered(prior("normal", list(0,.5)))))
 print(summary(ordered_fit))
 print(bf(ordered_fit, categorical))
-ordered_draws <- as.matrix(as_draws_matrix(ordered_fit))
+ordered_draws <- as.matrix(as_draws_matrix(ordered_fit, coefficient_coding = "raw"))
 ordered_grid <- data.frame(alloc_ord = levels(dat$alloc_ord))
 level_draws <- as.matrix(predict(ordered_fit, ordered_grid, type = "terms"))
-total <- as.numeric(ordered_draws[, "mu_alloc_ord_ordered_total"])
-share <- as.numeric(ordered_draws[, "mu_alloc_ord_ordered_allocation[alternate]"])
+total <- as.numeric(ordered_draws[, "mu_alloc_ord{total}"])
+share <- as.numeric(ordered_draws[, "mu_alloc_ord[share: alternate]"])
 stopifnot(max(abs(level_draws[,3L] - level_draws[,1L] - total)) < 1e-5,
           max(abs(level_draws[,2L] - level_draws[,1L] - total * share)) < 1e-5)
 

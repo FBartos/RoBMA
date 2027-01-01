@@ -51,4 +51,4 @@ None recorded
 ## Checks
 
 * `tests/testthat/test-explicit-sd.R`
-* `tests/testthat/test-exchangeable.R`
+* `tests/testthat/test-coefficient-coding.R`

@@ -42,7 +42,7 @@ $`\operatorname{Beta}(1/2,1/2)`$ direction and gamma sum. Multiply
 direction nodes by $`\|w\|^2`$ before mixing the sum.
 
 **Step 4.** Use the same share in `.rotated_correlation()` for a shifted pair.
-Unmixed correlations retain their direct, exchangeable or LKJ marginal law.
+Unmixed correlations retain their direct, projected or LKJ marginal law.
 
 ## What must not change
 

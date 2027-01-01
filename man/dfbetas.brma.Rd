@@ -8,7 +8,7 @@
   model,
   type = "mods",
   standardized_coefficients = FALSE,
-  transform_factors = TRUE,
+  coefficient_coding = "effects",
   return_loo_estimates = FALSE,
   component = NULL,
   parameter = NULL,
@@ -26,8 +26,8 @@ basis. Set this to \code{TRUE} if centering an interaction with a missing
 lower-order term makes the original location coefficients unavailable
 (\code{BayesTools_design_basis_unavailable}).}
 
-\item{transform_factors}{Use displayed factor effects for location and scale
-terms. With \code{FALSE}, use the unexpanded coefficient basis.}
+\item{coefficient_coding}{Report the effects of factor levels (\code{"effects"}) or
+the coefficients of the design columns (\code{"raw"}). See \code{\link[=summary.brma]{summary.brma()}}.}
 
 \item{return_loo_estimates}{Return the deleted estimates instead of their
 standardized change.}

@@ -13,6 +13,7 @@
   probs = c(0.025, 0.5, 0.975),
   include_mcmc_diagnostics = TRUE,
   standardized_coefficients = FALSE,
+  coefficient_coding = "effects",
   conditional = FALSE,
   logBF = FALSE,
   BF01 = FALSE,
@@ -40,6 +41,9 @@ approximate Monte Carlo errors for inclusion Bayes factors.}
 
 \item{standardized_coefficients}{Report the fitted predictor scale. The
 default returns coefficients on the original predictor scale.}
+
+\item{coefficient_coding}{Report the effects of factor levels (\code{"effects"}) or
+the coefficients of the design columns (\code{"raw"}). See Details.}
 
 \item{conditional}{Include additional estimates given each term's inclusion.
 Available for model-averaged analyses.}
@@ -128,6 +132,37 @@ probabilities, expressed as a percentage. The error is unavailable at the
 boundaries. Conditional subsets are not treated as MCMC chains. Diagnostics
 that cannot be assessed are reported as \code{NA}. Convergence warnings follow
 the checks supplied when fitting or updating the analysis.
+
+\code{coefficient_coding} selects how factors are reported. It changes the output only.
+The contrasts, the priors and the fitted model stay the same.
+\itemize{
+\item \code{"effects"} (the default) reports the effects of the levels. With
+mean-difference or orthonormal contrasts these are the deviations of all
+levels from their mean, \code{f[dif: a]}. With treatment contrasts they are the
+differences of the levels from the reference level, \code{f[b]}, and with
+independent contrasts the effects of all levels, \code{f[a]}. An ordered factor
+has the differences from its first level, \code{o[b]}.
+\item \code{"raw"} reports the coefficients of the design columns. Those of
+mean-difference and orthonormal contrasts are numbered, as \verb{f\{1\}}, and have
+no interpretation of their own. An ordered factor has the difference between
+its last and its first level, \verb{o\{total\}}, and the shares of the steps,
+\code{o[share: b]}.
+}
+
+Interactions join these names, as in \code{f[dif: a]:x}.
+
+Random effects have the same names. With mean-difference or orthonormal
+contrasts, \code{tau(f)} is the SD between the groups of the deviation of a level
+from the mean of the levels, which is the same for every level,
+\code{rho(intercept,f[dif: a])} its correlation with the intercept, and
+\code{rho_total(intercept,f)} the multiple correlation of the intercept with all
+deviations, between zero and one. The correlation between the deviations of two
+of \eqn{K} levels is \eqn{-1/(K-1)} by the contrast and is not listed.
+Priors, the common SD \code{tau_common} and the variance shares \code{tau2_prop(f)} describe the contrast
+columns, \verb{tau(f\{1\})} of the raw coding. For mean-difference contrasts this is the same
+SD, for orthonormal ones the SD of a level is \eqn{\sqrt{(K-1)/K}} times as
+large. For the SDs of the levels themselves and the correlations between
+them fit \code{random = ~ 0 + f | study} with \code{formula_parsing = "R"}.
 
 When a formula cannot be represented in the original predictor units, inspect
 the warnings and the \code{original_scale_unavailable} entry in the metadata. Use

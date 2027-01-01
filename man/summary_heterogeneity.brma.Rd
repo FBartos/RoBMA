@@ -62,7 +62,18 @@ variance across rows.
 A heterogeneity summary reports fitted variance shares or level-specific SDs
 and the correlations of the fitted structure. For indicator levels with no
 observed rows, the SD calculation uses the mean squared scale over all
-retained rows. With several components, the first table summarizes total
+retained rows. A factor with mean-difference or orthonormal contrasts has one
+SD \code{tau(f)} of the deviation of a level from the average, its correlation with
+the other coefficients for every level, such as \code{rho(intercept,f[dif: a])}, and
+the multiple correlation \code{rho_total(intercept,f)}. The variance shares
+\code{tau2_prop(f)} are those of the contrast columns, \verb{tau(f\{1\})} of
+\code{summary(coefficient_coding = "raw")}. With orthonormal contrasts of
+\eqn{K} levels \code{tau(f)} is \eqn{\sqrt{(K-1)/K}} times this SD. If the
+levels have different SDs in the original units of a predictor, as for
+\code{diag(1 + f + f:x | study)} with \code{formula_parsing = "R"}, \code{tau(f)} is missing and a
+note names it. For the SDs of the levels themselves and the correlations
+between them fit \code{(0 + f | study)} with \code{formula_parsing = "R"}.
+With several components, the first table summarizes total
 variance and its allocation. \code{tau2_total} adds the mean squared SD of each random effect,
 without the values of random slope predictors, and \code{tau_total} is its square root, as in
 \code{\link[=summary.brma]{summary.brma()}} and \code{\link[=hypothesis]{hypothesis()}}. With \code{component =

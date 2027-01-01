@@ -40,6 +40,13 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | --- | --- |
 | [`.effect_scores()`](functions/dot-effect_scores.md) | Averaging scores over the random effects of deleted estimates |
 
+## R/coefficient-coding.R
+
+| Name | Computes |
+| --- | --- |
+| [`.reported_terms()`](functions/dot-reported_terms.md) | Draws of the reported regression coefficients |
+| [`.projected_law()`](functions/dot-projected_law.md) | Prior of a correlation with a centered factor |
+
 ## R/comparison.R
 
 | Name | Computes |
@@ -181,13 +188,6 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`logml.brma()`](functions/logml.brma.md) | Reported log evidence |
 | [`add_marglik.brma()`](functions/add_marglik.brma.md) | Store fitted-model evidence |
 | [`.refresh_evidence()`](functions/dot-refresh_evidence.md) | Recompute saved results after chain extension |
-
-## R/exchangeable.R
-
-| Name | Computes |
-| --- | --- |
-| [`.unit_correlation()`](functions/dot-unit_correlation.md) | Level and multiple correlations of random coefficients |
-| [`.unit_law()`](functions/dot-unit_law.md) | Prior of a projected random correlation |
 
 ## R/fit.R
 

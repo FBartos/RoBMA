@@ -18,6 +18,7 @@ defined population. For a model event $`A`$ return $`\Pr(A\mid y)`$.
 ## Derivation
 
 1. Obtain uncompressed original-basis columns from [`.summary_blocks()`](dot-summary_blocks.md).
+   `coefficient_coding` selects effects of levels or design columns.
    Use `colMeans`, omitting undefined variance coordinates. Empty
    defined populations give missing means.
 2. Average each requested indicator over all draws. Count alternative

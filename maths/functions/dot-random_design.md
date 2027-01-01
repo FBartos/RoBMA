@@ -33,12 +33,12 @@ The target is $`H_{ij}z_i^\top DCD z_j`$.
    $`w_j`$ to unit $`j`$. With no explicit split or with
    `mean_variance`, $`D_{jj}=\sqrt{K w_j}`$ keeps the mean variance
    at one. With `total_variance` use $`\sqrt{w_j}`$ so the variances
-   sum to one. Count an exchangeable unit once. Splits across blocks
+   sum to one. Count the columns of a unit once. Splits across blocks
    always allocate total variance.
 4. `BayesTools::bt_covariance()` expands the resulting kernel.
-   For ordinary US blocks the default is LKJ(1). Within a
-   multi-column exchangeable unit the columns share an SD and
-   have zero mutual correlations. Scalar defaults are uniform
+   For ordinary US blocks the default is LKJ(1). The columns
+   of a centered factor share an SD and have zero mutual
+   correlations for each combination of the other predictors. Scalar defaults are uniform
    on the admissible raw interval.
 
 ## What must not change

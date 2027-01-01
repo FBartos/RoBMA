@@ -24,7 +24,7 @@ the oriented share $`U`$ is independent of root $`T`$.
 threshold, slope and shift for affine coordinates. `.split_law()`
 uses slope and shift $`(-1,1)`$ for complements. Pairwise
 correlations use the marginal law from [`.cpc_target()`](dot-cpc_target.md) with
-$`(2,-1)`$. `.unit_probability()`, [`.rotation_probability()`](dot-rotation_probability.md)
+$`(2,-1)`$. `.projected_probability()`, [`.rotation_probability()`](dot-rotation_probability.md)
 and `.scale_probability()` handle their distinct joint maps.
 
 **Step 2.** For fixed $`T=k>0`$ and positive $`x`$, compare the share

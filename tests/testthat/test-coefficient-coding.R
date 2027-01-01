@@ -119,8 +119,10 @@ test_that("interactions have one SD for each level of a factor without centered 
   expect_equal(plan$sd_index,c(1L,1L,2L,2L))
   expect_equal(plan$units[[1]]$cells,paste0("group[dif: ",letters[1:3],"]:pair[left]"))
   block$kind <- "us"
-  expect_error(.random_design(block,.unit_data(),diag(12),cfg,prior_random(),FALSE,"treatment"),
-               class="BayesTools_random_effects_exchangeable_units_unavailable")
+  plan <- .random_design(block,.unit_data(),diag(12),cfg,prior_random(),FALSE,"treatment")
+  # the correlations of the two SDs are free, and those of the columns with one SD are zero
+  expect_identical(grep("^cpc",names(plan$laws),value=TRUE),c("cpc3x1","cpc3x2","cpc4x1","cpc4x2"))
+  expect_false(any(plan$pairs[,1]!=plan$pairs[,2] & plan$sd_index[plan$pairs[,1]]==plan$sd_index[plan$pairs[,2]]))
 })
 
 test_that("a binary factor has signed cell correlations and one absolute value", {
@@ -259,4 +261,28 @@ test_that("a factor without one SD in the original units has a missing row with 
   expect_output(print(summary_heterogeneity(fit)), "has no single value in original units", fixed=TRUE)
   expect_false(anyNA(.coding_draws(fit,include_auxiliary=TRUE,standardized_coefficients=TRUE)[,"tau(f)"]))
   expect_error(hypothesis(fit,"tau(f) > 0.5"), "standardized_coefficients = TRUE", fixed=TRUE, class="RoBMA_error")
+})
+
+test_that("several centered factors have correlated random effects", {
+  data <- .coding_data()
+  data$k <- factor(rep(c("p","q","r"),each=2L,length.out=48L))
+  fit <- suppressWarnings(brma.mv(y,se^2,data=data,mods=~f+k,random=~us(1+f+k|study),measure="SMD",set_contrast_factor_predictors="orthonormal",
+                                  prior_heterogeneity=prior_random(sd=prior("normal",list(0,.5),list(0,Inf))),
+                                  chains=1L,sample=300L,burnin=200L,adapt=500L,seed=7L,silent=TRUE,convergence_checks=NULL))
+  plan <- .analysis(fit)$mv$structure
+  law <- BayesTools::bt_covariance_at(plan,.analysis(fit)$draws)
+  codes <- rbind(c(1,0,0,0,0),cbind(0,BayesTools::contr.orthonormal(3),0,0),cbind(0,0,0,BayesTools::contr.orthonormal(3)))
+  cells <- lapply(seq_len(nrow(law$weights)), function(i) {
+    G <- matrix(0,5L,5L)
+    G[rbind(plan$pairs,plan$pairs[,2:1])] <- law$weights[i,]
+    stats::cov2cor(codes %*% G %*% t(codes))
+  })
+  draws <- .coding_draws(fit)
+  names <- c("intercept",paste0("f[dif: ",letters[1:3],"]"),paste0("k[dif: ",c("p","q","r"),"]"))
+  for (i in 1:4) for (j in 5:7) expect_equal(draws[,sprintf("rho(%s,%s)",names[i],names[j])], vapply(cells,function(R) R[i,j],0), ignore_attr=TRUE)
+  # the LKJ density of five columns gives each correlation the law 2 Beta(2.5, 2.5) - 1
+  odds <- function(p) p/(1-p)
+  name <- "rho(f[dif: a],k[dif: r])"
+  expect_equal(hypothesis(fit,paste(name,"> 0.3"))$BF, odds(mean(draws[,name]>.3))/odds(stats::pbeta(.65,2.5,2.5,lower.tail=FALSE)))
+  expect_output(print_prior(fit,component="random"),"fixed identity block on f [dim 2], k [dim 2]",fixed=TRUE)
 })

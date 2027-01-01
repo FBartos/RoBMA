@@ -30,7 +30,7 @@ use the same function and the same draw support.
    returns each of these SDs once.
 3. For random effects take `.random_quantities()` in the requested basis.
    Require a defined column for every draw. Unrequested incomplete shares
-   can be omitted from the collection with a note.
+   and quantities without a value in original units are omitted with a note.
 
 ## What must not change
 

@@ -19,6 +19,7 @@
   x,
   include_auxiliary = FALSE,
   standardized_coefficients = FALSE,
+  coefficient_coding = "effects",
   conditional = FALSE,
   ...
 )
@@ -27,6 +28,7 @@
   x,
   include_auxiliary = FALSE,
   standardized_coefficients = FALSE,
+  coefficient_coding = "effects",
   conditional = FALSE,
   ...
 )
@@ -35,6 +37,7 @@
   x,
   include_auxiliary = FALSE,
   standardized_coefficients = FALSE,
+  coefficient_coding = "effects",
   conditional = FALSE,
   ...
 )
@@ -43,6 +46,7 @@
   x,
   include_auxiliary = FALSE,
   standardized_coefficients = FALSE,
+  coefficient_coding = "effects",
   conditional = FALSE,
   ...
 )
@@ -51,6 +55,7 @@
   x,
   include_auxiliary = FALSE,
   standardized_coefficients = FALSE,
+  coefficient_coding = "effects",
   conditional = FALSE,
   ...
 )
@@ -59,6 +64,7 @@
   x,
   include_auxiliary = FALSE,
   standardized_coefficients = FALSE,
+  coefficient_coding = "effects",
   conditional = FALSE,
   ...
 )
@@ -74,6 +80,9 @@ fitted layout. Model inclusion indicators are retained in both modes.}
 standardized predictors. The default, \code{FALSE}, returns coefficients in
 the original units of the predictors, as \code{summary()} does. Standard
 deviations with a scale formula are those at the intercept of the same scale.}
+
+\item{coefficient_coding}{Return the effects of factor levels (\code{"effects"}) or
+the coefficients of the design columns (\code{"raw"}). See \code{\link[=summary.brma]{summary.brma()}}.}
 
 \item{conditional}{Set the draws of each coefficient, standard deviation,
 correlation, variance share and bias parameter to \code{NA} where its term
@@ -121,14 +130,16 @@ next. The array axes are iteration, chain and variable.
 When centered predictors imply an intercept that the formula omits, the
 draws in original units include it as \code{mu_intercept}. When a formula
 cannot be represented in original units, the affected coefficients remain on
-the fitted scale with a \code{RoBMA_original_scale_unavailable} warning. Ordered
-predictors expose signed totals on the requested scale and the sampled
-simplex shares of the fitted scale. In an interaction with a centered
-predictor, the shares do not divide the total in original units. Shares
-remain defined when the total is zero. Fixed allocations do not create
-sampled shares. If an ordered parameter name collides with an existing draw
-column, the layout raises \code{RoBMA_ordered_draws_conflict}. Rename the
-conflicting predictor. Use \code{include_auxiliary = TRUE} to retain the
+the fitted scale with a \code{RoBMA_original_scale_unavailable} warning.
+
+Coefficients have the names of \code{\link[=summary.brma]{summary.brma()}} after \code{mu_} or \code{log_tau_}, as
+\code{mu_f[dif: a]} or, with \code{coefficient_coding = "raw"}, \verb{mu_f\{1\}}. The raw
+coefficients of an ordered predictor are the signed total \verb{mu_o\{total\}} on
+the requested scale and the sampled shares \code{mu_o[share: b]} of the steps on
+the fitted scale. In an interaction with a centered predictor, the shares do
+not divide the total in original units. Shares remain defined when the total
+is zero. Fixed allocations do not create sampled shares.
+Use \code{include_auxiliary = TRUE} to retain the
 underlying increments and monitored coordinates. With a scale formula, the
 standard deviations, variances and variance shares of formula random effects
 are those at the scale intercept, as in \code{\link{summary_heterogeneity}}.
@@ -141,13 +152,8 @@ the remaining shares, multipliers, absolute variances, and sampled latent
 coordinates when present. Integrating out a latent effect does not create a
 posterior monitor for it. To obtain fitted conditional draws use
 \code{predict(type = "estimate", conditioning_depth = "estimate")}. Use
-\code{as_draws_rvars()} to group indexed variables into random vectors. For
-one ordered factor, labeled allocation shares remain separate scalar
-variables. In interactions with several ordered factors, the allocation name
-includes the factor, for example \code{mu_a__xXx__b_ordered_allocation_a[2]}. The
-random-vector conversion can interpret these labels as indices, leaving gaps
-for unrepresented levels. Use \code{as_draws_matrix()} to preserve exactly the
-available columns.
+\code{as_draws_rvars()} to group indexed variables into random vectors. The
+coefficients of factors remain separate scalar variables.
 
 Use \code{as_draws_matrix()} for one row per draw, \code{as_draws_df()} for explicit
 chain and iteration indices, and \code{as_draws_list()} for per-chain lists. A

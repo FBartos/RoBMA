@@ -80,7 +80,7 @@ fitted effects of their relatives. By default they have the covariances of \code
 \code{mu = 0} or \code{-0.1 <= mu <= 0.1}. A whole factor expands to
 its constituent levels. A structural reference without a testable density
 produces an unavailable row. Explicit indices such as \code{g\{1\}}
-refer to contrast coordinates. Named cells such as \code{g:f[g=a,f=v]}
+refer to contrast coordinates. Named cells such as \code{g[a]:f[v]}
 select interaction levels. Use \code{!}, \code{&} or \code{|} to combine
 inequalities on the same scalar quantity.}
 \item{component}{Use auto, mods (or location), scale, random or bias. Specify a component or prefix when names overlap.}

@@ -35,7 +35,7 @@ SD takes the absolute basis coefficient. Mixed rows use [`.shifted_axis()`](dot-
 
 **Step 3.** For a direct correlation use its declared law. For an LKJ pair use
 [`.cpc_target()`](dot-cpc_target.md)'s marginal map. Use [`.rotation_probability()`](dot-rotation_probability.md) for
-shifted pairs and `.unit_prior()` for exchangeable units.
+shifted pairs and `.projected_prior()` for a centered factor.
 
 **Step 4.** For two separately switched intercepts without a tree let
 $`W=(1-\rho,\rho)`$ and independent gates $`G_j`$ have probabilities

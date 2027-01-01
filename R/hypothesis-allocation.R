@@ -1625,8 +1625,8 @@
 #' @section Derivation:
 #' 1. With identity correlation among \eqn{k} directions, the squared
 #'    projection is \eqn{\rho_{\rm total}^2=\sum_{j=1}^k r_j^2} for pair
-#'    correlations \eqn{r_j}. One direction gives \eqn{|r_1|}. In the
-#'    identity-leading LKJ vine on \eqn{p} axes, `.projected_law()` gives the
+#'    correlations \eqn{r_j}. One direction gives \eqn{|r_1|}. With the
+#'    LKJ law of \eqn{p} axes, `.projected_law()` gives the
 #'    square a \eqn{\mathrm{Beta}(k/2,\eta+(p-k-1)/2)} law for shape \eqn{\eta}.
 #' 2. Otherwise intersect the path gates with `.root_positive_event()` or
 #'    `.axis_correlation_event()`. A common positive scale cancels. Map the

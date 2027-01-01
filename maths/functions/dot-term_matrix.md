@@ -8,7 +8,7 @@ Builds the linear contrasts used for tables, plots and hypotheses.
 | Function | `.term_matrix()` in [R/marginal.R](../../R/marginal.R) |
 | Refers to | none |
 | Referred to by | [`.declared_operand()`](dot-declared_operand.md), [`.map_contributions()`](dot-map_contributions.md) |
-| Name also occurs in | `.component_scale_display()`, `.fmt_scale_prior_lines()`, `.plot_root_values()`, `.prior_request()`, `.scale_display()`, `.target()` |
+| Name also occurs in | `.fmt_scale_prior_lines()`, `.plot_root_values()`, `.prior_request()`, `.target()` |
 
 ## Model and estimand of a reported term
 

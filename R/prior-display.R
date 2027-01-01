@@ -1837,13 +1837,12 @@ print_prior.bias_mechanism <- print_prior.bt_law
     if (!is.null(plan$cor_id)) {
       out <- c(out, paste0(indent, "rho ~ ", .prior_label(plan$laws[[plan$cor_id]], digits), fitted_note))
     } else if (!is.null(plan$lkj_eta)) {
-      lead <- if (!is.null(plan$native_plan)) plan$native_plan$leading else 1L
-      if (lead > 1L && length(plan$units)) {
-        id_units <- vapply(Filter(function(u) length(u$columns) > 1L, plan$units), "[[", "", "label")
+      blocks <- Filter(function(unit) length(unit$columns) > 1L, plan$units)
+      if (length(blocks)) {
+        sizes <- paste0(vapply(blocks, `[[`, "", "label"), " [dim ", vapply(blocks, function(unit) length(unit$columns), 0L), "]")
         out <- c(out, paste0(
-          indent, "R ~ LKJ-vine(eta = ", .fmt_prior_num(plan$lkj_eta, digits),
-          ", fixed identity block on ", paste(id_units, collapse = ", "),
-          " [dim ", lead, "])", fitted_note
+          indent, "R ~ LKJ-vine(eta = ", .fmt_prior_num(plan$lkj_eta, digits), ", fixed identity block on ",
+          paste(sizes, collapse = ", "), ")", fitted_note
         ))
       } else {
         out <- c(out, paste0(indent, "R ~ LKJ(eta = ", .fmt_prior_num(plan$lkj_eta, digits), ")", fitted_note))

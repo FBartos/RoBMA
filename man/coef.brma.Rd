@@ -4,10 +4,13 @@
 \alias{coef.brma}
 \title{Extract posterior means}
 \usage{
-\method{coef}{brma}(object, ...)
+\method{coef}{brma}(object, coefficient_coding = "effects", ...)
 }
 \arguments{
 \item{object}{A fitted analysis.}
+
+\item{coefficient_coding}{Report the effects of factor levels (\code{"effects"}) or
+the coefficients of the design columns (\code{"raw"}). See \code{\link[=summary.brma]{summary.brma()}}.}
 
 \item{...}{Unused.}
 }

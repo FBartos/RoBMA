@@ -1736,8 +1736,9 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
 #' @section Model and estimand of random coefficient summaries:
 #' At one posterior row let the fitted random coefficient vector be
 #' \eqn{N(0,t_i^2G)} at row scale \eqn{t_i}. For reported basis \eqn{B}, the
-#' coefficient covariance is \eqn{t_i^2 BGB^T}. Report marginal SDs,
-#' correlations and the fraction of parent variance assigned to each child.
+#' coefficient covariance is \eqn{t_i^2 BGB^T}. Report the SDs and correlations
+#' of the contrasts that `BayesTools::bt_random_coefficients()` lists and the
+#' fraction of parent variance assigned to each child.
 #' The common anchor is \eqn{\sqrt{\overline{t_i^2}}}.
 #'
 #' @section Derivation:
@@ -1748,11 +1749,11 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
 #'    in each product and retain the coefficients of declared monomials.
 #' 2. For rows \eqn{l,r} of `basis` use symmetry in `.covariance_product()`.
 #'    \deqn{l^T G r=\sum_{i\le j}G_{ij}(l_i r_j+1\{i\ne j\}l_j r_i).}
-#'    Taking \eqn{l=r} gives squared `marginal`. Multiply by mean squared
+#'    `BayesTools::bt_random_values()` uses it for the weights `left` and
+#'    `right` of each quantity. Multiply a squared SD by the mean squared
 #'    scale over the applicable rows (indicator cell if populated, all
-#'    rows otherwise). Divide a cross product by both marginal SDs
-#'    for a correlation. Exchangeable units retain common coordinates
-#'    only where the change of units permits them.
+#'    rows otherwise). The SD of a centered factor is missing if its levels
+#'    have different SDs in original units.
 #'    For a structured block with one correlation parameter, report
 #'    that parameter on its defined rows. For example, an AR(1) block
 #'    reports the lag-one parameter, even for designs with longer lags.
@@ -1768,9 +1769,11 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
 #' @section Decisions:
 #' * `2026-10-26-one-predictor-scale-per-summary`
 #' * `2026-10-26-unavailable-original-units-are-missing`
+#' * `2027-01-01-two-modes-of-factor-summaries`
 #'
 #' @section Checks:
 #' * `tests/testthat/test-estimates.R`
+#' * `tests/testthat/test-coefficient-coding.R`
 #' * `tests/testthat/test-round2-architecture.R`
 #'
 #' @param a Prepared analysis.
@@ -2119,7 +2122,18 @@ NULL
 #' A heterogeneity summary reports fitted variance shares or level-specific SDs
 #' and the correlations of the fitted structure. For indicator levels with no
 #' observed rows, the SD calculation uses the mean squared scale over all
-#' retained rows. With several components, the first table summarizes total
+#' retained rows. A factor with mean-difference or orthonormal contrasts has one
+#' SD `tau(f)` of the deviation of a level from the average, its correlation with
+#' the other coefficients for every level, such as `rho(intercept,f[dif: a])`, and
+#' the multiple correlation `rho_total(intercept,f)`. The variance shares
+#' `tau2_prop(f)` are those of the contrast columns, `tau(f{1})` of
+#' `summary(coefficient_coding = "raw")`. With orthonormal contrasts of
+#' \eqn{K} levels `tau(f)` is \eqn{\sqrt{(K-1)/K}} times this SD. If the
+#' levels have different SDs in the original units of a predictor, as for
+#' `diag(1 + f + f:x | study)` with `formula_parsing = "R"`, `tau(f)` is missing and a
+#' note names it. For the SDs of the levels themselves and the correlations
+#' between them fit `(0 + f | study)` with `formula_parsing = "R"`.
+#' With several components, the first table summarizes total
 #' variance and its allocation. `tau2_total` adds the mean squared SD of each random effect,
 #' without the values of random slope predictors, and `tau_total` is its square root, as in
 #' [summary.brma()] and [hypothesis()]. With \code{component =
