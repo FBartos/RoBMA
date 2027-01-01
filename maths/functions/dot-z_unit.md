@@ -24,20 +24,22 @@ $`C`$, or its density on a grid.
    $`\phi(u)/A`$, because $`A`$ is at least the product of the smallest weights.
    Two dimensions use the same rule on a square grid within a circle if all $`Z_i`$ given $`C`$ have an SD of at
    least .5. The radius covers all points at which $`\phi(u)/A`$ exceeds $`e^{-13}`$ of its maximum in eight directions.
-2. The other units use an additive sequence that doubles from 64 (products) or 256 to at most 4096 points. $`1/A`$ is large in rare
+2. The other units use 128 (products) or 256 to 4096 points of an additive sequence. $`1/A`$ is large in rare
    contexts without significant estimates. The points therefore have another density with importance weights.
    Under product selection $`A\approx\prod_i\tilde A_i(C_i)`$, where $`\tilde A_i`$ is a step function close to the
-   publication probability of one estimate. Write $`H=\lambda\lambda'+R`$ with the common factor $`\lambda`$ from
-   `.common_factor()` and a triangular root of $`R`$. The factor $`v`$ is drawn first from a density proportional to
-   $`\phi(v)\prod_iE[1/\tilde A_i(C_i)|v]`$, with the logarithm of the product interpolated between 17 values of $`v`$.
-   Then the coordinates of $`R`$ are drawn in turn from densities proportional to
+   publication probability of one estimate. `.common_factors()` writes $`H=\sum_k\lambda_k\lambda_k'+R`$ with a
+   triangular root of $`R`$, which is almost diagonal. The factors $`v_k`$ are drawn first and in turn from densities
+   proportional to $`\phi(v_k)\prod_iE[1/\tilde A_i(C_i)|v_1,\dots,v_k]`$, with the logarithm of the product interpolated
+   between 17 values of $`v_k`$. Then the coordinates of $`R`$ are drawn in turn from densities proportional to
    $`\phi(u_l)/\tilde A_{i(l)}(C_{i(l)})`$. The weight is the product of the inverse factors and normalizing constants.
-   It varies little if the estimates are almost independent given $`v`$, and it corrects any other density.
+   It varies little if the estimates are almost independent given the factors, and it corrects any other density.
    For the best result half of the points have the density $`\phi(u-u^*)`$. Here $`u^*`$ is the largest value of
    $`\phi(u)/A`$ on the line to the smallest $`u`$ that moves all $`C_i`$ into the interval with the smallest weight,
-   and the weight is $`2\phi(u)/\{\phi(u)+\phi(u-u^*)\}\le 2`$. Every draw uses another part of the sequence. The
-   average over the draws has therefore a much smaller error than one draw, and the tolerance of one draw is ten times
-   larger.
+   and the weight is $`2\phi(u)/\{\phi(u)+\phi(u-u^*)\}\le 2`$.
+   The variance of the mass and tail at 64 other points gives the number of points of a draw, for a relative error of
+   random points of 20 times the tolerance. Without other points, draws whose points agree by chance would stop
+   early and bias the average over the draws. Every draw uses another part of the sequence. The average over the draws
+   has therefore a much smaller error than one draw.
 3. If selection conditions on the sampling errors, $`Z_i`$ given $`C`$ can have a small SD $`s_i`$. Then
    $`E_u[h_i(C)/A(C)]=f_{Z_i}(z)E[1/A(C)|Z_i=z]`$ for the density. For products the proposal of step 2 is applied to
    the normal distribution of $`C`$ given $`Z_i=z`$. For the best result a draw of $`u`$ given $`Z_i=z`$ is

@@ -445,6 +445,8 @@ test_that("weights of zero near the null include studies far from the cutoff", {
   smaller <- 2 * weight * stats::pnorm(-u) / stats::pnorm(cut, .5 + u, 2, lower.tail = FALSE)
   expect_equal(mean(estimates$weights), sum(smaller), tolerance = 1e-3)
   expect_error(as_zplot(fit(.08, 1, bias)), "infinite", class = "RoBMA_zplot_integration_error")
+  # Without heterogeneity, the retained errors determine the publication.
+  expect_error(as_zplot(fit(0, 1, bias)), "infinite", class = "RoBMA_zplot_integration_error")
 })
 
 test_that("correlated estimates are published together less often than independent ones", {
@@ -503,6 +505,55 @@ test_that("correlated estimates are published together less often than independe
   power <- stats::pnorm(cut, x, lower.tail = FALSE) + stats::pnorm(-cut, x)
   expect_equal(estimates$weights, rep(sum(inverse), 10L), tolerance = .02)
   expect_equal(estimates$EDR, rep(sum(inverse * power) / sum(inverse), 10L), tolerance = .02)
+})
+
+test_that("studies with several groups of correlated estimates go missing together", {
+  point <- function(x) prior("point", list(x))
+  cut <- stats::qnorm(.975)
+  fit <- function(correlation, effect, random, heterogeneity, sample, ...) {
+    size <- nrow(correlation)
+    d <- data.frame(study = rep(1:2, each = size), id = seq_len(2 * size), y = .4 + rep_len(c(.01, .08, -.05, -.13, -.04, .13, .06, -.02), 2 * size))
+    d$group <- ceiling(d$id / 3)
+    bias <- prior_weightfunction("one-sided", .025, wf_fixed(c(1, .05)), model = selection_model(...))
+    bselmodel.mv(yi = y, V = .01 * kronecker(diag(2), correlation), random = random, data = d, measure = "SMD", effect_direction = "positive",
+                 prior_effect = effect, prior_heterogeneity = heterogeneity, prior_bias = bias, chains = 1L, sample = sample, burnin = 50L,
+                 adapt = 200L, seed = 1L, silent = TRUE, convergence_checks = NULL)
+  }
+  # Retained errors: one independent estimate and two groups of three estimates
+  group <- c(1, 2, 2, 2, 3, 3, 3)
+  correlation <- outer(group, group, "==") * c(0, .5, .7)[group]
+  diag(correlation) <- 1
+  sds <- prior_random(study = random_block(sd = point(0)), id = random_block(sd = point(.03)))
+  a <- fit(correlation, prior("normal", list(.45, .02)), list(~ 1 | study, ~ 1 | id), sds, 200L, known_sampling_variance = "condition",
+           other_random_effects = "integrate")
+  u <- seq(-9, 9, by = .1)
+  weight <- stats::dnorm(u) * .1
+  expected <- vapply(.analysis(a)$draws[, "mu_intercept"] / .1, function(m) {
+    block <- function(size, shared) {
+      context <- outer(sqrt(1 - shared) * u, sqrt(shared) * u, "+") + m
+      inverse <- 1 / (1 - .95 * stats::pnorm(cut, context, .3))
+      power <- stats::pnorm(-cut, context, .3) + stats::pnorm(cut, context, .3, lower.tail = FALSE)
+      one <- drop(weight %*% inverse)
+      c(sum(weight * one^size), size * sum(weight * one^(size - 1) * drop(weight %*% (inverse * power))))
+    }
+    parts <- cbind(block(1, 0), block(3, .5), block(3, .7))
+    c(prod(parts[1L, ]), sum(parts[2L, ] / parts[1L, ]) / 7)
+  }, numeric(2))
+  estimates <- as_zplot(a)$zplot$estimates
+  expect_lt(abs(mean(estimates$EDR - expected[2L, ])), .004)
+  expect_lt(abs(mean(estimates$weights) / mean(expected[1L, ]) - 1), .02)
+  # Default setting: three groups of three estimates with retained group effects
+  sds <- prior_random(group = random_block(sd = point(.1)), id = random_block(sd = point(.05)))
+  estimates <- as_zplot(fit(diag(.9, 9) + .1, point(.35), list(~ 1 | group, ~ 1 | id), sds, 200L))$zplot$estimates
+  x <- seq(-5.5, 12.5, by = .25)
+  factor <- seq(-8, 8, by = .25)
+  published <- (1 - .95 * stats::pnorm(cut, outer(x, sqrt(.1) * factor, "+"), sqrt(1.15)))^3
+  pairs <- published[rep(seq_along(x), length(x)), ] * published[rep(seq_along(x), each = length(x)), ]
+  weight <- stats::dnorm(x, 3.5) * .25
+  inverse <- outer(c(outer(weight, weight)), weight) / (pairs %*% (t(published) * stats::dnorm(factor) * .25))
+  power <- stats::pnorm(-cut, x, sqrt(1.25)) + stats::pnorm(cut, x, sqrt(1.25), lower.tail = FALSE)
+  expect_lt(abs(mean(estimates$EDR) - sum(inverse %*% power) / sum(inverse)), .004)
+  expect_lt(abs(mean(estimates$weights) / sum(inverse) - 1), .02)
 })
 
 test_that("weights of zero include studies with three estimates and estimates without integrated variation", {
