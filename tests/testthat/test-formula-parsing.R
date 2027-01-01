@@ -51,6 +51,12 @@ test_that("level-coded terms require a compatible prior declaration", {
   expect_identical(a$design$term_contrast$g, c(g = "meandif"))
   expect_identical(a$design$term_contrast[["g:x"]], c(g = "independent"))
   expect_length(prepare_plot(h,"prior","g:x")$payload$labels, 3L)
+  # A univariate prior fits the coefficients of the levels, whatever the contrasts of g are.
+  for (law in list(prior("t", list(0, .5, 4)), prior("normal", list(.1, .5)))) {
+    h <- specification(mods = ~g+g:x, prior_mods = list(g = prior_factor("mnormal", list(0, .5)), "g:x" = law))
+    expect_identical(.analysis(h, allow_prior = TRUE)$design$term_contrast[["g:x"]], c(g = "independent"))
+  }
+  expect_error(specification(mods = ~g+g:x, prior_mods = list("g:x" = prior_factor("mnormal", list(0, .5)))), class = "RoBMA_formula_parsing_prior")
   expect_error(specification(mods = structure(~g, coding = "declared")), class = "RoBMA_formula_coding")
   expect_warning(specification(fn = brma, mods = ~g:h), class = "RoBMA_formula_parsing_overspecified")
 })

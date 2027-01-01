@@ -97,6 +97,8 @@
     check <- function(law, key, fallback) {
       if (identical(law, FALSE) || (inherits(law, "bt_law") &&
           law$distribution == "point" && law$lower == 0)) return(invisible(NULL))
+      # A stated univariate prior fits the level indicators of the term.
+      if (inherits(law, "bt_law") && is.null(law$contrast) && !term %in% names(overrides)) return(invisible(NULL))
       value <- if (inherits(law, "bt_law") && !is.null(law$contrast)) law$contrast else fallback
       bad <- setdiff(value, c("treatment", "independent"))
       if (length(bad)) {

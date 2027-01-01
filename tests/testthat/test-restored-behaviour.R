@@ -122,6 +122,33 @@ test_that("the contrasts of a factor decide between univariate and multivariate 
   expect_identical(numeric(multivariate[[1L]]), numeric(univariate[[1L]]))
   expect_identical(numeric(multivariate[[2L]]), numeric(univariate[[3L]]))
   expect_error(specify("meandif", mods = ~ poly(x, 2) + f, prior_mods = multivariate[[2L]]), "columns of poly", class = "RoBMA_input_error")
+  for (law in multivariate) {
+    expect_error(specify("meandif", mods = ~ x, prior_mods = list(x = law)), "categorical axis", class = "RoBMA_input_error")
+    # the unit of the coefficients stays
+    attr(law, "multiply_by") <- 7
+    model <- .analysis(specify("meandif", mods = ~ x + f, prior_mods = law), allow_prior = TRUE)$model
+    expect_equal(unlist(model$modifiers[c("mu_x", "mu_f[1]", "mu_f[2]")], use.names = FALSE), rep(7, 3))
+  }
+  # priors under the names of the coefficients, in location, scale and null models
+  each <- function(law, prefix) stats::setNames(rep(list(law), 2L), paste0(prefix, "_f[", 1:2, "]"))
+  for (law in univariate) {
+    expect_error(specify("meandif", mods = ~ f, prior_mods = each(law, "mu")), "multivariate prior", class = bad)
+    expect_error(specify("meandif", mods = ~ h, prior_mods = list(mu_h = law)), "multivariate prior", class = bad)
+    expect_error(specify("meandif", scale = ~ f, prior_scale = each(law, "log_tau")), "multivariate prior", class = bad)
+    expect_error(BMA(yi = yi, vi = vi, data = d, measure = "SMD", mods = ~ f, prior_mods_null = each(law, "mu"), only_priors = TRUE), "multivariate prior", class = bad)
+  }
+  expect_s3_class(specify("meandif", mods = ~ f, prior_mods = each(multivariate[[1L]], "mu")), "only_priors.brma")
+  expect_s3_class(specify("treatment", mods = ~ f, prior_mods = each(univariate[[1L]], "mu")), "only_priors.brma")
+})
+
+test_that("one factor prior of all terms sets the contrasts of a factor without a main effect", {
+  d <- test_data()
+  laws <- c(lapply(c("meandif", "orthonormal"), function(contrast) prior_factor("mt", list(0, .5, 4), contrast = contrast)),
+            list(prior_factor("mcauchy", list(0, .5)), prior_regularized("lasso", 1, contrast = "meandif")))
+  for (law in laws) {
+    fit <- brma(yi = yi, vi = vi, data = d, measure = "SMD", mods = ~ x + x:f, prior_mods = law, only_priors = TRUE)
+    expect_identical(.analysis(fit, allow_prior = TRUE)$design$term_contrast[["x:f"]], c(f = law$contrast))
+  }
 })
 
 test_that("one note names the reference levels with a coefficient fixed at zero", {

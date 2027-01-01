@@ -328,6 +328,12 @@ NULL
   expanded <- BayesTools::bt_expand_priors(design, declared)
   if (!all(names(expanded) %in% design$ids)) .invalid("Unknown formula prior or shrinkage group.")
   assigned <- unique(design$terms[design$ids %in% names(expanded)])
+  # A term stated by the names of its coefficients follows the same rule.
+  if (any(names(declared) %in% setdiff(design$ids, terms))) {
+    stated <- setNames(rep(list(prior("point", list(0))), length(terms)), terms)
+    stated[assigned] <- expanded[match(assigned, design$terms[match(names(expanded), design$ids)])]
+    BayesTools::bt_expand_priors(design, stated)
+  }
   setNames(lapply(assigned, function(term) {
     if (term %in% names(input)[omitted]) return(NULL)
     coordinates <- design$ids[design$terms == term]
@@ -337,12 +343,13 @@ NULL
     }
     axes <- strsplit(term, ":", fixed = TRUE)[[1L]]
     if (!is.null(law$contrast) && !any(axes %in% names(design$levels))) {
-      if (!scalar && !identical(law$distribution, "regularized")) .invalid("A factor prior needs a categorical axis.")
+      if (!scalar && (!identical(law$distribution, "regularized") || !is.null(law$factor_law))) .invalid("A factor prior needs a categorical axis.")
       if (identical(law$distribution, "ordered")) .invalid("Use a named ordered term and separate numeric priors.")
       if (!is.null(law$factor_law) && length(coordinates) > 1L) {
         .invalid(paste0("A multivariate factor prior is not defined for the columns of ", term, ". State a prior of this term by its name."))
       }
-      if (!is.null(law$factor_law)) return(structure(law$factor_law, inclusion = attr(law, "inclusion", exact = TRUE)))
+      if (!is.null(law$factor_law)) return(structure(law$factor_law, inclusion = attr(law, "inclusion", exact = TRUE),
+                                                          multiply_by = attr(law, "multiply_by", exact = TRUE)))
       if (!identical(law$distribution, "regularized")) law["contrast"] <- list(NULL)
     }
     law
@@ -653,11 +660,13 @@ NULL
   labels <- attr(stats::terms(formula), "term.labels")
   for (input in list(alternative, null)) {
     if (is.null(input)) next
-    if (inherits(input, "bt_law")) input <- setNames(rep(list(input), length(factors)), factors)
+    # One prior of all terms states the coding of every factor.
+    scalar <- inherits(input, "bt_law")
+    if (scalar) input <- setNames(rep(list(input), length(factors)), factors)
     for (term in names(input)) {
       law <- input[[term]]
       if (!inherits(law, "bt_law") || is.null(law$contrast)) next
-      keys <- if (!is.null(law$terms)) law$terms else if (identical(law$distribution, "regularized") &&
+      keys <- if (!is.null(law$terms)) law$terms else if (!scalar && identical(law$distribution, "regularized") &&
           !term %in% labels) setdiff(factors, names(input)) else term
       for (key in keys) {
         axes <- intersect(factors, strsplit(key, ":", fixed = TRUE)[[1L]])
