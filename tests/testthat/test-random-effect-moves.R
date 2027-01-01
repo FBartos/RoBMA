@@ -57,6 +57,7 @@ test_that("sampled random effects declare moves that leave the likelihood unchan
   expect_identical(reordered$blocks[[1L]]$leaf, 0L)
   expect_identical(reordered$blocks[[1L]]$rows, rep(0:7, each = 2L))
   expect_null(effects(.moves_fit(~ us(arm | study), scale = ~ year)))
+  expect_null(effects(.moves_fit(~ 1 | study/es, mods = ~ year, prior_mods = prior_R2())))
 
   # With almost no variance in one arm, the moderator follows that arm only
   # through large changes of its effects.
@@ -73,8 +74,8 @@ test_that("paired count models move study deviations at the active heterogeneity
   on.exit(do.call(RoBMA.options, previous))
   settings <- list(chains = 1L, sample = 60L, burnin = 60L, adapt = 100L, seed = 25L,
                    silent = TRUE, convergence_checks = NULL)
-  effects <- function(fun, data, ...) {
-    fit <- do.call(fun, c(data, settings, list(...)))
+  effects <- function(fun, arms, ...) {
+    fit <- do.call(fun, c(arms, settings, list(...)))
     fit$analysis$model$sampler_plan_spec$effects
   }
   counts <- list(ai = 1:4, ci = 2:5, n1i = rep(10, 4), n2i = rep(10, 4), measure = "OR")
@@ -88,6 +89,12 @@ test_that("paired count models move study deviations at the active heterogeneity
   }
   expect_null(effects(brma.glmm, counts, prior_heterogeneity = prior("point", list(0))))
   expect_null(effects(brma.glmm, counts, cluster = c(1, 1, 2, 2)))
+  # The additional repetitions still depend on the unshifted predictor and SD.
+  expect_null(effects(brma.glmm, counts, weights = c(1, 2, 1, 1)))
+  expect_null(effects(BMA.glmm, rates, weights = c(1, .5, 1, 1)))
+  d <- data.frame(x = 1:4)
+  expect_null(effects(BMA.glmm, counts, data = d, scale = ~ x, prior_heterogeneity_null = NULL))
+  expect_null(effects(BMA.glmm, counts, data = d, mods = ~ x, prior_mods = prior_R2()))
   expect_null(effects(BMA.glmm, counts, prior_heterogeneity_null = prior("point", list(.14))))
   scaled <- prior("normal", list(.2, .35))
   attr(scaled, "multiply_by") <- "tau"

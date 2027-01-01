@@ -85,10 +85,11 @@ common SD and the variance share of clusters, the last except in averaged
 regressions. A location and bias update can translate the intercept on a
 branch switch. A joint scale move can rescale the standardized group
 innovations inversely with the SD.
-In paired binomial and Poisson models with a common heterogeneity SD,
+In unweighted paired binomial and Poisson models without clusters and with
+a common heterogeneity SD,
 \code{"auto"} can move the study effects jointly with the SD and coefficients
 that have untruncated normal priors and, if tested, a point null at zero.
-In a single selection model with a scalar cluster effect and no scale
+In a single unweighted selection model with a scalar cluster effect and no scale
 regression, joint moves can also transfer variance between the within-study
 and between-study components. These moves require at least one sampler
 group. Turning off \code{sampler.blocks} or \code{sampler.gates} can disable
@@ -102,9 +103,9 @@ publication bias model, the included effects and their parameters using
 normal approximations for each model. This applies to averages over bias
 models for independent estimates, including \code{RoBMA.mv()} when sampling
 errors, integrated random effects and publication groups leave estimates
-independent. Clustered and
-correlated estimates and priors that JAGS samples through another parameter,
-such as the inverse gamma, do not use these jumps, nor does \code{"off"}.
+independent. Clustered and correlated estimates, a divided total and priors
+that JAGS samples through another parameter, such as the inverse gamma,
+do not use these jumps, nor does \code{"off"}.
 A gate move can transport its whole slab between the prior and working
 conditional coordinates. The map uses the current precision, likelihood
 powers and other fitted coefficients. Its determinant enters the

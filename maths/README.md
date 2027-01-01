@@ -462,7 +462,14 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | --- | --- |
 | [`.sampler_sites()`](functions/dot-sampler_sites.md) | Coordinates of a sampler declaration |
 | [`.location_transport()`](functions/dot-location_transport.md) | Transport of a gated location term |
+| [`.effect_moves_supported()`](functions/dot-effect_moves_supported.md) | Direct random effect coordinates |
+| [`.paired_effect()`](functions/dot-paired_effect.md) | Study deviations in paired counts |
 | [`.sampler_groups()`](functions/dot-sampler_groups.md) | Conditional updates of the fitted graph |
+| [`.variance_tree()`](functions/dot-variance_tree.md) | Variance shares for joint moves |
+| [`.marginal_components()`](functions/dot-marginal_components.md) | Integrated variance components |
+| [`.sampled_effects()`](functions/dot-sampled_effects.md) | Retained multivariate selection effects |
+| [`.free_parameter()`](functions/dot-free_parameter.md) | Free parameters in the variance tree |
+| [`.random_effect_moves()`](functions/dot-random_effect_moves.md) | Study effects and the variance allocation |
 | [`.bias_model_jumps()`](functions/dot-bias_model_jumps.md) | Independent bias models |
 | [`.declare_samplers()`](functions/dot-declare_samplers.md) | Composition of posterior updates |
 
