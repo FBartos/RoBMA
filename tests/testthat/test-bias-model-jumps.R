@@ -77,6 +77,14 @@ test_that("only averages over bias models of independent estimates jump", {
   slope <- run(RoBMA.mv, random = ~ us(1 + x | estimate), data = d, model_type = "PP")
   expect_length(.jump_plan_of(pp)$switches, 3L)
   expect_length(.jump_plan_of(slope)$switches, 3L)
+  scaled <- run(RoBMA.mv, random = ~ 1 | estimate, data = d, mods = ~ x, scale = ~ x)
+  expect_true("branch" %in% .jump_plan_of(scaled)$switches)
+  divided <- run(RoBMA.mv, random = ~ 1 | estimate, data = d, mods = ~ x,
+                 prior_mods = prior_R2(), prior_unit_information_sd = 2)
+  expect_null(.jump_plan_of(divided))
+  repeated <- run(RoBMA, data = d, weights = rep(c(1, 2), 4),
+                  selection = selection_model(estimate_random_effects = "condition"))
+  expect_null(.jump_plan_of(repeated))
   expect_null(.jump_plan_of(run(RoBMA.mv, random = ~ 1 | study, data = d, model_type = "PP")))
   expect_null(.jump_plan_of(run(RoBMA.mv, random = ~ 1 | estimate, data = d, model_type = "PP",
     prior_heterogeneity = prior_random(parameterization = "noncentered"))))

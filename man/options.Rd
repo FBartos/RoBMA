@@ -93,7 +93,8 @@ When the model allows it, the sampler also proposes a joint update of the
 publication bias model, the included effects and their parameters using
 normal approximations for each model. This applies to averages over bias
 models for independent estimates, including \code{RoBMA.mv()} when sampling
-errors and integrated random effects leave estimates independent. Clustered and
+errors, integrated random effects and publication groups leave estimates
+independent. Clustered and
 correlated estimates and priors that JAGS samples through another parameter,
 such as the inverse gamma, do not use these jumps, nor does \code{"off"}.
 A gate move can transport its whole slab between the prior and working
