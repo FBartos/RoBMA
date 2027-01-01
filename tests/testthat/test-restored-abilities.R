@@ -344,7 +344,8 @@ test_that("weights are powers of selection likelihoods without the estimate-leve
   # Only one repetition has the sampled effect.
   rows <- rows + .selection_repetitions(a, a$draws, .selection_frame(a, a$draws, .location(a), .tau_draws(a)), .tau_draws(a))
   expect_equal(score(a), rowSums(rows))
-  expect_equal(as.numeric(log_lik(weighted)), as.numeric(rows))
+  # The score averages also this repetition over the estimate-level effect.
+  expect_equal(as.numeric(log_lik(weighted)), as.numeric(sweep(.effect_scores(b), 2L, d$w, "*")), tolerance = 1e-6)
 
   # Integrate the random effects on a grid and average over prior draws.
   set.seed(1)

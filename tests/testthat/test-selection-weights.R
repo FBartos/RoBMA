@@ -60,9 +60,21 @@ test_that("integrating the sampled effect gives the power of the density of one 
     value <- log(colSums(stats::dnorm(z) * exp(rows)) * .1)
     exact <- d$w * vapply(1:4, function(i) .selected_report(-d$y[i], .2 - rep_len(shared, 4L)[i], h, d$se[i], cuts, c(1, .6, .2)), 0)
     expect_lt(max(abs(value - exact)), 1e-6)
-    expect_equal(rowSums(log_lik(fit)), as.numeric(.joint_log_lik(a, a$draws)))
-    if (cluster) expect_equal(rowSums(log_lik(fit, unit = "cluster")), as.numeric(.joint_log_lik(a, a$draws)))
+    if (!cluster) expect_lt(max(abs(sweep(log_lik(fit), 2L, exact))), 1e-5)
   }
+})
+
+test_that("scores of weighted estimates average over the effect of the cluster and of every repetition", {
+  d <- .weighted_reports
+  cuts <- stats::qnorm(c(.05, .5), lower.tail = FALSE)
+  fit <- .weighted_selection_fit(cluster = d$g, prior_heterogeneity_allocation = prior("point", list(.6)))
+  z <- seq(-6, 6, by = .2)
+  density <- vapply(1:4, function(i) vapply(z, function(x) {
+    exp(d$w[i] * .selected_report(-d$y[i], .2 - .3 * sqrt(.6) * x, .3 * sqrt(.4), d$se[i], cuts, c(1, .6, .2)))
+  }, 0), z)
+  integral <- function(rows) log(sum(stats::dnorm(z) * apply(density[, rows, drop = FALSE], 1L, prod)) * .2)
+  expect_lt(max(abs(sweep(log_lik(fit), 2L, c(integral(1:2) - c(integral(2), integral(1)), integral(3:4) - c(integral(4), integral(3)))))), 1e-4)
+  expect_lt(max(abs(sweep(log_lik(fit, unit = "cluster"), 2L, c(integral(1:2), integral(3:4))))), 1e-4)
 })
 
 test_that("the fit samples the posterior of repeated estimates", {

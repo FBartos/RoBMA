@@ -9,7 +9,7 @@ at a fixed log ratio, averaged over the midpoint prior.
 | Function | `.pair_profile()` in [R/paired.R](../../R/paired.R) |
 | Refers to | [`.compile()`](dot-compile.md), [`.pair_marginal()`](dot-pair_marginal.md), [`rm_pair_scores()`](rm_pair_scores.md) |
 | Referred to by | [`.pair_marginal()`](dot-pair_marginal.md), [`PairRepetitions::logDensity()`](PairRepetitions__logDensity.md), [`rm::pair_profile_integral()`](rm__pair_profile_integral.md) |
-| Name also occurs in | `.pair_log_rows()`, `.pair_marginal()`, `.resolve()` |
+| Name also occurs in | `.effect_law()`, `.pair_log_rows()`, `.pair_marginal()`, `.resolve()` |
 
 ## Model and estimand of the likelihood profile
 

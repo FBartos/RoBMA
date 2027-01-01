@@ -157,9 +157,25 @@ test_that("GLMM response rows validate counts and use a retained or prior nuisan
   # independently of the count likelihood integrator.
   w <- matrix(1/nrow(v), nrow(v), ncol(v))
   expect_message(student <- .studentized(a, w), "descriptive normal approximation")
-  cdf <- stats::pnorm(rep(a$y, each = nrow(v)), cluster_mean,
-                      sqrt(.within(a, a$draws, v)^2 + rep(a$se^2, each = nrow(v))))
-  expect_lt(max(abs(student$z - stats::qnorm(colSums(w * cdf)))), 1e-5)
+  # The effect of the cluster is averaged given the counts of its other estimate.
+  z <- seq(-7, 7, by = .1)
+  location <- .location(a)
+  within <- .within(a, a$draws, v)
+  between <- v * sqrt(.between_share(a, a$draws))
+  other <- c(2, 1, 4, 3, 6, 5)
+  cdf <- matrix(0, nrow(v), 6L)
+  for (i in 1:6) {
+    total <- 0
+    for (x in z) {
+      j <- other[i]
+      mass <- stats::dnorm(x) * exp(.Call(C_rm_pair_profile_scores, location[, j, drop = FALSE] + between[, j] * x,
+                                          within[, j, drop = FALSE], list(.pair_profile(a, j))))[, 1L]
+      cdf[, i] <- cdf[, i] + mass * stats::pnorm(a$y[i], location[, i] + between[, i] * x, sqrt(within[, i]^2 + a$se[i]^2))
+      total <- total + mass
+    }
+    cdf[, i] <- cdf[, i] / total
+  }
+  expect_lt(max(abs(student$z - stats::qnorm(colSums(w * cdf)))), 1e-4)
 })
 
 test_that("selection replicates honor new exemptions and the predictive event", {

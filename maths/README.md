@@ -38,7 +38,7 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 
 | Name | Computes |
 | --- | --- |
-| [`.new_cluster_scores()`](functions/dot-new_cluster_scores.md) | Deleting a count cluster |
+| [`.effect_scores()`](functions/dot-effect_scores.md) | Averaging scores over the random effects of deleted estimates |
 
 ## R/comparison.R
 
@@ -518,7 +518,7 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | Name | Computes |
 | --- | --- |
 | [`.cluster_sampling_score()`](functions/dot-cluster_sampling_score.md) | Deleting sampling errors from a publication event |
-| [`.selection_cluster_score()`](functions/dot-selection_cluster_score.md) | Joint deletion of a selected cluster |
+| [`.selection_cluster_score()`](functions/dot-selection_cluster_score.md) | Joint deletion of a cluster given sampled errors |
 
 ## R/selection-delete.R
 

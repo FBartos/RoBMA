@@ -8,7 +8,7 @@ Used by likelihood, prediction and diagnostic covariance calculations.
 | Function | `.component_scales()` in [R/component-scale.R](../../R/component-scale.R) |
 | Refers to | [`.explicit_scale_plan()`](dot-explicit_scale_plan.md) |
 | Referred to by | [`.evaluate_components()`](dot-evaluate_components.md), [`.explicit_scale_plan()`](dot-explicit_scale_plan.md), [`.mv_kernel()`](dot-mv_kernel.md), [`.scale_plan()`](dot-scale_plan.md), [`.study_scales()`](dot-study_scales.md) |
-| Name also occurs in | `.latent_cov()`, `.mv_terms()`, `.ordinate_plan()`, `.prediction_scales()`, `.selection_frame()`, `.study_scales()` |
+| Name also occurs in | `.latent_cov()`, `.mv_group_scores()`, `.mv_terms()`, `.ordinate_plan()`, `.prediction_scales()`, `.selection_frame()`, `.study_scales()` |
 
 ## Model and estimand of component scale regression
 

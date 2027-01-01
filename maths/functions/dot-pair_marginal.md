@@ -1,15 +1,15 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Deletion score for a pair of counts
 
-`.count_scores()` retains the fitted cluster shift when present.
-[`.new_cluster_scores()`](dot-new_cluster_scores.md) supplies a fresh shared shift instead.
+`.count_scores()` uses it without clusters. [`.effect_scores()`](dot-effect_scores.md) averages the
+equivalent [`.pair_profile()`](dot-pair_profile.md) over the effect of a cluster.
 
 | | |
 | --- | --- |
 | Function | `.pair_marginal()` in [R/paired.R](../../R/paired.R) |
-| Refers to | [`.hermite_rule()`](dot-hermite_rule.md), [`.new_cluster_scores()`](dot-new_cluster_scores.md), [`.pair_profile()`](dot-pair_profile.md), [`rm_pair_scores()`](rm_pair_scores.md) |
-| Referred to by | [`.hermite_rule()`](dot-hermite_rule.md), [`.midpoint_rule()`](dot-midpoint_rule.md), [`.new_cluster_scores()`](dot-new_cluster_scores.md), [`.pair_log_rows()`](dot-pair_log_rows.md), [`.pair_profile()`](dot-pair_profile.md), [`rm_pair_scores()`](rm_pair_scores.md) |
-| Name also occurs in | `.count_scores()`, `.new_cluster_scores()` |
+| Refers to | [`.effect_scores()`](dot-effect_scores.md), [`.hermite_rule()`](dot-hermite_rule.md), [`.pair_profile()`](dot-pair_profile.md), [`rm_pair_scores()`](rm_pair_scores.md) |
+| Referred to by | [`.effect_scores()`](dot-effect_scores.md), [`.hermite_rule()`](dot-hermite_rule.md), [`.midpoint_rule()`](dot-midpoint_rule.md), [`.pair_log_rows()`](dot-pair_log_rows.md), [`.pair_profile()`](dot-pair_profile.md), [`rm_pair_scores()`](rm_pair_scores.md) |
+| Name also occurs in | `.count_scores()` |
 
 ## Model and estimand of the weighted pair
 

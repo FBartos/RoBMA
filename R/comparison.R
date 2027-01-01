@@ -20,7 +20,9 @@
 #' @param ... Unused.
 #'
 #' @param unit Use \code{"estimate"} for one effect or pair of counts at a time,
-#' or \code{"cluster"} to delete a declared cluster.
+#' or \code{"cluster"} to delete a declared cluster. Models with \code{random}
+#' delete the levels of one of its grouping factors by name, such as
+#' \code{"study"}.
 #'
 #' @return The analysis with WAIC scores and settings attached. Retrieve the
 #' stored result with `waic()` on the returned fit using the same unit.
@@ -44,7 +46,9 @@ add_waic <- function(object, ...) UseMethod("add_waic")
 #' @param ... Unused.
 #'
 #' @param unit Use \code{"estimate"} for one effect or pair of counts at a time,
-#' or \code{"cluster"} to delete a declared cluster.
+#' or \code{"cluster"} to delete a declared cluster. Models with \code{random}
+#' delete the levels of one of its grouping factors by name, such as
+#' \code{"study"}.
 #'
 #' @return Invisible `NULL`. A `RoBMA_loo_warning` identifies problematic indices
 #' and the threshold.
@@ -74,7 +78,9 @@ check_loo <- function(object, ...) UseMethod("check_loo")
 #' @param ... Unused.
 #'
 #' @param unit Use \code{"estimate"} for one effect or pair of counts at a time,
-#' or \code{"cluster"} to delete a declared cluster.
+#' or \code{"cluster"} to delete a declared cluster. Models with \code{random}
+#' delete the levels of one of its grouping factors by name, such as
+#' \code{"study"}.
 #'
 #' @return A numeric matrix with draws in rows and deletion units in columns.
 #' Each column sums to one.
@@ -99,29 +105,61 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
                  algo = "xxhash64", serializeVersion = 2L)
 }
 
-.score_key <- function(a, unit, method) {
-  if (identical(unit, "estimate")) return(method)
-  if (identical(unit, "cluster") && !is.null(a$cluster)) return(paste0(method, "_cluster"))
-  .unsupported(paste("Predictive comparison unit", unit))
+.score_key <- function(unit, method) if (is.null(unit$group)) method else paste0(method, "_", unit$name)
+
+# Estimates that are deleted together. `unit` is "estimate", "cluster" in models with a cluster argument, or a
+# grouping factor of the random effects, by its name or, if nested, by its path such as "study/lab".
+# `group` numbers the sets in order of appearance and is NULL for single estimates. `names` are all names of
+# the same sets. See `.score_target()`.
+.deletion_unit <- function(a, unit) {
+  single <- list(name = "estimate", group = NULL, names = "estimate")
+  if (is.null(a$mv)) {
+    unit <- .postfit_choice(unit, c("estimate", "cluster"), "unit")
+    if (unit == "estimate") return(single)
+    if (!a$multilevel) .unsupported("Cluster deletion without an explicit cluster argument")
+    return(list(name = unit, group = match(a$cluster, unique(a$cluster)), labels = .cluster_labels(a), names = unit))
+  }
+  columns <- lapply(a$mv$terms, attr, "group_columns")
+  paths <- vapply(columns, paste, "", collapse = "/")
+  factors <- vapply(columns, function(x) x[length(x)], "")
+  unit <- .postfit_choice(unit, unique(c("estimate", factors, paths)), "unit")
+  chosen <- paths == unit | factors == unit
+  sets <- lapply(a$mv$terms[chosen], as.character)
+  groups <- unique(lapply(sets, function(x) match(x, unique(x))))
+  if (length(groups) > 1L) {
+    .invalid(paste0("Several grouping factors have the name '", unit, "'. Select a unit from ",
+                    paste(unique(paths[factors == unit]), collapse = ", "), "."))
+  }
+  each <- vapply(a$mv$terms, function(x) !anyDuplicated(as.character(x)), TRUE)
+  single$names <- unique(c(single$names, factors[each], paths[each]))
+  if (!length(groups) || !anyDuplicated(groups[[1L]])) return(single)
+  if (unit == "estimate") .invalid("The grouping factor 'estimate' has several estimates per level. Rename it to delete its levels.")
+  list(name = unit, group = groups[[1L]], labels = unique(sets[[1L]]), names = unique(c(factors[chosen], paths[chosen])))
 }
 
-# Record the declared source and its grouping in observation order. The
-# independent product kernel and a joint event can retain the same source
-# even though one of them does not require an explicit selection plan.
-# See `.score_target()` for retained source membership.
-.retained_memberships <- function(a, context) {
-  if (!is.null(a$selection)) {
-    roles <- a$selection$source_roles
-    keys <- sort(names(roles)[roles == "condition"])
-  } else if (identical(context, "fitted_cluster") && isTRUE(a$multilevel)) {
-    keys <- if (is.null(a$mv$between)) "cluster" else names(a$mv$terms)[a$mv$between]
-  } else return(list())
-  setNames(lapply(keys, function(key) {
-    labels <- if (!is.null(a$mv)) a$mv$terms[[key]] else
-      if (key == "cluster") a$cluster else seq_along(a$y)
-    if (length(labels) != length(a$y)) .invalid("Incomplete retained random-effect membership.")
-    match(labels, unique(labels))
-  }), keys)
+# The declared random effects with their scales, selection model and priors other than those of the mean. Which sampled effects and sampling
+# errors enter the scores, and how, depends on all of them. The names of the levels do not matter.
+# See `.score_target()`.
+.declared_context <- function(a) {
+  levels <- function(x) match(as.character(x), unique(as.character(x)))
+  plan <- a$selection
+  groups <- plan$publication_groups
+  scale <- a$component_scale
+  list(
+    terms = if (!is.null(a$mv)) lapply(unname(a$mv$terms), levels) else levels(a$cluster),
+    kernels = lapply(unname(if (!is.null(a$mv)) a$mv$kernel else list(a$cluster_kernel)), function(K) if (!is.null(K)) signif(unname(K) + 0, 10)),
+    shares = vapply(as.list(a$mv$expr), function(x) paste(deparse(x), collapse = ""), ""),
+    scales = c(list(unname(a$scale$matrix)), lapply(unname(scale$roots), function(root) list(root$ids, unname(root$design$matrix)))),
+    scaled = scale[c("block_root", "kernel_root")],
+    priors = lapply(list(a$priors, a$nulls), function(x) {
+      x <- x[!grepl("^mu_", names(x))]
+      # the total heterogeneity of an R2 prior, without the moderators
+      if (length(x)) lapply(x, function(law) if (is.list(law$budget)) c(law["part"], law$budget[c("total", "share", "total_inclusion", "redistribute")]) else law)
+    }),
+    bias = a$bias[c("branches", "prior", "sign", "exempt")],
+    selection = plan[c("roles", "source_roles", "best", "sampling")],
+    publications = if (!is.null(groups)) levels(groups)
+  )
 }
 
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
@@ -154,11 +192,14 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
 #' 1. `.outcome_id()` identifies the ordered observations, sampling
 #'    uncertainties, measure, family and powers. A diagonal matrix and
 #'    the same independent SEs describe the same experiment.
-#' 2. Independent rows and Gaussian conditionals integrating random
-#'    effects both use remaining data. `.retained_memberships()` records
-#'    any additional held random sources by name and membership partition.
+#' 2. Scores use the remaining data. The attribute `sampled` of the scores lists the
+#'    random effects that each of them conditions on, separately for the effects of the deleted
+#'    set and for those of other estimates (`.sampled_sources()`).
 #'    A sampling-conditioned event crossing the boundary also retains
-#'    the other sampling errors.
+#'    the other sampling errors. If a score conditions on either, the identity has the declared random effects,
+#'    selection model and priors other than those of the mean (`.declared_context()`), so that only models with the same declaration agree.
+#'    `.compared_target()` ignores them for LOO, whose scores at sampled and at
+#'    averaged effects and sampling errors estimate the same quantity. Those of WAIC do not.
 #' 3. Store the partition and column identities. `.comparable_scores()`
 #'    requires matching targets and criteria. `loo::loo_compare()` compares
 #'    aligned pointwise scores by summing paired differences.
@@ -168,7 +209,7 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
 #' over rows generally differs from a joint log likelihood.
 #'
 #' @section Decisions:
-#' `2026-10-26-weighted-cluster-loo`
+#' `2026-10-26-weighted-cluster-loo`, `2027-01-01-loo-averages-over-effects`
 #'
 #' @section Checks:
 #' * `tests/testthat/test-comparison.R`
@@ -176,34 +217,27 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
 #'
 #' @param a Prepared analysis.
 #' @param values Draw by deletion matrix with retained context.
-#' @param unit Estimate or cluster.
+#' @param unit Deleted sets from `.deletion_unit()`.
 #' @return Data and conditioning identifiers for the predictive target.
 #' @noRd
 .score_target <- function(a, values, unit) {
-  group <- if (unit == "cluster") as.integer(a$cluster)
-  labels <- if (unit == "cluster") .cluster_labels(a) else seq_len(.observation_count(a))
+  group <- unit$group
+  labels <- if (is.null(group)) seq_len(.observation_count(a)) else unit$labels
+  unit <- if (is.null(group)) "estimate" else "cluster"
   if (ncol(values) != length(labels) || nrow(values) != length(a$chain)) {
     .evidence_error("Scores must align with the fitted chains and deletion units.")
   }
-  # Independent and analytically integrated Gaussian scores both predict
-  # deleted observations conditional on the remaining data. A sampled
-  # cluster effect imposes an additional conditioning context.
-  context <- attr(values, "retained_context", exact = TRUE)
-  identity <- .retained_memberships(a, context)
+  # All scores predict the deleted observations from the remaining data. Random effects at their
+  # sampled values add to what WAIC conditions on.
+  context <- "remaining_data"
+  sampled <- attr(values, "sampled", exact = TRUE)
   plan <- a$selection
-  if (unit == "estimate" && length(identity) == 1L) group <- identity[[1L]]
-  if (is.null(context) || context %in% c("independent", "new_cluster", "other_estimates",
-                                       "fitted_cluster", "retained_random", "sampling_conditioned")) {
-    context <- "remaining_data"
-  }
-  if (isTRUE(plan$sampling)) {
-    crossing <- if (unit == "estimate") any(lengths(plan$partition) > 1L) else
-      any(vapply(plan$partition, function(rows) length(unique(group[rows])) > 1L, logical(1)))
-    if (crossing) context <- "remaining_data_and_remaining_sampling_errors"
-  }
+  errors <- isTRUE(plan$sampling) && any(if (unit == "estimate") lengths(plan$partition) > 1L else
+    vapply(plan$partition, function(rows) length(unique(group[rows])) > 1L, logical(1)))
+  if (errors) context <- "remaining_data_and_remaining_sampling_errors"
   target <- list(version = 1L, data_hash = .outcome_id(a), unit = unit, partition = group,
     retained_context = context, target = if (unit == "cluster") "cluster_joint" else "estimate_log_score",
-    retained_random_context = if (length(identity)) digest::digest(identity, algo = "xxhash64") else "none",
+    retained_random_context = if (errors || length(unlist(sampled))) digest::digest(.declared_context(a), algo = "xxhash64") else "none",
     n = length(labels), targets = labels)
   if (unit == "cluster") {
     target$cluster_partition <- unname(split(seq_along(group), group))
@@ -269,7 +303,8 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
   n <- nrow(values)
   k <- ncol(values)
   shift <- apply(values, 2L, max)
-  varying <- which(apply(values, 2L, function(x) any(x != x[1L])))
+  # Scores that are constant up to rounding need no importance sampling.
+  varying <- which(apply(values, 2L, function(x) any(x != x[1L] & abs(x - x[1L]) > 1e-10)))
   centered <- sweep(values[, varying, drop = FALSE], 2L, shift[varying], "-")
   if (any(!is.finite(centered))) .evidence_error("The range of the log likelihood is too wide for PSIS.")
   if (is.null(r_eff)) {
@@ -320,10 +355,10 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
 # See `.psis_result()` for LOO and WAIC.
 .score <- function(object, unit, method, controls = list(), cache = FALSE) {
   a <- .analysis(object)
-  unit <- .postfit_choice(unit, c("estimate", "cluster"), "unit")
-  name <- .score_key(a, unit, method)
+  unit <- .deletion_unit(a, unit)
+  name <- .score_key(unit, method)
   if (!cache && !length(controls) && !is.null(a$results[[name]])) return(a$results[[name]])
-  values <- log_lik(object, unit = unit)
+  values <- log_lik(object, unit = unit$name)
   if (!is.matrix(values) || !is.numeric(values) || any(!is.finite(values))) {
     .evidence_error("Predictive comparison requires a finite score for every draw and deletion unit.")
   }
@@ -342,9 +377,13 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
     result <- loo::waic(values)
   }
   attr(result, "RoBMA_target") <- target
+  attr(result, "RoBMA_unit") <- unit$name
+  attr(result, "RoBMA_unit_names") <- unit$names
+  compared <- .compared_target(target, method == "loo")
   attr(result, "yhash") <- paste(
-    method, target$unit, target$data_hash, target$retained_context,
-    target$retained_random_context, paste(target$partition, collapse = ","),
+    method, compared$unit, compared$data_hash, compared$retained_context,
+    compared$retained_random_context, paste(compared$partition, collapse = ","),
+    if (compared$unit == "cluster") paste(compared$targets, collapse = ","),
     sep = "|"
   )
   class(result) <- unique(c("RoBMA_loo", class(result)))
@@ -379,12 +418,23 @@ add_waic.brma <- function(object, unit = "estimate", ...) {
 #' @description Compute PSIS-LOO from the pointwise log scores of [log_lik()] or
 #' retrieve the stored result for the requested unit.
 #'
-#' @details For cluster deletion in a selection model, random effects declared as
-#' conditions remain fixed at each draw. In particular, the default product rule
-#' retains the shared cluster effect and sums normalized row scores with their
-#' observation powers. Random effects declared for integration enter the joint
-#' covariance before publication. A best-rule event crossing the deletion
-#' boundary retains the observed ranks outside the cluster. For conditioned
+#' @details The scores average over the random effects of the deleted estimates given the
+#' remaining estimates. With \code{unit = "cluster"}, or a grouping factor of \code{random}, all effects that belong
+#' only to the deleted estimates have their distribution in the population.
+#'
+#' Selection models use some fitted values of the random effects that \code{selection_model()} conditions on. With crossed
+#' grouping factors, or with effects of studies and of estimates, the part of the other effects that does not depend on those of
+#' the deleted estimates keeps its fitted values. Scores average jointly over at most five dimensions of the effects of the deleted
+#' estimates. Nested effects, such as those of labs within a study, need one dimension each. If more are necessary, only the
+#' effects that all deleted estimates share are averaged, and their other effects keep the fitted values, for example the effects
+#' of the estimates in a study with six estimates that is published by its best result.
+#' If publication is also conditioned on the sampling errors, the conditioned effects keep their fitted values, and a grouping
+#' factor of \code{random} cannot be left out. Scores of a deleted cluster average over all its effects at draws without
+#' publication bias, and if the effects on which publication is not conditioned have no variance.
+#'
+#' LOO estimates the same quantity in both cases, but large Pareto k values are more frequent.
+#' WAIC depends on the fitted values. A best-rule event crossing the deletion
+#' boundary retains the observed ranks outside the deleted set. For conditioned
 #' sampling errors, deletion removes those belonging to the deleted cluster. The
 #' calculation averages reciprocal normalizers under the Gaussian error law given
 #' the outcomes. For partial events it also integrates the retained event
@@ -412,7 +462,9 @@ add_waic.brma <- function(object, unit = "estimate", ...) {
 #' @param x A fitted analysis.
 #'
 #' @param unit Use \code{"estimate"} for one effect or pair of counts at a time,
-#' or \code{"cluster"} to delete a declared cluster.
+#' or \code{"cluster"} to delete a declared cluster. Models with \code{random}
+#' delete the levels of one of its grouping factors by name, such as
+#' \code{"study"}.
 #'
 #' @param ... Supply `r_eff` or `parallel` as in [add_loo()] to request a fresh
 #' computation.
@@ -455,7 +507,9 @@ loo.brma <- function(x, unit = "estimate", ...) {
 #' @param x A fitted analysis.
 #'
 #' @param unit Use \code{"estimate"} for one effect or pair of counts at a time,
-#' or \code{"cluster"} to delete a declared cluster.
+#' or \code{"cluster"} to delete a declared cluster. Models with \code{random}
+#' delete the levels of one of its grouping factors by name, such as
+#' \code{"study"}.
 #'
 #' @param ... Unused.
 #'
@@ -495,40 +549,65 @@ check_loo.brma <- function(object, unit = "estimate", ...) {
   .analysis(object)
   .no_dots(...)
   result <- loo.brma(object, unit)
+  unit <- attr(result, "RoBMA_unit")
   threshold <- min(1 - 1 / log10(dim(result)[1L]), .7)
   k <- result$diagnostics$pareto_k
   high <- which(!is.finite(k) | k > threshold)
   if (length(high)) {
     warning(warningCondition(
-      paste0("Some Pareto k values are high (> ", format(threshold, digits = 3),
-             ") or unavailable. Inspect LOO for ", unit, "s ", paste(high, collapse = ", "), "."),
+      paste0("Some Pareto k values are high (> ", format(threshold, digits = 3), ") or unavailable. Inspect LOO for ",
+             switch(unit, estimate = "estimates ", cluster = "clusters ", paste0("the levels of '", unit, "' ")),
+             paste(if (unit %in% c("estimate", "cluster")) high else attr(result, "RoBMA_target")$targets[high], collapse = ", "), "."),
       class = "RoBMA_loo_warning", call = NULL, indices = high, threshold = threshold))
   }
   invisible(NULL)
 }
 
-# See `.score_target()` for comparability.
+# The parts of a predictive target that must agree in a comparison. Leave-one-out
+# scores at sampled and averaged random effects or sampling errors estimate the
+# same quantity, and those of WAIC do not. See `.score_target()`.
+.compared_target <- function(target, loo) {
+  # Policy metadata is descriptive. Only actual extra conditioning
+  # changes a deletion target, for example retained sampling neighbors in WAIC.
+  target$sampling_deletion_policy <- NULL
+  if (loo) {
+    target$retained_random_context <- "none"
+    if (identical(target$retained_context, "remaining_data_and_remaining_sampling_errors")) target$retained_context <- "remaining_data"
+    if (identical(target$unit, "estimate")) target["partition"] <- list(NULL)
+  }
+  target
+}
+
+# See `.score_target()` for comparability. `unit` applies to fitted analyses and has to name the unit of a saved score.
+# Saved scores of other models can have other names for the same sets. NULL takes the unit of the first score.
 .comparable_scores <- function(models, unit) {
-  unit <- .postfit_choice(unit, c("estimate", "cluster"), "unit")
   if (length(models) < 2L) .invalid("Supply at least two models for comparison.")
+  if (!is.null(unit) && (!is.character(unit) || length(unit) != 1L || is.na(unit))) .invalid("Supply 'unit' as one name.")
+  names <- function(x) {
+    public <- c(attr(x, "RoBMA_unit", exact = TRUE), attr(x, "RoBMA_unit_names", exact = TRUE))
+    # The target of a grouping factor has the unit "cluster", which can also be the name of another factor.
+    if (length(public)) public else attr(x, "RoBMA_target", exact = TRUE)$unit
+  }
+  fitted <- vapply(models, inherits, TRUE, "brma")
+  saved <- lapply(models[!fitted], names)
+  if (!is.null(unit) && !any(fitted) && all(lengths(saved) > 0L) && !unit %in% unlist(saved)) {
+    .invalid(paste0("The supplied scores have the unit '", saved[[1L]][1L], "' instead of '", unit, "'."))
+  }
+  if (is.null(unit)) unit <- c(names(models[[1L]]), "estimate")[1L]
   scores <- lapply(models, function(model) {
     if (inherits(model, "brma")) return(loo.brma(model, unit))
     if (inherits(model, "loo")) return(model)
     .invalid("Supply analyses or predictive scores from RoBMA.")
   })
   targets <- lapply(scores, function(x) attr(x, "RoBMA_target", exact = TRUE))
-  targets <- lapply(targets, function(target) {
-    # Policy metadata is descriptive. Only actual extra conditioning
-    # changes a deletion target, for example retained sampling neighbors.
-    target$sampling_deletion_policy <- NULL
-    target
-  })
+  valid <- vapply(targets, function(target) !is.null(target$retained_random_context), logical(1))
+  if (all(valid)) targets <- Map(.compared_target, targets, !vapply(scores, inherits, logical(1), "waic"))
   first <- targets[[1L]]
   if (!identical(first$version, 1L) || is.null(first$data_hash) || is.null(first$retained_context) ||
-      !identical(first$unit, unit) || is.null(first$targets) ||
+      is.null(first$unit) || is.null(first$targets) ||
       is.null(first$target) || is.null(first$n) || first$n != length(first$targets) ||
       is.null(first$retained_random_context) ||
-      (unit == "cluster" && (is.null(first$partition) || is.null(first$cluster_partition))) ||
+      (first$unit == "cluster" && (is.null(first$partition) || is.null(first$cluster_partition))) ||
       !all(vapply(targets, identical, logical(1), first)) ||
       !all(vapply(scores, function(x) nrow(x$pointwise) == length(first$targets), logical(1)))) {
     .invalid("Compare scores on the same outcome data, deletion unit, partition and retained context.")
@@ -546,12 +625,12 @@ check_loo.brma <- function(object, unit = "estimate", ...) {
 #'
 #' @details Use the same outcome family, measure, observations in the same
 #' order, likelihood powers and sampling covariance. For predictive comparisons
-#' the deletion units and retained conditioning context must agree. Cluster
-#' deletion additionally requires matching cluster partitions and labels.
-#' Estimate-level scores that integrate Gaussian effects analytically and those
-#' of independent Gaussian fits both condition on the remaining data. Scores
-#' retaining latent effects additionally require the same declared conditioning
-#' context. Do not mix LOO and WAIC scores. Pass fitted analyses or
+#' the deletion units must agree. Deletion of clusters or of the levels of a
+#' grouping factor requires the same groups and labels, whatever the name of the unit.
+#' LOO can be compared between models that average over the random effects and models
+#' that use some of their fitted values, see [loo.brma()]. WAIC
+#' at fitted values is a different quantity and can only be compared between models with
+#' the same random effects, predictors of the heterogeneity, selection model and priors of these. LOO can compare all models. Do not mix LOO and WAIC scores. Pass fitted analyses or
 #' \code{RoBMA_loo} objects directly to \code{loo_compare()} to enforce strict
 #' RoBMA target-compatibility validation. Passing a plain \code{list}
 #' dispatches to \pkg{loo}'s default method, which checks observation counts
@@ -561,8 +640,8 @@ check_loo.brma <- function(object, unit = "estimate", ...) {
 #'
 #' @param ... Additional analyses or compatible RoBMA LOO scores.
 #'
-#' @param unit The predictive deletion unit, \code{"estimate"} or
-#' \code{"cluster"}.
+#' @param unit The predictive deletion unit, \code{"estimate"},
+#' \code{"cluster"}, or a grouping factor of \code{random} such as \code{"study"}.
 #'
 #' @return A `compare.loo` table ordered by expected predictive performance.
 #'
@@ -598,12 +677,12 @@ loo_compare.brma <- function(x, ..., unit = "estimate") {
 #'
 #' @details Use the same outcome family, measure, observations in the same
 #' order, likelihood powers and sampling covariance. For predictive comparisons
-#' the deletion units and retained conditioning context must agree. Cluster
-#' deletion additionally requires matching cluster partitions and labels.
-#' Estimate-level scores that integrate Gaussian effects analytically and those
-#' of independent Gaussian fits both condition on the remaining data. Scores
-#' retaining latent effects additionally require the same declared conditioning
-#' context. Do not mix LOO and WAIC scores. Pass fitted analyses or
+#' the deletion units must agree. Deletion of clusters or of the levels of a
+#' grouping factor requires the same groups and labels, whatever the name of the unit.
+#' LOO can be compared between models that average over the random effects and models
+#' that use some of their fitted values, see [loo.brma()]. WAIC
+#' at fitted values is a different quantity and can only be compared between models with
+#' the same random effects, predictors of the heterogeneity, selection model and priors of these. LOO can compare all models. Do not mix LOO and WAIC scores. Pass fitted analyses or
 #' \code{RoBMA_loo} objects directly to \code{loo_compare()} to enforce strict
 #' RoBMA target-compatibility validation. Passing a plain \code{list}
 #' dispatches to \pkg{loo}'s default method, which checks observation counts
@@ -613,19 +692,14 @@ loo_compare.brma <- function(x, ..., unit = "estimate") {
 #'
 #' @param ... Further scores of the same kind or, for LOO, fitted analyses.
 #'
-#' @param unit Deletion unit for all models. If omitted, use the unit recorded on
-#' `x`.
+#' @param unit Deletion unit, by default that of `x`. Fitted analyses use it, and saved scores must
+#' have the same sets.
 #'
 #' @return The comparison table returned by [loo::loo_compare()].
 #'
 #' @seealso [loo_compare.brma()], [waic.brma()]
 #' @method loo_compare RoBMA_loo
-loo_compare.RoBMA_loo <- function(x, ..., unit = "estimate") {
-  target <- attr(x, "RoBMA_target", exact = TRUE)
-  if (missing(unit) && !is.null(target)) {
-    if (is.null(target$unit)) .invalid("Compare scores on the same outcome data with declared targets.")
-    unit <- target$unit
-  }
+loo_compare.RoBMA_loo <- function(x, ..., unit = NULL) {
   loo::loo_compare(.comparable_scores(c(list(x), list(...)), unit))
 }
 
@@ -678,8 +752,8 @@ NULL
 #' PSIS-LOO scores. The fitted models may have different numbers of draws.
 #'
 #' @details Use the same outcome family, measure, observations in the same
-#' order, likelihood powers and sampling covariance. The partition and retained
-#' conditioning context must agree. Set relative efficiency and parallelism
+#' order, likelihood powers and sampling covariance. Deletion units other than
+#' single estimates must have the same groups and labels. Set relative efficiency and parallelism
 #' when computing the scores with [add_loo()]. Missing scores are computed on
 #' demand. The optimization uses one pointwise expected log predictive density
 #' per unit and model, so models can have different numbers of draws. These
@@ -690,8 +764,8 @@ NULL
 #'
 #' @param ... Other fitted models or compatible PSIS-LOO results.
 #'
-#' @param unit The predictive deletion unit, \code{"estimate"} or
-#' \code{"cluster"}.
+#' @param unit The predictive deletion unit, \code{"estimate"},
+#' \code{"cluster"}, or a grouping factor of \code{random} such as \code{"study"}.
 #'
 #' @param method Predictive stacking or pseudo-Bayesian model averaging.
 #'
@@ -792,8 +866,8 @@ nobs.brma <- function(object, ...) {
 #'
 #' @param object A fitted meta-analysis.
 #'
-#' @param unit The predictive deletion unit, \code{"estimate"} or
-#' \code{"cluster"}.
+#' @param unit The predictive deletion unit, \code{"estimate"},
+#' \code{"cluster"}, or a grouping factor of \code{random} such as \code{"study"}.
 #'
 #' @param ... Passed to [log_lik()].
 #'

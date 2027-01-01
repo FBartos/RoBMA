@@ -262,7 +262,7 @@
 
 # See `.selection_joint()` for the model and derivation.
 .selection_eval_block <- function(a, draws, rows, indices, loc_mat, covariance,
-                                  normalizer, known = NULL, G_cov = NULL, eps = NULL,
+                                  normalizer, known = NULL, G_cov = NULL, eps = NULL, aligned = FALSE,
                                   control = a$selection$control) {
   if (!length(indices)) return(numeric(0))
   s <- a$selection
@@ -308,7 +308,7 @@
       opt_base = opt_base,
       branch = as.integer(draws[idx, "bias_indicator"]),
       omega = as_dbl_mat(draws[idx, omega_cols, drop = FALSE]),
-      loc = as_dbl_mat(loc_mat[idx, rows, drop = FALSE]),
+      loc = as_dbl_mat(if (aligned) loc_mat[batch, , drop = FALSE] else loc_mat[idx, rows, drop = FALSE]),
       fixed = cs$fixed,
       kernels = cs$kernels,
       weights = cs$weights,
