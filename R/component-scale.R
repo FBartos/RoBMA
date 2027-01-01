@@ -555,12 +555,21 @@
   sub("^scale:", "", key)
 }
 
+# The printed name f[dif: b] of the cell f[b] of a scale formula
+.scale_cell <- function(d, label) {
+  term <- gsub("\\[[^]]*\\]", "", label)
+  if (term == label || !term %in% setdiff(d$terms, "intercept")) return(label)
+  cells <- .term_cells(d, term)
+  index <- if (!is.null(cells)) tryCatch(BayesTools::bt_resolve_cell(label, cells$cells, aliases = TRUE), BayesTools_cell_error = function(e) NULL)
+  if (length(index) == 1L) cells$labels[index] else label
+}
+
 # The rows below 'Scale tau(study)' are x and exp(intercept). Without another
 # parameter of that name they are those of 'study: x'. summary_heterogeneity()
 # names the SDs of a clustered model tau [within] and tau [between].
 .scale_name <- function(a, label, component = "auto") {
   if (component == "scale" && label == "intercept" && (!is.null(a$scale) || !is.null(a$component_scale))) label <- "exp(intercept)"
-  if (!is.null(a$component_scale) && label == "heterogeneity") label <- "tau"
+  if (label == "heterogeneity" && !component %in% c("mods", "location")) label <- "tau"
   if (!component %in% c("mods", "location") && label != .sole_common(a, label)) return(.sole_common(a, label))
   if (is.null(a$mv) && label %in% .cluster_names) return(sub(" \\[(.*)\\]$", "(\\1)", label))
   if (.sole_scale(a) && !component %in% c("mods", "location") && !label %in% a$design$terms &&
@@ -575,10 +584,15 @@
   }
   roots <- Filter(function(root) !length(root$axis_ids) && length(root$ids) > 0L, a$component_scale$roots)
   if (!length(roots) || component != "scale" && (component != "auto" || label %in% names(.printed_coefficients(a, scales = FALSE)))) return(label)
-  if (component == "auto" && label %in% a$design$terms) return(label)
-  own <- vapply(roots, function(root) {
+  if (component == "auto" && gsub("\\[[^]]*\\]", "", label) %in% a$design$terms) return(label)
+  cell <- .split_component_scale_prefix(a, label)
+  if (!is.null(cell) && (named <- .scale_cell(cell$root$design, cell$rest)) != cell$rest) {
+    return(paste0(.scale_root_label(a, cell$root), ": ", named))
+  }
+  cells <- vapply(roots, function(root) .scale_cell(root$design, label), "")
+  own <- mapply(function(root, label) {
     label == "exp(intercept)" || label %in% c(names(.printed_terms(root$design)), setdiff(root$design$terms, "intercept"))
-  }, NA)
+  }, roots, cells)
   if (!any(own)) {
     # year:x is the scale coefficient x of year, also next to that interaction
     # of the moderators, but not if a scale formula has the interaction
@@ -595,7 +609,7 @@
     }
     return(label)
   }
-  names <- paste0(vapply(roots[own], function(root) .scale_root_label(a, root), ""), ": ", label)
+  names <- paste0(vapply(roots[own], function(root) .scale_root_label(a, root), ""), ": ", cells[own])
   if (length(names) > 1L) .invalid(paste0("Several random effects have this scale coefficient. Use ", paste0("'", names, "'", collapse = " or "), "."))
   names
 }
@@ -620,7 +634,8 @@
 
 # The SD of a random effect with predictors of its own is the one at the
 # fitted origin, as in summary_heterogeneity(). pooled_heterogeneity() averages it.
-.intercept_sd <- function(a, label) {
+# A scale formula without predictors has one only for component = "scale".
+.intercept_sd <- function(a, label, component = "auto") {
   if (label %in% c("tau_total", "tau2_total") && length(a$mv$blocks) > 1L && !length(a$mv$switches) &&
       is.null(a$component_scale) && length(setdiff(a$scale$terms, "intercept")) && .total_is_root(a)) {
     return(list(id = "tau", variance = label == "tau2_total", label = label))
@@ -629,7 +644,7 @@
   if (is.null(block) || !block$field %in% c("tau", "tau2", "tau_common", "tau2_common")) return(NULL)
   id <- if (!is.null(a$component_scale)) {
     root <- a$component_scale$roots[[a$component_scale$block_root[block$index]]]
-    if (length(root$ids) && length(root$blocks) == 1L && !length(root$axis_ids)) root$id
+    if ((length(root$ids) || component == "scale" && !isTRUE(root$allocated)) && length(root$blocks) == 1L && !length(root$axis_ids)) root$id
   } else if (length(a$mv$blocks) == 1L && length(setdiff(a$scale$terms, "intercept"))) "tau"
   if (!is.null(id)) list(id = id, variance = startsWith(block$field, "tau2"), label = label)
 }

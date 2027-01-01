@@ -47,7 +47,7 @@
 - Report the adjusted heterogeneity in `summary_heterogeneity()`, with continuous predictors at their mean unless `standardize_continuous_predictors = FALSE`.
 - Use the same adjusted estimates for `mu` and `tau` in `hypothesis()` and plots, and for the SDs in `as_draws()`, `coef()`, `dfbetas()` and `covratio()`. `intercept` and `exp(intercept)` are the rows of `summary()` and follow `standardized_coefficients`.
 - Refuse predictors in `mods` and `scale` with the name of an estimate, such as `mu`, `effect`, `tau`, `tau2` or `heterogeneity`, or `rho` with a correlation or a variance allocation of random effects.
-- Refuse the name `total` for a random effect, and `common` for one with its own scale formula or SD.
+- Refuse the name `total` for a random effect, and `common` for one with its own scale formula or a single SD of its own.
 - Test and plot the `intercept` in original units that `summary()` prints for a formula without an intercept.
 - Show diagnostic plots of standardized coefficients with `standardized_coefficients = TRUE`.
 - Accept every coefficient name that `summary()` prints, such as `log(x)`, `poly(x, 2)1`, `factor(k)[6]` and `study: x`, in `hypothesis()` and plots.

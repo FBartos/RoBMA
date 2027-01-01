@@ -161,6 +161,10 @@ test_that("a name selects one quantity in every interface", {
   for (random in list(list(total = ~ x | g), list(total = ~ 1 | g/o, other = ~ x | k))) for (fun in list(brma.mv, BMA.mv)) {
     expect_error(multivariate(random = random, fun = fun), "another name for the random effect 'total'", class = "RoBMA_input_error")
   }
+  for (fun in list(brma.mv, BMA.mv)) {
+    expect_error(multivariate(random = list(total. = ~ 1 | g, o = ~ 1 | o), scale = list(total. = ~ x, o = ~ 1), fun = fun),
+                 "another name for the random effect 'total'", class = "RoBMA_input_error")
+  }
   # without such a quantity the name is free
   free <- list(log_tau_rho = univariate(scale = ~ rho), log_tau_g_rho = multivariate(random = ~ 1 | g, scale = list(g = ~ rho)),
                log_tau_g_rho = multivariate(random = separate, scale = list(g = ~ rho, o = ~ 1)),
@@ -181,8 +185,15 @@ test_that("a name selects one quantity in every interface", {
   d$rho <- d$k
   settings$data <- d
   for (name in c("tau", "tau2")) expect_equal(trace(both, name, component = "scale"), trace(both, name))
-  levels <- multivariate(random = ~ 1 | g, scale = list(g = ~ rho))
-  expect_equal(mean(trace(levels, "rho[b]") > .1), above(levels, "rho[b]"))
+  for (contrast in c("treatment", "meandif", "orthonormal")) {
+    levels <- multivariate(random = ~ 1 | g, scale = list(g = ~ rho), set_contrast_factor_predictors = contrast)
+    printed <- if (contrast == "treatment") "g: rho[b]" else "g: rho[dif: b]"
+    for (name in c("rho[b]", "g: rho[b]", printed)) {
+      expect_equal(trace(levels, name), trace(levels, name, component = "scale"), info = name)
+      expect_equal(mean(trace(levels, name) > .1), above(levels, name), info = name)
+      expect_equal(prepare_plot(levels, "prior", name)$payload$curves, prepare_plot(levels, "prior", printed)$payload$curves, info = name)
+    }
+  }
   # tau is the SD of the only random effect, also with random slopes and its own scale formula
   for (fun in list(brma.mv, BMA.mv)) {
     slopes <- multivariate(random = ~ x | g, scale = list(g = ~ x), fun = fun)
@@ -197,6 +208,16 @@ test_that("a name selects one quantity in every interface", {
     }
     expect_true(all(c("tau", "tau2") %in% hypothesis_quantities(slopes)$alias))
   }
+  # also without predictors in the scale formula
+  for (fun in list(brma.mv, BMA.mv)) for (block in c("g", "o")) {
+    constant <- if (block == "g") multivariate(random = ~ x | g, scale = list(g = ~ 1), fun = fun) else
+      multivariate(random = separate, scale = list(g = ~ x, o = ~ 1), fun = fun)
+    for (name in paste0(c("tau(", "tau2("), block, ")")) {
+      expect_equal(trace(constant, name, component = "scale"), trace(constant, name), info = name)
+      expect_equal(above(constant, name, component = "scale"), mean(trace(constant, name) > .1), info = name)
+      expect_equal(prepare_plot(constant, "posterior", name, component = "scale")$payload$curves$y, prepare_plot(constant, "posterior", name)$payload$curves$y, info = name)
+    }
+  }
   inclusion <- function(fit, name) trace(fit, name, statistic = "inclusion", batch_size = 1L)
   for (scale in list(~ x, ~ 1)) {
     gated <- multivariate(random = ~ x | g, scale = list(g = scale), fun = BMA.mv)
@@ -204,6 +225,17 @@ test_that("a name selects one quantity in every interface", {
       expect_equal(inclusion(gated, name), inclusion(gated, "g: tau2"), info = name)
     }
   }
+  nested <- multivariate(random = list(s = ~ 1 | g/o), scale = list(s = ~ x), fun = BMA.mv)
+  for (name in c("tau", "tau2", "tau_total")) expect_equal(inclusion(nested, name), inclusion(nested, "tau(s)"), info = name)
+  only <- multivariate(random = ~ 1 | g, fun = BMA.mv)
+  for (name in c("tau(g)", "g: tau")) expect_equal(inclusion(only, name), inclusion(only, "tau"), info = name)
+  # heterogeneity is tau, also for two random effects that can be absent
+  switched <- multivariate(random = separate, fun = BMA.mv)
+  expect_equal(above(switched, "heterogeneity"), above(switched, "tau"))
+  expect_equal(above(switched, "heterogeneity"), mean(trace(switched, "heterogeneity") > .1))
+  own <- random_block(sd = prior("normal", list(0, .3), list(0, Inf)))
+  declared <- multivariate(random = separate, prior_heterogeneity = prior_random(g = own, o = own))
+  expect_equal(trace(declared, "tau_g"), trace(declared, "tau(g)"))
   both <- multivariate(random = separate, scale = list(g = ~ x, o = ~ 1))
   expect_equal(trace(both, "tau2"), trace(both, "tau_total")^2)
   expect_error(above(both, "tau2"), class = "RoBMA_density_method_unavailable")

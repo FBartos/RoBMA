@@ -105,7 +105,7 @@
   if (root) colnames(map)[1L] <- key else map <- map[, -1L, drop = FALSE]
   projection <- bt_project(a$fit, map, event = key)
   block <- .component_scale_display(a, standardized)[[key]]
-  projection$values <- block$values
+  projection$values <- if (is.null(block)) a$draws[, key, drop = FALSE] else block$values
   # the SD is no coefficient of its formula
   projection$labels <- if (root && !target$intercept) .scale_sd_label(a, key) else block$labels
   projection$gate <- key
@@ -150,9 +150,9 @@
                 "Specify one named plot parameter.")
   at_mean <- .is_mean_effect(parameter)
   if (component %in% c("auto", "scale", "random")) {
-    if (!is.null(a$component_scale) && parameter == "heterogeneity") parameter <- "tau"
+    if (parameter == "heterogeneity") parameter <- "tau"
     parameter <- .sole_common(a, parameter)
-    own <- .intercept_sd(a, parameter)
+    own <- .intercept_sd(a, parameter, component)
     if (!is.null(own)) {
       return(if (own$variance) .resolved_selector(.plot_random_name(a, parameter), "random") else .resolved_selector(own$id, "scale"))
     }
@@ -275,7 +275,8 @@
 # remain separate coordinates even if their realized paths agree.
 .plot_random_name <- function(a, label) {
   # 'study: rho[b]' is a level of a scale predictor
-  if (!is.null(a$component_scale) && label %in% names(.printed_coefficients(a))) return(label)
+  cell <- .split_component_scale_prefix(a, label)
+  if (!is.null(cell) && gsub("\\[[^]]*\\]", "", cell$rest) %in% setdiff(cell$root$design$terms, "intercept")) return(label)
   label <- .component_coordinate(a$mv, label)
   key <- .label_strip_mu(label)
   loc <- .component_scale_local_map(a)
@@ -328,9 +329,10 @@
     return(.scale_event(a, key))
   }
   if (!identical(key, quantity) && key %in% names(a$mv$switches)) return(unname(a$mv$switches[[key]]))
+  if (!identical(key, quantity) && identical(key, names(a$mv$blocks)) && !.names_coefficient(a, quantity)) return("tau")
   if (quantity %in% c("tau_total","tau2_total","tau_common","tau2_common","tau2","log_tau_intercept","exp(intercept)")) {
-    # The only random effect with its own scale formula has the indicator of that SD
-    return(if (!is.null(a$component_scale) && length(a$mv$blocks) == 1L) .scale_event(a, names(a$mv$blocks)) else "tau")
+    # One scale formula for a random effect, also a nested one, has the indicator of its SD
+    return(if (length(a$component_scale$roots) == 1L) a$component_scale$roots[[1L]]$id else "tau")
   }
   quantity
 }

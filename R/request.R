@@ -553,7 +553,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   # The names that this model gives to the quantities of its random effects
   sds <- vapply(component_scale$roots, function(root) root$id, "")
   derived <- c("total", "common", if (averaged) "slab")
-  taken <- c(intersect("total", c(names(random$blocks), .canonical_parent_names(random))), intersect("common", sub("^tau_", "", sds)))
+  taken <- c(intersect("total", c(names(random$blocks), .canonical_parent_names(random))), intersect(c("total", "common"), sub("^tau_", "", sds)))
   if (length(taken)) .invalid(paste0("Choose another name for the random effect '", taken[1L], "'. 'tau_", taken[1L], "' is an SD of the whole model."))
   own <- c(if (has_rand_rho) "rho", if (!is.null(random$structure$cor_id)) "correlation",
            if (length(random$blocks)) paste0(c("tau_", "tau2_"), rep(derived, each = 2L)), sds, sub("^tau", "tau2", sds))

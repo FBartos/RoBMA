@@ -246,7 +246,7 @@ A random-only factor defaults to treatment coding. Set
 \code{random_block(contrasts = ...)} to change that block explicitly.
 The wrappers \code{random()} and \code{re()} accept a block name.
 A random effect cannot have the name \code{total}, or \code{common} with its
-own scale formula or SD, because \code{tau_total} and \code{tau_common} are
+own scale formula or a single SD of its own, because \code{tau_total} and \code{tau_common} are
 SDs of the whole model.
 Compound symmetry can index observed cells of multiple columns with
 \code{cs(outcome + arm | study)} or \code{hcs(outcome + arm | study)}. In averaging, two separate intercept formulas are switched independently after allocation. Nested terms share one switch. In a model with two separate switches, tau_slab denotes the common SD before switching and tau_total the realized SD. Hypotheses, plots and displays of priors of tau and tau2 use the realized SD. With a scale regression, tau and tau2 are the heterogeneity at the scale intercept before switching. A requested point comparison on the gated total requires an explicit alternative model.}
