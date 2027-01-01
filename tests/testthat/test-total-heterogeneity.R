@@ -87,7 +87,7 @@ test_that("a divided total heterogeneity has the posterior and the marginal like
 })
 
 test_that("BMA() compares moderators that divide the total heterogeneity", {
-  for (action in c("remove", "redistribute")) {
+  for (action in c("absorb", "redistribute")) {
     fit <- fitted_model(BMA, mods = ~ lat + year, prior_mods = prior_R2(gate_action = action), sample = 10000L)
     states <- list(integer(), 1, 2, 1:2)
     evidence <- unlist(lapply(c(TRUE, FALSE), function(effect) vapply(states, function(open) {
@@ -238,6 +238,7 @@ test_that("a division that is not defined is refused", {
   expect_error(try_fit(mods = ~ lat, prior_mods = prior_R2(inclusion = list(size = .5))), "size", class = "RoBMA_input_error")
   expect_error(fitted_model(BMA, mods = ~ lat, prior_mods = prior_R2(), prior_mods_null = prior("point", list(0))), class = "RoBMA_input_error")
   expect_error(try_fit(mods = ~ lat, prior_mods = prior_R2(prior("point", list(.5)))), class = "RoBMA_unavailable")
+  expect_error(try_fit(mods = ~ lat, prior_mods = prior_R2(gate_action = "remove")), "absorb", class = "RoBMA_unavailable")
   expect_error(try_fit(mods = ~ lat, prior_mods = list(lat = prior_R2())), "prior_mods = prior_R2()", fixed = TRUE, class = "RoBMA_input_error")
   expect_error(brma(y, v, mods = ~ lat, scale = ~ year, prior_scale = prior_R2(), data = bcg, measure = "RR"), "prior_mods = prior_R2()", fixed = TRUE, class = "RoBMA_input_error")
   expect_error(brma(y, v, mods = ~ lat, prior_mods = prior_R2(), prior_heterogeneity = prior_jeffreys("scale"), data = bcg, measure = "RR"),

@@ -33,7 +33,7 @@ An empty span gives zero.
 
 ## Decisions
 
-None recorded
+`2026-10-26-cooks-distance-is-not-divided-by-rank`
 
 ## Checks
 

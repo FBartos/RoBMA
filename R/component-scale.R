@@ -642,7 +642,7 @@
 #' an average of row SDs.
 #'
 #' @section Decisions:
-#' None recorded
+#' `2026-12-29-heterogeneity-at-the-scale-intercept`
 #'
 #' @section Checks:
 #' * `tests/testthat/test-component-scale.R`

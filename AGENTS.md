@@ -4,7 +4,7 @@ The user-facing analysis functions are the compatibility boundary on this
 branch. A saved object from an earlier implementation requires refitting.
 Keep the matched BayesTools installation first in an isolated agent library.
 The contracts in .agents/instructions describe statistical targets, including
-multivariate-targets.md, selected-normal.md and decision-rationale.md.
+multivariate-targets.md and selected-normal.md.
 Older implementation paths and data structures there are historical.
 
 ## Ownership

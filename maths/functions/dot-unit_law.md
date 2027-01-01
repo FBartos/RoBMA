@@ -49,7 +49,7 @@ a signed contrast from coefficients with incompatible units.
 
 ## Decisions
 
-None recorded
+`2026-10-30-centered-factors-are-exchangeable-units`
 
 ## Checks
 
