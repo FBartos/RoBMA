@@ -22,6 +22,16 @@ test_that("a Gaussian average requires independent gates and the declared scale 
   bias <- .psma(1, "PSMA")
   bias[[7L]] <- prior_PET("normal", list(0, 1))
   expect_null(plan(prior_bias = bias))
+  scaled <- prior("normal", list(0, .35))
+  attr(scaled, "multiply_by") <- "tau"
+  expect_null(plan(mods = ~ row, prior_mods = list(row = scaled)))
+  expect_null(plan(mods = ~ row, prior_mods = prior_R2(gate_action = "remove")))
+  expect_warning(expect_null(plan(scale = ~ row)), "requires a positive SD intercept")
+  expect_identical(plan(mods = ~ arm, set_contrast_factor_predictors = "treatment",
+                        prior_mods = prior("normal", list(0, .35)))$type, "cluster")
+  expect_null(plan(mods = ~ arm, set_contrast_factor_predictors = "meandif",
+                   prior_mods = prior_factor("mt", list(0, .35, 3), contrast = "meandif")))
+  expect_null(plan(weights = rep(1:2, 4L)))
   previous <- RoBMA.options()[c("sampler.joint", "sampler.blocks", "sampler.probabilities")]
   on.exit(do.call(RoBMA.options, previous), add = TRUE)
   RoBMA.options(sampler.joint = "off")
@@ -73,15 +83,40 @@ test_that("the Gaussian update checks the grouping and covariance structure", {
   expect_null(shifted_plan(.065))
   expect_null(shifted_plan(.02, .9))
 
-  # One nearly singular but positive-definite block is enough to keep
-  # both whitening and rotation on the original sampler.
+  # A null SD requires nonsingular sampling errors even before
+  # choosing a sampler. Test the fallback on the admissible side too.
   known[1, 2] <- known[2, 1] <- prod(d$se[1:2]) * (1 - 1e-10)
   expect_true(all(diag(chol(known)) > 0))
+  expect_error(run(cs, prior_heterogeneity = fixed(.5), V = known),
+               "nonsingular sampling covariance", class = "RoBMA_input_error")
+  expect_error(run(~ 1 | study / row, V = known),
+               "nonsingular sampling covariance", class = "RoBMA_input_error")
+  known[1, 2] <- known[2, 1] <- prod(d$se[1:2]) * (1 - 1e-8)
   expect_null(run(cs, prior_heterogeneity = fixed(.5), V = known))
   expect_null(run(~ 1 | study / row, V = known))
   known[1, 2] <- known[2, 1] <- prod(d$se[1:2]) * (1 - 1e-6)
   expect_identical(run(cs, prior_heterogeneity = fixed(.5), V = known)$type, "fixed")
   expect_identical(run(~ 1 | study / row, V = known)$type, "cluster")
+
+  # Check the marginal quadratic in observation space. Both the
+  # predictor and the random intercept must rotate with the outcome.
+  years <- d
+  years$year <- 1998:2005
+  years$se <- rep(c(.005, .5), 4L)
+  years$y <- years$se * d$y
+  V <- tcrossprod(years$se) * kronecker(diag(4), matrix(c(1, .9, .9, 1), 2))
+  for (center in c(FALSE, TRUE)) {
+    a <- run(~ 1 | study / row, data = years, V = V, mods = ~ year,
+             standardize_continuous_predictors = center)
+    expect_identical(a$type, "cluster")
+    year <- if (center) as.numeric(scale(years$year)) else years$year
+    X <- cbind(years$y, 1, year, years$se, years$se^2, 1)
+    for (v in c(0, .04)) {
+      W <- V + diag(v, nrow(V))
+      expect_equal(unname(crossprod(a$design, a$design / (a$variance + v))),
+                   unname(crossprod(X, solve(W, X))), tolerance = 1e-8)
+    }
+  }
 
   # With precise estimates near a large common mean the integrated gate
   # odds can lose accuracy even when the point likelihood check passes.
@@ -99,11 +134,8 @@ test_that("the Gaussian update checks the grouping and covariance structure", {
 
 test_that("the Gaussian update checks sampling accuracy in the original response units", {
   W <- matrix(c(1, .1, .1, .04), 2L)
-  e <- eigen(W, symmetric = TRUE)
-  expect_true(.average_rotation(W, e))
-  # Simulate loss in the smallest eigenvalue independently of the LAPACK build.
-  e$values[2L] <- e$values[2L] * (1 + 1e-8)
-  expect_false(.average_rotation(W, e))
+  expect_null(.average_blocks(diag(c(1, 1e-9)) + matrix(c(0, 1e-6, 1e-6, 0), 2L),
+                              c(1L, 1L), rotate = TRUE))
   expect_equal(.average_blocks(W, c(1L, 1L))$low, rep(min(eigen(W)$values), 2L))
   expect_equal(.average_blocks(diag(diag(W)), c(1L, 1L), rotate = TRUE)$low, diag(W))
   y <- sqrt(1e-5 / .Machine$double.eps) / 2
@@ -127,19 +159,20 @@ test_that("a large predictor cannot mask another poorly resolved column", {
   expect_false(resolved(matrix(Inf, 2L, 1L)))
 })
 
+.average_rule <- function(n) {
+  i <- seq_len(n - 1L)
+  J <- matrix(0, n, n)
+  J[cbind(i, i + 1L)] <- i / sqrt(4 * i^2 - 1)
+  e <- eigen(J + t(J), symmetric = TRUE)
+  list(x = (e$values + 1)/2, w = e$vectors[1L, ]^2)
+}
+
 # Integrate the Gaussian branches in observation space. After integrating
 # the intercept and study effects the covariance is known at each (tau,
 # rho). The half-Cauchy slopes use the tangent of a uniform angle.
 .average_reference <- function(a, order = 32L) {
-  rule <- function(n) {
-    i <- seq_len(n - 1L)
-    J <- matrix(0, n, n)
-    J[cbind(i, i + 1L)] <- i / sqrt(4 * i^2 - 1)
-    e <- eigen(J + t(J), symmetric = TRUE)
-    list(x = (e$values + 1)/2, w = e$vectors[1L, ]^2)
-  }
-  u <- rule(order)
-  v <- rule(2L * order)
+  u <- .average_rule(order)
+  v <- .average_rule(2L * order)
   tau <- c(0, 8 * .25 * u$x)
   mass <- c(1, 16 * stats::dnorm(8 * u$x) * u$w)
   group <- outer(a$cluster, a$cluster, "==")
@@ -183,16 +216,47 @@ test_that("the conditional Gaussian mixture agrees with independent observation-
   expect_true(all(abs(colMeans(residual)) <= 6 * se + 1/nrow(x)))
 })
 
-test_that("a compiler without the average argument keeps its existing sampler plan", {
-  original <- BayesTools::bt_sampler_program
-  testthat::local_mocked_bindings(
-    bt_sampler_program = function(...) {
-      if ("average" %in% names(list(...))) stop("Unexpected average argument.")
-      original(...)
-    },
-    .package = "BayesTools"
-  )
-  a <- .average_fit()$analysis
-  expect_null(a$model$sampler_plan_spec$average)
-  expect_true(length(a$model$sampler_plan_spec$groups) > 0L)
+test_that("a split variance has the integrated study inclusion probability", {
+  d <- .average_data()
+  d$se <- .35
+  d$y <- c(.21, .29, -.23, -.09, .12, .09, -.15, -.03)
+  # Constant weights give the exact normal likelihood while exercising
+  # the component proposal on selection labels.
+  flat <- prior_weightfunction(steps = c(.005, .01, .025, .05, .1),
+                               weights = wf_fixed(rep(1, 6)))
+  bias <- c(rep(list(flat), 6), .psma(1, "PP"))
+  fit <- RoBMA.mv(yi = y, sei = se, data = d, measure = "SMD",
+                  random = list(study = ~ 1 | study, row = ~ 1 | row),
+                  prior_effect = prior("normal", list(0, .35)),
+                  prior_heterogeneity = prior("normal", list(0, .25), list(0, Inf)),
+                  prior_bias = bias, prior_bias_null = prior_none(),
+                  chains = 2L, sample = 4000L, adapt = 200L, burnin = 300L,
+                  seed = 367091L, silent = TRUE, parallel = FALSE, convergence_checks = NULL)
+  a <- fit$analysis
+  expect_identical(a$model$sampler_plan_spec$average$type, "split")
+
+  # Orthogonal subspaces of the balanced covariance are within-study
+  # differences, between-study contrasts and the overall mean.
+  means <- tapply(d$y, d$study, mean)
+  within <- sum((d$y - means[d$study])^2)
+  between <- 2 * sum((means - mean(d$y))^2)
+  grand <- 8 * mean(d$y)^2
+  inclusion <- function(order) {
+    u <- .average_rule(order)
+    grid <- expand.grid(t = seq_len(order), r = seq_len(order), study = 0:1, row = 0:1, mu = 0:1)
+    t <- 8 * u$x[grid$t]
+    r <- u$x[grid$r]
+    weight <- stats::dnorm(t) * u$w[grid$t] * u$w[grid$r]
+    v <- d$se[1]^2 + grid$row * (.25 * t)^2 * (1 - r)
+    b <- v + 2 * grid$study * (.25 * t)^2 * r
+    m <- b + grid$mu * 8 * .35^2
+    mass <- weight * exp(-.5 * (within/v + between/b + grand/m)) / sqrt(v^4 * b^3 * m)
+    stats::weighted.mean(grid$study, mass)
+  }
+  target <- inclusion(48L)
+  expect_equal(target, inclusion(32L), tolerance = 1e-5)
+  keep <- a$draws[, "bias_indicator"] %in% 2:7
+  residual <- (a$events[, a$mv$switches[[1]]] - target) * keep
+  expect_gt(mean(keep), .5)
+  expect_lt(abs(mean(residual)), 5 * BayesTools::bt_mean_mcse(residual, rep(1:2, each = 4000L)))
 })

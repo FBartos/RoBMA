@@ -5,6 +5,30 @@
 # Eligibility follows the model bindings emitted by bt_regression. In
 # particular a group is one indicator even if its design has many columns.
 # Returning NULL leaves the entire graph to the ordinary sampler factories.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Gaussian regression with an optional bias slope
+#'
+#' Selects a single Gaussian regression for a joint draw.
+#'
+#' @section Model and estimand of the single regression:
+#' Conditional on the row precisions, the fitted mean is a regression
+#' plus any sampled cluster effect and an optional PET or PEESE slope.
+#'
+#' @section Derivation:
+#' 1. Require the response and row precisions of the independent Gaussian graph.
+#' 2. Multiply the standard error or its square by the declared direction,
+#'    zeroing exempt rows. Pass that column to `.gaussian_location()`.
+#'
+#' @section What must not change:
+#' Do not interpret the precisions of a powered or correlated likelihood as independent rows.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+#' @noRd
 .gaussian_joint_plan <- function(spec) {
   model <- spec$model
   policy <- spec$sampler_policy
@@ -37,6 +61,34 @@
   .gaussian_location(spec, slope)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Location columns of the fitted regression
+#'
+#' Identifies coefficients and switches on the stored predictor basis.
+#'
+#' @section Model and estimand of the location block:
+#' Write the fitted location as \eqn{o+X\beta}, with ungated constants in
+#' \eqn{o}. Each free column has an independent normal prior with declared
+#' mean and SD, possibly switched to zero with its term.
+#'
+#' @section Derivation:
+#' 1. Match the fitted `X` to the stored design. Multiply the fixed
+#'    columns by their prior point values to form `fixed_offset`.
+#' 2. Keep the remaining columns in order. Match their identifiers to the
+#'    active sites and assign the same `group` to all columns sharing a gate.
+#' 3. Read `mean`, `sd` and `inclusion` from these bindings. Centering and
+#'    contrasts are already in the fitted design.
+#'
+#' @section What must not change:
+#' An excluded coefficient is zero. A fixed coefficient behind a switch is not a constant offset. Reject shared gates with outside descendants.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+#' @noRd
 .gaussian_location <- function(spec, slope = NULL) {
   model <- spec$model
   policy <- spec$sampler_policy
@@ -105,14 +157,70 @@
 
 # The averaged updates work with the declared nine-branch family and
 # independent, equally likely switches for zero-centred normal slabs.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Common graph for the bias updates
+#'
+#' Identifies the part of the model shared by the two proposal families.
+#'
+#' @section Model and estimand of the bias family:
+#' An averaged normal outcome has one of nine labels, with no bias,
+#' six selection rules and two slope models in that order. Each retained
+#' row enters once, with separate location and scale parameters.
+#'
+#' @section Derivation:
+#' 1. Match the ordered labels and the observation and selection rules.
+#' 2. Exclude scale regressions, divided totals and shared or multiplied
+#'    parameters whose dependence the location conditional does not represent.
+#'
+#' @section What must not change:
+#' Keep the existing sampler whenever the representation would omit a dependence.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+#' @noRd
 .default_bias_set <- function(spec) {
-  !is.null(spec$bias) && identical(as.character(spec$bias$kind), c("none", rep("selection", 6), "PET", "PEESE")) &&
-    !any(spec$bias$exempt) && !any(spec$weights != 1) && is.null(spec$scale) && is.null(spec$component_scale) &&
+  if (!identical(spec$family, "normal") || !isTRUE(spec$averaged) ||
+      !isTRUE(spec$sampler_policy$sampler.blocks)) return(FALSE)
+  labels <- c("none", rep("selection", 6), "PET", "PEESE")
+  if (!identical(as.character(spec$bias$kind), labels) || any(spec$bias$exempt) ||
+      any(spec$weights != 1) || any(spec$selection$best) || isTRUE(spec$selection$sampling)) return(FALSE)
+
+  # The graph must separate location, scale and inclusion. A divided
+  # total, a multiplier or a scale formula can couple these coordinates.
+  model <- spec$model
+  is.null(spec$budget) && is.null(spec$scale) && is.null(spec$component_scale) &&
     is.null(spec$random_backend) && is.null(spec$mv$shared_sd) && !length(spec$random_monitors) &&
-    !length(spec$model$aliases) && !length(spec$model$modifiers) && is.null(spec$model$gate_prior) &&
-    !isTRUE(spec$selection$sampling) && isTRUE(spec$sampler_policy$sampler.blocks)
+    !length(model$aliases) && !length(model$modifiers) && is.null(model$gate_prior)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Switchable location terms of a bias average
+#'
+#' Checks the prior factors used when summing over models.
+#'
+#' @section Model and estimand of the location masks:
+#' Each location group has a fair independent switch. Included coefficients
+#' are independent zero-centred normals and excluded effects are zero.
+#'
+#' @section Derivation:
+#' 1. Obtain the actual columns from `.gaussian_location()`.
+#' 2. Require a switch on every column. For `k` switches each pattern then
+#'    has the same mass \eqn{2^{-k}} and this factor cancels.
+#'
+#' @section What must not change:
+#' The limit applies to switches. Multiple columns of a factor can share a switch.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+#' @noRd
 .average_location <- function(spec) {
   g <- .gaussian_location(spec)
   if (is.null(g) || length(g$ids) != length(spec$model$design$ids) || any(g$mean != 0) ||
