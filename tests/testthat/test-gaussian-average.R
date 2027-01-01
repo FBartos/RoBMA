@@ -42,6 +42,21 @@ test_that("a Gaussian average requires independent gates and the declared scale 
   expect_null(plan())
 })
 
+test_that("a divided total with joint inclusion keeps the ordinary updates", {
+  for (action in c("absorb", "redistribute", "remove")) {
+    fit <- RoBMA.mv(yi = y, sei = se, data = .average_data(), measure = "SMD",
+                    random = ~ 1 | site/study/row, mods = ~ row,
+                    prior_mods = prior_R2(gate_action = action),
+                    sample = 35L, chains = 1L, adapt = 100L, burnin = 150L,
+                    seed = 62041L, silent = TRUE, convergence_checks = NULL)
+    model <- fit$analysis$model
+    expect_false(is.null(model$gate_prior))
+    expect_null(model$sampler_plan_spec$effects)
+    expect_null(model$sampler_plan_spec$average)
+    expect_true(length(model$sampler_plan_spec$groups) > 0L)
+  }
+})
+
 test_that("the Gaussian update checks the grouping and covariance structure", {
   d <- .average_data()
   run <- function(random, ..., data = d, V = diag(data$se^2)) {
