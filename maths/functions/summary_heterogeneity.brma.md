@@ -45,7 +45,9 @@ a real observation for SD summaries even if a share is undefined.
 
 ## Decisions
 
-None recorded
+* `2026-12-29-heterogeneity-at-the-scale-intercept`
+* `2026-10-25-pooled-heterogeneity-is-the-mean-sd`
+* `2026-12-31-two-totals-of-heterogeneity`
 
 ## Checks
 

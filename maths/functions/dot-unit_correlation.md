@@ -45,7 +45,7 @@ preserves the multiple correlation and the reconstructed level effects.
 
 ## Decisions
 
-None recorded
+`2026-10-30-centered-factors-are-exchangeable-units`
 
 ## Checks
 

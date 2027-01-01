@@ -151,7 +151,7 @@
 #' preserves the multiple correlation and the reconstructed level effects.
 #'
 #' @section Decisions:
-#' None recorded
+#' `2026-10-30-centered-factors-are-exchangeable-units`
 #'
 #' @section Checks:
 #' * `tests/testthat/test-exchangeable.R`
@@ -227,7 +227,7 @@
 #' a signed contrast from coefficients with incompatible units.
 #'
 #' @section Decisions:
-#' None recorded
+#' `2026-10-30-centered-factors-are-exchangeable-units`
 #'
 #' @section Checks:
 #' * `tests/testthat/test-exchangeable.R`

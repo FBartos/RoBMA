@@ -31,7 +31,7 @@ Average rows equally. Mix over posterior draws. Exclude sampling error.
 
 ## Decisions
 
-None recorded
+`2026-10-25-pooled-heterogeneity-is-the-mean-sd`
 
 ## Checks
 

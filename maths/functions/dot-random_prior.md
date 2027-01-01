@@ -58,7 +58,7 @@ realized scales distinct. Refuse unsupported joint scale projections.
 
 ## Decisions
 
-None recorded
+`2026-10-26-rescaled-sd-keeps-its-exact-prior`
 
 ## Checks
 

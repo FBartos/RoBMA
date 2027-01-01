@@ -35,7 +35,7 @@ an average of row SDs.
 
 ## Decisions
 
-None recorded
+`2026-12-29-heterogeneity-at-the-scale-intercept`
 
 ## Checks
 
