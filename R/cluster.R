@@ -55,6 +55,7 @@
 #'    With the residual \eqn{g_i-d_iz} and the variance \eqn{V_i} of row \eqn{i} given its event, and its power \eqn{w_i}, \eqn{z} has
 #'    precision \eqn{P=1+\sum_jw_jM_jd_j/V_j} and linear term \eqn{b=\sum_jw_jM_jg_j/V_j} given all rows. Without row \eqn{i} these are
 #'    \eqn{P_i=P-w_id_i^2/V_i} and \eqn{b_i=b-w_id_ig_i/V_i}, and a new estimate has the law \eqn{N(y_i-g_i+d_ib_i/P_i,\,V_i+d_i^2/P_i)}.
+#'    The score is the logarithm of the mean of the density of \eqn{y_i} to the power \eqn{w_i} over this law of \eqn{z}.
 #'
 #' @section What must not change:
 #' A single node applies to all rows of a deleted set. The rest \eqn{c} must stay independent of \eqn{z}: averaging an effect and
@@ -424,17 +425,30 @@
       d[, at[i]] <- rowSums(q * loading[, at, drop = FALSE])
     }
   }
-  weight <- rep(law$power[rows], each = size[1L]) / variance
-  precision <- 1 + rowSums(weight * loading * d)
-  linear <- rowSums(weight * loading * g)
+  power <- matrix(rep(law$power[rows], each = size[1L]), size[1L])
   at <- match(use, rows)
+  # Precision and linear term of z without the estimate. Sums before and after its event avoid differences of large numbers.
+  event <- match(law$event_of[rows], unique(law$event_of[rows]))
+  without <- function(x, own) {
+    by_event <- lapply(seq_len(max(event)), function(e) rowSums(x[, event == e, drop = FALSE]))
+    before <- Reduce(`+`, by_event, accumulate = TRUE, numeric(size[1L]))
+    after <- Reduce(`+`, by_event, accumulate = TRUE, numeric(size[1L]), right = TRUE)
+    vapply(at, function(j) {
+      e <- event[j]
+      before[[e]] + after[[e + 1L]] + if (sum(event == e) > 1L) by_event[[e]] - own[, j] else 0
+    }, numeric(size[1L]))
+  }
+  weight <- power / variance
+  precision <- pmax(1 + matrix(without(weight * loading * d, weight * d^2), size[1L]), 1)
+  linear <- matrix(without(weight * loading * g, weight * d * g), size[1L])
   take <- function(x) x[, at, drop = FALSE]
-  rest <- pmax(precision - take(weight * d^2), 1)
-  left <- linear - take(weight * d * g)
-  location <- take(d) * left / rest
-  list(score = rep(law$power[use], each = size[1L]) * -.5 * log(2 * pi * take(variance)) +
-         .5 * (linear^2 / precision - left^2 / rest - log(precision / rest) - take(weight * g^2)),
-       mean = rep(law$y[use], each = size[1L]) - take(g) + location, variance = take(variance) + take(d)^2 / rest)
+  location <- take(d) * linear / precision
+  spread <- take(d)^2 / precision
+  power <- take(power)
+  variance <- take(variance)
+  # The mean of the density to this power over N(location, spread)
+  list(score = -.5 * (power * log(2 * pi * variance) + log1p(power * spread / variance) + power * (take(g) - location)^2 / (variance + power * spread)),
+       mean = rep(law$y[use], each = size[1L]) - take(g) + location, variance = variance + spread)
 }
 
 # Scores of single estimates, and the predictive law at `values`

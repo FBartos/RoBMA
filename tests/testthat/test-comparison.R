@@ -91,6 +91,10 @@ test_that("cluster comparison checks partitions and retains both score caches", 
   expect_equal(dim(loo_weights(a, unit = "cluster")), c(300L, 3L))
   expect_equal(attr(loo(a, unit = "cluster"), "RoBMA_target")$partition, rep(1:3, each = 2L))
   expect_error(loo_compare(a, b, unit = "cluster"), "partition")
+  # other labels of the same clusters
+  score <- loo(a, unit = "cluster")
+  attr(score, "RoBMA_target")$targets <- LETTERS[1:3]
+  expect_equal(nrow(loo_compare(score, loo(a, unit = "cluster"))), 2L)
   expect_error(loo_compare(loo(a, unit = "cluster"), loo(a)), "same outcome data")
 })
 
@@ -117,6 +121,10 @@ test_that("comparison metadata tracks the deletion target, not a Gaussian backen
   expect_no_warning(loo_compare(sa, tamper(sb)))
   expect_warning(compare <- loo_compare(waic(a), tamper(waic(b))), "(study)", fixed = TRUE, class = "RoBMA_waic_warning")
   expect_equal(compare, loo_compare(waic(a), waic(b)))
+  # WAIC of older versions does not say whether it uses sampled effects
+  old <- waic(a)
+  attr(old, "RoBMA_target")$sampled_effects <- NULL
+  expect_error(loo_compare(old, waic(b)), "Compute WAIC again")
 })
 
 test_that("stacking is stable for very small joint predictive densities", {

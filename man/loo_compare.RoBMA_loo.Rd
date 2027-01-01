@@ -24,7 +24,7 @@ Compare PSIS-LOO results or WAIC results directly.
 Use the same outcome family, measure, observations in the same
 order, likelihood powers and sampling covariance. For predictive comparisons
 the deletion units must agree. Deletion of clusters or of the levels of a
-grouping factor requires the same groups and labels, whatever the name of the unit.
+grouping factor requires the same groups, whatever the name of the unit and the labels of the groups.
 LOO can be compared between models that average over the random effects and models
 that use some of their fitted values, see \code{\link[=loo.brma]{loo.brma()}}. WAIC has no correction for fitted values of the
 effects of the deleted estimates and is then too high. These comparisons give a warning. Do not mix LOO and WAIC scores. Pass fitted analyses or

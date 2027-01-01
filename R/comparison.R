@@ -354,7 +354,6 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
   attr(result, "yhash") <- paste(
     method, compared$unit, compared$data_hash, compared$retained_context,
     paste(compared$partition, collapse = ","),
-    if (compared$unit == "cluster") paste(compared$targets, collapse = ","),
     sep = "|"
   )
   class(result) <- unique(c("RoBMA_loo", class(result)))
@@ -540,6 +539,8 @@ check_loo.brma <- function(object, unit = "estimate", ...) {
 # errors in a score do not change what it estimates. See `.score_target()`.
 .compared_target <- function(target) {
   target$sampling_deletion_policy <- target$sampled_effects <- NULL
+  # The partition has the deleted sets. Their labels do not matter.
+  if (!is.null(target$targets)) target$targets <- seq_along(target$targets)
   if (identical(target$retained_context, "remaining_data_and_remaining_sampling_errors")) target$retained_context <- "remaining_data"
   target
 }
@@ -566,7 +567,10 @@ check_loo.brma <- function(object, unit = "estimate", ...) {
     .invalid("Supply analyses or predictive scores from RoBMA.")
   })
   targets <- lapply(scores, function(x) attr(x, "RoBMA_target", exact = TRUE))
-  sampled <- unique(unlist(lapply(targets, `[[`, "sampled_effects")))
+  waic <- vapply(scores, inherits, logical(1), "waic")
+  sampled <- lapply(targets, `[[`, "sampled_effects")
+  if (any(waic & vapply(sampled, is.null, NA))) .invalid("Compute WAIC again with this version of RoBMA.")
+  sampled <- unique(unlist(sampled))
   targets <- lapply(targets, .compared_target)
   first <- targets[[1L]]
   if (!identical(first$version, 1L) || is.null(first$data_hash) || is.null(first$retained_context) ||
@@ -577,7 +581,6 @@ check_loo.brma <- function(object, unit = "estimate", ...) {
       !all(vapply(scores, function(x) nrow(x$pointwise) == length(first$targets), logical(1)))) {
     .invalid("Compare scores on the same outcome data, deletion unit, partition and retained context.")
   }
-  waic <- vapply(scores, inherits, logical(1), "waic")
   if (any(waic) && !all(waic)) .invalid("LOO and WAIC scores require separate comparisons.")
   if (any(waic) && length(sampled)) {
     warning(warningCondition(paste0("WAIC is too high for models whose scores use fitted random effects of the deleted estimates (",
@@ -594,7 +597,7 @@ check_loo.brma <- function(object, unit = "estimate", ...) {
 #' @details Use the same outcome family, measure, observations in the same
 #' order, likelihood powers and sampling covariance. For predictive comparisons
 #' the deletion units must agree. Deletion of clusters or of the levels of a
-#' grouping factor requires the same groups and labels, whatever the name of the unit.
+#' grouping factor requires the same groups, whatever the name of the unit and the labels of the groups.
 #' LOO can be compared between models that average over the random effects and models
 #' that use some of their fitted values, see [loo.brma()]. WAIC has no correction for fitted values of the
 #' effects of the deleted estimates and is then too high. These comparisons give a warning. Do not mix LOO and WAIC scores. Pass fitted analyses or
@@ -645,7 +648,7 @@ loo_compare.brma <- function(x, ..., unit = "estimate") {
 #' @details Use the same outcome family, measure, observations in the same
 #' order, likelihood powers and sampling covariance. For predictive comparisons
 #' the deletion units must agree. Deletion of clusters or of the levels of a
-#' grouping factor requires the same groups and labels, whatever the name of the unit.
+#' grouping factor requires the same groups, whatever the name of the unit and the labels of the groups.
 #' LOO can be compared between models that average over the random effects and models
 #' that use some of their fitted values, see [loo.brma()]. WAIC has no correction for fitted values of the
 #' effects of the deleted estimates and is then too high. These comparisons give a warning. Do not mix LOO and WAIC scores. Pass fitted analyses or
@@ -719,7 +722,7 @@ NULL
 #'
 #' @details Use the same outcome family, measure, observations in the same
 #' order, likelihood powers and sampling covariance. Deletion units other than
-#' single estimates must have the same groups and labels. Set relative efficiency and parallelism
+#' single estimates must have the same groups. Set relative efficiency and parallelism
 #' when computing the scores with [add_loo()]. Missing scores are computed on
 #' demand. The optimization uses one pointwise expected log predictive density
 #' per unit and model, so models can have different numbers of draws. These

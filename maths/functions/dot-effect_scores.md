@@ -88,6 +88,7 @@ of the second moment.
 With the residual $`g_i-d_iz`$ and the variance $`V_i`$ of row $`i`$ given its event, and its power $`w_i`$, $`z`$ has
 precision $`P=1+\sum_jw_jM_jd_j/V_j`$ and linear term $`b=\sum_jw_jM_jg_j/V_j`$ given all rows. Without row $`i`$ these are
 $`P_i=P-w_id_i^2/V_i`$ and $`b_i=b-w_id_ig_i/V_i`$, and a new estimate has the law $`N(y_i-g_i+d_ib_i/P_i,\,V_i+d_i^2/P_i)`$.
+The score is the logarithm of the mean of the density of $`y_i`$ to the power $`w_i`$ over this law of $`z`$.
 
 ## What must not change
 
