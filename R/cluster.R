@@ -48,16 +48,21 @@
 #' * `tests/testthat/test-loo-effects.R`
 #'
 #' @param a Prepared analysis with cluster indices.
-#' @param unit `"cluster"` or `"estimate"`.
-#' @return Log scores by draw and cluster, in order of first appearance, or by draw and estimate.
+#' @param deleted Number of the deleted set of each estimate. `NULL` deletes single estimates.
+#' @return Log scores by draw and deleted set.
 #' @noRd
-.effect_scores <- function(a, unit) {
+.effect_scores <- function(a, deleted = NULL) {
   clusters <- .cluster_rows(a)
   source <- .effect_source(a)
   whole <- .effect_integral(source, clusters)$value
-  if (unit == "cluster") return(whole)
-  group <- .averaged_group(a)
-  whole[, match(group, unique(group)), drop = FALSE] - .effect_integral(source, .cluster_others(a, clusters))$value
+  if (is.null(deleted)) deleted <- seq_along(a$y)
+  # A set can have estimates of several clusters, and a cluster those of several sets.
+  parts <- do.call(rbind, lapply(seq_along(clusters), function(g) cbind(g, unique(deleted[clusters[[g]]]))))
+  others <- Map(function(g, d) clusters[[g]][deleted[clusters[[g]]] != d], parts[, 1L], parts[, 2L])
+  score <- whole[, parts[, 1L], drop = FALSE]
+  some <- lengths(others) > 0L
+  if (any(some)) score[, some] <- score[, some] - .effect_integral(source, others[some])$value
+  unname(t(rowsum(t(score), parts[, 2L])))
 }
 
 .cluster_rows <- function(a) {

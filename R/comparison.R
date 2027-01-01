@@ -20,7 +20,9 @@
 #' @param ... Unused.
 #'
 #' @param unit Use \code{"estimate"} for one effect or pair of counts at a time,
-#' or \code{"cluster"} to delete a declared cluster.
+#' or \code{"cluster"} to delete a declared cluster. Models with \code{random}
+#' delete the levels of one of its grouping factors by name, such as
+#' \code{"study"}.
 #'
 #' @return The analysis with WAIC scores and settings attached. Retrieve the
 #' stored result with `waic()` on the returned fit using the same unit.
@@ -44,7 +46,9 @@ add_waic <- function(object, ...) UseMethod("add_waic")
 #' @param ... Unused.
 #'
 #' @param unit Use \code{"estimate"} for one effect or pair of counts at a time,
-#' or \code{"cluster"} to delete a declared cluster.
+#' or \code{"cluster"} to delete a declared cluster. Models with \code{random}
+#' delete the levels of one of its grouping factors by name, such as
+#' \code{"study"}.
 #'
 #' @return Invisible `NULL`. A `RoBMA_loo_warning` identifies problematic indices
 #' and the threshold.
@@ -74,7 +78,9 @@ check_loo <- function(object, ...) UseMethod("check_loo")
 #' @param ... Unused.
 #'
 #' @param unit Use \code{"estimate"} for one effect or pair of counts at a time,
-#' or \code{"cluster"} to delete a declared cluster.
+#' or \code{"cluster"} to delete a declared cluster. Models with \code{random}
+#' delete the levels of one of its grouping factors by name, such as
+#' \code{"study"}.
 #'
 #' @return A numeric matrix with draws in rows and deletion units in columns.
 #' Each column sums to one.
@@ -99,10 +105,32 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
                  algo = "xxhash64", serializeVersion = 2L)
 }
 
-.score_key <- function(a, unit, method) {
-  if (identical(unit, "estimate")) return(method)
-  if (identical(unit, "cluster") && !is.null(a$cluster)) return(paste0(method, "_cluster"))
-  .unsupported(paste("Predictive comparison unit", unit))
+.score_key <- function(unit, method) if (is.null(unit$group)) method else paste0(method, "_", unit$name)
+
+# Estimates that are deleted together. `unit` is "estimate", "cluster" in models with a cluster argument, or a
+# grouping factor of the random effects, by its name or, if nested, by its path such as "study/lab".
+# `group` numbers the sets in order of appearance and is NULL for single estimates. See `.score_target()`.
+.deletion_unit <- function(a, unit) {
+  single <- list(name = "estimate", group = NULL)
+  if (is.null(a$mv)) {
+    unit <- .postfit_choice(unit, c("estimate", "cluster"), "unit")
+    if (unit == "estimate") return(single)
+    if (!a$multilevel) .unsupported("Cluster deletion without an explicit cluster argument")
+    return(list(name = unit, group = match(a$cluster, unique(a$cluster)), labels = .cluster_labels(a)))
+  }
+  columns <- lapply(a$mv$terms, attr, "group_columns")
+  paths <- vapply(columns, paste, "", collapse = "/")
+  factors <- vapply(columns, function(x) x[length(x)], "")
+  unit <- .postfit_choice(unit, unique(c("estimate", factors, paths)), "unit")
+  sets <- lapply(a$mv$terms[paths == unit | factors == unit], as.character)
+  groups <- unique(lapply(sets, function(x) match(x, unique(x))))
+  if (length(groups) > 1L) {
+    .invalid(paste0("Several grouping factors have the name '", unit, "'. Select a unit from ",
+                    paste(unique(paths[factors == unit]), collapse = ", "), "."))
+  }
+  if (!length(groups) || !anyDuplicated(groups[[1L]])) return(single)
+  if (unit == "estimate") .invalid("The grouping factor 'estimate' has several estimates per level. Rename it to delete its levels.")
+  list(name = unit, group = groups[[1L]], labels = unique(sets[[1L]]))
 }
 
 # Record the declared source and its grouping in observation order. The
@@ -179,12 +207,13 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
 #'
 #' @param a Prepared analysis.
 #' @param values Draw by deletion matrix with retained context.
-#' @param unit Estimate or cluster.
+#' @param unit Deleted sets from `.deletion_unit()`.
 #' @return Data and conditioning identifiers for the predictive target.
 #' @noRd
 .score_target <- function(a, values, unit) {
-  group <- if (unit == "cluster") as.integer(a$cluster)
-  labels <- if (unit == "cluster") .cluster_labels(a) else seq_len(.observation_count(a))
+  group <- unit$group
+  labels <- if (is.null(group)) seq_len(.observation_count(a)) else unit$labels
+  unit <- if (is.null(group)) "estimate" else "cluster"
   if (ncol(values) != length(labels) || nrow(values) != length(a$chain)) {
     .evidence_error("Scores must align with the fitted chains and deletion units.")
   }
@@ -323,10 +352,10 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
 # See `.psis_result()` for LOO and WAIC.
 .score <- function(object, unit, method, controls = list(), cache = FALSE) {
   a <- .analysis(object)
-  unit <- .postfit_choice(unit, c("estimate", "cluster"), "unit")
-  name <- .score_key(a, unit, method)
+  unit <- .deletion_unit(a, unit)
+  name <- .score_key(unit, method)
   if (!cache && !length(controls) && !is.null(a$results[[name]])) return(a$results[[name]])
-  values <- log_lik(object, unit = unit)
+  values <- log_lik(object, unit = unit$name)
   if (!is.matrix(values) || !is.numeric(values) || any(!is.finite(values))) {
     .evidence_error("Predictive comparison requires a finite score for every draw and deletion unit.")
   }
@@ -345,6 +374,7 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
     result <- loo::waic(values)
   }
   attr(result, "RoBMA_target") <- target
+  attr(result, "RoBMA_unit") <- unit$name
   compared <- .compared_target(target, method == "loo")
   attr(result, "yhash") <- paste(
     method, compared$unit, compared$data_hash, compared$retained_context,
@@ -418,7 +448,9 @@ add_waic.brma <- function(object, unit = "estimate", ...) {
 #' @param x A fitted analysis.
 #'
 #' @param unit Use \code{"estimate"} for one effect or pair of counts at a time,
-#' or \code{"cluster"} to delete a declared cluster.
+#' or \code{"cluster"} to delete a declared cluster. Models with \code{random}
+#' delete the levels of one of its grouping factors by name, such as
+#' \code{"study"}.
 #'
 #' @param ... Supply `r_eff` or `parallel` as in [add_loo()] to request a fresh
 #' computation.
@@ -461,7 +493,9 @@ loo.brma <- function(x, unit = "estimate", ...) {
 #' @param x A fitted analysis.
 #'
 #' @param unit Use \code{"estimate"} for one effect or pair of counts at a time,
-#' or \code{"cluster"} to delete a declared cluster.
+#' or \code{"cluster"} to delete a declared cluster. Models with \code{random}
+#' delete the levels of one of its grouping factors by name, such as
+#' \code{"study"}.
 #'
 #' @param ... Unused.
 #'
@@ -501,13 +535,15 @@ check_loo.brma <- function(object, unit = "estimate", ...) {
   .analysis(object)
   .no_dots(...)
   result <- loo.brma(object, unit)
+  unit <- attr(result, "RoBMA_unit")
   threshold <- min(1 - 1 / log10(dim(result)[1L]), .7)
   k <- result$diagnostics$pareto_k
   high <- which(!is.finite(k) | k > threshold)
   if (length(high)) {
     warning(warningCondition(
-      paste0("Some Pareto k values are high (> ", format(threshold, digits = 3),
-             ") or unavailable. Inspect LOO for ", unit, "s ", paste(high, collapse = ", "), "."),
+      paste0("Some Pareto k values are high (> ", format(threshold, digits = 3), ") or unavailable. Inspect LOO for ",
+             switch(unit, estimate = "estimates ", cluster = "clusters ", paste0("the levels of '", unit, "' ")),
+             paste(if (unit %in% c("estimate", "cluster")) high else attr(result, "RoBMA_target")$targets[high], collapse = ", "), "."),
       class = "RoBMA_loo_warning", call = NULL, indices = high, threshold = threshold))
   }
   invisible(NULL)
@@ -529,13 +565,14 @@ check_loo.brma <- function(object, unit = "estimate", ...) {
 
 # See `.score_target()` for comparability.
 .comparable_scores <- function(models, unit) {
-  unit <- .postfit_choice(unit, c("estimate", "cluster"), "unit")
   if (length(models) < 2L) .invalid("Supply at least two models for comparison.")
   scores <- lapply(models, function(model) {
     if (inherits(model, "brma")) return(loo.brma(model, unit))
     if (inherits(model, "loo")) return(model)
     .invalid("Supply analyses or predictive scores from RoBMA.")
   })
+  # Groups with other names are compared by their estimates and labels.
+  unit <- if (identical(unit, "estimate")) unit else "cluster"
   targets <- lapply(scores, function(x) attr(x, "RoBMA_target", exact = TRUE))
   valid <- vapply(targets, function(target) !is.null(target$retained_random_context), logical(1))
   if (all(valid)) targets <- Map(.compared_target, targets, !vapply(scores, inherits, logical(1), "waic"))
@@ -578,8 +615,8 @@ check_loo.brma <- function(object, unit = "estimate", ...) {
 #'
 #' @param ... Additional analyses or compatible RoBMA LOO scores.
 #'
-#' @param unit The predictive deletion unit, \code{"estimate"} or
-#' \code{"cluster"}.
+#' @param unit The predictive deletion unit, \code{"estimate"},
+#' \code{"cluster"}, or a grouping factor of \code{random} such as \code{"study"}.
 #'
 #' @return A `compare.loo` table ordered by expected predictive performance.
 #'
@@ -642,7 +679,8 @@ loo_compare.RoBMA_loo <- function(x, ..., unit = "estimate") {
   target <- attr(x, "RoBMA_target", exact = TRUE)
   if (missing(unit) && !is.null(target)) {
     if (is.null(target$unit)) .invalid("Compare scores on the same outcome data with declared targets.")
-    unit <- target$unit
+    unit <- attr(x, "RoBMA_unit", exact = TRUE)
+    if (is.null(unit)) unit <- target$unit
   }
   loo::loo_compare(.comparable_scores(c(list(x), list(...)), unit))
 }
@@ -708,8 +746,8 @@ NULL
 #'
 #' @param ... Other fitted models or compatible PSIS-LOO results.
 #'
-#' @param unit The predictive deletion unit, \code{"estimate"} or
-#' \code{"cluster"}.
+#' @param unit The predictive deletion unit, \code{"estimate"},
+#' \code{"cluster"}, or a grouping factor of \code{random} such as \code{"study"}.
 #'
 #' @param method Predictive stacking or pseudo-Bayesian model averaging.
 #'
@@ -810,8 +848,8 @@ nobs.brma <- function(object, ...) {
 #'
 #' @param object A fitted meta-analysis.
 #'
-#' @param unit The predictive deletion unit, \code{"estimate"} or
-#' \code{"cluster"}.
+#' @param unit The predictive deletion unit, \code{"estimate"},
+#' \code{"cluster"}, or a grouping factor of \code{random} such as \code{"study"}.
 #'
 #' @param ... Passed to [log_lik()].
 #'

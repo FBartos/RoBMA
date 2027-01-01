@@ -369,6 +369,31 @@
   if (identical(target, "joint")) unname(res) else res
 }
 
+# Joint log density of each deleted set given the other estimates. With Y_D deleted from its dependency block B this is
+# log N(Y_B) - log N(Y_{B without D}), whose covariance drops the rows and columns of D. See `.mv_terms()`.
+.mv_group_scores <- function(a, deleted) {
+  location <- .bias_shift(a, a$draws, .location(a))
+  tau <- if (is.null(a$component_scale)) .tau_draws(a) else .component_scales(a, a$draws)
+  weights <- .mv_weights(a, a$draws)
+  storage.mode(weights) <- "double"
+  owner <- if (is.list(tau)) as.integer(.block_owner(a))
+  density <- function(rows) {
+    if (!length(rows)) return(0)
+    take <- function(x) x[, rows, drop = FALSE] + 0
+    value <- .Call(C_rm_mv_terms, as.double(a$y[rows]), take(location), a$V[rows, rows, drop = FALSE],
+                   lapply(a$mv$kernel, function(k) k[rows, rows, drop = FALSE]), weights,
+                   if (is.list(tau)) lapply(tau, take) else take(tau), owner, list(seq_along(rows)), TRUE)
+    if (is.list(value)) .invalid("The marginal covariance is singular.")
+    unname(value)
+  }
+  out <- matrix(0, nrow(a$draws), max(deleted))
+  for (block in a$mv$partition) {
+    whole <- density(block)
+    for (d in unique(deleted[block])) out[, d] <- out[, d] + whole - density(block[deleted[block] != d])
+  }
+  out
+}
+
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Joint likelihood in the fitted coordinates
@@ -700,13 +725,14 @@
 log_lik.brma <- function(object, unit = "estimate", ...) {
   a <- .analysis(object)
   .postfit_dots(list(...), "log_lik()", character())
-  unit <- .postfit_choice(unit, c("estimate", "cluster"), "unit")
-  if (unit == "cluster" && (!a$multilevel || !is.null(a$mv))) {
-    .unsupported("Cluster deletion without an explicit cluster argument")
-  }
+  deleted <- .deletion_unit(a, unit)
+  unit <- if (is.null(deleted$group)) "estimate" else "cluster"
   averaged <- .averages_effects(a)
   if (averaged) {
-    ll <- .effect_scores(a, unit)
+    ll <- .effect_scores(a, deleted$group)
+  } else if (unit == "cluster" && !is.null(a$mv)) {
+    if (!is.null(a$selection)) .unsupported(paste0("Leaving out the levels of '", deleted$name, "' in this selection model"))
+    ll <- .mv_group_scores(a, deleted$group)
   } else if (!is.null(a$selection) && unit == "cluster") {
     ll <- .selection_cluster_score(a)
   } else if (!is.null(a$selection)) {
@@ -732,7 +758,7 @@ log_lik.brma <- function(object, unit = "estimate", ...) {
     ll <- .normal_log_rows(a, a$draws, .location(a), .tau_draws(a))
   }
   colnames(ll) <- if (unit == "cluster") {
-    paste0("log_lik_cluster[", .cluster_labels(a), "]")
+    paste0("log_lik_", deleted$name, "[", deleted$labels, "]")
   } else sprintf("log_lik[%d]", seq_len(ncol(ll)))
   if (averaged || a$multilevel || !is.null(a$V)) attr(ll,"retained_context") <-
     if (unit == "cluster") "new_cluster" else "other_estimates"
@@ -743,6 +769,6 @@ log_lik.brma <- function(object, unit = "estimate", ...) {
     attr(ll, "retained_context") <- if (a$selection$sampling) "sampling_conditioned" else
       if (length(a$selection$retained)) "retained_random" else "other_estimates"
   }
-  attr(ll, "RoBMA_target") <- .score_target(a, ll, unit)
+  attr(ll, "RoBMA_target") <- .score_target(a, ll, deleted)
   ll
 }

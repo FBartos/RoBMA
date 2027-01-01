@@ -45,7 +45,7 @@ test_that("scores of selection models average over the effect of the cluster", {
     a <- .analysis(case$fit)
     moved <- as.list.environment(a)
     moved$draws[, .auxiliary_names(a, "gamma")] <- 2
-    for (unit in c("estimate", "cluster")) expect_identical(.effect_scores(moved, unit), .effect_scores(a, unit))
+    for (sets in list(NULL, a$cluster)) expect_identical(.effect_scores(moved, sets), .effect_scores(a, sets))
   }
 })
 
