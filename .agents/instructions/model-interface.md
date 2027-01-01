@@ -487,11 +487,11 @@ prior point masses keep their existing classification.
   printed intervals are reproducible.
 - `predict()` is a specific design point. `summary()` and
   `summary_heterogeneity()` report the parameters. Without predictors of the
-  scale these are the root mean square over the observed design, which the
-  funnel plots of outcomes also use (`plotting.md`). With them tables, tests,
-  posterior plots and `as_draws()` show the SD at the scale intercept (record
-  `2026-12-29-heterogeneity-at-the-scale-intercept`), and `funnel()` shows
-  residuals. The pooled functions and `summary_R2()` need not match them.
+  scale these are the root mean square over the observed design. With them
+  tables, tests, posterior plots and `as_draws()` show the SD at the scale
+  intercept (record `2026-12-29-heterogeneity-at-the-scale-intercept`). The
+  pooled functions and `summary_R2()` need not match them. For funnel plots
+  see `plotting.md`.
 - The composite random-design average of `brma.mv()` stays: the pooled tau of
   a random-formula fit evaluates the average expanded random design (random
   slopes as `q' G q`), with the scale sources entering it arithmetically.
