@@ -47,6 +47,13 @@
     .invalid(sprintf("'%s' in '%s' is not a term of the formula. Its terms are %s. A shrinkage group needs a plain name, as in list(shrinkage = ).",
                      key, argument, paste0("'", terms, "'", collapse = ", ")))
   }
+  for (key in intersect(names(input), terms)) {
+    law <- input[[key]]
+    if (.shrinkage_group(law) && !is.null(law$terms) && !identical(as.character(law$terms), key)) {
+      .invalid(sprintf("'%s' in '%s' is a term of the formula and cannot be the name of a shrinkage group of other terms. Use another name, as in list(shrinkage = ).",
+                       key, argument))
+    }
+  }
   invisible(NULL)
 }
 
@@ -109,8 +116,8 @@
     if (length(coding) != 1L) .invalid("Name each categorical predictor's coding.")
     coding <- setNames(rep(coding, length(factors)), factors)
   }
-  if (!all(factors %in% names(coding))) .invalid("Name each categorical predictor's coding.")
-  declared <- .assign_contrasts(terms, factors, coding, alternative, null, by_term = TRUE)[factors]
+  assigned <- .assign_contrasts(terms, factors, coding, alternative, null, by_term = TRUE)
+  declared <- assigned$coding
   # A prior of a term sets the contrasts of this term, unless a shrinkage group
   # of the other hypothesis has it.
   overrides <- character()
@@ -153,6 +160,12 @@
     if (!(is.list(alternative) && term %in% names(alternative) && is.null(on))) check(on, argument, fallback)
     if (!is.null(off)) check(off, paste0(argument, "_null"), fallback)
   }
+  .check_interactions(assigned$interactions, function(entry) {
+    coded <- design$term_contrast[[entry$term]][entry$axes]
+    # Level indicators fit every prior that passed the check above.
+    coded[intersect(entry$axes, design$promoted[[entry$term]])] <- entry$law$contrast
+    coded
+  })
   overlap <- .r_overlapping_terms(design)
   if (length(overlap)) warning(warningCondition(
     paste("The formula is overspecified by R's coding in", paste(overlap, collapse = ", "),

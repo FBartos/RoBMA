@@ -642,16 +642,20 @@ NULL
 #' 1. Start with a common coding or one per factor. A prior on a term with
 #'    one factor sets that axis. Check both prior lists for conflicts.
 #'    A shrinkage group sets the axes of its main effects, and those that
-#'    have no main effect (`.group_members()`). A group that names its terms
-#'    or has no such axis must state the contrasts of its terms. Names that are
-#'    neither terms nor plain names of a group are refused
+#'    have no main effect (`.group_members()`). If a group that names its
+#'    terms or has no such axis states a contrast, its terms must have it. Names
+#'    that are neither terms nor plain names of a group are refused
 #'    (`.check_prior_names()`).
 #' 2. Interactions with several factors inherit their axes. A declared
 #'    contrast must match at least one axis, and all axes for a regularized
 #'    pool without a factor law.
-#' 3. `.assign_contrasts()` does this for both parsers. With R parsing
-#'    `.fixed_design()` then gives an interaction outside of shrinkage groups
-#'    the contrast of its own prior.
+#' 3. `.assign_contrasts()` does this for both parsers. With R parsing an
+#'    interaction sets no axis. `.fixed_design()` gives one outside of shrinkage
+#'    groups the contrast of its own prior.
+#' 4. `.check_interactions()` compares the contrasts stated for the other
+#'    interactions with the fitted ones. With R parsing these are the ones of the
+#'    final design, where level indicators fit a treatment and an independent
+#'    prior.
 #'
 #' @section Decisions:
 #' None recorded
@@ -668,9 +672,9 @@ NULL
     if (length(coding) != 1L) .invalid("Use a single coding or name each categorical predictor.")
     coding <- setNames(rep(coding, length(factors)), factors)
   }
-  coding <- .assign_contrasts(attr(stats::terms(formula), "term.labels"), factors, coding, alternative, null)
-  if (!all(factors %in% names(coding))) .invalid("Name each categorical predictor's coding.")
-  coding[factors]
+  assigned <- .assign_contrasts(attr(stats::terms(formula), "term.labels"), factors, coding, alternative, null)
+  .check_interactions(assigned$interactions, function(entry) assigned$coding[entry$axes])
+  assigned$coding
 }
 
 .contrast_conflict <- function(name) {
@@ -678,8 +682,10 @@ NULL
                       class = c("RoBMA_prior_contrast_conflict", "RoBMA_prior_error", "RoBMA_input_error"), call = NULL))
 }
 
-# Derivation in .resolve_contrasts(). With 'by_term' (R parsing) an interaction
-# outside of shrinkage groups has its own contrasts, which are not assigned here.
+# Derivation in .resolve_contrasts(). Returns the contrasts of the factors, and
+# the stated contrasts of interactions, which .check_interactions() compares with
+# the fitted ones. With 'by_term' (R parsing) an interaction never sets those of a
+# factor, and one outside of shrinkage groups has its own.
 .assign_contrasts <- function(labels, factors, coding, alternative, null, by_term = FALSE) {
   # A main effect owns its own axis. A mixed interaction may carry
   # either factor's scalar law without recoding the other factor.
@@ -703,7 +709,8 @@ NULL
         # A contrast that the members do not have is refused if the group names
         # them or has no factor that it could be for.
         if (!is.null(law$terms) || term %in% labels || !any(own)) {
-          interactions <- c(interactions, lapply(Filter(length, axes), function(x) list(axes = x, law = law)))
+          entries <- Map(function(member, x) list(term = member, axes = x, law = law), members, axes)
+          interactions <- c(interactions, Filter(function(entry) length(entry$axes), entries))
         }
       } else if (by_term) {
         keys <- intersect(keys, c(factors, grouped))
@@ -711,8 +718,8 @@ NULL
       for (key in keys) {
         axes <- intersect(factors, strsplit(key, ":", fixed = TRUE)[[1L]])
         if (!length(axes)) next
-        if (length(axes) > 1L || by_term && key != axes && axes %in% labels) {
-          interactions[[length(interactions) + 1L]] <- list(axes = axes, law = law)
+        if (length(axes) > 1L || by_term && key != axes) {
+          interactions[[length(interactions) + 1L]] <- list(term = key, axes = axes, law = law)
           next
         }
         if (!is.null(declared[[axes]]) && !identical(declared[[axes]], law$contrast)) .contrast_conflict(axes)
@@ -721,13 +728,18 @@ NULL
       }
     }
   }
+  if (!all(factors %in% names(coding))) .invalid("Name each categorical predictor's coding.")
+  list(coding = coding[factors], interactions = interactions)
+}
+
+.check_interactions <- function(interactions, fitted) {
   for (entry in interactions) {
     law <- entry$law
-    fitted <- coding[entry$axes]
-    if (.shrinkage_group(law)) .check_pooled_contrast(law$contrast, fitted)
-    if (!law$contrast %in% fitted) .invalid("The interaction prior conflicts with the fitted contrasts of its factors.")
+    coded <- fitted(entry)
+    if (.shrinkage_group(law)) .check_pooled_contrast(law$contrast, coded)
+    if (!law$contrast %in% coded) .invalid("The interaction prior conflicts with the fitted contrasts of its factors.")
   }
-  coding
+  invisible(NULL)
 }
 
 # Categorical predictors made by a function, such as factor(x) and cut(x, breaks)

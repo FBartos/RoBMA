@@ -143,6 +143,13 @@ test_that("the contrasts of a factor decide between univariate and multivariate 
     wrong("log_tau_intercept", prior("normal", list(0, 7), list(0, Inf)), parsing)
     # also with 'terms', because the name can be the one of another coefficient
     for (key in c("mu_x", "log_tau_intercept", "f:x")) wrong(key, prior_regularized("lasso", 1, terms = "f"), parsing)
+    expect_error(specify("treatment", mods = ~ x + x:f, prior_mods = list(f = prior_regularized("lasso", 1, terms = "x:f")), formula_parsing = parsing), "not a term of the formula", class = "RoBMA_input_error")
+    expect_length(specify("treatment", mods = ~ x + f, prior_mods = list("A - ._2" = prior_regularized("lasso", 1, terms = "f")), formula_parsing = parsing), length(specify("treatment", mods = ~ x + f)))
+    # a term cannot name a group of other terms, which a spike would hide
+    for (law in list(prior_regularized("lasso", 1, terms = "f"), BayesTools::bt_gate(prior_regularized("lasso", 1, terms = "f"), 0))) for (key in c("x", "x:f")) {
+      expect_error(specify("treatment", mods = ~ x * f, prior_mods = stats::setNames(list(law), key), formula_parsing = parsing), "cannot be the name of a shrinkage group", class = "RoBMA_input_error")
+      expect_error(specify("treatment", mods = ~ x, scale = ~ x * f, prior_scale = stats::setNames(list(law), key), formula_parsing = parsing), "cannot be the name of a shrinkage group", class = "RoBMA_input_error")
+    }
     expect_error(specify("treatment", mods = ~ x + x:f, prior_mods = list(f = prior_regularized("lasso", 1)), formula_parsing = parsing), "not a term of the formula", class = "RoBMA_input_error")
     expect_error(BMA(yi = yi, vi = vi, data = d, measure = "SMD", mods = ~ 0 + x + f, prior_mods_null = list(intercept = prior_regularized("lasso", 1)), formula_parsing = parsing, only_priors = TRUE), "not a term of the formula", class = "RoBMA_input_error")
   }
@@ -1274,9 +1281,31 @@ test_that("a shrinkage group sets the contrasts of its own factors only", {
       expect_error(check(~ x + k + x:h + k:h, list(one = group(terms = "x:h", contrast = pair[1]), two = group(terms = "k:h", contrast = pair[2])), "treatment"),
                    "Conflicting prior contrasts for h", class = "RoBMA_input_error")
     }
+    # a regularized prior of one term is no group of others
+    expect_identical(check(~ x + x:f, list("x:f" = pool), "treatment"), list("x:f" = "meandif"))
+    expect_error(check(~ b + f:h + b:f:h, c(own["b"], list("b:f:h" = group(contrast = "treatment"))), "treatment"), "must preserve its fitted factor contrasts", class = "RoBMA_input_error")
+    expect_identical(check(~ f + b, list(f = group(contrast = "independent")), "treatment"), list(f = "independent", b = "treatment"))
+    expect_error(check(~ x * f, list(f = prior_factor("mt", list(0, .3, 4)), "x:f" = group(contrast = "treatment")), "treatment"),
+                 "Conflicting prior contrasts|must preserve its fitted factor contrasts", class = "RoBMA_input_error")
     same <- check(~ x + k + x:h + k:h, list(one = group(terms = "x:h", contrast = "meandif"), two = group(terms = "k:h", contrast = "meandif")), "treatment")
     expect_identical(same, list("x:h" = "meandif", "k:h" = "meandif"))
   }
+  # R codes a term without its main effect by level indicators, which are independent contrasts
+  for (scale in c(FALSE, TRUE)) {
+    centered <- list(f = prior_factor("mt", list(0, .3, 4)))
+    for (formula in list(~ f / x, ~ f + f:x)) for (contrast in c("independent", "treatment")) {
+      for (pool in list(pool = group(contrast = contrast), pool = group(terms = "f:x", contrast = contrast))) {
+        expect_identical(coding(formula, c(centered, list(pool = pool)), "treatment", "R", scale), list(f = "meandif", "f:x" = "independent"))
+      }
+    }
+    expect_error(coding(~ f / x, c(centered, list(pool = group(contrast = "meandif"))), "treatment", "R", scale), class = "RoBMA_formula_parsing_prior")
+    # the prior of one interaction sets its contrasts
+    for (stated in list(c("independent", "treatment"), c("treatment", "independent"))) {
+      priors <- list(f = prior_factor("normal", list(0, .3), contrast = stated[1L]), "x:f" = prior_factor("normal", list(0, .3), contrast = stated[2L]))
+      expect_identical(coding(~ x * f, priors, "meandif", "R", scale), list(f = stated[1L], "x:f" = stated[2L]))
+    }
+  }
+  expect_error(coding(~ x * f + b, list(pool = group(terms = "x:f", contrast = "treatment")), c(b = "treatment"), "declared"), "Name each categorical predictor", class = "RoBMA_input_error")
   # both hypotheses are checked, and either can omit a term
   averaged <- function(alternative, null, parsing, scale, formula = ~ f * b) {
     args <- list(yi = quote(yi), vi = quote(vi), data = d, measure = "SMD", set_contrast_factor_predictors = "treatment", formula_parsing = parsing, only_priors = TRUE)
@@ -1297,7 +1326,26 @@ test_that("a shrinkage group sets the contrasts of its own factors only", {
         expect_error(averaged(sides[[1L]], sides[[2L]], parsing, scale, ~ x * f), "[Cc]onflict", class = "RoBMA_input_error")
       }
     }
+    # also without a stated contrast, as one prior of all terms, and for a factor without a main effect
+    point <- function(contrast) prior_factor("point", list(0), contrast = contrast)
+    if (parsing == "R") {
+      for (pool in list(list(pool = group()), group())) for (case in list(list(~ x * f, "x:f"), list(~ x + k + x:f + k:f, "x:f"), list(~ f * b, "f:b"))) {
+        other <- function(contrast) stats::setNames(list(point(contrast)), case[[2L]])
+        expect_error(averaged(pool, other("independent"), parsing, scale, case[[1L]]), "[Cc]onflict", class = "RoBMA_input_error")
+        expect_error(averaged(other("independent"), pool, parsing, scale, case[[1L]]), "[Cc]onflict", class = "RoBMA_input_error")
+        expect_identical(averaged(pool, other("treatment"), parsing, scale, case[[1L]])[[2L]], averaged(pool, NULL, parsing, scale, case[[1L]])[[2L]])
+      }
+      for (sides in list(list(list(f = prior("normal", list(0, .3)), pool = group()), list("f:x" = prior_factor("normal", list(0, .3), contrast = "independent"))),
+                         list(list("f:x" = prior_factor("normal", list(0, .3), contrast = "independent")), list(pool = group())))) {
+        expect_identical(averaged(sides[[1L]], sides[[2L]], parsing, scale, ~ f + f:x)[[2L]][["f:x"]], c(f = "independent"))
+      }
+    }
+    # groups of both hypotheses share the contrasts
+    expect_error(averaged(list(one = group(contrast = "meandif")), list(two = group(contrast = "orthonormal")), parsing, scale, ~ x + k + x:f + k:f),
+                 "Conflicting prior contrasts for f", class = "RoBMA_input_error")
     pool <- list(f = prior_factor("normal", list(0, .3), contrast = "independent"), pool = group(contrast = "treatment"))
+    swapped <- averaged(list("f:b" = prior_factor("normal", list(0, .3), contrast = "treatment")), pool, parsing, scale)
+    expect_identical(unname(swapped[[2L]][["f:b"]]), c("independent", "treatment"))
     plain <- averaged(pool, list("f:b" = prior("normal", list(0, .3))), parsing, scale)
     expect_identical(unname(plain[[2L]][["f:b"]]), c("independent", "treatment"))
     expect_identical(averaged(pool, list("f:b" = prior_factor("normal", list(0, .3), contrast = "treatment")), parsing, scale), plain)
