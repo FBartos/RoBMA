@@ -447,7 +447,7 @@
                   term = reference$term, component = "scale", design = d,
                   cells = if (!is.null(tc)) tc$cells else NULL))
     }
-    if (parameter %in% c("tau", "tau_total", "heterogeneity", "log_tau_intercept")) {
+    if (parameter %in% c("tau", "tau2", "tau_total", "tau2_total", "heterogeneity", "log_tau_intercept")) {
       .density_stop("The model has separate scale roots. Choose a named SD or log-SD intercept.", kind = "method")
     }
   }

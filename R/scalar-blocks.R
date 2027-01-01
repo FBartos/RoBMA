@@ -205,6 +205,9 @@
     return(target)
   }
   if (is.null(plan)) {
+    if (aggregate && length(a$mv$structure$axis_ids)) {
+      .density_stop("The coefficients have independent SDs. Test one of them, such as 'tau(intercept)'.", kind = "method")
+    }
     if (!is.null(a$mv$structure) && !own_root) {
       return(.scalar_target(a, block$field, standardized, component))
     }

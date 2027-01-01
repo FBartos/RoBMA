@@ -307,7 +307,10 @@
     if (!component %in% c("auto", "random", "scale")) .invalid("The named quantity belongs to another component.")
     return(.division_target(a, label))
   }
-  if (is.null(.scale_reference(a, label))) label <- .component_coordinate(a$mv, label)
+  reference <- .scale_reference(a, label)
+  # a predictor, which can have the name rho in a model without a correlation
+  if (!is.null(reference) && reference$term != "intercept") return(NULL)
+  if (is.null(reference)) label <- .component_coordinate(a$mv, label)
   if (!is.null(a$component_scale)) {
     cs_local <- .component_scale_local_target(a, label, standardized, component)
     if (!is.null(cs_local)) return(cs_local)

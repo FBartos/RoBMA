@@ -9,10 +9,6 @@
        target = target, targeted = !is.null(target))
 }
 
-.refuse_total <- function(root, what) {
-  if (root$id == "tau_total") .invalid(paste0("'tau_total' is the SD of all random effects. Choose another name for the ", what, " '", root$label, "'."))
-}
-
 # See `.component_scales()` for ownership of the SD predictors.
 .component_scale_components <- function(mv, formula, averaged) {
   blocks <- names(mv$blocks)
@@ -33,7 +29,6 @@
   insert <- function(label, covered, target = NULL) {
     if (any(assigned[covered] != 0L)) .invalid(paste("Overlapping scale declarations for", label))
     root <- .scale_descriptor(label, length(roots) + 1L, blocks[covered], target)
-    if (length(covered) < length(blocks)) .refuse_total(root, "random effect")
     suffix <- sub("^tau_", "", root$id)
     if (suffix %in% names(roots)) .invalid("Scale names must have distinct normalized IDs.")
     roots[[suffix]] <<- root
@@ -318,7 +313,7 @@
     owned <- declared$roots[[j]]$blocks
     root <- .scale_descriptor(key, j, owned)
     root$allocated <- declared$roots[[j]]$allocated
-    if (root$allocated) .refuse_total(root, "allocation") else if (length(laws) > 1L) .refuse_total(root, "random effect")
+    if (root$allocated && root$id == "tau_total") .invalid(paste0("'tau_total' is the SD of all random effects. Choose another name for the allocation '", key, "'."))
     i <- if (!root$allocated) match(key, keys)
     shape <- if (!is.null(i)) .block_shape(mv, i)
     axes <- declared$axes[[j]]
@@ -543,6 +538,15 @@
   length(roots) == 1L && !length(roots[[1L]]$axis_ids) && length(a$mv$blocks) == 1L && !.mean_variance_anchor(a)
 }
 
+# The only random effect has one SD for its random slopes. tau and tau2 select it
+# by the name of the tables.
+.sole_common <- function(a, label) {
+  roots <- a$component_scale$roots
+  if (length(roots) != 1L || length(roots[[1L]]$axis_ids) || length(a$mv$blocks) != 1L || !.mean_variance_anchor(a) ||
+      label %in% a$design$terms || !label %in% c("tau", "tau2", "tau_total", "tau2_total")) return(label)
+  paste0(sub("_total$", "", label), "_common")
+}
+
 # 'study: x' for the key scale:study:x, x for the key scale:x
 .scale_key_label <- function(a, key) {
   for (root in a$component_scale$roots) {
@@ -556,6 +560,8 @@
 # names the SDs of a clustered model tau [within] and tau [between].
 .scale_name <- function(a, label, component = "auto") {
   if (component == "scale" && label == "intercept" && (!is.null(a$scale) || !is.null(a$component_scale))) label <- "exp(intercept)"
+  if (!is.null(a$component_scale) && label == "heterogeneity") label <- "tau"
+  if (!component %in% c("mods", "location") && label != .sole_common(a, label)) return(.sole_common(a, label))
   if (is.null(a$mv) && label %in% .cluster_names) return(sub(" \\[(.*)\\]$", "(\\1)", label))
   if (.sole_scale(a) && !component %in% c("mods", "location") && !label %in% a$design$terms &&
       label %in% c("tau", "tau2", "tau_total", "tau2_total")) {

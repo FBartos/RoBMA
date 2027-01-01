@@ -549,14 +549,22 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     variance <- list(priors = c(priors,component_scale$priors), nulls = c(nulls,component_scale$nulls),
                      group = c(group, unname(component_scale$group)))
   } else variance <- .attach_variance(priors, nulls, group, random, cluster, scale, get_arg, averaged, args)
-  has_rand_rho <- ("rho" %in% names(variance$priors)) || !is.null(random$structure$cor_id) ||
-    any(vapply(random$blocks, function(b) is.list(b) && (!is.null(b$cor_id) || isTRUE(b$structure %in% c("cs", "us"))), logical(1)))
+  has_rand_rho <- "rho" %in% names(variance$priors) || !is.null(random$structure$cor_id)
   # The names that this model gives to the quantities of its random effects
   sds <- vapply(component_scale$roots, function(root) root$id, "")
-  own <- c(if (has_rand_rho) c("rho", "correlation"), if (length(random$blocks)) paste0(c("tau", "tau2"), rep(c("_total", "_common", "_slab"), each = 2L)),
-           sds, sub("^tau", "tau2", sds))
+  derived <- c("total", "common", if (averaged) "slab")
+  taken <- c(intersect("total", names(random$blocks)), derived[paste0("tau_", derived) %in% sds])
+  if (length(taken)) .invalid(paste0("Choose another name for the random effect '", taken[1L], "'. 'tau_", taken[1L], "' is an SD of the whole model."))
+  own <- c(if (has_rand_rho) "rho", if (!is.null(random$structure$cor_id)) "correlation",
+           if (length(random$blocks)) paste0(c("tau_", "tau2_"), rep(derived, each = 2L)), sds, sub("^tau", "tau2", sds))
   refuse_reserved(design$variables, "moderator", own)
-  refuse_reserved(c(scale$design$variables, unlist(lapply(component_scale$roots, function(root) root$design$variables))), "scale predictor", own)
+  refuse_reserved(scale$design$variables, "scale predictor", own)
+  for (root in component_scale$roots) {
+    # 'study: rho' is the correlation of study, and not its scale coefficient
+    plans <- random$components[match(root$blocks, names(random$blocks))]
+    correlated <- any(vapply(plans, function(plan) !is.null(plan$cor_id), NA))
+    refuse_reserved(root$design$variables, "scale predictor", c(own, if (correlated) "rho"))
+  }
   if (any(startsWith(design$terms, "scale:"))) {
     .invalid("Rename moderator 'scale' when used in an interaction (it collides with the 'scale:' component prefix).")
   }

@@ -225,7 +225,7 @@ plots use one grid for location and scale and reserve \code{sei} and
 \code{vi} for the observed sampling errors and variances. Predictors here and
 in \code{scale} cannot have the name of an estimate of the model, such as
 \code{mu}, \code{effect}, \code{tau}, \code{tau2}, \code{heterogeneity},
-or \code{rho} with a correlation of random effects.}
+or \code{rho} with a correlation or a variance allocation of random effects.}
 \item{data}{Study data frame.}
 \item{slab}{Study labels. The default numbers retained rows in their original order.}
 \item{subset}{Logical mask or positive row indices. Repeated indices retain

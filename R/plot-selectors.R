@@ -150,6 +150,8 @@
                 "Specify one named plot parameter.")
   at_mean <- .is_mean_effect(parameter)
   if (component %in% c("auto", "scale", "random")) {
+    if (!is.null(a$component_scale) && parameter == "heterogeneity") parameter <- "tau"
+    parameter <- .sole_common(a, parameter)
     own <- .intercept_sd(a, parameter)
     if (!is.null(own)) {
       return(if (own$variance) .resolved_selector(.plot_random_name(a, parameter), "random") else .resolved_selector(own$id, "scale"))
@@ -222,7 +224,7 @@
     .plot_require(.random_coordinate(parameter, a) || !is.null(.random_id(a, parameter)) ||
                   parameter %in% c("tau", "heterogeneity"),
                   "Unknown random-effect target.")
-    if (parameter == "tau2" && .tau_is_realized(a)) parameter <- "tau2_total"
+    if (parameter == "tau2" && (.tau_is_realized(a) || !is.null(a$component_scale))) parameter <- "tau2_total"
     return(.resolved_selector(if (parameter %in% c("tau", "heterogeneity") &&
                                   (.tau_is_realized(a) || !is.null(a$component_scale))) "tau_total" else .plot_term(parameter),
                               "random"))
@@ -240,7 +242,7 @@
   if (parameter == "tau" && (.tau_is_realized(a) || !is.null(a$component_scale))) {
     return(.resolved_selector("tau_total", "random"))
   }
-  if (parameter == "tau2" && .tau_is_realized(a)) return(.resolved_selector("tau2_total", "random"))
+  if (parameter == "tau2" && (.tau_is_realized(a) || !is.null(a$component_scale))) return(.resolved_selector("tau2_total", "random"))
   if (.random_coordinate(parameter, a) || !is.null(.random_id(a, parameter))) {
     return(.resolved_selector(parameter, "random"))
   }
