@@ -96,6 +96,34 @@ test_that("priors that depend on the order of the levels are refused in location
   expect_s3_class(specify(mods = ~ f * h, prior_mods = priors(treatment("normal"))), "only_priors.brma")
 })
 
+test_that("the contrasts of a factor decide between univariate and multivariate priors", {
+  d <- test_data()
+  specify <- function(contrast, ...) brma(yi = yi, vi = vi, data = d, measure = "SMD", set_contrast_factor_predictors = contrast, ..., only_priors = TRUE)
+  univariate <- list(prior("normal", list(0, .5)), prior("normal", list(0, .5), list(0, Inf)), prior("t", list(0, .5, 4)), prior("cauchy", list(0, .5)))
+  multivariate <- list(prior_factor("mnormal", list(0, .5), contrast = "meandif"), prior_factor("mt", list(0, .5, 4), contrast = "meandif"))
+  bad <- "BayesTools_contrast_prior"
+  for (term in c("f", "h")) {
+    formula <- stats::reformulate(c("x", term))
+    for (law in univariate) {
+      laws <- stats::setNames(list(law), term)
+      # no conversion, also for two levels and for one prior of all terms
+      expect_error(specify("meandif", mods = formula, prior_mods = laws), "multivariate prior", class = bad)
+      expect_error(specify("meandif", mods = formula, prior_mods = law), "multivariate prior", class = bad)
+      expect_error(specify("meandif", scale = formula, prior_scale = laws), "multivariate prior", class = bad)
+      expect_s3_class(specify("treatment", mods = formula, prior_mods = laws), "only_priors.brma")
+    }
+    for (law in multivariate) {
+      expect_s3_class(specify("meandif", mods = formula, prior_mods = stats::setNames(list(law), term)), "only_priors.brma")
+      expect_s3_class(specify("meandif", mods = formula, prior_mods = law), "only_priors.brma")
+    }
+  }
+  # In one dimension the joint law is the univariate one.
+  numeric <- function(law) specify("meandif", mods = ~ x, prior_mods = law)
+  expect_identical(numeric(multivariate[[1L]]), numeric(univariate[[1L]]))
+  expect_identical(numeric(multivariate[[2L]]), numeric(univariate[[3L]]))
+  expect_error(specify("meandif", mods = ~ poly(x, 2) + f, prior_mods = multivariate[[2L]]), "columns of poly", class = "RoBMA_input_error")
+})
+
 test_that("one note names the reference levels with a coefficient fixed at zero", {
   d <- test_data()
   specify <- function(..., fun = brma) fun(yi = yi, vi = vi, data = d, measure = "SMD", ..., only_priors = TRUE)

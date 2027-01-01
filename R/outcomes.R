@@ -278,22 +278,25 @@ NULL
 #' @section Derivation:
 #' 1. Exclude the intercept. Reserve explicit omissions with zero points
 #'    before passing `design` and `declared` to `BayesTools::bt_expand_priors()`.
-#'    Expansion checks the basis before conversion. For example, a scalar
-#'    Student law fails for a three-level orthonormal factor. Collect the
-#'    accepted laws by term and restore the omissions.
+#'    Expansion refuses a prior that does not fit the contrasts of its term,
+#'    such as a scalar normal law for a mean-difference factor. Collect the
+#'    accepted laws by term, unchanged, and restore the omissions.
 #' 2. On centered factor axes a joint spherical Student law has density
 #'    proportional to \eqn{(1+\|\beta_t\|^2/(\nu s^2))^{-(\nu+k)/2}}
 #'    for zero center, dimension \eqn{k}, scale \eqn{s} and degrees of freedom
 #'    \eqn{\nu}. `BayesTools::prior_factor()` with `"mt"` or `"mcauchy"`
 #'    (\eqn{\nu=1}) uses one shared inverse-chi scale and requires zero
 #'    location and no truncation. Preserve multipliers and inclusion weights.
-#' 3. For a numeric term recover the scalar law when a factor wrapper supplies it.
+#' 3. One prior for all terms can be a factor prior. The coefficient of a numeric
+#'    term then has its one-dimensional law, which is the same normal, Student
+#'    or Cauchy law. Refuse a joint Student law for several numeric columns.
 #'
 #' @section What must not change:
 #' A joint Student law generally differs from a product of scalar Student laws.
+#' Never convert a stated prior into another one.
 #'
 #' @section Decisions:
-#' None recorded
+#' `2027-01-01-contrasts-decide-the-prior-family`
 #'
 #' @section Checks:
 #' `tests/testthat/test-joint-priors.R` and `tests/testthat/test-restored-behaviour.R`
@@ -333,29 +336,14 @@ NULL
       .invalid("Declare one prior for the whole formula term.")
     }
     axes <- strsplit(term, ":", fixed = TRUE)[[1L]]
-    coding <- design$term_contrast[[term]]
-    centered <- intersect(axes, names(coding)[coding %in% c("orthonormal", "meandif")])
-    if (length(centered) && is.null(law$contrast) && !inherits(law, "structured_law")) {
-      if (law$distribution == "laplace") {
-        .invalid('Use prior_regularized("lasso", scale = ...) for a centered factor.')
-      }
-      if (law$distribution %in% c("t", "cauchy")) {
-        converted <- prior_factor(if (law$distribution == "t") "mt" else "mcauchy",
-          law$parameters, list(law$lower, law$upper), law$weight, coding[[centered[1L]]])
-        attr(converted, "multiply_by") <- attr(law, "multiply_by", exact = TRUE)
-        attr(converted, "inclusion") <- attr(law, "inclusion", exact = TRUE)
-        return(converted)
-      }
-      if (law$distribution != "flat" && (!law$distribution %in% c("normal", "point") || law$parameters[[1L]] != 0 ||
-          (law$distribution == "normal" && (law$lower != -Inf || law$upper != Inf)))) {
-        .invalid("Use a zero-centered joint factor prior for a centered contrast.")
-      }
-    }
     if (!is.null(law$contrast) && !any(axes %in% names(design$levels))) {
       if (!scalar && !identical(law$distribution, "regularized")) .invalid("A factor prior needs a categorical axis.")
       if (identical(law$distribution, "ordered")) .invalid("Use a named ordered term and separate numeric priors.")
+      if (!is.null(law$factor_law) && length(coordinates) > 1L) {
+        .invalid(paste0("A multivariate factor prior is not defined for the columns of ", term, ". State a prior of this term by its name."))
+      }
       if (!is.null(law$factor_law)) return(structure(law$factor_law, inclusion = attr(law, "inclusion", exact = TRUE)))
-      if (!identical(law$distribution, "regularized")) law$contrast <- NULL
+      if (!identical(law$distribution, "regularized")) law["contrast"] <- list(NULL)
     }
     law
   }), assigned)

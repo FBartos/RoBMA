@@ -313,7 +313,7 @@ gated blocks.}
 \item{cluster}{Group identifier shared by related estimates.}
 \item{prior_heterogeneity_allocation, prior_heterogeneity_allocation_null}{Prior and optional null law for the between-cluster variance proportion. The default is a uniform alternative without a null. Set the alternative to \code{NULL} or \code{FALSE} to use only the null. Model averaging also accepts lists of laws with relative prior weights.}
 \item{prior_effect, prior_heterogeneity, prior_mods}{Effect, heterogeneity and moderator priors. For moderators a named list can specify laws by term.
-An interaction of a factor with mean-difference or orthonormal contrasts and another factor needs a prior that does not depend on the order of the levels: a joint factor prior, or a normal prior with mean zero.
+The contrasts of a factor decide which priors its terms accept. Mean-difference and orthonormal contrasts need \code{prior_factor()} with an \code{"mnormal"}, \code{"mt"} or \code{"mcauchy"} distribution, treatment and independent contrasts a univariate prior. Other priors are refused, also when one prior is given for all moderators. An interaction of factors with both kinds of contrasts also accepts a normal prior with mean zero.
 Model-averaged scalar effects and heterogeneity accept lists of alternative
 laws with relative prior weights. The indicator records the selected law,
 while the inclusion probability sums the mass over all alternatives.
