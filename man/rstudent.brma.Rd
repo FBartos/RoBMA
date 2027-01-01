@@ -29,9 +29,9 @@ probability integral transform (LOO-PIT).
 Studentized diagnostics transform the leave-one-out predictive
 probability through the standard Normal quantile function. For count data this
 is a descriptive Gaussian approximation on the effect scale. In a clustered
-count model the approximation retains each fitted cluster contribution and
-combines its within-cluster heterogeneity with the approximate sampling
-variance. Selection diagnostics condition on the original publication event.
+count model the approximation averages over the effect of the cluster given
+its other estimates and adds the within-cluster heterogeneity and the
+approximate sampling variance. Selection diagnostics condition on the original publication event.
 When sampling errors are retained, estimate deletion integrates over the
 deleted error conditional on the other errors. The two predictive tails are
 accumulated separately on a log scale. The predictive variance is calculated

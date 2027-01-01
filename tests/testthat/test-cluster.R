@@ -29,7 +29,7 @@ test_that("a count cluster shares one new effect and integrates whole powered pa
   }
 })
 
-test_that("cluster selection retains a declared common context in powered row densities", {
+test_that("cluster selection averages powered row densities over the effect of the cluster", {
   point <- function(x) prior("point", list(x))
   y <- c(.25, -.07, .19)
   se <- c(.1,.23,.25)
@@ -47,18 +47,9 @@ test_that("cluster selection retains a declared common context in powered row de
     ratio[2L] <- 1
     prod((dnorm(y, mu, obs_sd) * ratio)^powers)
   }
-  a <- .analysis(f)
-  gamma <- a$draws[, .auxiliary_names(a, "gamma")]
-  expected <- log(vapply(gamma, conditional, 0))
-  expect_lt(max(abs(log_lik(f, unit = "cluster")[, 1L] - expected)), 1e-5)
-  for (z in c(-1.5, 0, 1.5)) {
-    fixed <- as.list.environment(a)
-    fixed$draws[, .auxiliary_names(a, "gamma")] <- z
-    expect_lt(max(abs(.selection_cluster_score(fixed) - log(conditional(z)))), 1e-5)
-  }
   density <- function(z) dnorm(z) * vapply(z, conditional, 0)
   reference <- integrate(density, -10, 10, rel.tol = 1e-9)$value
-  expect_lt(max(abs(.new_cluster_scores(a) - log(reference))), 1e-5)
+  expect_lt(max(abs(log_lik(f, unit = "cluster")[, 1L] - log(reference))), 1e-5)
 })
 
 .cluster_selection_fit <- function(model, rho = .4, groups = c(1,1,2,2), weights = c(1, .7)) {

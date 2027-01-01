@@ -52,7 +52,22 @@ test_that("retained study means reproduce conditional and joint selection densit
     # Every companion observation falls in the lower-weight region.
     # An estimate deletion therefore compares the two weights directly.
     expected <- density + log(weight) - log(1 - (1 - weight)*mass)
-    expect_lt(max(abs(log_lik(h) - expected)), 1e-5)
+    score <- expected
+    if (rule == "product") {
+      # Product weights allow the average over the study effect given the other estimate.
+      integral <- function(rows) {
+        total <- 0
+        for (u in seq(-8, 8, by = .05)) {
+          at <- raw[, "mu_intercept"] + .25 * u
+          value <- stats::dnorm(u) * .05
+          for (j in rows) value <- value * stats::dnorm(a$y[j], at, sd) * weight / (1 - (1 - weight) * stats::pnorm(boundary, at, sd))
+          total <- total + value
+        }
+        log(total)
+      }
+      score <- vapply(1:4, function(i) integral(if (i < 3) 1:2 else 3:4) - integral(c(2, 1, 4, 3)[i]), numeric(nrow(raw)))
+    }
+    expect_lt(max(abs(log_lik(h) - score)), 2e-5)
     # A best-rule publication receives one weight, and only if neither
     # member clears the threshold. Product weights act independently.
     joint <- if (rule == "best") {

@@ -28,10 +28,12 @@ Compute PSIS-LOO from the pointwise log scores of \code{\link[=log_lik]{log_lik(
 retrieve the stored result for the requested unit.
 }
 \details{
-For cluster deletion in a selection model, random effects declared as
-conditions remain fixed at each draw. In particular, the default product rule
-retains the shared cluster effect and sums normalized row scores with their
-observation powers. Random effects declared for integration enter the joint
+With \code{unit = "cluster"}, the scores average over the effect of the
+deleted cluster, and with \code{unit = "estimate"} over its distribution given
+the other estimates of the cluster. Some selection models use the fitted values of
+the random effects that \code{selection_model()} conditions on instead. These are models
+that select the best result of a group and models that condition on more than one random effect, such as those of
+studies and estimates, on a random slope or on the sampling errors. Large Pareto k values are more frequent for them. Random effects declared for integration enter the joint
 covariance before publication. A best-rule event crossing the deletion
 boundary retains the observed ranks outside the cluster. For conditioned
 sampling errors, deletion removes those belonging to the deleted cluster. The

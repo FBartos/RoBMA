@@ -14,6 +14,13 @@ Gaussian cluster LOO target, observation-law distinction, and recomputation poli
   `"estimate"`. LOO target metadata instead records the deletion `unit` and
   `retained_context`; do not equate these axes.
 - `log_lik()`, LOO, WAIC, and LOO-PIT use predictive log-score targets.
+- These scores average over the random effects of the deleted rows, given the
+  retained rows. Counts and selection models that condition on one random
+  intercept use `.effect_scores()`. Best-result selection, several conditioned
+  effects, random slopes and conditioned sampling errors still score at the
+  sampled effects. Both estimate the same LOO, but not the same WAIC, so that
+  `loo_compare()` requires equal retained effects only for WAIC. Decision:
+  2027-01-01-loo-averages-over-effects.
 - `hatvalues()` and `vif()` use the fitted GLS projection; Pearson and
   standardized residual scaling use the marginal outcome covariance. For
   known-V models the projection applies the inverse marginal covariance; a

@@ -1,13 +1,13 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Standard normal integration nodes and log offsets
 
-Used by [`.pair_marginal()`](dot-pair_marginal.md) and [`.new_cluster_scores()`](dot-new_cluster_scores.md).
+Used by [`.pair_marginal()`](dot-pair_marginal.md) and `.effect_integral()`.
 
 | | |
 | --- | --- |
 | Function | `.hermite_rule()` in [R/paired.R](../../R/paired.R) |
-| Refers to | [`.new_cluster_scores()`](dot-new_cluster_scores.md), [`.pair_marginal()`](dot-pair_marginal.md) |
-| Referred to by | [`.new_cluster_scores()`](dot-new_cluster_scores.md), [`.pair_marginal()`](dot-pair_marginal.md) |
+| Refers to | [`.pair_marginal()`](dot-pair_marginal.md) |
+| Referred to by | [`.effect_scores()`](dot-effect_scores.md), [`.pair_marginal()`](dot-pair_marginal.md) |
 | Name also occurs in | `.projection_rule()` |
 
 ## Model and estimand of Gaussian quadrature

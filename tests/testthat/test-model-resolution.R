@@ -158,9 +158,15 @@ test_that("conditional selection separates retained and integrated random source
       if (length(a$mv$blocks) == 1L) 1 else a$draws[, "rho"]
     mean <- .1 + .2 * sqrt(share) * a$draws[, "gamma[1]"]
     sd <- sqrt(.04 + .04 * (1 - share))
-    norm <- .3 + .7 * pnorm(mean - qnorm(.95) * .2, sd = sd)
-    expected <- dnorm(d$y[1], mean, sd, log = TRUE) + log(.3 / norm)
-    expect_equal(as.numeric(log_lik(f)[,1]), expected, tolerance = 1e-5)
+    # Scores average over the effect of the study given the other estimate. Both estimates are nonsignificant.
+    z <- seq(-8, 8, by = .02)
+    expected <- vapply(1:5, function(s) {
+      at <- .1 + .2 * sqrt(rep_len(share, 100L)[s]) * z
+      sd <- rep_len(sd, 100L)[s]
+      density <- lapply(1:2, function(j) dnorm(d$y[j], at, sd) * .3 / (.3 + .7 * pnorm(at - qnorm(.95) * .2, sd = sd)))
+      log(sum(dnorm(z) * density[[1L]] * density[[2L]]) / sum(dnorm(z) * density[[2L]]))
+    }, 0)
+    expect_lt(max(abs(log_lik(f)[1:5, 1L] - expected)), 2e-5)
     expect_equal(as.numeric(conditional_blup(f)[,1]), mean + (d$y[1] - mean) * (1 - .04 / sd^2), tolerance = 1e-5)
     expect_equal(diag(.latent_cov(a, 1L)), rep(.2^2, 6L))
   }

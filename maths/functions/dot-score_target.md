@@ -43,6 +43,8 @@ Keep this constant in the score and use $`v_i`$ for a fresh observation.
 2. Independent rows and Gaussian conditionals integrating random
    effects both use remaining data. `.retained_memberships()` records
    any additional held random sources by name and membership partition.
+   `.compared_target()` ignores them for LOO, whose scores at sampled and at
+   averaged effects estimate the same quantity. Those of WAIC do not.
    A sampling-conditioned event crossing the boundary also retains
    the other sampling errors.
 3. Store the partition and column identities. `.comparable_scores()`

@@ -19,8 +19,9 @@ observation scale. Without selection the law is $`N(m_i^*,v_i^*)`$.
 ## Derivation
 
 1. Use [`.mv_terms()`](dot-mv_terms.md) for known covariance or [`.cluster_terms()`](dot-cluster_terms.md) for a
-   shared intercept. Otherwise use the conditional location and
-   $`v_i^*=s_i^2+u_i^2`$ given any retained cluster effect.
+   shared intercept. `.effect_moments()` averages over the cluster effect if
+   each estimate has its own publication weight, or for counts. Otherwise use
+   the location and $`v_i^*=s_i^2+u_i^2`$.
 2. Without selection evaluate $`\varphi(z)/\sqrt{v_i^*}`$ and $`\Phi(z)`$
    at $`z=(y_i-m_i^*)/\sqrt{v_i^*}`$.
 3. For step selection, [`.selection_deletion()`](dot-selection_deletion.md) supplies base Gaussian

@@ -109,9 +109,13 @@ test_that("comparison metadata tracks the deletion target, not a Gaussian backen
   weights <- loo_model_weights(x = a, other = b, r_eff_list = list(1, 1))
   expect_identical(names(weights), c("x", "other"))
   expect_equal(sum(weights), 1)
-  tampered <- sb
-  attr(tampered, "RoBMA_target")$retained_random_context <- "other"
-  expect_error(loo_compare(sa, tampered), "retained context")
+  # Sampled and averaged random effects give the same LOO but not the same WAIC.
+  tamper <- function(x) {
+    attr(x, "RoBMA_target")$retained_random_context <- "other"
+    x
+  }
+  expect_equal(nrow(loo_compare(sa, tamper(sb))), 2L)
+  expect_error(suppressWarnings(loo_compare(waic(a), tamper(waic(b)))), "retained context")
 })
 
 test_that("stacking is stable for very small joint predictive densities", {
@@ -126,7 +130,7 @@ test_that("stacking is stable for very small joint predictive densities", {
   expect_equal(p, post_prob(a, b))
 })
 
-test_that("product and best selection share a retained source identity", {
+test_that("product and best selection can be compared by LOO", {
   d <- data.frame(y = c(.15, .12, -.04, .09, .18, .07, .1, -.02), se = rep(.2, 8),
                   cl = factor(rep(1:4, each = 2L)), other = factor(rep(1:4, 2L)))
   point <- function(x) prior("point", list(x))
@@ -144,10 +148,10 @@ test_that("product and best selection share a retained source identity", {
   for (unit in c("estimate", "cluster")) {
     a <- add_loo(product, unit = unit)
     b <- add_loo(best, unit = unit)
-    expect_identical(attr(loo(a, unit = unit), "RoBMA_target"), attr(loo(b, unit = unit), "RoBMA_target"))
     expect_equal(nrow(loo_compare(a, b, unit = unit)), 2L)
+    expect_error(suppressWarnings(loo_compare(waic(product, unit = unit), waic(best, unit = unit))), "retained context")
   }
-  target <- attr(log_lik(product), "RoBMA_target")
+  target <- attr(log_lik(best), "RoBMA_target")
   different <- fit("best", d$other)
   expect_false(identical(target, attr(log_lik(different), "RoBMA_target")))
   integrated <- fit("best", condition = "integrate")

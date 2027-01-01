@@ -110,6 +110,7 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
 # even though one of them does not require an explicit selection plan.
 # See `.score_target()` for retained source membership.
 .retained_memberships <- function(a, context) {
+  if (.averages_effects(a)) return(list())
   if (!is.null(a$selection)) {
     roles <- a$selection$source_roles
     keys <- sort(names(roles)[roles == "condition"])
@@ -157,6 +158,8 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
 #' 2. Independent rows and Gaussian conditionals integrating random
 #'    effects both use remaining data. `.retained_memberships()` records
 #'    any additional held random sources by name and membership partition.
+#'    `.compared_target()` ignores them for LOO, whose scores at sampled and at
+#'    averaged effects estimate the same quantity. Those of WAIC do not.
 #'    A sampling-conditioned event crossing the boundary also retains
 #'    the other sampling errors.
 #' 3. Store the partition and column identities. `.comparable_scores()`
@@ -342,9 +345,10 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
     result <- loo::waic(values)
   }
   attr(result, "RoBMA_target") <- target
+  compared <- .compared_target(target, method == "loo")
   attr(result, "yhash") <- paste(
-    method, target$unit, target$data_hash, target$retained_context,
-    target$retained_random_context, paste(target$partition, collapse = ","),
+    method, compared$unit, compared$data_hash, compared$retained_context,
+    compared$retained_random_context, paste(compared$partition, collapse = ","),
     sep = "|"
   )
   class(result) <- unique(c("RoBMA_loo", class(result)))
@@ -379,10 +383,12 @@ add_waic.brma <- function(object, unit = "estimate", ...) {
 #' @description Compute PSIS-LOO from the pointwise log scores of [log_lik()] or
 #' retrieve the stored result for the requested unit.
 #'
-#' @details For cluster deletion in a selection model, random effects declared as
-#' conditions remain fixed at each draw. In particular, the default product rule
-#' retains the shared cluster effect and sums normalized row scores with their
-#' observation powers. Random effects declared for integration enter the joint
+#' @details With \code{unit = "cluster"}, the scores average over the effect of the
+#' deleted cluster, and with \code{unit = "estimate"} over its distribution given
+#' the other estimates of the cluster. Some selection models use the fitted values of
+#' the random effects that \code{selection_model()} conditions on instead. These are models
+#' that select the best result of a group and models that condition on more than one random effect, such as those of
+#' studies and estimates, on a random slope or on the sampling errors. Large Pareto k values are more frequent for them. Random effects declared for integration enter the joint
 #' covariance before publication. A best-rule event crossing the deletion
 #' boundary retains the observed ranks outside the cluster. For conditioned
 #' sampling errors, deletion removes those belonging to the deleted cluster. The
@@ -507,6 +513,20 @@ check_loo.brma <- function(object, unit = "estimate", ...) {
   invisible(NULL)
 }
 
+# The parts of a predictive target that must agree in a comparison. Leave-one-out
+# scores at sampled and averaged random effects estimate the same quantity, and
+# those of WAIC do not. See `.score_target()`.
+.compared_target <- function(target, loo) {
+  # Policy metadata is descriptive. Only actual extra conditioning
+  # changes a deletion target, for example retained sampling neighbors.
+  target$sampling_deletion_policy <- NULL
+  if (loo) {
+    target$retained_random_context <- "none"
+    if (identical(target$unit, "estimate")) target["partition"] <- list(NULL)
+  }
+  target
+}
+
 # See `.score_target()` for comparability.
 .comparable_scores <- function(models, unit) {
   unit <- .postfit_choice(unit, c("estimate", "cluster"), "unit")
@@ -517,12 +537,8 @@ check_loo.brma <- function(object, unit = "estimate", ...) {
     .invalid("Supply analyses or predictive scores from RoBMA.")
   })
   targets <- lapply(scores, function(x) attr(x, "RoBMA_target", exact = TRUE))
-  targets <- lapply(targets, function(target) {
-    # Policy metadata is descriptive. Only actual extra conditioning
-    # changes a deletion target, for example retained sampling neighbors.
-    target$sampling_deletion_policy <- NULL
-    target
-  })
+  valid <- vapply(targets, function(target) !is.null(target$retained_random_context), logical(1))
+  if (all(valid)) targets <- Map(.compared_target, targets, !vapply(scores, inherits, logical(1), "waic"))
   first <- targets[[1L]]
   if (!identical(first$version, 1L) || is.null(first$data_hash) || is.null(first$retained_context) ||
       !identical(first$unit, unit) || is.null(first$targets) ||
@@ -549,8 +565,9 @@ check_loo.brma <- function(object, unit = "estimate", ...) {
 #' the deletion units and retained conditioning context must agree. Cluster
 #' deletion additionally requires matching cluster partitions and labels.
 #' Estimate-level scores that integrate Gaussian effects analytically and those
-#' of independent Gaussian fits both condition on the remaining data. Scores
-#' retaining latent effects additionally require the same declared conditioning
+#' of independent Gaussian fits both condition on the remaining data. LOO
+#' scores at the fitted values of random effects estimate the same quantity. WAIC
+#' at these values is a different quantity and needs the same conditioning
 #' context. Do not mix LOO and WAIC scores. Pass fitted analyses or
 #' \code{RoBMA_loo} objects directly to \code{loo_compare()} to enforce strict
 #' RoBMA target-compatibility validation. Passing a plain \code{list}
@@ -601,8 +618,9 @@ loo_compare.brma <- function(x, ..., unit = "estimate") {
 #' the deletion units and retained conditioning context must agree. Cluster
 #' deletion additionally requires matching cluster partitions and labels.
 #' Estimate-level scores that integrate Gaussian effects analytically and those
-#' of independent Gaussian fits both condition on the remaining data. Scores
-#' retaining latent effects additionally require the same declared conditioning
+#' of independent Gaussian fits both condition on the remaining data. LOO
+#' scores at the fitted values of random effects estimate the same quantity. WAIC
+#' at these values is a different quantity and needs the same conditioning
 #' context. Do not mix LOO and WAIC scores. Pass fitted analyses or
 #' \code{RoBMA_loo} objects directly to \code{loo_compare()} to enforce strict
 #' RoBMA target-compatibility validation. Passing a plain \code{list}

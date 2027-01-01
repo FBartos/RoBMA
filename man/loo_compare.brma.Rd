@@ -27,8 +27,9 @@ order, likelihood powers and sampling covariance. For predictive comparisons
 the deletion units and retained conditioning context must agree. Cluster
 deletion additionally requires matching cluster partitions and labels.
 Estimate-level scores that integrate Gaussian effects analytically and those
-of independent Gaussian fits both condition on the remaining data. Scores
-retaining latent effects additionally require the same declared conditioning
+of independent Gaussian fits both condition on the remaining data. LOO
+scores at the fitted values of random effects estimate the same quantity. WAIC
+at these values is a different quantity and needs the same conditioning
 context. Do not mix LOO and WAIC scores. Pass fitted analyses or
 \code{RoBMA_loo} objects directly to \code{loo_compare()} to enforce strict
 RoBMA target-compatibility validation. Passing a plain \code{list}
