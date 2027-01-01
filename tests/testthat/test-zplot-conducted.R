@@ -830,24 +830,44 @@ test_that("the number of points does not bias the EDR of best results with estim
   expect_lt(abs(mean(estimates$weights) * 9 / mean(mass) - 1), .005)
 })
 
+test_that("discoveries of unpublished best results do not bias the EDR", {
+  data <- data.frame(study = 1, id = 1:8, se = .1, y = .3 + c(.01, .08, -.05, -.13, -.04, .13, .06, -.02))
+  fit <- bselmodel.mv(yi = y, V = .01 * diag(8), random = ~ 1 | id, data = data, measure = "SMD",
+    prior_effect = prior("normal", list(.3, .01)), prior_heterogeneity = prior("point", list(0)), effect_direction = "positive",
+    prior_bias = prior_weightfunction("one-sided", .001, wf_fixed(c(1, .02)),
+      model = selection_model(known_sampling_variance = "condition", weight_rule = "best", group = "study")),
+    chains = 1L, sample = 400L, burnin = 100L, adapt = 100L, seed = 1L, silent = TRUE, convergence_checks = NULL)
+  estimates <- as_zplot(fit)$zplot$estimates
+  x <- .analysis(fit)$draws[, "mu_intercept"] / .1
+  publication <- stats::qnorm(.999)
+  discovery <- stats::qnorm(.975)
+  below <- stats::pnorm(publication, x)
+  lower <- stats::pnorm(-discovery, x)
+  mass <- 1 + (1 / .02 - 1) * below^8
+  tail <- lower + stats::pnorm(discovery, x, lower.tail = FALSE) + (1 / .02 - 1) * below^7 * (lower + below - stats::pnorm(discovery, x))
+  expect_lt(abs(mean(estimates$EDR - tail / mass)), .003)
+})
+
 test_that("rare discoveries are found for every draw and in both directions", {
   point <- function(x) prior("point", list(x))
-  conducted <- function(y, se, prior_effect, side, weight, limit, draws, tolerance = .005) {
+  conducted <- function(y, se, prior_effect, side, weight, limit, draws, tolerance = .005, step = if (side == "one-sided") .025 else .05) {
     data <- data.frame(study = rep(seq_len(length(y) / 2), each = 2), se = se, y = y)
     fit <- bselmodel(yi = y, sei = se, cluster = study, data = data, measure = "SMD", prior_effect = prior_effect,
-      prior_heterogeneity = point(0), effect_direction = "positive", prior_bias = prior_weightfunction(side, if (side == "one-sided") .025 else .05,
+      prior_heterogeneity = point(0), effect_direction = "positive", prior_bias = prior_weightfunction(side, step,
         wf_fixed(c(1, weight)), model = selection_model(known_sampling_variance = "condition", other_random_effects = "integrate")),
       chains = 1L, sample = draws, burnin = 100L, adapt = 100L, seed = 5L, silent = TRUE, convergence_checks = NULL)
     plot <- as_zplot(fit, significance_level = limit, integration_control = set_selection_likelihood_control(relative_tolerance = tolerance))
     x <- outer(.analysis(fit)$draws[, "mu_intercept"], 1 / data$se)
-    cut <- stats::qnorm(.975)
+    cut <- stats::qnorm(step / (if (side == "one-sided") 1 else 2), lower.tail = FALSE)
     below <- stats::pnorm(-cut, x)
     lower <- stats::pnorm(-limit, x)
     upper <- stats::pnorm(limit, x, lower.tail = FALSE)
     one <- side == "one-sided"
     missing <- 1 + (1 / weight - 1) * (stats::pnorm(cut, x) - if (one) 0 else below)
     expect_no_error(summary(plot))
-    list(EDR = plot$zplot$estimates$EDR, reference = rowMeans((upper + lower / if (one) weight else 1) / missing))
+    # Discoveries below the cutoff of publication
+    unpublished <- if (limit < cut) stats::pnorm(cut, x) - stats::pnorm(limit, x) + if (one) 0 else lower - below else 0
+    list(EDR = plot$zplot$estimates$EDR, reference = rowMeans((upper + lower / (if (one) weight else 1) + (1 / weight - 1) * unpublished) / missing))
   }
   se <- rep(c(.08, .12), 4)
   y <- .01 + c(.01, .08, -.05, -.13, -.04, .13, .06, -.02)
@@ -858,4 +878,11 @@ test_that("rare discoveries are found for every draw and in both directions", {
   # Estimates in the opposite direction are published rarely, so that few of them stand for many conducted studies.
   opposite <- conducted(c(.08, .15, .02, -.06), rep(.1, 4), prior("normal", list(.07, .01)), "one-sided", .02, stats::qnorm(.975), 60L)
   expect_lt(abs(mean(1 / opposite$EDR) / mean(1 / opposite$reference) - 1), .03)
+  # Most discoveries are between the two cutoffs.
+  between <- conducted(c(.11, .18, .05, -.03), rep(.1, 4), prior("normal", list(.1, .01)), "two-sided", .02, stats::qnorm(.99375), 200L, step = .01)
+  expect_lt(max(abs(between$EDR / between$reference - 1)), .2)
+  expect_lt(abs(mean(1 / between$EDR) / mean(1 / between$reference) - 1), .02)
+  # One direction has almost no discoveries.
+  negative <- conducted(c(-.1925, -.1175, -.2225, -.38), rep(c(.03, .15), 2), prior("normal", list(-.2, .02)), "two-sided", .2, stats::qnorm(.975), 50L, 1e-4)
+  expect_lt(max(abs(negative$EDR / negative$reference - 1)), 1e-4)
 })

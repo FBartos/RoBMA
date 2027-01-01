@@ -543,8 +543,8 @@ zplot <- function(object, ...) UseMethod("zplot")
   selected <- a$bias$kind[draws[, "bias_indicator"]] == "selection"
   best <- s$best[draws[, "bias_indicator"]]
   weights <- .chart_weights(a, rows, TRUE)
-  # Mass, tail and error variance of the mass, or the curve
-  result <- matrix(0, n, if (is.null(grid)) 3L else length(grid))
+  # Mass, tail, error variance of the mass and its covariance with the error of the tail, or the curve
+  result <- matrix(0, n, if (is.null(grid)) 4L else length(grid))
   columns <- if (is.null(grid)) 1:2 else seq_along(grid)
   gaussian <- matrix(TRUE, n, k)
   for (rule in c(FALSE, TRUE)) {
@@ -571,8 +571,8 @@ zplot <- function(object, ...) UseMethod("zplot")
     if (!length(at)) next
     result[at, columns] <- result[at, columns] + .z_gaussian(law$center[at, j], law$total[at, j], threshold, grid)
   }
-  # The mean of tail / mass over the errors of the mass exceeds the ratio of their means.
-  if (is.null(grid)) result[, 2L] <- result[, 2L] * (1 - result[, 3L] / result[, 1L]^2)
+  # The mean of tail / mass over their errors differs from the ratio of their means.
+  if (is.null(grid)) result[, 2L] <- result[, 2L] * (1 - result[, 3L] / result[, 1L]^2) + result[, 4L] / result[, 1L]
   result[, columns, drop = FALSE] / k
 }
 
@@ -932,7 +932,7 @@ zplot <- function(object, ...) UseMethod("zplot")
 #'    \eqn{\phi(u)/A}, because \eqn{A} is at least the product of the smallest weights.
 #'    Two dimensions use the same rule on a square grid within a circle if all \eqn{Z_i} given \eqn{C} have an SD of at
 #'    least .5. The radius covers all points at which \eqn{\phi(u)/A} exceeds \eqn{e^{-13}} of its maximum in eight directions.
-#' 2. The other units use 128 (products) or 256 points of an additive sequence, and up to 4096 if necessary. \eqn{1/A} is large in rare
+#' 2. The other units use at least 128 (products) or 512 points of an additive sequence, and up to 4096 if necessary. \eqn{1/A} is large in rare
 #'    contexts without significant estimates. The points therefore have another density with importance weights.
 #'    Under product selection \eqn{A\approx\prod_i\tilde A_i(C_i)}, where \eqn{\tilde A_i} is a step function close to the
 #'    publication probability of one estimate. `.common_factors()` writes \eqn{H=\sum_k\lambda_k\lambda_k'+R} with a
@@ -946,15 +946,18 @@ zplot <- function(object, ...) UseMethod("zplot")
 #'    \eqn{\phi(u)/A} on the line to the smallest \eqn{u} that moves all \eqn{C_i} into the interval with the smallest weight,
 #'    and the weight is \eqn{2\phi(u)/\{\phi(u)+\phi(u-u^*)\}\le 2}.
 #'    The variance of the mass and tail, and of the mass of step 3, at 64 unrelated points gives the number of points of a draw,
-#'    for a relative error of random points of 20 times the tolerance. The EDR of a draw is a ratio \eqn{T/M}, so that an error of
-#'    its mass biases also the average over the draws. For the best result \eqn{T(1-\mathrm{Var}(M)/M^2)} replaces the tail,
-#'    with the variance from two halves of the points. Without other points, draws whose points agree by chance would stop
+#'    for a relative error of random points of 20 times the tolerance. The EDR of a draw is a ratio \eqn{T/M}, so that
+#'    errors of its terms bias also the average over the draws. For the best result
+#'    \eqn{T(1-\mathrm{Var}(M)/M^2)+\mathrm{Cov}(T,M)/M} replaces the tail, the correction of second order, with the variance
+#'    and covariance from two halves of the points. Both are reduced if the relative variance exceeds .25, so that the EDR stays
+#'    between zero and one. Without other points, draws whose points agree by chance would stop
 #'    early and bias the average over the draws. Every draw uses another part of the sequence, so that
 #'    most of the errors average out over the draws.
 #' 3. If selection conditions on the sampling errors, \eqn{Z_i} given \eqn{C} can have a small SD \eqn{s_i}. For the density,
-#'    for the best result, and for the tail of products with discoveries too rare for 4096 points, use
+#'    for the best result, and for the tail of products whose 64 points vary too much (few of them have discoveries), use
 #'    \eqn{E_u[h_i(C)/A(C)]=f_{Z_i}(z)E[1/A(C)|Z_i=z]}. For products the proposal of step 2 is applied to
-#'    the normal distribution of \eqn{C} given \eqn{Z_i=z}, with four points \eqn{z} beyond each threshold. For the best result a draw of \eqn{u} given \eqn{Z_i=z} is
+#'    the normal distribution of \eqn{C} given \eqn{Z_i=z}, with two or more points \eqn{z} in each interval of
+#'    discoveries with a constant publication weight. For the best result a draw of \eqn{u} given \eqn{Z_i=z} is
 #'    \eqn{u_0+L_i'(z-m_i-L_iu_0-s_ie_0)/(L_iL_i'+s_i^2)} with independent normal \eqn{u_0,e_0}. Half of the \eqn{u_0} are
 #'    shifted by the part of \eqn{u^*} orthogonal to \eqn{L_i}. The mass is then the sum of
 #'    \eqn{P(Z_i\in B)E[1/A(C)|Z_i\in B]} for \eqn{B} inside and outside of the discovery thresholds, and the tail is the
@@ -1007,7 +1010,7 @@ zplot <- function(object, ...) UseMethod("zplot")
   # Draws without some of the retained variation have fewer dimensions. Two dimensions have another method for narrow z scores.
   ranks <- rowSums(apply(root != 0, c(1L, 3L), any))
   narrow <- rowSums(law$inner < .5) > 0
-  result <- matrix(0, n, if (is.null(grid)) 3L else length(grid))
+  result <- matrix(0, n, if (is.null(grid)) 4L else length(grid))
   for (draw in split(seq_len(n), list(ranks, narrow), drop = TRUE)) {
     rank <- ranks[draw[1L]]
     result[draw, ] <- .z_unit_rank(a, draws, at[draw], unit, location, integrated, root[draw, , seq_len(rank), drop = FALSE],
@@ -1133,11 +1136,6 @@ zplot <- function(object, ...) UseMethod("zplot")
   # Rare discoveries of products are also computed given the z score
   apart <- matrix(FALSE, n, m)
   base <- if (method == "product") 64 else 256
-  # Quantiles of a z score beyond the thresholds
-  discovered <- function(center, total, lower, upper) function(p) {
-    p <- p * (lower + upper)
-    center + total * ifelse(p < lower, stats::qnorm(pmin(p, lower)), -stats::qnorm(pmax(lower + upper - p, 0)))
-  }
   # Mass and tail of the estimates with narrow z scores, each from its distribution within and beyond the thresholds
   split <- function(active, index, start) {
     value <- list(mass = numeric(length(active)), tail = numeric(length(active)))
@@ -1148,7 +1146,11 @@ zplot <- function(object, ...) UseMethod("zplot")
       total <- law$total[i, j]
       lower <- stats::pnorm(-cutoff, center, total)
       upper <- stats::pnorm(cutoff, center, total, lower.tail = FALSE)
-      outside <- discovered(center, total, lower, upper)
+      # Quantiles of a z score beyond the thresholds
+      outside <- function(p) {
+        p <- p * (lower + upper)
+        center + total * ifelse(p < lower, stats::qnorm(pmin(p, lower)), -stats::qnorm(pmax(lower + upper - p, 0)))
+      }
       inside <- function(p) pmin(pmax(stats::qnorm(lower + p * (1 - lower - upper), center, total), -cutoff), cutoff)
       average <- given(j, i, index, start)
       tail <- (lower + upper) * average(outside)
@@ -1257,7 +1259,7 @@ zplot <- function(object, ...) UseMethod("zplot")
     value
   }
   total <- level_of(0L, seq_len(n))
-  error <- numeric(n)
+  variance_mass <- covariance_mass <- numeric(n)
   active <- if (rank) seq_len(n) else integer()
   if (method %in% c("shift", "product")) {
     # Other points choose the number of points. Draws that stop when their own points agree by chance would bias the average.
@@ -1278,11 +1280,17 @@ zplot <- function(object, ...) UseMethod("zplot")
     if (!length(active)) break
     new <- level_of(level, active)
     change <- 0
+    if (method == "shift" && is.null(grid)) {
+      # Errors of the mass and tail from the two halves. A relative variance of at most .25 keeps the EDR between zero and one.
+      mass <- (new$mass - total$mass[active]) / 2
+      tail <- (new$tail - total$tail[active]) / 2
+      limit <- pmin(1, .25 * ((new$mass + total$mass[active]) / 2)^2 / pmax(mass^2, 1e-300))
+      variance_mass[active] <- limit * mass^2
+      covariance_mass[active] <- limit * mass * tail
+    }
     for (name in names(total)) {
       old <- as.matrix(total[[name]])[active, , drop = FALSE]
       average <- old + share * (new[[name]] - old)
-      # Relative variance of the mass from its two halves. Products compute mass and tail at the same points, so that their errors agree.
-      if (method == "shift" && name == "mass") error[active] <- pmin((new$mass - average[, 1L])^2 / average[, 1L]^2, .25)
       if (is.matrix(total[[name]])) total[[name]][active, ] <- average else {
         total[[name]][active] <- average
         change <- pmax(change, ifelse(average > 0, abs(1 - old / average), 0))
@@ -1292,20 +1300,31 @@ zplot <- function(object, ...) UseMethod("zplot")
     coarse <- if (method == "grid") first * 2^-level * stretch[active] * spread[active] > 1.5 & rowSums(narrow[active, , drop = FALSE]) == 0 else FALSE
     active <- active[if (method %in% c("shift", "product")) planned[active] > level else change >= tolerance | coarse]
   }
+  if (any(apart)) {
+    # Intervals of discoveries with a constant publication weight, by their distance from zero
+    outside <- sort(unique(c(-Inf, selection$cuts[abs(selection$cuts) > cutoff], -cutoff, cutoff, Inf)))
+    near <- pmin(abs(outside[-1L]), abs(outside[-length(outside)]))
+    far <- pmax(abs(outside[-1L]), abs(outside[-length(outside)]))
+    pieces <- which(outside[-1L] <= -cutoff | outside[-1L] > cutoff)
+    size <- max(2, ceiling(8 / length(pieces)))
+  }
   for (j in which(colSums(apart) > 0L)) {
     i <- which(apart[, j])
-    lower <- stats::pnorm(-cutoff, law$center[i, j], law$total[i, j])
-    upper <- stats::pnorm(cutoff, law$center[i, j], law$total[i, j], lower.tail = FALSE)
-    quantile <- discovered(law$center[i, j], law$total[i, j], lower, upper)
     part <- as.numeric(stats::pnorm(.normal_points(1L, 0, start[i])))
-    # The publication probability can differ a lot between both directions.
-    for (q in 0:3) for (side in 0:1) {
-      average <- given(j, i, (q + 4 * side) * 64 + seq_len(64), start)
-      size <- if (side) upper else lower
-      total$tail[i] <- total$tail[i] + size / 4 * average(function(p) quantile((side * lower + (q + part) / 4 * size) / (lower + upper)))
+    for (l in seq_along(pieces)) {
+      piece <- pieces[l]
+      side <- if (outside[piece] < 0) -1 else 1
+      beyond <- function(x) stats::pnorm(-x, -side * law$center[i, j], law$total[i, j])
+      probability <- beyond(near[piece]) - beyond(far[piece])
+      for (q in seq_len(size)) {
+        p <- pmax(beyond(far[piece]) + (q - 1 + part) / size * probability, 1e-300)
+        average <- given(j, i, ((l - 1) * size + q - 1) * 64 + seq_len(64), start)
+        total$tail[i] <- total$tail[i] + probability / size *
+          average(function(x) law$center[i, j] - side * law$total[i, j] * stats::qnorm(p))
+      }
     }
   }
-  if (is.null(grid)) return(cbind(total$mass, total$tail, error * total$mass^2, deparse.level = 0L))
+  if (is.null(grid)) return(cbind(total$mass, total$tail, variance_mass, covariance_mass, deparse.level = 0L))
   # Densities are negligible only relative to the largest inverse publication probability.
   largest <- apply(weights, 1L, min)^-(if (best) 1 else m)
   for (j in which(colSums(narrow) > 0L)) {
