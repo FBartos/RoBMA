@@ -885,4 +885,7 @@ test_that("rare discoveries are found for every draw and in both directions", {
   # One direction has almost no discoveries.
   negative <- conducted(c(-.1925, -.1175, -.2225, -.38), rep(c(.03, .15), 2), prior("normal", list(-.2, .02)), "two-sided", .2, stats::qnorm(.975), 50L, 1e-4)
   expect_lt(max(abs(negative$EDR / negative$reference - 1)), 1e-4)
+  # Both ends of an interval of discoveries are far below the z scores of a precise estimate.
+  strong <- conducted(c(.26, .33, .23, .15), rep(c(.025, .15), 2), prior("normal", list(.25, .02)), "two-sided", .2, stats::qnorm(.975), 50L, 1e-4, step = .01)
+  expect_lt(max(abs(strong$EDR / strong$reference - 1)), 1e-3)
 })

@@ -954,7 +954,7 @@ zplot <- function(object, ...) UseMethod("zplot")
 #'    early and bias the average over the draws. Every draw uses another part of the sequence, so that
 #'    most of the errors average out over the draws.
 #' 3. If selection conditions on the sampling errors, \eqn{Z_i} given \eqn{C} can have a small SD \eqn{s_i}. For the density,
-#'    for the best result, and for the tail of products whose 64 points vary too much (few of them have discoveries), use
+#'    for the best result, and for the tail of products whose mass or tail varies too much over the first 64 points, use
 #'    \eqn{E_u[h_i(C)/A(C)]=f_{Z_i}(z)E[1/A(C)|Z_i=z]}. For products the proposal of step 2 is applied to
 #'    the normal distribution of \eqn{C} given \eqn{Z_i=z}, with two or more points \eqn{z} in each interval of
 #'    discoveries with a constant publication weight. For the best result a draw of \eqn{u} given \eqn{Z_i=z} is
@@ -1314,13 +1314,13 @@ zplot <- function(object, ...) UseMethod("zplot")
     for (l in seq_along(pieces)) {
       piece <- pieces[l]
       side <- if (outside[piece] < 0) -1 else 1
-      beyond <- function(x) stats::pnorm(-x, -side * law$center[i, j], law$total[i, j])
-      probability <- beyond(near[piece]) - beyond(far[piece])
+      lower <- (near[piece] - side * law$center[i, j]) / law$total[i, j]
+      upper <- (far[piece] - side * law$center[i, j]) / law$total[i, j]
+      probability <- .normal_mass(lower, upper)
       for (q in seq_len(size)) {
-        p <- pmax(beyond(far[piece]) + (q - 1 + part) / size * probability, 1e-300)
+        z <- ifelse(probability > 0, .normal_within(1 - (q - 1 + part) / size, lower, upper), 0)
         average <- given(j, i, ((l - 1) * size + q - 1) * 64 + seq_len(64), start)
-        total$tail[i] <- total$tail[i] + probability / size *
-          average(function(x) law$center[i, j] - side * law$total[i, j] * stats::qnorm(p))
+        total$tail[i] <- total$tail[i] + probability / size * average(function(x) law$center[i, j] + side * law$total[i, j] * z)
       }
     }
   }
