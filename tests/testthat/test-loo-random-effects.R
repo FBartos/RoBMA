@@ -551,4 +551,19 @@ test_that("WAIC that conditions on sampled quantities needs the same declared ra
   refused(fit(~ 1 | id, single, V, errors(weight_rule = "best", group = "broad")), fit(~ 1 | id, single, V, errors(weight_rule = "best", group = "paired")))
   refused(fit(~ 1 | id, single, V, errors()),
           fit(list(~ 1 | cluster, ~ 1 | id), prior_random(cluster = random_block(sd = point(.2)), id = random_block(sd = point(.08))), V, errors()))
+  # predictors of the heterogeneity
+  for (component in c(TRUE, FALSE)) {
+    scaled <- function(x, mean = .1) {
+      data$risk <- x
+      data$contrast <- rep(c(-1, 1), 4)
+      random <- if (component) list(cluster = ~ 1 | cluster, contrast = ~ 0 + contrast | cluster) else ~ contrast | cluster
+      bselmodel.mv(yi = y, V = diag(data$se^2), random = random, data = data, measure = "SMD", effect_direction = "positive", prior_effect = point(mean),
+        scale = if (component) list(cluster = ~ risk, contrast = ~ 1) else ~ risk, standardize_continuous_predictors = FALSE, prior_bias = .cluster_bias(),
+        prior_scale = if (component) list(cluster = list(intercept = point(.14), risk = point(log(2))), contrast = list(intercept = point(.14))) else point(log(2)),
+        chains = 1L, sample = 10L, burnin = 20L, adapt = 100L, seed = 1L, silent = TRUE, convergence_checks = NULL)
+    }
+    first <- scaled(c(0, 0, 1, 1, 1, 1, 0, 0))
+    refused(first, scaled(c(1, 1, 1, 1, 1, 1, 0, 0)))
+    expect_equal(nrow(compare(waic(first), waic(scaled(c(0, 0, 1, 1, 1, 1, 0, 0), .2)))), 2L)
+  }
 })

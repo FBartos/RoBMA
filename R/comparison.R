@@ -137,17 +137,20 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
   list(name = unit, group = groups[[1L]], labels = unique(sets[[1L]]), names = unique(c(factors[chosen], paths[chosen])))
 }
 
-# The declared random effects, selection model and priors other than those of the mean. Which sampled effects and sampling
+# The declared random effects with their scales, selection model and priors other than those of the mean. Which sampled effects and sampling
 # errors enter the scores, and how, depends on all of them. The names of the levels do not matter.
 # See `.score_target()`.
 .declared_context <- function(a) {
   levels <- function(x) match(as.character(x), unique(as.character(x)))
   plan <- a$selection
   groups <- plan$publication_groups
+  scale <- a$component_scale
   list(
     terms = if (!is.null(a$mv)) lapply(unname(a$mv$terms), levels) else levels(a$cluster),
     kernels = lapply(unname(if (!is.null(a$mv)) a$mv$kernel else list(a$cluster_kernel)), function(K) if (!is.null(K)) signif(unname(K) + 0, 10)),
     shares = vapply(as.list(a$mv$expr), function(x) paste(deparse(x), collapse = ""), ""),
+    scales = c(list(unname(a$scale$matrix)), lapply(unname(scale$roots), function(root) list(root$ids, unname(root$design$matrix)))),
+    scaled = scale[c("block_root", "kernel_root")],
     priors = lapply(list(a$priors, a$nulls), function(x) x[!grepl("^mu_", names(x))]),
     bias = a$bias[c("branches", "prior", "sign", "exempt")],
     selection = plan[c("roles", "source_roles", "best", "sampling")],
@@ -623,7 +626,7 @@ check_loo.brma <- function(object, unit = "estimate", ...) {
 #' LOO can be compared between models that average over the random effects and models
 #' that use some of their fitted values, see [loo.brma()]. WAIC
 #' at fitted values is a different quantity and can only be compared between models with
-#' the same random effects, selection model and priors of these. LOO can compare all models. Do not mix LOO and WAIC scores. Pass fitted analyses or
+#' the same random effects, predictors of the heterogeneity, selection model and priors of these. LOO can compare all models. Do not mix LOO and WAIC scores. Pass fitted analyses or
 #' \code{RoBMA_loo} objects directly to \code{loo_compare()} to enforce strict
 #' RoBMA target-compatibility validation. Passing a plain \code{list}
 #' dispatches to \pkg{loo}'s default method, which checks observation counts
@@ -675,7 +678,7 @@ loo_compare.brma <- function(x, ..., unit = "estimate") {
 #' LOO can be compared between models that average over the random effects and models
 #' that use some of their fitted values, see [loo.brma()]. WAIC
 #' at fitted values is a different quantity and can only be compared between models with
-#' the same random effects, selection model and priors of these. LOO can compare all models. Do not mix LOO and WAIC scores. Pass fitted analyses or
+#' the same random effects, predictors of the heterogeneity, selection model and priors of these. LOO can compare all models. Do not mix LOO and WAIC scores. Pass fitted analyses or
 #' \code{RoBMA_loo} objects directly to \code{loo_compare()} to enforce strict
 #' RoBMA target-compatibility validation. Passing a plain \code{list}
 #' dispatches to \pkg{loo}'s default method, which checks observation counts
