@@ -550,8 +550,10 @@ NULL
 #' @param inclusion Inclusion probabilities of the moderators in the model-averaged functions,
 #' one half by default: a named list, or a prior of their common inclusion rate.
 #' @param gate_action With `"absorb"`, the default, the random effects take the share of an
-#' excluded moderator, so that the total keeps its prior. With `"redistribute"` the other moderators
-#' divide it. `"remove"` is not available, because the total would shrink.
+#' excluded moderator. With `"redistribute"` the other moderators divide it, or the random effects
+#' take it if there are none. The total keeps its prior under both. With `"remove"` the share leaves the model, so that the
+#' random effects and the included moderators keep their priors. `prior_heterogeneity` is then the prior of the
+#' total of the model with all moderators, and the total is smaller without some of them.
 #' @param dilution Exponent of the penalty for overlapping moderators in the prior of the
 #' models. Zero applies none.
 #' @param share,total_inclusion,kernel,weights Settings of other models in

@@ -44,6 +44,7 @@ sources can link groups. Do not copy fitted sampling errors into replications.
 ## Decisions
 
 * `2026-12-31-groups-in-new-data`
+* `2027-01-01-unknown-labels-are-new-groups`
 
 ## Checks
 

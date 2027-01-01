@@ -83,6 +83,9 @@ summary_R2.brma <- function(object, probs = c(.025, .5, .975), conditional = FAL
                                paste(c(if (last > 1L) paste(differences[-last], collapse = ", "), differences[last]), collapse = " and "), "."))
     }
   }
+  if (isTRUE(a$budget$remove)) {
+    notes <- c(notes, "The share of an excluded moderator leaves the model, so that 'prior_heterogeneity' is the prior of the total with all moderators.")
+  }
   tables <- list(total = .heterogeneity_table(measures, probs, "total", notes, "Division of the Heterogeneity"))
   if (ncol(parts$terms) > 1L) {
     shares <- share(parts$terms, rowSums(parts$terms))

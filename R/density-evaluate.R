@@ -486,7 +486,8 @@ density_diagnostics.RoBMA_density_ordinate_error <- function(object, ...) {
 #' 3. `.ordinate_result()` evaluates the continuous density there.
 #'    Omit nonpositive SD sites before log or square transforms, and
 #'    omit zero for a linear prior pole identified by
-#'    `BayesTools::bt_linear_probability()`. For \eqn{x>0},
+#'    `BayesTools::bt_linear_probability()`. With a divided total heterogeneity also omit
+#'    zero and one if the prior density there is infinite or unknown. For \eqn{x>0},
 #'    \deqn{d_{\log X}(\log x)=x d_X(x),\qquad d_{X^2}(x^2)=d_X(x)/(2x).}
 #'    These follow by dividing by the forward derivative. Map bounds
 #'    and spike locations by the same function.
@@ -586,6 +587,11 @@ density_diagnostics.RoBMA_density_ordinate_error <- function(object, ...) {
                                                        conditional = conditional, event = t$gate),
                      error = function(e) NULL)
       if (!is.null(p0) && is.infinite(p0$density)) at <- at[at != 0]
+    }
+    # The density of a part of a divided total can be infinite at its ends.
+    if (!is.null(a$budget) && any(at %in% 0:1)) {
+      finite <- function(x) is.finite(tryCatch(.prior_at(a, t, x, conditional, need = "density")$density, error = function(e) NA_real_))
+      at <- at[!at %in% 0:1 | vapply(at, function(x) x %in% 0:1 && finite(x), NA)]
     }
     estimate <- .ordinate_result(a, t, z, at, method, control, labels[j], plot = TRUE)
     curves[[length(curves) + 1L]] <- data.frame(x = at, y = estimate$density, group = labels[j])

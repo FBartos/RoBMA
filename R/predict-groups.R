@@ -1,5 +1,5 @@
 # Groups of new rows in `predict(newdata = )` at cluster or estimate depth. A fitted
-# group keeps its effect. NA, a missing column and the labels in `new_groups` are new groups.
+# group keeps its effect. NA, a missing column and unknown labels are new groups.
 
 # The deepest level whose effects have labels in the data: all blocks of a random
 # formula, the clusters, or none.
@@ -58,9 +58,8 @@
   })
 }
 
-.match_groups <- function(data, columns, fitted, new_groups) {
-  tryCatch(BayesTools::bt_match_groups(data, columns, fitted, new_groups),
-           BayesTools_unknown_group = function(e) .invalid(conditionMessage(e)),
+.match_groups <- function(data, columns, fitted) {
+  tryCatch(BayesTools::bt_match_groups(data, columns, fitted),
            BayesTools_invalid_group = function(e) .invalid(conditionMessage(e)))
 }
 
@@ -77,11 +76,72 @@
   factor(label, levels = unique(c(known[known %in% label], label[!is.na(label)])))
 }
 
+# The groups of new rows under a known covariance, with the labels of the fitted rows.
+# Model and estimand in `.prediction_geometry()`.
+.related_group <- function(a, spec, data) {
+  for (name in Reduce(intersect, list(spec$columns, names(data), names(a$raw_data)))) {
+    data[[name]] <- .fitted_labels(data[[name]], a$raw_data[[name]], name)
+  }
+  .prediction_group(spec, data)
+}
+
+# The analysis whose new rows take the covariance of their groups from `R`, which has
+# the fitted groups and new ones. As in the fit, it is a matrix or a list by block. Only
+# the groups of the fit and of the new rows matter: a distant one can have a
+# negative variance under "cov0".
+# Model and estimand in `.linked_effects()`.
+.extend_groups <- function(a, R, data) {
+  groups <- a$mv$prediction_groups
+  keys <- names(groups)[!vapply(groups, function(spec) is.null(spec$R), NA)]
+  if (!length(keys)) .invalid("'R' extends the known covariance 'R' of the fit, which this model does not have.")
+  if (is.matrix(R) && length(keys) == 1L) R <- setNames(list(R), keys)
+  if (!is.list(R) || !length(R) || is.null(names(R)) || anyDuplicated(names(R)) || !all(names(R) %in% keys)) {
+    .invalid(sprintf("Supply 'R' as a list of matrices with the names of the fit: %s.", paste(keys, collapse = ", ")))
+  }
+  a <- as.list.environment(a, all.names = TRUE)
+  for (key in names(R)) {
+    spec <- groups[[key]]
+    # a group without variation has no effect
+    K <- .check_group_covariance(R[[key]], positive = FALSE)
+    fitted <- .check_group_covariance(spec$R)
+    # the rows of the fitted groups in both matrices
+    group <- a$mv$terms[[key]]
+    rows <- .covariance_rows(group, rownames(K))
+    used <- .covariance_rows(group, rownames(fitted))
+    absent <- levels(group)[is.na(rows)]
+    if (length(absent)) .invalid(sprintf("'R' has no row for the fitted group \"%s\".", absent[1L]))
+    if (!is.null(spec$fitted_tuples)) names(spec$fitted_tuples) <- rows
+    spec$R <- K
+    complete <- all(spec$columns %in% names(data)) && !anyNA(data[spec$columns])
+    new <- if (complete) .covariance_rows(.related_group(a, spec, data), rownames(K))
+    keep <- unique(c(rows, new[!is.na(new)]))
+    K <- .scale_group_covariance(K[keep, keep, drop = FALSE], spec$scaling, fitted)
+    rows <- match(rows, keep)
+    old <- .scale_group_covariance(fitted, spec$scaling)[used, used, drop = FALSE]
+    if (any(abs(K[rows, rows, drop = FALSE] - old) > 1e-8 * max(diag(old)))) {
+      .invalid("'R' must have the covariances of the fit for the fitted groups.")
+    }
+    .check_semidefinite(K)
+    if (!is.null(spec$fitted_tuples)) names(spec$fitted_tuples) <- rows
+    spec$R <- K
+    spec$scaled <- TRUE
+    a$mv$prediction_groups[[key]] <- spec
+  }
+  a
+}
+
+.check_group_rows <- function(group, R) {
+  outside <- levels(group)[is.na(.covariance_rows(group, rownames(R)))]
+  if (length(outside)) {
+    .invalid(sprintf("The group covariance has no row for \"%s\". Supply a matrix of the fitted and the new groups in 'R'.", outside[1L]))
+  }
+}
+
 # The groups of one block for the fitted rows followed by the new rows, and the
 # group covariance split into `kernel`, the part that the fitted groups explain at the
 # new rows, and `fresh`, the covariance that is left.
 # Model and estimand in `.linked_effects()`.
-.joint_groups <- function(a, spec, data, new_groups) {
+.joint_groups <- function(a, spec, data) {
   fitted <- a$raw_data
   if (!all(spec$columns %in% names(fitted))) .unsupported("Fitted grouping labels")
   n <- nrow(fitted)
@@ -90,7 +150,7 @@
   if (is.null(spec$R)) {
     keys <- BayesTools::bt_group_key(fitted, spec$columns)
     levels <- unique(keys)
-    group <- c(match(keys, levels), .match_groups(data, spec$columns, levels, new_groups))
+    group <- c(match(keys, levels), .match_groups(data, spec$columns, levels))
     kernel <- outer(group, group, "==") * 1
     known <- group[new] <= length(levels)
     fresh <- kernel[new, new, drop = FALSE] * outer(!known, !known)
@@ -100,19 +160,15 @@
       c(as.character(.group_factor(fitted[[name]], name)), as.character(.fitted_labels(data[[name]], fitted[[name]], name)))
     })
     group <- .prediction_group(spec, as.data.frame(joint, optional = TRUE))
-    outside <- levels(group)[is.na(.covariance_rows(group, rownames(spec$R)))]
-    if (length(outside)) .invalid(sprintf("The group covariance has no row for \"%s\".", outside[1L]))
-    kernel <- .group_kernel(group, spec$R, spec$scaling)
+    .check_group_rows(group, spec$R)
+    kernel <- .group_kernel(group, spec$R, spec$scaling, isTRUE(spec$scaled))
     group <- as.integer(group)
     known <- group[new] %in% group[old]
-    if (length(new_groups)) for (name in names(joint)) {
-      declared <- .fitted_labels(new_groups, fitted[[name]], name)
-      wrong <- new[known & BayesTools::bt_group_text(joint[[name]][new]) %in% BayesTools::bt_group_text(declared)]
-      if (length(wrong)) .invalid(sprintf("The group \"%s\" is in 'new_groups' and in the fitted data.", joint[[name]][wrong[1L]]))
-    }
     first <- which(!duplicated(group[old]))
     cross <- kernel[first, new, drop = FALSE]
     fresh <- kernel[new, new, drop = FALSE] - crossprod(cross, .pseudoinverse(kernel[first, first, drop = FALSE]) %*% cross)
+    # the products differ by rounding between the triangles
+    fresh <- (fresh + t(fresh)) / 2
     fresh[known, ] <- 0
     fresh[, known] <- 0
     fresh[abs(fresh) < 1e-10 * max(diag(kernel))] <- 0
@@ -132,7 +188,7 @@
 # has the kernels of the fitted rows and of the part of the new rows that they
 # explain, `fresh` the kernels of the rest.
 # Model and estimand in `.linked_effects()`.
-.linked_geometry <- function(a, data, new_groups) {
+.linked_geometry <- function(a, data) {
   n <- length(a$y)
   keys <- names(a$mv$blocks)
   joint <- fresh <- groups <- blocks <- list()
@@ -140,7 +196,7 @@
   for (j in seq_along(keys)) {
     spec <- a$mv$prediction_groups[[keys[j]]]
     if (is.null(spec)) .invalid("A fitted grouping declaration is unavailable.")
-    group <- .joint_groups(a, spec, data, new_groups)
+    group <- .joint_groups(a, spec, data)
     linked[, j] <- group$linked
     plan <- .effect_plan(a, j)
     old <- if (!is.null(plan)) .prediction_design(plan, spec, a$raw_data)
@@ -168,7 +224,7 @@
 #' rows \eqn{f} and the new rows \eqn{*} be jointly \eqn{N(0,D_jM_jD_j)}
 #' as in `.prediction_random()`. The target is the law of
 #' \eqn{u_*=\sum_j u_{j*}} given the fitted estimates \eqn{y=c+\sum_j u_{jf}+e},
-#' \eqn{e\sim N(0,V)}. A row whose group is new has no part here. With a
+#' \eqn{e\sim N(0,V)}. Without a known covariance, a row whose group is new has no part here. With a
 #' known group covariance \eqn{R} the part of a group without fitted rows is
 #' \eqn{R_{*f}R_{ff}^{-1}} times the coefficients of the fitted groups. For a
 #' singular \eqn{R_{ff}} the inverse is the pseudoinverse.
@@ -192,7 +248,8 @@
 #'    are \eqn{b_*=R_{*f}R_{ff}^{-1}b_f+w}, where \eqn{w} has group
 #'    covariance \eqn{R_{**}-R_{*f}R_{ff}^{-1}R_{f*}} and is independent of the
 #'    fitted groups. `.joint_groups()` puts the first part here, and the caller
-#'    draws \eqn{w} as a new effect.
+#'    draws \eqn{w} as a new effect. `.extend_groups()` takes an extended \eqn{R}. Its part for
+#'    the fitted groups must equal the fitted one, so their law does not change.
 #' 5. Without sampling errors, \eqn{V=0}, use the pseudoinverse of \eqn{G} if it is
 #'    singular. The residuals lie in its range.
 #'
@@ -203,7 +260,8 @@
 #' at the fitted rows, also on those without a new row.
 #'
 #' @section Decisions:
-#' 2026-12-31-groups-in-new-data
+#' 2026-12-31-groups-in-new-data, 2027-01-01-extended-group-covariance,
+#' 2027-01-01-unknown-labels-are-new-groups
 #'
 #' @section Checks:
 #' * `tests/testthat/test-prediction-groups.R`
@@ -375,7 +433,7 @@
 
 # The clusters of new rows in models with `cluster`. Fitted clusters come first.
 # Model and estimand in `predict.brma()`.
-.matched_clusters <- function(a, data, new_groups, quiet = FALSE) {
+.matched_clusters <- function(a, data, quiet = FALSE) {
   levels <- a$cluster_key[match(seq_len(max(a$cluster)), a$cluster)]
   name <- if (is.null(a$cluster_variable)) "cluster" else a$cluster_variable
   frame <- function(x) stats::setNames(data.frame(x), name)
@@ -384,5 +442,5 @@
     message("All rows are new clusters. The fitted clusters are no column of the data, so add their labels as the column 'cluster'.")
   }
   fitted <- BayesTools::bt_group_key(frame(levels), name)
-  .match_groups(frame(if (is.null(ids)) rep(NA, nrow(data)) else ids), name, fitted, new_groups)
+  .match_groups(frame(if (is.null(ids)) rep(NA, nrow(data)) else ids), name, fitted)
 }

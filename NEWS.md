@@ -8,8 +8,9 @@
 - Request standalone prior and overlay data with as_data = TRUE.
 - Inspect fitted JAGS sampler assignments, corrections and indicator probabilities with selection_sampler_info().
 - Estimate marginal likelihoods and compare models using BayesTools' built-in bridge methods, including product-space bridge sampling for gated and multi-branch models.
-- Use `conditioning_depth = "declared"`, `"cluster"` and `"estimate"` with `predict(newdata = )`. Fitted groups keep their effects, `NA` or a label in the new argument `new_groups` is a new group, and other labels are an error. By default all groups are new, as without `newdata`.
+- Use `conditioning_depth = "declared"`, `"cluster"` and `"estimate"` with `predict(newdata = )`. Fitted groups keep their effects, `NA` is a new group per row, and rows with another label share a new group, which a warning names. By default all groups are new, as without `newdata`.
 - `random_new_levels()` is removed.
+- Predict groups without estimates from their relatives with `predict(R = , conditioning_depth = "declared")`, where `R` is a known covariance of the fitted and the new groups.
 - Include prediction intervals (`PI_*`) in `summary()` output for `marginal_means()` on fitted `brma` models.
 - Support point hypotheses and prior overlays for random-share ordered-level contrasts.
 - Support point hypothesis tests and prior overlays for nested heterogeneity allocations with more than two shares.
@@ -30,7 +31,7 @@
 - Report the coefficients of reference levels that a formula such as `~ f + f:x` fixes at zero in a message.
 - Refuse priors of factor interactions that depend on the order of the levels.
 - Apply `rescale_priors` to uniform, gamma, exponential, lognormal and ordered priors.
-- Divide the prior of the total heterogeneity between the moderators and the random effects with `prior_mods = prior_R2()`.
+- Divide the prior of the total heterogeneity between the moderators and the random effects with `prior_mods = prior_R2()`. The random effects take the share of an excluded moderator, or `gate_action` gives it to the other moderators or removes it.
 - Give all levels of a factor with meandif or orthonormal contrasts the same prior under `prior_R2()`, whatever their numbers of estimates.
 - Name the average variance of the random effects over the estimates `tau2_average` in `summary_heterogeneity(component = "total")` if it differs from `tau2_total`.
 - Show how the moderators and the random effects of any meta-regression divide the heterogeneity with `summary_R2()`.
