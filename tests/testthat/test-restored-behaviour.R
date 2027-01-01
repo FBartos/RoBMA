@@ -146,7 +146,7 @@ test_that("the contrasts of a factor decide between univariate and multivariate 
     expect_error(specify("treatment", mods = ~ x + x:f, prior_mods = list(f = prior_regularized("lasso", 1, terms = "x:f")), formula_parsing = parsing), "not a term of the formula", class = "RoBMA_input_error")
     expect_length(specify("treatment", mods = ~ x + f, prior_mods = list("A - ._2" = prior_regularized("lasso", 1, terms = "f")), formula_parsing = parsing), length(specify("treatment", mods = ~ x + f)))
     # a term cannot name a group of other terms, which a spike would hide
-    for (law in list(prior_regularized("lasso", 1, terms = "f"), BayesTools::bt_gate(prior_regularized("lasso", 1, terms = "f"), 0))) for (key in c("x", "x:f")) {
+    for (law in list(prior_regularized("lasso", 1, terms = "f"), prior_regularized("lasso", 1, terms = c("x", "f", "x:f")), BayesTools::bt_gate(prior_regularized("lasso", 1, terms = "f"), 0))) for (key in c("x", "x:f")) {
       expect_error(specify("treatment", mods = ~ x * f, prior_mods = stats::setNames(list(law), key), formula_parsing = parsing), "cannot be the name of a shrinkage group", class = "RoBMA_input_error")
       expect_error(specify("treatment", mods = ~ x, scale = ~ x * f, prior_scale = stats::setNames(list(law), key), formula_parsing = parsing), "cannot be the name of a shrinkage group", class = "RoBMA_input_error")
     }
@@ -1343,6 +1343,12 @@ test_that("a shrinkage group sets the contrasts of its own factors only", {
                          list(list("f:x" = prior_factor("normal", list(0, .3), contrast = "independent")), list(pool = group())))) {
         expect_identical(averaged(sides[[1L]], sides[[2L]], parsing, scale, ~ f + f:x)[[2L]][["f:x"]], c(f = "independent"))
       }
+    }
+    # one prior of some terms is no group of the others
+    if (parsing == "R") {
+      expect_identical(averaged(group(terms = c("x", "f")), list("x:f" = prior_factor("normal", list(0, .3), contrast = "independent")), parsing, scale, ~ x * f)[[2L]][["x:f"]], c(f = "independent"))
+      expect_error(averaged(list("f:x" = prior("point", list(0))), list("f:x" = prior_factor("mt", list(0, .3, 4))), parsing, scale, ~ f + f:x), if (scale) "prior_scale_null" else "prior_mods_null", class = "RoBMA_formula_parsing_prior")
+      expect_error(averaged(list(pool = group(terms = "x:f", contrast = "treatment")), NULL, parsing, scale, ~ f + x:f), "Unknown shrinkage term", class = "BayesTools_structured_law_error")
     }
     # groups of both hypotheses share the contrasts
     expect_error(averaged(list(one = group(contrast = "meandif")), list(two = group(contrast = "orthonormal")), parsing, scale, ~ x + k + x:f + k:f),

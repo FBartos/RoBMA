@@ -161,6 +161,8 @@
     if (!is.null(off)) check(off, paste0(argument, "_null"), fallback)
   }
   .check_interactions(assigned$interactions, function(entry) {
+    # An unknown name of a term is refused with the priors.
+    if (!entry$term %in% terms) return(entry$law$contrast)
     coded <- design$term_contrast[[entry$term]][entry$axes]
     # Level indicators fit every prior that passed the check above.
     coded[intersect(entry$axes, design$promoted[[entry$term]])] <- entry$law$contrast
