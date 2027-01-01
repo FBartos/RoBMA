@@ -556,6 +556,43 @@ test_that("studies with several groups of correlated estimates go missing togeth
   expect_lt(abs(mean(estimates$weights) / sum(inverse) - 1), .02)
 })
 
+test_that("the number of integration points does not bias the average over draws", {
+  point <- function(x) prior("point", list(x))
+  d <- data.frame(study = rep(1:2, each = 8), id = 1:16, y = .4 + .02 * rep_len(c(-1, 1, 0), 16))
+  sds <- prior_random(study = random_block(sd = point(.05)), id = random_block(sd = point(.05)))
+  bias <- prior_weightfunction("one-sided", .025, wf_fixed(c(1, .1)), model = selection_model(known_sampling_variance = "condition",
+                                                                                               other_random_effects = "integrate"))
+  a <- bselmodel.mv(yi = y, V = .01 * kronecker(diag(2), .5 + diag(.5, 8)), random = list(~ 1 | study, ~ 1 | id), data = d,
+                    measure = "SMD", effect_direction = "positive", prior_effect = point(.4), prior_heterogeneity = sds, prior_bias = bias,
+                    chains = 1L, sample = 50L, burnin = 50L, adapt = 200L, seed = 1L, silent = TRUE, convergence_checks = NULL)
+  # Importance sampling of 200000 studies gives .5708 (standard error .0003). Draws that stopped when their own points
+  # agreed gave an average that was .013 larger.
+  expect_lt(abs(mean(as_zplot(a)$zplot$estimates$EDR) - .5708), .005)
+})
+
+test_that("the integration of a draw does not depend on the other draws", {
+  set.seed(1)
+  d <- data.frame(study = rep(1:4, each = 4), id = 1:16, x1 = round(stats::rnorm(16), 2), x2 = round(stats::rnorm(16), 2),
+                  se = rep_len(c(.08, .22, .13, .17, .25, .1), 16), y = .3 + rep_len(c(.1, -.15, .25, 0, .05), 16))
+  a <- bselmodel.mv(yi = y, V = outer(d$se, d$se) * (.5 * outer(d$study, d$study, "==") + diag(.5, 16)),
+                    random = list(~ diag(1 + x1 + x2 | study), ~ 1 | id), data = d, measure = "SMD", effect_direction = "positive",
+                    chains = 1L, sample = 50L, burnin = 200L, adapt = 200L, seed = 1L, silent = TRUE, convergence_checks = NULL)
+  conducted <- function(rows) .z_conducted(.analysis(a), rows, set_selection_likelihood_control(), stats::qnorm(.975))
+  all <- conducted(1:50)
+  expect_true(all(is.finite(all)))
+  expect_equal(conducted(c(3L, 20L, 41L)), all[c(3L, 20L, 41L), ], tolerance = 1e-10)
+  expect_equal(conducted(7L), all[7L, , drop = FALSE], tolerance = 1e-10)
+  # Draws with different numbers of common factors keep their covariances.
+  covariance <- aperm(array(c(tcrossprod(c(1, 1, 1, 1)) + diag(.01, 4), diag(4), 1e-6 * tcrossprod(c(1, 1, 0, 0)) + tcrossprod(c(0, 0, 1, 2))),
+                            c(4, 4, 3)), c(3, 1, 2))
+  groups <- .common_factors(covariance, matrix(.1, 3, 4))
+  expect_setequal(unlist(lapply(groups, `[[`, "draws")), 1:3)
+  for (group in groups) for (i in seq_along(group$draws)) {
+    loadings <- cbind(vapply(group$factors, function(x) x$loading[i, ], numeric(4)), matrix(group$root[i, , ], 4))
+    expect_equal(tcrossprod(loadings), covariance[group$draws[i], , ], tolerance = 1e-8)
+  }
+})
+
 test_that("weights of zero include studies with three estimates and estimates without integrated variation", {
   point <- function(x) prior("point", list(x))
   cut <- stats::qnorm(.975)
