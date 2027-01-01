@@ -5,7 +5,7 @@
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Standard normal integration nodes and log offsets
 #'
-#' Used by `.pair_marginal()` and `.effect_integral()`.
+#' Used by `.pair_marginal()`.
 #'
 #' @section Model and estimand of Gaussian quadrature:
 #' For \eqn{Z\sim N(0,1)} with density \eqn{\varphi}, choose nodes and probabilities

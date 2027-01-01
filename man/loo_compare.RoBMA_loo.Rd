@@ -4,15 +4,15 @@
 \alias{loo_compare.RoBMA_loo}
 \title{Compare RoBMA predictive scores}
 \usage{
-\method{loo_compare}{RoBMA_loo}(x, ..., unit = "estimate")
+\method{loo_compare}{RoBMA_loo}(x, ..., unit = NULL)
 }
 \arguments{
 \item{x}{A RoBMA LOO or WAIC result.}
 
 \item{...}{Further scores of the same kind or, for LOO, fitted analyses.}
 
-\item{unit}{Deletion unit for all models. If omitted, use the unit recorded on
-\code{x}.}
+\item{unit}{Deletion unit, by default that of \code{x}. Fitted analyses use it, and saved scores must
+have the same sets.}
 }
 \value{
 The comparison table returned by \code{\link[loo:loo_compare]{loo::loo_compare()}}.

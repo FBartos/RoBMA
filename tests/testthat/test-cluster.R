@@ -225,6 +225,12 @@ test_that("an ordinary branch retains context for estimates and integrates it fo
       expect_lt(max(abs(estimate[ordinary,i] - conditional)), 1e-5)
     }
   }
+  # WAIC describes the branches and not the draws that visited them.
+  other <- as.list.environment(a)
+  other$draws <- a$draws[24:1, , drop = FALSE]
+  reversed <- .selection_cluster_score(other)
+  unit <- .deletion_unit(a, "cluster")
+  expect_identical(.score_target(a, reversed, unit), attr(cluster, "RoBMA_target"))
 })
 
 test_that("observed publication weights use ranks and exclude exempt rows", {

@@ -32,10 +32,17 @@ retrieve the stored result for the requested unit.
 \details{
 The scores average over the random effects of the deleted estimates given the
 remaining estimates. With \code{unit = "cluster"}, or a grouping factor of \code{random}, all effects that belong
-only to the deleted estimates have their distribution in the population. Two kinds of selection models use some fitted values of
-random effects instead. With crossed grouping factors, or with effects of studies and of estimates, the part of the other effects that
-does not depend on those of the deleted estimates keeps its fitted values.
-If publication is conditioned on the sampling errors, so do the random effects that \code{selection_model()} conditions on.
+only to the deleted estimates have their distribution in the population.
+
+Selection models use some fitted values of the random effects that \code{selection_model()} conditions on. With crossed
+grouping factors, or with effects of studies and of estimates, the part of the other effects that does not depend on those of
+the deleted estimates keeps its fitted values. Scores average jointly over at most five dimensions of the effects of the deleted
+estimates. Nested effects, such as those of labs within a study, need one dimension each. If more are necessary, only the
+effects that all deleted estimates share are averaged, and their other effects keep the fitted values, for example the effects
+of the estimates in a study with six estimates that is published by its best result.
+If publication is also conditioned on the sampling errors, all conditioned effects keep their fitted values, and a grouping
+factor of \code{random} cannot be left out.
+
 LOO estimates the same quantity in both cases, but large Pareto k values are more frequent.
 WAIC depends on the fitted values. A best-rule event crossing the deletion
 boundary retains the observed ranks outside the deleted set. For conditioned

@@ -1,7 +1,7 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Standard normal integration nodes and log offsets
 
-Used by [`.pair_marginal()`](dot-pair_marginal.md) and `.effect_integral()`.
+Used by [`.pair_marginal()`](dot-pair_marginal.md).
 
 | | |
 | --- | --- |

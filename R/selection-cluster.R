@@ -381,7 +381,7 @@
 #'    integrated variances vanish, `.cluster_terms()` integrates both random
 #'    effects, including those the help says to hold fixed. Otherwise
 #'    `.cluster_sampling_score()` retains the declared random context.
-#'    The attributes `sampled` and `averaged_draws` record this for WAIC.
+#'    The attributes `sampled` and `averaged_branches` record this for WAIC.
 #' 2. Independence makes joint log scores additive over the events.
 #'
 #' @section What must not change:
@@ -419,10 +419,15 @@
       out[i, g] <- out[i, g] + score
     }
   }
-  retained <- names(s$source_roles)[s$source_roles == "condition"]
-  if (length(retained) && !all(ordinary)) {
-    attr(out, "sampled") <- retained
-    if (any(ordinary)) attr(out, "averaged_draws") <- ordinary
+  if (!all(ordinary)) {
+    attr(out, "sampled") <- .conditioned_effects(s)
+    attr(out, "averaged_branches") <- any(ordinary)
   }
   out
+}
+
+# The random effects of every estimate on which selection is conditioned, for `.score_target()`
+.conditioned_effects <- function(selection) {
+  retained <- names(selection$source_roles)[selection$source_roles == "condition"]
+  if (length(retained)) paste0("deleted:", retained) else character()
 }

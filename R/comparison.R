@@ -109,33 +109,38 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
 
 # Estimates that are deleted together. `unit` is "estimate", "cluster" in models with a cluster argument, or a
 # grouping factor of the random effects, by its name or, if nested, by its path such as "study/lab".
-# `group` numbers the sets in order of appearance and is NULL for single estimates. See `.score_target()`.
+# `group` numbers the sets in order of appearance and is NULL for single estimates. `names` are all names of
+# the same sets. See `.score_target()`.
 .deletion_unit <- function(a, unit) {
-  single <- list(name = "estimate", group = NULL)
+  single <- list(name = "estimate", group = NULL, names = "estimate")
   if (is.null(a$mv)) {
     unit <- .postfit_choice(unit, c("estimate", "cluster"), "unit")
     if (unit == "estimate") return(single)
     if (!a$multilevel) .unsupported("Cluster deletion without an explicit cluster argument")
-    return(list(name = unit, group = match(a$cluster, unique(a$cluster)), labels = .cluster_labels(a)))
+    return(list(name = unit, group = match(a$cluster, unique(a$cluster)), labels = .cluster_labels(a), names = unit))
   }
   columns <- lapply(a$mv$terms, attr, "group_columns")
   paths <- vapply(columns, paste, "", collapse = "/")
   factors <- vapply(columns, function(x) x[length(x)], "")
   unit <- .postfit_choice(unit, unique(c("estimate", factors, paths)), "unit")
-  sets <- lapply(a$mv$terms[paths == unit | factors == unit], as.character)
+  chosen <- paths == unit | factors == unit
+  sets <- lapply(a$mv$terms[chosen], as.character)
   groups <- unique(lapply(sets, function(x) match(x, unique(x))))
   if (length(groups) > 1L) {
     .invalid(paste0("Several grouping factors have the name '", unit, "'. Select a unit from ",
                     paste(unique(paths[factors == unit]), collapse = ", "), "."))
   }
+  each <- vapply(a$mv$terms, function(x) !anyDuplicated(as.character(x)), TRUE)
+  single$names <- unique(c(single$names, factors[each], paths[each]))
   if (!length(groups) || !anyDuplicated(groups[[1L]])) return(single)
   if (unit == "estimate") .invalid("The grouping factor 'estimate' has several estimates per level. Rename it to delete its levels.")
-  list(name = unit, group = groups[[1L]], labels = unique(sets[[1L]]))
+  list(name = unit, group = groups[[1L]], labels = unique(sets[[1L]]), names = unique(c(factors[chosen], paths[chosen])))
 }
 
 # Random effects at their sampled values by name, with their groups in observation order.
 # See `.score_target()` for retained source membership.
 .retained_memberships <- function(a, sampled) {
+  sampled <- unique(sub("^(others|deleted):", "", unlist(sampled)))
   setNames(lapply(sort(sampled), function(key) {
     labels <- if (!is.null(a$mv)) a$mv$terms[[key]] else
       if (key == "cluster") a$cluster else seq_along(a$y)
@@ -174,9 +179,11 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
 #' 1. `.outcome_id()` identifies the ordered observations, sampling
 #'    uncertainties, measure, family and powers. A diagonal matrix and
 #'    the same independent SEs describe the same experiment.
-#' 2. Scores use the remaining data. The attribute `sampled` of the scores names the
-#'    random effects at their sampled values, and `.retained_memberships()` records
-#'    their groups. If only some draws use them, their indices are also part of the identity.
+#' 2. Scores use the remaining data. The attribute `sampled` of the scores lists the
+#'    random effects that each of them conditions on, separately for the effects of the deleted
+#'    set and for the others (`.sampled_sources()`), and `.retained_memberships()` records
+#'    their groups. Some branches of a mixture can average while others condition.
+#'    The identity has this fact, but not the draws, which differ between chains.
 #'    `.compared_target()` ignores them for LOO, whose scores at sampled and at
 #'    averaged effects estimate the same quantity. Those of WAIC do not.
 #'    A sampling-conditioned event crossing the boundary also retains
@@ -211,11 +218,15 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
   # All scores predict the deleted observations from the remaining data. Random effects at their
   # sampled values add to what WAIC conditions on.
   context <- "remaining_data"
-  identity <- .retained_memberships(a, attr(values, "sampled", exact = TRUE))
-  # Scores that average in some draws and use sampled effects in others
-  identity$draws <- attr(values, "averaged_draws", exact = TRUE)
+  sampled <- attr(values, "sampled", exact = TRUE)
+  identity <- .retained_memberships(a, sampled)
   plan <- a$selection
   if (unit == "estimate" && length(identity) == 1L) group <- identity[[1L]]
+  if (length(identity)) {
+    identity$conditioned <- unique(vapply(if (is.list(sampled)) sampled else list(sampled), function(x) paste(sort(x), collapse = " "), ""))
+    if (length(identity$conditioned) > 1L) identity$sets <- vapply(sampled, function(x) paste(sort(x), collapse = " "), "")
+    identity$mixed <- isTRUE(attr(values, "averaged_branches", exact = TRUE))
+  }
   if (isTRUE(plan$sampling)) {
     crossing <- if (unit == "estimate") any(lengths(plan$partition) > 1L) else
       any(vapply(plan$partition, function(rows) length(unique(group[rows])) > 1L, logical(1)))
@@ -364,6 +375,7 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
   }
   attr(result, "RoBMA_target") <- target
   attr(result, "RoBMA_unit") <- unit$name
+  attr(result, "RoBMA_unit_names") <- unit$names
   compared <- .compared_target(target, method == "loo")
   attr(result, "yhash") <- paste(
     method, compared$unit, compared$data_hash, compared$retained_context,
@@ -405,10 +417,17 @@ add_waic.brma <- function(object, unit = "estimate", ...) {
 #'
 #' @details The scores average over the random effects of the deleted estimates given the
 #' remaining estimates. With \code{unit = "cluster"}, or a grouping factor of \code{random}, all effects that belong
-#' only to the deleted estimates have their distribution in the population. Two kinds of selection models use some fitted values of
-#' random effects instead. With crossed grouping factors, or with effects of studies and of estimates, the part of the other effects that
-#' does not depend on those of the deleted estimates keeps its fitted values.
-#' If publication is conditioned on the sampling errors, so do the random effects that \code{selection_model()} conditions on.
+#' only to the deleted estimates have their distribution in the population.
+#'
+#' Selection models use some fitted values of the random effects that \code{selection_model()} conditions on. With crossed
+#' grouping factors, or with effects of studies and of estimates, the part of the other effects that does not depend on those of
+#' the deleted estimates keeps its fitted values. Scores average jointly over at most five dimensions of the effects of the deleted
+#' estimates. Nested effects, such as those of labs within a study, need one dimension each. If more are necessary, only the
+#' effects that all deleted estimates share are averaged, and their other effects keep the fitted values, for example the effects
+#' of the estimates in a study with six estimates that is published by its best result.
+#' If publication is also conditioned on the sampling errors, all conditioned effects keep their fitted values, and a grouping
+#' factor of \code{random} cannot be left out.
+#'
 #' LOO estimates the same quantity in both cases, but large Pareto k values are more frequent.
 #' WAIC depends on the fitted values. A best-rule event crossing the deletion
 #' boundary retains the observed ranks outside the deleted set. For conditioned
@@ -554,25 +573,32 @@ check_loo.brma <- function(object, unit = "estimate", ...) {
   target
 }
 
-# See `.score_target()` for comparability.
+# See `.score_target()` for comparability. `unit` applies to fitted analyses and has to name the unit of a saved score.
+# Saved scores of other models can have other names for the same sets. NULL takes the unit of the first score.
 .comparable_scores <- function(models, unit) {
   if (length(models) < 2L) .invalid("Supply at least two models for comparison.")
+  if (!is.null(unit) && (!is.character(unit) || length(unit) != 1L || is.na(unit))) .invalid("Supply 'unit' as one name.")
+  names <- function(x) c(attr(x, "RoBMA_unit", exact = TRUE), attr(x, "RoBMA_unit_names", exact = TRUE), attr(x, "RoBMA_target", exact = TRUE)$unit)
+  fitted <- vapply(models, inherits, TRUE, "brma")
+  saved <- lapply(models[!fitted], names)
+  if (!is.null(unit) && !any(fitted) && all(lengths(saved) > 0L) && !unit %in% unlist(saved)) {
+    .invalid(paste0("The supplied scores have the unit '", saved[[1L]][1L], "' instead of '", unit, "'."))
+  }
+  if (is.null(unit)) unit <- c(names(models[[1L]]), "estimate")[1L]
   scores <- lapply(models, function(model) {
     if (inherits(model, "brma")) return(loo.brma(model, unit))
     if (inherits(model, "loo")) return(model)
     .invalid("Supply analyses or predictive scores from RoBMA.")
   })
-  # Groups with other names are compared by their estimates and labels.
-  unit <- if (identical(unit, "estimate")) unit else "cluster"
   targets <- lapply(scores, function(x) attr(x, "RoBMA_target", exact = TRUE))
   valid <- vapply(targets, function(target) !is.null(target$retained_random_context), logical(1))
   if (all(valid)) targets <- Map(.compared_target, targets, !vapply(scores, inherits, logical(1), "waic"))
   first <- targets[[1L]]
   if (!identical(first$version, 1L) || is.null(first$data_hash) || is.null(first$retained_context) ||
-      !identical(first$unit, unit) || is.null(first$targets) ||
+      is.null(first$unit) || is.null(first$targets) ||
       is.null(first$target) || is.null(first$n) || first$n != length(first$targets) ||
       is.null(first$retained_random_context) ||
-      (unit == "cluster" && (is.null(first$partition) || is.null(first$cluster_partition))) ||
+      (first$unit == "cluster" && (is.null(first$partition) || is.null(first$cluster_partition))) ||
       !all(vapply(targets, identical, logical(1), first)) ||
       !all(vapply(scores, function(x) nrow(x$pointwise) == length(first$targets), logical(1)))) {
     .invalid("Compare scores on the same outcome data, deletion unit, partition and retained context.")
@@ -657,20 +683,14 @@ loo_compare.brma <- function(x, ..., unit = "estimate") {
 #'
 #' @param ... Further scores of the same kind or, for LOO, fitted analyses.
 #'
-#' @param unit Deletion unit for all models. If omitted, use the unit recorded on
-#' `x`.
+#' @param unit Deletion unit, by default that of `x`. Fitted analyses use it, and saved scores must
+#' have the same sets.
 #'
 #' @return The comparison table returned by [loo::loo_compare()].
 #'
 #' @seealso [loo_compare.brma()], [waic.brma()]
 #' @method loo_compare RoBMA_loo
-loo_compare.RoBMA_loo <- function(x, ..., unit = "estimate") {
-  target <- attr(x, "RoBMA_target", exact = TRUE)
-  if (missing(unit) && !is.null(target)) {
-    if (is.null(target$unit)) .invalid("Compare scores on the same outcome data with declared targets.")
-    unit <- attr(x, "RoBMA_unit", exact = TRUE)
-    if (is.null(unit)) unit <- target$unit
-  }
+loo_compare.RoBMA_loo <- function(x, ..., unit = NULL) {
   loo::loo_compare(.comparable_scores(c(list(x), list(...)), unit))
 }
 

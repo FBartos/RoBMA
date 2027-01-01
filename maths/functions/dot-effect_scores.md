@@ -68,11 +68,12 @@ nested integral over at most one dimension each,
 \int\varphi(a)\prod_{k}\int\varphi(b_k)\prod_{e\subset D_k}L_e\,db_k\,da,
 ```
 
-with independent subsets $`D_k`$. Other sets use a joint integral over up to five dimensions. If $`x_D`$ has more, only
-$`a`$ is averaged and the other effects stay in $`c`$.
+with independent subsets $`D_k`$. Other sets, also of crossed effects, use a joint integral over up to five dimensions. If
+$`x_D`$ has more, only $`a`$ is averaged and the other effects stay in $`c`$.
 
-**Step 6.** `BayesTools::bt_averaged_loglik()` places the nodes of each draw with a normal approximation of the rows and extends
-them until the integrands are negligible.
+**Step 6.** `BayesTools::bt_averaged_loglik()` places the nodes of each draw with the normal law of the rows, whose event covariance
+$`G_e=CC^\top`$ gives independent rows $`C^{-1}(y_e-m_e-M_ez)`$. With the deleted rows last in $`C`$, the first rows are the law of the
+others. Both integrands have their own nodes if there are several dimensions.
 
 **Step 7.** The effect given the other rows has a density proportional to $`\varphi(z)\prod_e L_{e,-D}`$. `.effect_moments()` averages the
 predictive law of one new estimate over it: the logarithms of both tails, of the positive and the negative part of the mean and

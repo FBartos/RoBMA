@@ -65,6 +65,11 @@ test_that("a factor means the same with slopes, a single effect and a shared sam
   expect_lt(max(abs(loo_compare(scores[[1L]], scores[[2L]])[, "elpd_diff"])), 1e-8)
   expect_lt(max(abs(loo_compare(two, scores[[2L]], unit = "study")[, "elpd_diff"])), 1e-8)
   expect_error(loo_compare(loo(two), scores[[2L]]), class = "RoBMA_input_error")
+  # A requested unit has to be that of the scores. One estimate per level is the same as single estimates.
+  expect_error(loo_compare(scores[[1L]], scores[[1L]], unit = "id"), "unit 'study' instead of 'id'", class = "RoBMA_input_error")
+  expect_error(loo_compare(scores[[1L]], scores[[1L]], unit = NA), class = "RoBMA_input_error")
+  expect_error(loo_compare(two, scores[[1L]], unit = "id"), class = "RoBMA_input_error")
+  expect_identical(loo_compare(two, two, unit = "id")[, "elpd_diff"], loo_compare(loo(two), loo(two), unit = "id")[, "elpd_diff"])
 })
 
 test_that("names of factors have to be unique", {
