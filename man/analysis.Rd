@@ -262,7 +262,7 @@ other than the estimate-level effects, and sampling covariances shared by severa
 unavailable with a Jeffreys prior for the heterogeneity.}
 \item{scale, prior_scale, prior_scale_null}{One-sided log-SD formula or
 additive predictor table as for \code{mods},
-slope laws and optional null laws. The intercept uses the heterogeneity
+slope laws and optional null laws, by term as for \code{prior_mods}. The intercept uses the heterogeneity
 SD prior. A named \code{intercept} in \code{prior_scale} supplies that
 positive SD law directly. For a common scale, omit the global
 heterogeneity declarations when supplying the intercept this way. With

@@ -141,6 +141,10 @@ test_that("the contrasts of a factor decide between univariate and multivariate 
   for (parsing in c("declared", "R")) {
     for (key in c("mu_f[1]", "mu_f[3]", "mu_x", "mu_x:f", "f[1]", "f:x", "log_tau_f[1]", "log_tau_intercept")) wrong(key, prior_regularized("lasso", 1), parsing)
     wrong("log_tau_intercept", prior("normal", list(0, 7), list(0, Inf)), parsing)
+    # also with 'terms', because the name can be the one of another coefficient
+    for (key in c("mu_x", "log_tau_intercept", "f:x")) wrong(key, prior_regularized("lasso", 1, terms = "f"), parsing)
+    expect_error(specify("treatment", mods = ~ x + x:f, prior_mods = list(f = prior_regularized("lasso", 1)), formula_parsing = parsing), "not a term of the formula", class = "RoBMA_input_error")
+    expect_error(BMA(yi = yi, vi = vi, data = d, measure = "SMD", mods = ~ 0 + x + f, prior_mods_null = list(intercept = prior_regularized("lasso", 1)), formula_parsing = parsing, only_priors = TRUE), "not a term of the formula", class = "RoBMA_input_error")
   }
 })
 
@@ -1253,7 +1257,12 @@ test_that("a shrinkage group sets the contrasts of its own factors only", {
     expect_identical(numeric, list(f = "meandif", b = "treatment", "x:f" = "meandif"))
     # a factor without a main effect has the contrasts of the group
     expect_identical(check(~ x + x:f, list(pool = pool), "treatment")[["x:f"]], "meandif")
-    expect_identical(check(~ b + b:f, list(pool = group(contrast = "treatment")), "meandif")$b, "treatment")
+    free <- check(~ b + b:f, list(pool = group(contrast = "treatment")), "meandif")
+    expect_identical(free, list(b = "treatment", "b:f" = c(if (parsing == "R") "independent" else "treatment", "treatment")))
+    # a contrast that no factor of the group can have
+    own <- list(f = prior_factor("mt", list(0, .3, 4)), b = prior_factor("mt", list(0, .3, 4)))
+    expect_error(check(~ x * f, c(own["f"], list(pool = group(contrast = "treatment"))), "treatment"), "must preserve its fitted factor contrasts", class = "RoBMA_input_error")
+    expect_error(check(~ f * b, c(own, list(pool = group(contrast = "treatment"))), "treatment"), "must preserve its fitted factor contrasts", class = "RoBMA_input_error")
     if (parsing == "declared") {
       expect_identical(check(~ b + b:f, list(pool = pool), "treatment"), list(b = "meandif", "b:f" = c("meandif", "meandif")))
     } else {
@@ -1261,18 +1270,37 @@ test_that("a shrinkage group sets the contrasts of its own factors only", {
     }
     expect_error(check(~ f + b + f:h + b:h, list(one = group(terms = "f:h", contrast = "treatment"), two = group(terms = "b:h", contrast = "independent")), c(f = "treatment", b = "independent", h = "treatment")),
                  "Conflicting prior contrasts for h", class = "RoBMA_input_error")
+    for (pair in list(c("treatment", "independent"), c("meandif", "orthonormal"))) {
+      expect_error(check(~ x + k + x:h + k:h, list(one = group(terms = "x:h", contrast = pair[1]), two = group(terms = "k:h", contrast = pair[2])), "treatment"),
+                   "Conflicting prior contrasts for h", class = "RoBMA_input_error")
+    }
+    same <- check(~ x + k + x:h + k:h, list(one = group(terms = "x:h", contrast = "meandif"), two = group(terms = "k:h", contrast = "meandif")), "treatment")
+    expect_identical(same, list("x:h" = "meandif", "k:h" = "meandif"))
   }
   # both hypotheses are checked, and either can omit a term
-  averaged <- function(alternative, null, parsing, scale) {
+  averaged <- function(alternative, null, parsing, scale, formula = ~ f * b) {
     args <- list(yi = quote(yi), vi = quote(vi), data = d, measure = "SMD", set_contrast_factor_predictors = "treatment", formula_parsing = parsing, only_priors = TRUE)
-    args[if (scale) c("scale", "prior_scale", "prior_scale_null") else c("mods", "prior_mods", "prior_mods_null")] <- list(~ f * b, alternative, null)
+    args[if (scale) c("scale", "prior_scale", "prior_scale_null") else c("mods", "prior_mods", "prior_mods_null")] <- list(formula, alternative, null)
     if (scale) args["prior_heterogeneity_null"] <- list(NULL)
-    .analysis(do.call(BMA, args), allow_prior = TRUE)$model$program
+    model <- .analysis(do.call(BMA, args), allow_prior = TRUE)
+    list(model$model$program, if (scale) model$scale$term_contrast else model$design$term_contrast)
   }
   narrow <- list(narrow = group(terms = "f:b", contrast = "treatment"))
   for (parsing in c("declared", "R")) for (scale in c(FALSE, TRUE)) {
     stated <- list(f = prior_factor("mt", list(0, .3, 4)), "f:b" = prior_factor("normal", list(0, .3), contrast = "treatment"))
     expect_error(averaged(stated, narrow, parsing, scale), "must preserve its fitted factor contrasts", class = "RoBMA_input_error")
+    expect_error(averaged(narrow, stated, parsing, scale), "must preserve its fitted factor contrasts", class = "RoBMA_input_error")
+    # a prior of the other hypothesis does not change the coding of a group
+    pool <- list(pool = group(contrast = "meandif"))
+    for (law in list(prior_factor("point", list(0), contrast = "treatment"), prior_factor("normal", list(0, .3), contrast = "treatment"))) {
+      for (sides in list(list(pool, list("x:f" = law)), list(list("x:f" = law), pool))) {
+        expect_error(averaged(sides[[1L]], sides[[2L]], parsing, scale, ~ x * f), "[Cc]onflict", class = "RoBMA_input_error")
+      }
+    }
+    pool <- list(f = prior_factor("normal", list(0, .3), contrast = "independent"), pool = group(contrast = "treatment"))
+    plain <- averaged(pool, list("f:b" = prior("normal", list(0, .3))), parsing, scale)
+    expect_identical(unname(plain[[2L]][["f:b"]]), c("independent", "treatment"))
+    expect_identical(averaged(pool, list("f:b" = prior_factor("normal", list(0, .3), contrast = "treatment")), parsing, scale), plain)
     expect_identical(averaged(narrow, list("f:b" = FALSE), parsing, scale), averaged(narrow, list("f:b" = NULL), parsing, scale))
     expect_identical(averaged(list("f:b" = FALSE), narrow, parsing, scale), averaged(list("f:b" = NULL), narrow, parsing, scale))
   }

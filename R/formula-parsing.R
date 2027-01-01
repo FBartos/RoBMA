@@ -30,30 +30,39 @@
 # of the fitted factors.
 .check_pooled_contrast <- function(stated, fitted) {
   if (any(fitted != stated)) {
-    stop(errorCondition("A pooled interaction must preserve its fitted factor contrasts.",
+    stop(errorCondition("A pooled interaction must preserve its fitted factor contrasts. Omit the contrast of the group to use them.",
       class = c("BayesTools_formula_transform_unavailable", "RoBMA_input_error"),
       reason = "regularized_contrast_conflict", call = NULL))
   }
 }
 
-# A shrinkage group without 'terms' has all terms without a prior of their own.
-# A mistyped term or the name of a coefficient must not become such a group.
-.check_prior_names <- function(input, terms, argument) {
+# A mistyped term or the name of a coefficient must not become a shrinkage group.
+.check_prior_names <- function(input, formula, data, argument) {
   if (!is.list(input) || inherits(input, "bt_law")) return(invisible(NULL))
-  for (key in setdiff(names(input), c("intercept", terms))) {
-    plain <- grepl("^[[:alnum:] ._-]+$", key) && !grepl("^(mu|log_tau)_", key)
-    if (plain || inherits(input[[key]], "bt_law") && !is.null(input[[key]]$terms)) next
-    .invalid(sprintf("'%s' in '%s' is not a term of the formula. Its terms are %s. A shrinkage group without 'terms' needs a plain name, as in list(shrinkage = ).",
+  object <- stats::terms(formula, data = data)
+  terms <- attr(object, "term.labels")
+  variables <- c(all.vars(formula), if (attr(object, "intercept") != 1L) "intercept")
+  for (key in setdiff(names(input), terms)) {
+    if (grepl("^[[:alnum:] ._-]+$", key) && !grepl("^(mu|log_tau)_", key) && !key %in% variables) next
+    .invalid(sprintf("'%s' in '%s' is not a term of the formula. Its terms are %s. A shrinkage group needs a plain name, as in list(shrinkage = ).",
                      key, argument, paste0("'", terms, "'", collapse = ", ")))
   }
   invisible(NULL)
 }
 
-# The terms of a shrinkage group. Without 'terms' these are all that no other
-# prior or group has.
+# The terms of a shrinkage group. Without 'terms' these are its own term or all
+# that no other prior or group has.
 .group_members <- function(input, key, terms) {
   if (!is.null(input[[key]]$terms)) return(input[[key]]$terms)
+  if (key %in% terms) return(key)
   setdiff(terms, c(names(input), unlist(lapply(input, function(law) if (inherits(law, "bt_law")) law$terms))))
+}
+
+# All terms that a shrinkage group of one hypothesis has
+.grouped_terms <- function(input, terms) {
+  if (.shrinkage_group(input)) return(if (is.null(input$terms)) terms else input$terms)
+  if (!is.list(input) || inherits(input, "bt_law")) return(character())
+  unlist(lapply(names(input), function(key) if (.shrinkage_group(input[[key]])) .group_members(input, key, terms)))
 }
 
 .formula_term_prior <- function(input, term, terms) {
@@ -82,8 +91,8 @@
                           source, validate = TRUE) {
   terms <- attr(stats::terms(formula, data = data), "term.labels")
   argument <- if (prefix == "mu") "prior_mods" else "prior_scale"
-  .check_prior_names(alternative, terms, argument)
-  .check_prior_names(null, terms, paste0(argument, "_null"))
+  .check_prior_names(alternative, formula, data, argument)
+  .check_prior_names(null, formula, data, paste0(argument, "_null"))
   if (parsing == "declared") {
     contrast <- .resolve_contrasts(formula, data, coding, alternative, null)
     return(bt_design(formula, data, prefix = prefix, scale = standardize, contrast = contrast))
@@ -101,41 +110,20 @@
     coding <- setNames(rep(coding, length(factors)), factors)
   }
   if (!all(factors %in% names(coding))) .invalid("Name each categorical predictor's coding.")
-  declared <- coding[factors]
+  declared <- .assign_contrasts(terms, factors, coding, alternative, null, by_term = TRUE)[factors]
+  # A prior of a term sets the contrasts of this term, unless a shrinkage group
+  # of the other hypothesis has it.
   overrides <- character()
-  pooled <- free <- list()
-  for (term in terms) {
+  for (term in setdiff(terms, c(.grouped_terms(alternative, terms), .grouped_terms(null, terms)))) {
     axes <- intersect(factors, strsplit(term, ":", fixed = TRUE)[[1L]])
     if (!length(axes)) next
-    on <- .formula_term_prior(alternative, term, terms)
-    off <- .formula_term_prior(null, term, terms)
-    main <- intersect(axes, terms)
-    stated <- lapply(1:2, function(side) {
-      law <- list(on, off)[[side]]
-      if (!inherits(law, "bt_law") || is.null(law$contrast)) return(NULL)
-      if (term %in% factors || !length(main) || !.shrinkage_group(law)) return(law$contrast)
-      # An interaction in a shrinkage group has the coding of the main effects.
-      for (axis in setdiff(axes, main)) free[[axis]] <<- union(free[[axis]], law$contrast)
-      if (term %in% c(law$terms, names(list(alternative, null)[[side]]))) pooled[[length(pooled) + 1L]] <<- list(axes = main, contrast = law$contrast)
-      NULL
-    })
-    selected <- stated[[1L]]
-    absent <- stated[[2L]]
-    if (!is.null(selected) && !is.null(absent) && !identical(selected, absent)) {
-      stop(errorCondition(paste("Conflicting prior contrasts for", term),
-                          class = c("RoBMA_prior_contrast_conflict", "RoBMA_prior_error"), call = NULL))
-    }
-    value <- if (!is.null(selected)) selected else absent
+    stated <- list(.formula_term_prior(alternative, term, terms), .formula_term_prior(null, term, terms))
+    value <- unique(unlist(lapply(stated, function(law) if (inherits(law, "bt_law")) law$contrast)))
+    if (length(value) > 1L) .contrast_conflict(term)
     # An ordered prior of an interaction does not order its other factors.
-    ordered <- any(vapply(list(on, off), function(law) inherits(law, "structured_law") && identical(law$distribution, "ordered"), NA))
-    if (!is.null(value) && !(ordered && length(axes) > 1L)) {
-      if (term %in% factors) declared[term] <- value
-      overrides[term] <- value
-    }
+    ordered <- any(vapply(stated, function(law) inherits(law, "structured_law") && identical(law$distribution, "ordered"), NA))
+    if (length(value) && !(ordered && length(axes) > 1L)) overrides[term] <- value
   }
-  if (any(lengths(free) > 1L)) .invalid(paste("Conflicting prior contrasts for", names(free)[lengths(free) > 1L][[1L]]))
-  declared[names(free)] <- unlist(free)
-  for (entry in pooled) .check_pooled_contrast(entry$contrast, declared[entry$axes])
   design <- tryCatch(bt_design(formula, data, prefix = prefix, scale = standardize, contrast = declared,
                                 formula_parsing = "R", term_contrasts = if (length(overrides)) overrides),
     BayesTools_formula_logical_indicator = function(e) {

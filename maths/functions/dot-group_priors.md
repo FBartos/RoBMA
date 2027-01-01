@@ -1,13 +1,13 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # One prior declaration per formula term
 
-Use the fitted basis. `.fixed_design()` calls [`.resolve_contrasts()`](dot-resolve_contrasts.md) for
-declared parsing and resolves term coding separately for R parsing.
+Use the fitted basis of `.fixed_design()`, whose contrasts come from
+`.assign_contrasts()`.
 
 | | |
 | --- | --- |
 | Function | `.group_priors()` in [R/outcomes.R](../../R/outcomes.R) |
-| Refers to | [`.resolve_contrasts()`](dot-resolve_contrasts.md) |
+| Refers to | none |
 | Referred to by | [`.scale_plan()`](dot-scale_plan.md) |
 | Name also occurs in | `.resolve()`, `.scale_plan()` |
 
@@ -23,7 +23,9 @@ in this basis. A shared shrinkage group can span several such terms.
    before passing `design` and `declared` to `BayesTools::bt_expand_priors()`.
    Expansion refuses a prior that does not fit the contrasts of its term,
    such as a scalar normal law for a mean-difference factor. Collect the
-   accepted laws by term, unchanged, and restore the omissions.
+   accepted laws by term, unchanged, and restore the omissions. Only the
+   contrast of a group of the remaining terms is dropped, because its
+   interactions can have those of other main effects.
 2. On centered factor axes a joint spherical Student law has density
    proportional to $`(1+\|\beta_t\|^2/(\nu s^2))^{-(\nu+k)/2}`$
    for zero center, dimension $`k`$, scale $`s`$ and degrees of freedom
