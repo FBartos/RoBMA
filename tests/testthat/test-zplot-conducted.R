@@ -805,3 +805,44 @@ test_that("positive weights near the null never give an infinite number of studi
     expect_lt(abs(mean(estimates$weights) / prod(mass) - 1), .01)
   }
 })
+
+test_that("the number of points does not bias the EDR of best results with estimated effects", {
+  point <- function(x) prior("point", list(x))
+  data <- data.frame(study = rep(1:4, c(6, 1, 1, 1)), id = 1:9, se = rep(c(.1, .035, .04, .05), c(6, 1, 1, 1)),
+                     y = .195 + c(.01, .08, -.05, -.13, -.04, .13, -.03, .04, .01))
+  fit <- bselmodel.mv(yi = y, V = diag(data$se^2), random = ~ 1 | id, data = data, measure = "SMD",
+    prior_effect = prior("normal", list(.195, .01)), prior_heterogeneity = point(0), effect_direction = "positive",
+    prior_bias = prior_weightfunction("one-sided", .025, wf_fixed(c(1, .02)),
+      model = selection_model(known_sampling_variance = "condition", weight_rule = "best", group = "study")),
+    chains = 1L, sample = 400L, burnin = 200L, adapt = 200L, seed = 5L, silent = TRUE, convergence_checks = NULL)
+  estimates <- as_zplot(fit)$zplot$estimates
+  mu <- .analysis(fit)$draws[, "mu_intercept"]
+  cut <- stats::qnorm(.975)
+  mass <- tail <- 0
+  for (j in 1:4) {
+    m <- c(6, 1, 1, 1)[j]
+    x <- mu / c(.1, .035, .04, .05)[j]
+    below <- stats::pnorm(cut - x)
+    mass <- mass + m * (1 + (1 / .02 - 1) * below^m)
+    tail <- tail + m * (1 - below + stats::pnorm(-cut - x) * (1 + (1 / .02 - 1) * below^(m - 1)))
+  }
+  expect_lt(abs(mean(estimates$EDR) - mean(tail / mass)), .003)
+  expect_lt(abs(mean(estimates$weights) * 9 / mean(mass) - 1), .005)
+})
+
+test_that("discoveries at a strict threshold are found for every draw", {
+  point <- function(x) prior("point", list(x))
+  data <- data.frame(study = rep(1:4, each = 2), se = rep(c(.08, .12), 4), y = .01 + c(.01, .08, -.05, -.13, -.04, .13, .06, -.02))
+  fit <- bselmodel(yi = y, sei = se, cluster = study, data = data, measure = "SMD", prior_effect = prior("normal", list(.01, .05)),
+    prior_heterogeneity = point(0), effect_direction = "positive", prior_bias = prior_weightfunction("two-sided", .05, wf_fixed(c(1, .05)),
+      model = selection_model(known_sampling_variance = "condition", other_random_effects = "integrate")),
+    chains = 1L, sample = 40L, burnin = 100L, adapt = 100L, seed = 1L, silent = TRUE, convergence_checks = NULL)
+  limit <- stats::qnorm(.9995)
+  plot <- as_zplot(fit, significance_level = limit)
+  x <- outer(.analysis(fit)$draws[, "mu_intercept"], 1 / c(.08, .12))
+  cut <- stats::qnorm(.975)
+  missing <- 1 + (1 / .05 - 1) * (stats::pnorm(cut, x) - stats::pnorm(-cut, x))
+  found <- stats::pnorm(-limit, x) + stats::pnorm(limit, x, lower.tail = FALSE)
+  expect_lt(max(abs(plot$zplot$estimates$EDR / rowMeans(found / missing) - 1)), .05)
+  expect_no_error(summary(plot))
+})

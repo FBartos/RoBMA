@@ -24,8 +24,8 @@ as_zplot(object, ...)
 \item{significance_level}{Positive two-sided threshold in standard-normal
 units.}
 
-\item{max_samples}{Maximum posterior draws for the summary. The default is 10000, or 1000 for selection
-models with estimates that are published together. Models with retained sampling errors can
+\item{max_samples}{Maximum posterior draws for the summary. The default is 10000, or 1000 at marginal depth for
+selection models with estimates that are published together. Models with retained sampling errors can
 take several minutes. Many estimates per study, or random slopes with correlated sampling errors, can take more than an hour.
 Fewer draws are then faster.}
 

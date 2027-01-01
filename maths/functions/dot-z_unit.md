@@ -38,13 +38,14 @@ $`C`$, or its density on a grid.
    For the best result half of the points have the density $`\phi(u-u^*)`$. Here $`u^*`$ is the largest value of
    $`\phi(u)/A`$ on the line to the smallest $`u`$ that moves all $`C_i`$ into the interval with the smallest weight,
    and the weight is $`2\phi(u)/\{\phi(u)+\phi(u-u^*)\}\le 2`$.
-   The variance of the mass and tail at 64 other points, including those of step 3, gives the number of points of a draw,
+   The variance of the mass and tail, and of the mass of step 3, at 64 unrelated points gives the number of points of a draw,
    for a relative error of random points of 20 times the tolerance. The EDR of a draw is a ratio, so that a large error of
    its mass biases also the average over the draws. Without other points, draws whose points agree by chance would stop
    early and bias the average over the draws. Every draw uses another part of the sequence, so that
    the random errors average out over the draws.
-3. If selection conditions on the sampling errors, $`Z_i`$ given $`C`$ can have a small SD $`s_i`$. Then
-   $`E_u[h_i(C)/A(C)]=f_{Z_i}(z)E[1/A(C)|Z_i=z]`$ for the density. For products the proposal of step 2 is applied to
+3. If selection conditions on the sampling errors, $`Z_i`$ given $`C`$ can have a small SD $`s_i`$. For the density,
+   for the best result, and for the tail of products with discoveries too rare for 4096 points, use
+   $`E_u[h_i(C)/A(C)]=f_{Z_i}(z)E[1/A(C)|Z_i=z]`$. For products the proposal of step 2 is applied to
    the normal distribution of $`C`$ given $`Z_i=z`$. For the best result a draw of $`u`$ given $`Z_i=z`$ is
    $`u_0+L_i'(z-m_i-L_iu_0-s_ie_0)/(L_iL_i'+s_i^2)`$ with independent normal $`u_0,e_0`$. Half of the $`u_0`$ are
    shifted by the part of $`u^*`$ orthogonal to $`L_i`$. The mass is then the sum of
