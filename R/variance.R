@@ -102,7 +102,8 @@
 #'    \eqn{C=D^{-1}KD^{-1}} with \eqn{D_{gg}=\sqrt{K_{gg}}}.
 #' 2. For `cor0` subtract the minimum entry of `C` from every entry
 #'    and restore the unit diagonal. For `cov0` subtract the minimum
-#'    covariance without dividing. With \eqn{J} the matrix of ones,
+#'    covariance without dividing. An extended matrix of a prediction keeps the
+#'    minimum of the fitted one. With \eqn{J} the matrix of ones,
 #' \deqn{G_{\mathrm{cor0}}=\frac{C-\min(C)J}{1-\min(C)},\qquad G_{\mathrm{cov0}}=K-\min(K)J.}
 #' 3. After scaling the supplied matrix, index both axes by `group`.
 #'    This computes \eqn{H=AGA^\top} for group incidence matrix `A`.
@@ -111,41 +112,67 @@
 #' Repeated labels share an effect. Scaling precedes expansion to rows.
 #'
 #' @section Decisions:
-#' None recorded
+#' 2027-01-01-extended-group-covariance
 #'
 #' @section Checks:
 #' `tests/testthat/test-maths-declared-priors.R`.
 #' @noRd
-.group_kernel <- function(group, K, Rscale) {
+.group_kernel <- function(group, K, Rscale, scaled = FALSE) {
   if (is.null(K)) return(outer(as.integer(group),as.integer(group),"==") * 1)
   if (isTRUE(attr(group, "ambiguous_dot_labels", exact = TRUE))) {
     .invalid("Distinct nested grouping combinations collide under '.' labels for the group covariance.")
   }
-  if (!is.matrix(K) || !is.numeric(K) || any(!is.finite(K)) || nrow(K) != ncol(K) ||
-      is.null(rownames(K)) || is.null(colnames(K)) || anyDuplicated(rownames(K)) ||
-      anyDuplicated(colnames(K)) || !setequal(rownames(K), colnames(K))) .invalid("Use matching row and column names for the group covariance.")
+  # .extend_groups() has checked and scaled its matrix.
+  if (!scaled) K <- .check_group_covariance(K)
   rows <- .covariance_rows(group, rownames(K))
   if (anyNA(rows)) .invalid("Use matching row and column names for the group covariance.")
   if (anyDuplicated(rows)) .invalid("Two groups have the same row of the group covariance.")
+  if (!scaled) {
+    K <- .scale_group_covariance(K, Rscale)
+    if (any(diag(K) <= 0)) .invalid("The group covariance needs positive variances after the scaling 'Rscale'.")
+    .check_semidefinite(K)
+  }
+  rows <- rows[as.integer(group)]
+  unname(K[rows, rows, drop = FALSE])
+}
+
+# Model and estimand in `.group_kernel()`.
+.check_group_covariance <- function(K, positive = TRUE) {
+  if (!is.matrix(K) || !is.numeric(K) || any(!is.finite(K)) || nrow(K) != ncol(K) ||
+      is.null(rownames(K)) || is.null(colnames(K)) || anyDuplicated(rownames(K)) ||
+      anyDuplicated(colnames(K)) || anyNA(rownames(K)) || any(rownames(K) == "") || !setequal(rownames(K), colnames(K))) .invalid("Use matching row and column names for the group covariance.")
   K <- K[, rownames(K), drop = FALSE]
-  if (!isSymmetric(K) || any(diag(K) <= 0)) .invalid("Supply a symmetric group covariance with positive diagonal.")
+  if (!isSymmetric(K) || positive && any(diag(K) <= 0)) .invalid("Supply a symmetric group covariance with positive diagonal.")
+  K
+}
+
+# Model and estimand in `.group_kernel()`.
+.check_semidefinite <- function(K) {
+  ev <- eigen(K, symmetric = TRUE, only.values = TRUE)$values
+  if (min(ev) < -max(ev) * length(ev) * 1e-12) .invalid("The group covariance must be positive semidefinite after the scaling 'Rscale' of the fit.")
+}
+
+# `reference` is the matrix of the fit, whose minimum an extended matrix keeps.
+# Model and estimand in `.group_kernel()`.
+.scale_group_covariance <- function(K, Rscale, reference = K) {
   if (length(Rscale) != 1L || anyNA(Rscale)) .invalid("Supply one scaling convention per known R.")
   if (is.logical(Rscale)) Rscale <- as.integer(Rscale)
   if (is.numeric(Rscale) && Rscale %in% 0:3) Rscale <- c("none","cor","cor0","cov0")[Rscale+1L]
   if (!Rscale %in% c("none","cor","cor0","cov0")) .invalid("Unknown group covariance scaling.")
   # The likelihood in C++ reads doubles.
   storage.mode(K) <- "double"
-  if (Rscale %in% c("cor","cor0")) K <- stats::cov2cor(K)
+  if (Rscale %in% c("cor","cor0")) {
+    if (any(diag(K) <= 0)) .invalid("A correlation needs positive variances of the groups.")
+    K <- stats::cov2cor(K)
+    reference <- stats::cov2cor(reference)
+  }
+  lower <- min(reference)
   if (Rscale == "cor0") {
-    lower <- min(K)
     if (lower >= 1) .invalid("cor0 needs a correlation below one.")
     K <- (K - lower) / (1 - lower)
   }
-  if (Rscale == "cov0") K <- K - min(K)
-  ev <- eigen(K,symmetric=TRUE,only.values=TRUE)$values
-  if (min(ev) < -max(ev)*length(ev)*1e-12 || any(diag(K)<=0)) .invalid("Invalid scaled random group covariance.")
-  rows <- rows[as.integer(group)]
-  unname(K[rows, rows, drop = FALSE])
+  if (Rscale == "cov0") K <- K - lower
+  K
 }
 
 # Resolve the same cell labels at fit and prediction time. CS works on

@@ -35,7 +35,7 @@ all effects of a random formula. Declared depth is the deepest one with
 labels, from `.declared_depth()`. In `newdata` the labels then decide: a
 fitted group keeps its effect, drawn by [`.linked_effects()`](dot-linked_effects.md) or from the
 fitted clusters. `NA` or a missing grouping column gives an independent
-new group per row and a label in `new_groups` one new group for its rows.
+new group per row and any other label one new group for its rows, named in a warning.
 For a cluster model the contribution is
 
 ```math
@@ -65,7 +65,8 @@ Preserve full sampling dependence and original response variance.
 
 ## Decisions
 
-2026-12-31-groups-in-new-data, 2026-12-31-conditioning-depth-before-labels
+2026-12-31-groups-in-new-data, 2026-12-31-conditioning-depth-before-labels,
+2027-01-01-unknown-labels-are-new-groups
 
 ## Checks
 
