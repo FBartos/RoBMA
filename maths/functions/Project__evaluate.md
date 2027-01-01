@@ -8,7 +8,7 @@ Maps the standard normal coordinates in [`.random_graph()`](dot-random_graph.md)
 | Function | `Project::evaluate()` in [src/selection_jags.cpp](../../src/selection_jags.cpp) |
 | Refers to | [`.random_graph()`](dot-random_graph.md) |
 | Referred to by | none |
-| Name also occurs in | `.cluster_log_average()`, `.selection_error_integral()`, `update.brma()`, `src/jeffreys.h`, `src/mv_postfit.cpp`, `src/pair_profile.h`, `src/paired.cpp`, `src/rm_selection_batch.h`, `src/selection_event.h`, `src/selection_integrals.cpp`, `src/selection_jags.cpp`, `src/selection_types.h` |
+| Name also occurs in | `.cluster_log_average()`, `.selection_error_integral()`, `.z_unit_rank()`, `update.brma()`, `src/jeffreys.h`, `src/mv_postfit.cpp`, `src/pair_profile.h`, `src/paired.cpp`, `src/rm_selection_batch.h`, `src/selection_event.h`, `src/selection_integrals.cpp`, `src/selection_jags.cpp`, `src/selection_types.h` |
 
 ## Model and estimand of a Gaussian random effect
 

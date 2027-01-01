@@ -8,7 +8,7 @@ Adds the regression adjustment for publication bias to the location of each row.
 | Function | `.bias_shift()` in [R/evaluate.R](../../R/evaluate.R) |
 | Refers to | none |
 | Referred to by | [`.cluster_terms()`](dot-cluster_terms.md), [`.normal_log_rows()`](dot-normal_log_rows.md), [`.selection_frame()`](dot-selection_frame.md), [`.selection_z_density()`](dot-selection_z_density.md) |
-| Name also occurs in | `.cluster_terms()`, `.mv_terms()`, `.normal_log_rows()`, `.observed_location()`, `.ordinate_plan()`, `.row_pure_gaussian_info()`, `.selection_frame()`, `.selection_z_density()`, `.z_cluster()`, `.z_conditional_selected()`, `predict.brma()` |
+| Name also occurs in | `.cluster_terms()`, `.mv_terms()`, `.normal_log_rows()`, `.observed_location()`, `.ordinate_plan()`, `.row_pure_gaussian_info()`, `.selection_frame()`, `.selection_z_density()`, `.z_cluster()`, `.z_conditional_selected()`, `.z_conducted_batch()`, `predict.brma()` |
 
 ## Model and estimand of the PET and PEESE location
 

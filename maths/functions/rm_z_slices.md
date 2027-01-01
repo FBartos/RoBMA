@@ -8,7 +8,7 @@ Evaluates densities at all requested grid points within each posterior draw.
 | Function | `rm_z_slices()` in [src/mv_postfit.cpp](../../src/mv_postfit.cpp) |
 | Refers to | [`.z_slices()`](dot-z_slices.md) |
 | Referred to by | none |
-| Name also occurs in | `.z_slices()`, `src/mv_postfit.cpp`, `src/paired.cpp` |
+| Name also occurs in | `.z_slices()`, `.z_unit_rank()`, `src/mv_postfit.cpp`, `src/paired.cpp` |
 
 ## Model and estimand of the row-averaged z ordinates
 

@@ -14,8 +14,8 @@ Converts the reference statistics of [`as_zplot.brma()`](as_zplot.brma.md) to po
 
 Let $`D`$ be discovery probability, $`\alpha=2\Phi(-t)`$ the null
 discovery rate and $`N`$ the observed count. The Soric bound assigns
-all nondiscoveries to nulls. The conventional missing count compares
-the extrapolated total at unit reference-bin reporting with $`N`$.
+all nondiscoveries to nulls. The missing count compares
+the number of conducted estimates at unit reference-bin reporting with $`N`$.
 
 ## Derivation
 
@@ -28,12 +28,12 @@ the extrapolated total at unit reference-bin reporting with $`N`$.
 
 ## What must not change
 
-A relative reporting law alone cannot identify an absolute missing
-count. Omit it for vector and conditional selection targets.
+The missing count rests on the convention that the reference bin has weight one.
+Omit it at conditional depths of selection models.
 
 ## Decisions
 
-None recorded
+`2026-12-31-zplot-describes-conducted-studies`
 
 ## Checks
 
