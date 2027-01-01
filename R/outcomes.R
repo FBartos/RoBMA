@@ -728,7 +728,7 @@ NULL
       }
     }
   }
-  if (!all(factors %in% names(coding))) .invalid("Name each categorical predictor's coding.")
+  if (!all(factors %in% names(coding)) || anyNA(coding[factors])) .invalid("Name each categorical predictor's coding.")
   list(coding = coding[factors], interactions = interactions)
 }
 

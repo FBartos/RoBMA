@@ -1305,7 +1305,11 @@ test_that("a shrinkage group sets the contrasts of its own factors only", {
       expect_identical(coding(~ x * f, priors, "meandif", "R", scale), list(f = stated[1L], "x:f" = stated[2L]))
     }
   }
-  expect_error(coding(~ x * f + b, list(pool = group(terms = "x:f", contrast = "treatment")), c(b = "treatment"), "declared"), "Name each categorical predictor", class = "RoBMA_input_error")
+  narrow <- list(pool = group(terms = "x:f", contrast = "treatment"))
+  for (set in list(c(b = "treatment"), c(f = NA, b = "treatment"))) {
+    expect_error(coding(~ x * f + b, narrow, set, "declared"), "Name each categorical predictor", class = "RoBMA_input_error")
+  }
+  expect_identical(coding(~ x * f + b, c(list(f = prior_factor("normal", list(0, .3), contrast = "treatment")), narrow), c(f = NA, b = "treatment"), "declared")[["f"]], "treatment")
   # both hypotheses are checked, and either can omit a term
   averaged <- function(alternative, null, parsing, scale, formula = ~ f * b) {
     args <- list(yi = quote(yi), vi = quote(vi), data = d, measure = "SMD", set_contrast_factor_predictors = "treatment", formula_parsing = parsing, only_priors = TRUE)
