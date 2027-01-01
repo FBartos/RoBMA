@@ -712,3 +712,96 @@ test_that("the default number of draws depends on joint publication and curves d
   }
   expect_equal(curve(TRUE), curve(FALSE), tolerance = 1e-12)
 })
+
+test_that("precise and imprecise groups of correlated estimates go missing together", {
+  point <- function(x) prior("point", list(x))
+  se <- c(.03, .12, .12)
+  size <- c(2, 4, 4)
+  data <- data.frame(group = rep(1:3, size), id = 1:10, se = rep(se, size), y = .45 + c(.01, .08, -.05, -.13, -.04, .13, .06, -.02, .03, .1))
+  fit <- bselmodel.mv(yi = y, V = outer(data$se, data$se) * (.1 + .9 * diag(10)), random = list(~ 1 | group, ~ 1 | id), data = data, measure = "SMD",
+    prior_effect = point(.45), prior_heterogeneity = prior_random(group = random_block(sd = point(.12)), id = random_block(sd = point(.06))),
+    prior_bias = prior_weightfunction("one-sided", .025, wf_fixed(c(1, .05))), effect_direction = "positive",
+    chains = 1L, sample = 60L, burnin = 0L, adapt = 0L, seed = 1L, silent = TRUE, convergence_checks = NULL)
+  estimates <- as_zplot(fit)$zplot$estimates
+  # Integral over the effects of the groups, and over the common sampling error within the publication probability
+  u <- seq(-7, 7, by = .35)
+  cut <- stats::qnorm(.975)
+  published <- lapply(1:3, function(j) {
+    center <- outer((.45 + .12 * u) / se[j], sqrt(.1) * u, "+")
+    (.05 + .95 * stats::pnorm(cut, center, sqrt((.06 / se[j])^2 + .9), lower.tail = FALSE))^size[j]
+  })
+  probability <- 0
+  for (q in seq_along(u)) {
+    probability <- probability + stats::dnorm(u[q]) * .35 * outer(outer(published[[1L]][, q], published[[2L]][, q]), published[[3L]][, q])
+  }
+  p <- stats::dnorm(u) * .35
+  conducted <- outer(outer(p, p), p) / probability
+  tail <- 0
+  for (j in 1:3) {
+    sd <- sqrt((.06 / se[j])^2 + 1)
+    power <- stats::pnorm(-cut, (.45 + .12 * u) / se[j], sd) + stats::pnorm(cut, (.45 + .12 * u) / se[j], sd, lower.tail = FALSE)
+    tail <- tail + size[j] / 10 * sum(apply(conducted, j, sum) * power)
+  }
+  expect_lt(abs(mean(estimates$EDR) - tail / sum(conducted)), .005)
+  expect_lt(abs(mean(estimates$weights) / sum(conducted) - 1), .01)
+})
+
+test_that("rare z scores with many missing studies stay in the extrapolated curve", {
+  point <- function(x) prior("point", list(x))
+  data <- data.frame(study = rep(1:2, each = 4), id = 1:8, y = .72 + c(.01, .08, -.05, -.13, -.04, .13, .06, -.02))
+  fit <- bselmodel.mv(yi = y, V = .01 * (.7 * outer(data$study, data$study, "==") + .3 * diag(8)), random = list(~ 1 | study, ~ 1 | id), data = data, measure = "SMD",
+    prior_effect = point(.55), prior_heterogeneity = prior_random(study = random_block(sd = point(0)), id = random_block(sd = point(0))), effect_direction = "positive",
+    prior_bias = prior_weightfunction("one-sided", .025, wf_fixed(c(1, .025)), model = selection_model(known_sampling_variance = "condition", other_random_effects = "integrate")),
+    chains = 1L, sample = 60L, burnin = 0L, adapt = 0L, seed = 1L, silent = TRUE, convergence_checks = NULL)
+  a <- .analysis(fit)
+  grid <- c(-.5, 0, .5, 1, 1.5, 3, 5)
+  control <- set_selection_likelihood_control()
+  curve <- .z_conducted(a, 1:60, control, grid = grid)
+  cut <- stats::qnorm(.975)
+  q <- seq(-9, 9, by = .01)
+  expected <- vapply(grid, function(z) {
+    others <- (1 + (1 / .025 - 1) * stats::pnorm(cut, 5.5 + sqrt(.7) * q, sqrt(.3)))^3
+    sum(stats::dnorm(q) * .01 * stats::dnorm(z, 5.5 + sqrt(.7) * q, sqrt(.3)) * others) / if (z < cut) .025 else 1
+  }, 0)
+  expect_lt(max(abs(colMeans(curve) / expected - 1)), .05)
+  expect_equal(curve[7, , drop = FALSE], .z_conducted(a, 7L, control, grid = grid))
+})
+
+test_that("large publications selected for their best result have an unbiased average EDR", {
+  point <- function(x) prior("point", list(x))
+  data <- data.frame(study = 1, id = 1:9, se = .1, y = .18 + c(.01, .08, -.05, -.13, -.04, .13, .06, -.02, .03))
+  fit <- bselmodel.mv(yi = y, V = .01 * diag(9), random = ~ 1 | id, data = data, measure = "SMD",
+    prior_effect = point(.18), prior_heterogeneity = point(0), effect_direction = "positive",
+    prior_bias = prior_weightfunction("one-sided", .025, wf_fixed(c(1, .02)),
+      model = selection_model(known_sampling_variance = "condition", weight_rule = "best", group = "study")),
+    chains = 1L, sample = 250L, burnin = 0L, adapt = 0L, seed = 1L, silent = TRUE, convergence_checks = NULL)
+  estimates <- as_zplot(fit)$zplot$estimates
+  # Publications without a significant estimate go missing
+  below <- stats::pnorm(stats::qnorm(.975) - 1.8)
+  opposite <- stats::pnorm(-stats::qnorm(.975) - 1.8)
+  mass <- 1 + (1 / .02 - 1) * below^9
+  tail <- 1 - below + opposite * (1 + (1 / .02 - 1) * below^8)
+  expect_lt(abs(mean(estimates$EDR) - tail / mass), .005)
+  expect_lt(abs(mean(estimates$weights) / mass - 1), .01)
+})
+
+test_that("positive weights near the null never give an infinite number of studies", {
+  point <- function(x) prior("point", list(x))
+  data <- data.frame(study = rep(1:4, each = 2), id = 1:8, se = rep(c(.08, .12), 4), y = c(.09, .16, .03, -.05, .04, .21, .14, .06))
+  weight <- .1
+  for (sides in c("one-sided", "two-sided")) {
+    fit <- bselmodel(yi = y, sei = se, cluster = study, data = data, measure = "SMD", prior_effect = point(.01), prior_heterogeneity = point(0),
+      effect_direction = "positive", prior_bias = prior_weightfunction(sides, if (sides == "one-sided") .025 else .05, wf_fixed(c(1, weight)),
+        model = selection_model(known_sampling_variance = "condition", other_random_effects = "integrate")),
+      chains = 1L, sample = 25L, burnin = 0L, adapt = 0L, seed = 1L, silent = TRUE, convergence_checks = NULL)
+    estimates <- as_zplot(fit)$zplot$estimates
+    center <- .01 / c(.08, .12)
+    above <- stats::pnorm(stats::qnorm(.975), center, lower.tail = FALSE)
+    opposite <- stats::pnorm(-stats::qnorm(.975), center)
+    low <- if (sides == "one-sided") 1 / weight else 1
+    mass <- above + opposite * low + (1 - above - opposite) / weight
+    tail <- mean((above + opposite * low) * rev(mass)) / prod(mass)
+    expect_lt(abs(mean(estimates$EDR) / tail - 1), .05)
+    expect_lt(abs(mean(estimates$weights) / prod(mass) - 1), .01)
+  }
+})

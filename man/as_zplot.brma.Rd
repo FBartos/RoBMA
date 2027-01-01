@@ -57,7 +57,7 @@ missing count convention where applicable.
 Each retained estimate contributes one design point with equal
 initial weight, regardless of likelihood powers or cluster size.
 
-In every selection model the reference describes all conducted studies, published or not. A published estimate
+At marginal depth, the reference of every selection model describes all conducted studies, published or not. A published estimate
 stands for one over its publication probability conducted ones. The reference interval of the weight function has
 weight one, so that an estimate in it is always published if estimates are selected separately. The expected
 discovery rate is the average power of the conducted studies without selection, and Missing N is the number of

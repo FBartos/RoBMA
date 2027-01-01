@@ -31,8 +31,9 @@ Creates summary tables for zplot estimates including EDR, Soric
 FDR, and the number of missing estimates.
 }
 \details{
-The expected discovery rate (EDR) is the average power of all conducted studies, published or not,
-at the two-sided threshold. For two-sided null probability
+At marginal depth, the expected discovery rate (EDR) is the average power of all conducted studies, published or not,
+at the two-sided threshold. At the other conditioning depths of selection models it is the average power of
+replications of the published studies. For two-sided null probability
 \code{alpha}, the Soric false discovery rate \code{(1 - EDR) / EDR * alpha / (1 - alpha)} is the upper bound that attributes all nondiscoveries to null
 effects. Zero EDR prevents this calculation. Missing N is the number of conducted estimates that were
 never published. A published estimate stands for one over its publication probability conducted ones, where
