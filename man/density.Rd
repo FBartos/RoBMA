@@ -151,16 +151,23 @@ fractions supports only region tests at this depth.
 A global share that mixes distinct scale paths or lower-level exclusions
 requires a different calculation. Use a block SD or a local share.
 
-For a centered log-SD regression, \code{tau} and \code{exp(intercept)}
-denote the SD at the original predictor origin. The prior ordinate integrates
-over the declared Normal mixture of slope shifts. The reported log-scale
-intercept omits states where the SD is zero. With
-\code{standardized_coefficients = TRUE}, the fitted origin is used instead.
+In models with predictors, \code{mu} and \code{tau} are the adjusted effect and
+heterogeneity, as in \code{\link{summary_heterogeneity}}. Continuous predictors are at
+their mean if the fitting call scaled them, which is the default. With
+\code{standardize_continuous_predictors = FALSE} they are at zero, as fitted. This holds
+for both values of \code{standardized_coefficients} and for the other names of an
+SD, such as \code{tau2}, \code{tau(study)} and \code{tau_study}. The names
+\code{intercept} and \code{exp(intercept)} are the rows of \code{\link{summary.brma}}.
+They are at zero of the predictors in original units, and at the mean with
+\code{standardized_coefficients = TRUE}. In original units, the effect at a predictor
+value of three is \code{intercept + 3 * x}, and the prior ordinate of \code{exp(intercept)} integrates
+over the declared Normal mixture of slope shifts, so that a fixed SD at the mean can
+have a continuous prior at zero. The reported log-scale
+intercept omits states where the SD is zero.
 For component-specific
-scale models, names such as \code{tau_study}, \code{log_tau_study_intercept}
+scale models, names such as \code{study: exp(intercept)}, \code{log_tau_study_intercept}
 and \code{log_tau_study_x} identify the SD intercept, its logarithm and the
-slope of the named predictor. A fixed SD at the fitted origin can still
-induce a continuous prior at the original origin. Use \code{PET} and \code{PEESE} for bias slopes. Unconditional tests
+slope of the named predictor. Use \code{PET} and \code{PEESE} for bias slopes. Unconditional tests
 include the structural zero mass of branches lacking the requested slope.
 
 For a continuous point-null hypothesis the null nuisance prior must be

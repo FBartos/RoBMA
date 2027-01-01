@@ -103,7 +103,8 @@
 #' If `.total_division()` divides the total heterogeneity \eqn{T}, the SD of a random effect with
 #' shares \eqn{U_k} of \eqn{\tau^2} is
 #' \deqn{S=h(\gamma)\,T\sqrt{\frac{(1-R^2)\prod_kU_k}{c(\psi)}},}
-#' where \eqn{h} moves the scale intercept to the original units (one in fitted units).
+#' where \eqn{h} moves the scale intercept to the original units (one in fitted units
+#' and for the names of an SD).
 #'
 #' @section Derivation:
 #' 1. For a constant \eqn{c} the shares are independent of \eqn{(T,R^2)}.

@@ -382,10 +382,11 @@ test_that("conditional draws use the inclusion of their own component", {
   expect_equal(unname(unclass(as_draws_matrix(years))[, "log_tau_intercept"]),
                unname(log(a$draws[, "tau"]) + a$draws[, a$scale$ids[2L]] * basis[1L, 2L]))
   far <- multivariate(random = ~ 1 | study, scale = ~ year, prior_scale = list(year = prior("point", list(-4))), prior_heterogeneity_null = NULL)
-  for (output in list(as_draws_matrix, summary)) {
-    expect_error(output(far), "Center the predictors of 'scale'", class = "RoBMA_input_error")
+  expect_error(summary(far), "Center the predictors of 'scale'", class = "RoBMA_input_error")
+  # the SD stays at the mean of the predictor, and only the logarithm of the intercept moves
+  for (standardized in c(FALSE, TRUE)) {
+    expect_equal(unname(unclass(as_draws_matrix(far, standardized_coefficients = standardized))[, "tau"]), unname(.analysis(far)$draws[, "tau"]))
   }
-  expect_false(anyNA(as_draws_matrix(far, standardized_coefficients = TRUE)[, "tau"]))
   far <- list(scale = a$scale, draws = a$draws)
   far$draws[, a$scale$ids[2L]] <- -6
   expect_error(.scale_coordinates(far, FALSE), "Center the predictors of 'scale'", class = "RoBMA_input_error")

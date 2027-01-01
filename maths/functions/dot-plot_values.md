@@ -14,15 +14,16 @@ Prepares distributions for posterior plots and diagnostic traces.
 
 Given aligned draws $`(M_d,\theta_d)`$, the target is the posterior
 of a reported coefficient, scale, random quantity or bias parameter.
-A linear contrast is $`L\theta_d`$. On an original scale regression
-basis the intercept SD is $`t_d\exp(c_d)`$ for induced shift $`c_d`$.
+A linear contrast is $`L\theta_d`$. The names of an SD are $`t_d`$ at the
+fitted origin. On an original scale regression
+basis `exp(intercept)` is $`t_d\exp(c_d)`$ for induced shift $`c_d`$.
 
 ## Derivation
 
 1. Use the location display or pass the fitted model result, coefficient
    map and gate to `BayesTools::bt_project()`. Intersect the returned
    inclusion event with additional target restrictions.
-2. For scale roots replace linear values by the reported SD from
+2. For scale intercepts replace linear values by the reported SD from
    `.scale_display()` or the component display. Square it for variance.
    For a log intercept use $`\log t_d+c_d`$ only on positive rows.
    A continuous shift spreads a positive fixed root over a continuum.
@@ -42,7 +43,7 @@ joint posterior order and avoid smoothing point masses.
 
 ## Decisions
 
-None recorded
+* `2027-01-01-adjusted-heterogeneity-at-the-mean`
 
 ## Checks
 

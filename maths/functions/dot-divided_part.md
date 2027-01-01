@@ -17,7 +17,8 @@ shares $`U_k`$ of $`\tau^2`$ is
 S=h(\gamma)\,T\sqrt{\frac{(1-R^2)\prod_kU_k}{c(\psi)}},
 ```
 
-where $`h`$ moves the scale intercept to the original units (one in fitted units).
+where $`h`$ moves the scale intercept to the original units (one in fitted units
+and for the names of an SD).
 
 ## Derivation
 

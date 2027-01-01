@@ -112,8 +112,6 @@
     plot = "RoBMA_density_plot_error",
     method = c("RoBMA_density_method_unavailable", "BayesTools_hypothesis_method",
                "BayesTools_hypothesis_unavailable"),
-    shifted = c("RoBMA_shifted_sd", "RoBMA_density_method_unavailable", "BayesTools_hypothesis_method",
-                "BayesTools_hypothesis_unavailable"),
     diagnostics = "RoBMA_density_diagnostics_unavailable")
   stop(errorCondition(message, class = c(classes, "RoBMA_density_error", "RoBMA_error"),
                       diagnostics = diagnostic, call = NULL))

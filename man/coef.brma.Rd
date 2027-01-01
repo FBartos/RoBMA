@@ -23,7 +23,12 @@ Extract the posterior mean coefficients of a fitted analysis.
 }
 \details{
 Names distinguish location, scale and inclusion results. For variance
-quantities with undefined draws, the mean uses defined draws. Check the
+quantities with undefined draws, the mean uses defined draws. The coefficients are
+in the original units of the predictors, as in \code{summary()}. In models with several
+random effects, the standard deviations such as \code{tau(study)} are those of
+\code{\link[=summary_heterogeneity]{summary_heterogeneity()}}, with continuous predictors of the scale formula at their
+mean if the fitting call scaled them. Names such as \code{tau(intercept)}, next to
+random slopes, are in the original units. Check the
 \code{warnings} attribute for information on predictor scales.
 }
 \seealso{

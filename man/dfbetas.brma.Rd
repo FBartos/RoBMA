@@ -24,7 +24,9 @@ estimate-level result of \code{add_loo()}.}
 \item{standardized_coefficients}{Report coefficients on the fitted predictor
 basis. Set this to \code{TRUE} if centering an interaction with a missing
 lower-order term makes the original location coefficients unavailable
-(\code{BayesTools_design_basis_unavailable}).}
+(\code{BayesTools_design_basis_unavailable}). The standard deviations of random
+effects with a scale formula are those of \code{\link[=summary_heterogeneity]{summary_heterogeneity()}} on either basis,
+except those of the coefficients next to random slopes, such as \code{tau(intercept)}.}
 
 \item{coefficient_coding}{Report the effects of factor levels (\code{"effects"}) or
 the coefficients of the design columns (\code{"raw"}). See \code{\link[=summary.brma]{summary.brma()}}.}

@@ -177,13 +177,13 @@
 #' @return Scalar cases, conditioning label and reporting power.
 #' @noRd
 .block_target <- function(a, block, standardized, component) {
-  if (!component %in% c("auto", "random")) .invalid("Use the random component for a block coefficient.")
   plan <- a$mv$components[[block$index]]
   aggregate <- block$field %in% c("tau", "tau2", "tau_common", "tau2_common")
   # The SD of an allocated block comes from its tree.
   own_scale <- !is.null(a$component_scale) && !.is_allocated(a, block$index)
   # The SD of the block is the root of its own scale, unless its axes have separate SDs.
   own_root <- aggregate && own_scale && !length(.effect_plan(a, block$index)$axis_ids)
+  if (!component %in% c("auto", "random", if (own_root) "scale")) .invalid("Use the random component for a block coefficient.")
   if (aggregate && .mean_variance_anchor(a, block$index)) {
     block$field <- paste0(sub("_common$", "", block$field), "_common")
   }
@@ -197,6 +197,10 @@
     return(target)
   }
   if (is.null(plan)) {
+    if (aggregate && length(a$mv$structure$axis_ids)) {
+      .density_stop(paste0("The coefficients have independent SDs. Test one of them, such as 'tau(", rev(.sd_labels(a$mv$structure))[1L], ")'."),
+                    kind = "method")
+    }
     if (!is.null(a$mv$structure) && !own_root) {
       return(.scalar_target(a, block$field, standardized, component))
     }
@@ -210,7 +214,6 @@
       if (length(root$blocks) > 1L) {
         split <- Find(function(x) identical(x$kind, "share") && identical(x$block_key, block$key), .component_scale_local_map(a))
         if (is.null(split)) .unsupported("A shared block SD")
-        if (any(vapply(target$cases, function(s) !is.null(s$scale_shift), NA))) .stop_shifted_sd()
         target$cases <- lapply(target$cases, .append_share, .allocation_share(split$axis, split$index))
       }
       target$term <- paste0(block$key, ": ", block$field)
@@ -239,13 +242,9 @@
     if (length(root$blocks) != 1L) .unsupported("A coefficient SD with a shared component scale")
     source <- .scale_target(a, root$id, standardized, list(logged = FALSE, root = root))
     cases <- source$cases
-    if (!aggregate && key %in% c("tau", "tau2") && any(vapply(cases, function(s) !is.null(s$scale_shift), NA))) {
-      .stop_shifted_sd()
-    }
   } else {
     if (is.null(axis)) .unsupported("A nested or varying block scale")
     alloc_tgt <- .allocation_cases(a, axis, paste0("tau(", block$key, ")"))
-    if (key %in% c("tau", "tau2", "tau_common", "tau2_common")) alloc_tgt <- .shift_cases(a, alloc_tgt, standardized)
     cases <- alloc_tgt$cases
     cond_text <- alloc_tgt$condition_text
   }
@@ -412,7 +411,8 @@
   if (!is.null(a$component_scale)) {
     for (root in a$component_scale$roots) {
       if (length(root$axis_ids)) next
-      labels <- c(labels, root$id, paste0("log_", root$id, "_intercept"))
+      labels <- c(labels, root$id, paste0("log_", root$id, "_intercept"),
+                  if (length(root$ids)) paste0(if (isTRUE(root$allocated)) root$label else .scale_root_label(a, root), ": exp(intercept)"))
     }
     cs_loc <- c(names(tree$selectors), unique(vapply(.component_scale_local_map(a), `[[`, "", "public_label")))
     return(unique(c(labels, cs_loc, .axis_fields(a, plan), c(names(.cpc_labels(plan)), .projected_labels(plan)), .rotation_labels(a),

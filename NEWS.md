@@ -47,7 +47,12 @@
 - Return summaries, hypotheses, marginal means and heterogeneity as tables with an `as.data.frame()` method.
 - Print Bayes factors with digits that suit their size, and those below one as `1/x`.
 - Print a separate scale table for each random effect with a scale formula.
-- Report heterogeneity with a scale formula at the scale intercept in plots, tests and `as_draws()`, as in `summary_heterogeneity()`.
+- Report the adjusted heterogeneity in `summary_heterogeneity()`, with continuous predictors at their mean unless `standardize_continuous_predictors = FALSE`.
+- Use the same adjusted estimates for `mu` and `tau` in `hypothesis()` and plots, and for the SDs in `as_draws()`, `coef()`, `dfbetas()` and `covratio()`. `intercept` and `exp(intercept)` are the rows of `summary()` and follow `standardized_coefficients`.
+- Refuse predictors in `mods` and `scale` with the name of an estimate, such as `mu`, `effect`, `tau`, `tau2` or `heterogeneity`, or `rho` with a correlation or a variance allocation of random effects.
+- Refuse the name `total` for a random effect, and `common` for one with its own scale formula or a single SD of its own.
+- Test and plot the `intercept` in original units that `summary()` prints for a formula without an intercept.
+- Show diagnostic plots of standardized coefficients with `standardized_coefficients = TRUE`.
 - Accept every coefficient name that `summary()` prints, such as `log(x)`, `poly(x, 2)1`, `factor(k)[6]` and `study: x`, in `hypothesis()` and plots.
 - Report the effects of factor levels in `summary()`, `coef()`, `as_draws()`, `dfbetas()` and `influence()`, as `f[dif: a]` for the deviation from the mean and `f[b]` for the difference from the reference level. `coefficient_coding = "raw"` reports the coefficients of the design columns, as `f{1}`, and the total `o{total}` and shares `o[share: b]` of ordered factors. It replaces `transform_factors`.
 - Report the SD `tau(f)` of a level, the correlations `rho(intercept,f[dif: a])` of every level and `rho_total(intercept,f)` for random effects of factors with mean-difference or orthonormal contrasts.

@@ -98,7 +98,9 @@
   printed <- names(.printed_coefficients(a, object))
   if (inherits(object, "marginal_means.brma")) return(printed)
   within <- unlist(lapply(a$component_scale$roots, function(root) if (!length(root$axis_ids)) names(.printed_terms(root$design))))
-  c(printed, within, "(log_tau) exp(intercept)", .cluster_names,
+  roots <- vapply(a$component_scale$roots, function(root) .scale_root_label(a, root), "", USE.NAMES = FALSE)
+  intercepts <- c("exp(intercept)", if (length(roots)) paste0(roots, ": exp(intercept)"))
+  c(printed, within, intercepts, "(log_tau) exp(intercept)", .cluster_names,
     outer(c("(mu) ", "(log_tau) ", "scale:", "mu_", "log_tau_"), printed, paste0))
 }
 
@@ -128,7 +130,8 @@
 #'
 #' @section Model and estimand of a hypothesis operand:
 #' A named coefficient or level is a scalar \eqn{w^\top\beta} in the
-#' requested predictor units. A marginal level is the entire fitted
+#' requested predictor units. The name `mu` (or `effect`) is the location intercept
+#' of the fitted design, and `intercept` is the one in the requested units. A marginal level is the entire fitted
 #' location \eqn{W(u)\gamma} from `.grid()`. A derived scalar has the
 #' law specified by `.scalar_target()` on the states where it is defined.
 #' Standalone draws represent one scalar with the supplied prior.
@@ -150,11 +153,13 @@
 #'    estimate incorrectly includes spike draws.
 #'
 #' @section What must not change:
-#' Use the declared component and basis. Keep selection weights and the
+#' Use the declared component and basis. `mu` and the names of an SD do not depend
+#' on `standardized`, so that they equal `summary_heterogeneity()`. Only the SDs of the
+#' coefficients next to random slopes follow it. Keep selection weights and the
 #' bias model indicator out of scalar tests.
 #'
 #' @section Decisions:
-#' None recorded
+#' * `2027-01-01-adjusted-heterogeneity-at-the-mean`
 #'
 #' @section Checks:
 #' `tests/testthat/test-restored-behaviour.R` and `tests/testthat/test-hypothesis-allocations.R`
@@ -167,6 +172,7 @@
     return(list(weights = setNames(1, label), gate = label, term = label, component = "draws",
                 cases = list(branch), power = 1L, offset = 0))
   }
+  if (.is_mean_effect(label)) standardized <- TRUE
   if (startsWith(label, "(mu) ") && !grepl(": (tau|rho)", label)) {
     if (!component %in% c("auto", "location", "mods")) .invalid("A location label needs the location component.")
     label <- sub("^\\(mu\\) ", "", label)
@@ -1185,7 +1191,6 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
   .no_dots(...)
   if (is.null(transform_scaled)) transform_scaled <- TRUE
   standardized <- !.flag(transform_scaled, "transform_scaled")
-  nonlinear <- !standardized && !is.null(a$scale) && any(.scale_origin(a$scale) != 0)
   random <- intersect(c("rho", a$mv$structure$cor_id), names(a$fit$model$priors))
   if (!standardized) random <- random[!vapply(random, function(id) .transformed_correlation(a, id), logical(1))]
   component_ids <- unlist(lapply(a$component_scale$roots, function(root) {
@@ -1196,13 +1201,15 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
   scalar_cat <- .scalar_catalog(a)
   regions_only <- "Only regions are available for a prior on single values."
   entries <- c(
+    if (!standardized && !is.null(.induced_intercept(a))) list(list(term = "intercept", alias = "intercept", comp = "mods", scale = FALSE)),
+    if (a$has_mods && "intercept" %in% loc_terms) list(list(term = "mu", alias = "mu", comp = "mods", scale = FALSE)),
     lapply(loc_terms, function(t) {
       al <- if (t == "intercept" && !a$has_mods) "mu"
       else if (t %in% c(scale_terms, random, scalar_cat)) paste0("(mu) ", t)
       else t
       list(term = t, alias = al, comp = "mods", scale = FALSE)
     }),
-    if (!nonlinear && is.null(a$component_scale)) list(list(term = "tau", alias = "tau", comp = "auto", scale = FALSE)),
+    if (is.null(a$component_scale)) list(list(term = "tau", alias = "tau", comp = "auto", scale = FALSE)),
     lapply(random, function(t) list(term = t, alias = t, comp = "random", scale = FALSE)),
     lapply(component_ids, function(t) list(term = t, alias = t, comp = "scale", scale = TRUE)),
     lapply(scale_terms, function(t) {
@@ -1230,7 +1237,7 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
                         contrast_test = NA, point_test_methods = "",
                         contrast_test_methods = NA_character_, reason = tau_unavail))
     }
-    target <- .target(object, term, standardized, component = entry$comp)
+    target <- .target(object, term, standardized || .is_mean_effect(term), component = entry$comp)
     design <- if (!is.null(target$design)) target$design else if (scale) a$scale else a$design
     factors <- intersect(strsplit(target$term, ":", fixed = TRUE)[[1L]], names(design$levels))
     bracket <- length(factors) > 0L
@@ -1250,7 +1257,7 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
     regions <- !point && (is.null(target$defined) || any(target$defined)) && .several_values(a, ids, target$gate)
     names <- paste(methods, collapse = ", ")
     data.frame(alias = alias, parameter = if (term %in% c("tau", random) && !identical(entry$comp, "mods")) term else {
-      if (term == "intercept" && !a$has_mods) "mu" else BayesTools::bt_term_id(target$term, design$prefix)
+      if (term == "mu" || term == "intercept" && !a$has_mods) "mu" else BayesTools::bt_term_id(target$term, design$prefix)
     }, component = target$component, term = target$term, bracket = bracket, point_test = point,
     direction_test = point || regions, contrast_test = if (bracket) point else NA,
     point_test_methods = if (point) names else "",
@@ -1261,9 +1268,13 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
       "The correlation is undefined in every retained state."
     } else "No supported atom-free conditional law.")
   })
-  extra <- setdiff(.scalar_catalog(a), terms)
+  roots <- a$component_scale$roots
+  totals <- if (length(roots) == 1L && !length(roots[[1L]]$axis_ids)) {
+    c("tau", "tau2", if (length(a$mv$blocks) > 1L) c("tau_total", "tau2_total"))
+  }
+  extra <- setdiff(c(totals, .scalar_catalog(a)), terms)
   for (name in extra) {
-    t <- tryCatch(.scalar_target(a, name, standardized),
+    t <- tryCatch(.scalar_target(a, if (name %in% totals) .scale_name(a, name) else name, standardized),
                   RoBMA_density_method_unavailable = function(e) NULL,
                   RoBMA_unavailable = function(e) NULL,
                   BayesTools_linear_target_unavailable = function(e) NULL)

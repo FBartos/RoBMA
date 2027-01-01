@@ -370,7 +370,7 @@
 }
 
 # Whether tau is the realized total of gated random effects. With a scale
-# regression it is the SD at the scale intercept, before the gates.
+# regression it is the SD at the fitted origin, before the gates.
 .tau_is_realized <- function(a) length(a$mv$switches) > 0L && is.null(a$scale)
 
 # Whether the total of the random effects is the SD that an allocation divides

@@ -14,8 +14,9 @@ Produces the posterior tables of `summary_heterogeneity()`.
 
 For independent sampling with variance $`s_i^2`$ and Gaussian latent
 variation $`v_i`$, relative heterogeneity uses the typical sampling
-variance $`v_0`$ of [`.reference_variance()`](dot-reference_variance.md). Use the squared baseline
-SD under scale regression, otherwise the relevant fitted variances.
+variance $`v_0`$ of [`.reference_variance()`](dot-reference_variance.md). Under scale regression use the
+squared SD at the intercept of the fitted design, which is at the mean of centered
+predictors. Otherwise use the relevant fitted variances.
 At each posterior draw report
 
 ```math
@@ -48,6 +49,7 @@ a real observation for SD summaries even if a share is undefined.
 * `2026-12-29-heterogeneity-at-the-scale-intercept`
 * `2026-10-25-pooled-heterogeneity-is-the-mean-sd`
 * `2026-12-31-two-totals-of-heterogeneity`
+* `2027-01-01-adjusted-heterogeneity-at-the-mean`
 
 ## Checks
 

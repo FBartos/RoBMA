@@ -290,7 +290,7 @@
   }
   if (!is.null(block) && !length(plan$axis_ids) && !is.null(fit$scale)) use <- FALSE
   # Without a prior of closed form, the quantity is displayed from its draws.
-  target <- if (use) tryCatch(.scalar_target(fit, parameter, standardized), RoBMA_shifted_sd = function(e) NULL,
+  target <- if (use) tryCatch(.scalar_target(fit, parameter, standardized),
                               RoBMA_density_method_unavailable = function(e) {
                                 if (!parameter %in% names(.allocation_axis(fit)$selectors)) stop(e)
                               },
@@ -416,26 +416,28 @@
   do.call(rbind, traces)
 }
 
-.diagnostic_values <- function(object, fit, parameter, component = NULL) {
+.diagnostic_values <- function(object, fit, parameter, component = NULL, standardized = FALSE) {
   if (parameter == "log_tau_intercept") {
-    value <- .scale_display(fit, FALSE)$tau$values
+    value <- .scale_display(fit, standardized)$tau$values
     if (any(value <= 0)) .unsupported("A log-SD trace with zero-SD states")
     return(list(labels = parameter, values = log(value)))
   }
   if (identical(component, "mods") || identical(component, "location")) {
-    return(.plot_values(object, fit, parameter, component = "mods"))
+    return(.plot_values(object, fit, parameter, standardized, component = "mods"))
   }
   id <- .random_id(fit, parameter)
   if (!.random_coordinate(parameter, fit) && is.null(id)) {
-    return(.plot_values(object, fit, parameter, component = component))
+    return(.plot_values(object, fit, parameter, standardized, component = component))
   }
-  if (parameter == "tau2" && !is.null(fit$scale)) {
-    # The square of the SD at the scale intercept
-    return(list(labels = parameter, values = .diagnostic_values(object, fit, "tau", component)$values^2))
-  }
-  coordinates <- .cluster_variances(fit, .random_quantities(fit))
+  square <- function() list(labels = parameter, values = .diagnostic_values(object, fit, "tau", component)$values^2)
+  # The square of the SD at the scale intercept
+  if (parameter == "tau2" && !is.null(fit$scale)) return(square())
+  coordinates <- .cluster_variances(fit, .random_quantities(fit, standardized))
   label <- if (is.null(id) || is.null(fit$mv$structure$cor_label)) parameter else fit$mv$structure$cor_label
   column <- .random_column(fit, label, colnames(coordinates))
+  # The shares of nested random effects have the names of the tables
+  if (!column %in% colnames(coordinates)) coordinates <- .random_quantities(fit, standardized, public = TRUE)
+  if (parameter == "tau2" && !column %in% colnames(coordinates)) return(square())
   .plot_require(column %in% colnames(coordinates), "Select a fitted random coordinate by its summary label.")
   value <- coordinates[, column, drop = FALSE]
   if (anyNA(value)) .unsupported("A trace with undefined correlations outside the positive-SD branches")
@@ -466,10 +468,13 @@
 }
 
 .default_posterior_xlab <- function(fit, parameter, result, marginal = FALSE,
-                                    output_measure = NULL, transform = NULL, component = NULL) {
+                                    output_measure = NULL, transform = NULL, component = NULL, at_mean = FALSE) {
   comp <- if (is.null(component)) attr(parameter, "component", exact = TRUE) else component
   param <- as.character(parameter)
-  base <- if (marginal || param %in% c("intercept", "mu", "effect", "mu_intercept")) {
+  # the row of summary() next to the adjusted effect mu
+  base <- if (param == "intercept" && fit$has_mods && !marginal && !at_mean) {
+    "Effect Size: intercept"
+  } else if (marginal || param %in% c("intercept", "mu", "effect", "mu_intercept")) {
     "Effect Size"
   } else if (param %in% c("tau", "heterogeneity", "tau_total")) {
     "Heterogeneity"
@@ -496,7 +501,8 @@
   }
 }
 
-.trace_panel <- function(object, fit, parameter, options, component = NULL) {
+.trace_panel <- function(object, fit, parameter, options, component = NULL, at_mean = FALSE) {
+  .plot_flag(options$standardized_coefficients, "standardized_coefficients")
   .plot_choice(options$type, c("trace","density","autocorrelation"), "type")
   .plot_choice(options$statistic, c("inclusion", "component", "switching", "value"), "statistic")
   if (options$statistic != "value") {
@@ -509,7 +515,8 @@
     values <- .indicator_traces(fit, gate, options$statistic, options$batch_size)
   } else {
     .plot_require(is.null(options$batch_size), "batch_size applies only to indicator traces.")
-    display <- .diagnostic_values(object, fit, parameter, component = component)
+    display <- .diagnostic_values(object, fit, parameter, component = component,
+                                  standardized = options$standardized_coefficients || at_mean)
     if (anyNA(display$values)) .unsupported("A trace with undefined coordinates in the retained chain")
     if (!is.null(fit$mv)) {
       display$labels <- vapply(as.character(display$labels),
@@ -559,9 +566,9 @@
   out <- list(labels = unique(values$group), values = values, statistic = options$statistic, type = options$type,
               panels = unique(values$coordinate), individual = separate && length(unique(values$coordinate)) > 1L)
   if (options$statistic == "value") {
-    if (parameter == "intercept") out$ylab_default <- "mu"
+    if (parameter == "intercept" && (at_mean || !fit$has_mods)) out$ylab_default <- "mu"
     if (length(out$panels) == 1L) {
-      out$main_default <- if (parameter == "intercept") "mu" else out$panels[1L]
+      out$main_default <- .chart_or(out$ylab_default, out$panels[1L])
     }
   } else if (options$statistic %in% c("inclusion", "switching")) {
     gate_lbl <- if (!is.null(fit$mv)) .gate_label(fit$mv, gate) else NA_character_
@@ -618,7 +625,7 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
     models = list(predictor_view = "levels", decreasing = TRUE, component_view = "inclusion", component = "auto",
                   labels = NULL),
     diagnostic = list(type = "trace", statistic = "value", batch_size = NULL, lags = 30, component = "auto",
-                      parameter_mods = NULL, parameter_scale = NULL, individual = NULL),
+                      parameter_mods = NULL, parameter_scale = NULL, individual = NULL, standardized_coefficients = FALSE),
     posterior = list(conditional = FALSE, density_method = default_method, prior = FALSE, density_control = NULL,
                      output_measure = NULL, transform = NULL, level = NULL, individual = FALSE,
                      component = "auto", parameter_mods = NULL, parameter_scale = NULL, standardized_coefficients = FALSE),
@@ -634,6 +641,7 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
   }
   if (marginal && is.null(options$density_method)) options$density_method <- default_method
   resolved_comp <- NULL
+  at_mean <- FALSE
   if (marginal && is.character(parameter) && length(parameter) == 1L && !parameter %in% object$terms) {
     row <- .printed_coefficients(fit, object)[[parameter]]
     if (!is.null(row)) .plot_error(paste0("A plot shows the marginal means of all values of a term. Use '", row$term, "'."))
@@ -659,6 +667,7 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
       parameter <- .plot_selector(fit, parameter, options$parameter_mods, options$parameter_scale, options$component)
     }
     resolved_comp <- attr(parameter, "component", exact = TRUE)
+    at_mean <- isTRUE(attr(parameter, "at_mean", exact = TRUE))
     parameter <- as.character(parameter)
   }
   payload <- switch(kind,
@@ -672,7 +681,7 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
     },
     pet_peese = .bias_panel(fit, FALSE, options),
     models = .model_panel(object, fit, parameter, options),
-    diagnostic = .trace_panel(object, fit, parameter, options, component = resolved_comp),
+    diagnostic = .trace_panel(object, fit, parameter, options, component = resolved_comp, at_mean = at_mean),
     {
       .plot_choice(options$density_method, c("KDE", "qCMDE", "IWMDE"), "density_method")
       .plot_flag(options$prior, "prior")
@@ -686,7 +695,10 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
       }
       .plot_require(!conditional || fit$averaged, "Conditional densities require a model-averaged fit.")
       standardized <- isTRUE(options$standardized_coefficients)
-      if (!marginal) .plot_flag(options$standardized_coefficients, "standardized_coefficients")
+      if (!marginal) {
+        .plot_flag(options$standardized_coefficients, "standardized_coefficients")
+        standardized <- standardized || at_mean
+      }
       result <- if (options$density_method == "KDE") {
         if (!is.null(options$density_control)) .unsupported("Controls for kernel density estimation")
         .density_panel(object, fit, parameter, conditional, standardized, component = resolved_comp)
@@ -713,7 +725,7 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
         eff_transform <- if (marginal && is.null(options$output_measure) && is.null(options$transform)) {
           object$transform
         } else options$transform
-        log_sd <- !marginal && grepl("^tau2?($|_|[(])", parameter) && identical(toupper(eff_transform), "LOG")
+        log_sd <- !marginal && (grepl("^tau2?($|_|[(])", parameter) || endsWith(parameter, "exp(intercept)")) && identical(toupper(eff_transform), "LOG")
         src_measure <- if (log_sd) {
           "sd"
         } else if (!marginal && grepl("^(scale:|log_tau[._])", parameter)) {
@@ -737,7 +749,7 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
         result <- .publicize_plot_panel(result, fit$mv)
       }
       param_pub <- if (!is.null(fit$mv)) .component_coordinate(fit$mv, parameter, public = TRUE) else parameter
-      result$xlab_default <- .default_posterior_xlab(fit, param_pub, result, marginal, out_measure, out_transform, component = resolved_comp)
+      result$xlab_default <- .default_posterior_xlab(fit, param_pub, result, marginal, out_measure, out_transform, component = resolved_comp, at_mean = at_mean)
       result
     }
   )

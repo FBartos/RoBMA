@@ -22,7 +22,8 @@ complement of each $`A_j`$ missing while preserving the joint row index.
    and draws. Keep any induced intercept and sum transformed increments
    to recover ordered totals. For log scales apply `BayesTools::bt_basis()`
    to the design and multiply its matrix by $`(0,\alpha)^T`$.
-   Add the first element to $`\log t`$ and exponentiate for an SD.
+   Add the first element to $`\log t`$ for the log intercept. An SD is
+   $`t`$, at the origin of the fitted design.
 2. Resolve inclusion by model group, bias branch or the random coordinate's
    summary event. Variances inherit SD events and multipliers their block
    event. Append reported random measures on those same rows.
@@ -36,7 +37,7 @@ draws aligned. Basis fallback must remain visible.
 
 ## Decisions
 
-None recorded
+`2027-01-01-adjusted-heterogeneity-at-the-mean`
 
 ## Checks
 

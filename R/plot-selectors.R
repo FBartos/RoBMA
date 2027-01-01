@@ -4,8 +4,9 @@
   stop(errorCondition(message, class = unique(c(class, "RoBMA_plot_error", "RoBMA_error")), call = NULL))
 }
 
-.resolved_selector <- function(key, component) {
-  structure(as.character(key), component = component)
+# 'at_mean' marks the adjusted effect mu, whose key is that of the intercept
+.resolved_selector <- function(key, component, at_mean = FALSE) {
+  structure(as.character(key), component = component, at_mean = at_mean)
 }
 
 .plot_require <- function(ok, message) {
@@ -97,14 +98,16 @@
   d <- target$root$design
   key <- if (target$logged) target$root$id else target$key
   root <- target$term == "intercept"
+  if (root && !target$intercept) standardized <- TRUE
   map <- .term_matrix(a, target$term, standardized = standardized, d = d)
   # a predictor centered up to rounding does not move the intercept
   if (root) map[abs(map) < 1e-10] <- 0
   if (root) colnames(map)[1L] <- key else map <- map[, -1L, drop = FALSE]
   projection <- bt_project(a$fit, map, event = key)
   block <- .component_scale_display(a, standardized)[[key]]
-  projection$values <- block$values
-  projection$labels <- block$labels
+  projection$values <- if (is.null(block)) a$draws[, key, drop = FALSE] else block$values
+  # the SD is no coefficient of its formula
+  projection$labels <- if (root && !target$intercept) .scale_sd_label(a, key) else block$labels
   projection$gate <- key
   projection$weights <- map
   if (root) {
@@ -139,24 +142,29 @@
     component <- "mods"
   }
   if (is.null(parameter)) {
-    parameter <- switch(component, scale = , random = "tau", bias = "bias", a$design$terms[1L])
+    parameter <- switch(component, scale = , random = "tau", bias = "bias",
+                        if (a$design$terms[1L] == "intercept") "mu" else a$design$terms[1L])
     if (component == "auto") component <- "mods"
   }
   .plot_require(is.character(parameter) && length(parameter) == 1L && !is.na(parameter),
                 "Specify one named plot parameter.")
+  at_mean <- .is_mean_effect(parameter)
   if (component %in% c("auto", "scale", "random")) {
-    own <- .intercept_sd(a, parameter)
+    if (parameter == "heterogeneity") parameter <- "tau"
+    parameter <- .sole_common(a, parameter)
+    own <- .intercept_sd(a, parameter, component)
     if (!is.null(own)) {
       return(if (own$variance) .resolved_selector(.plot_random_name(a, parameter), "random") else .resolved_selector(own$id, "scale"))
     }
     scale_root <- .scale_reference(a, parameter)
     if (!is.null(scale_root)) {
-      return(.resolved_selector(scale_root$key, "scale"))
+      key <- if (scale_root$intercept && !scale_root$logged) paste0(scale_root$root$label, ": exp(intercept)") else scale_root$key
+      return(.resolved_selector(key, "scale"))
     }
   }
   if (parameter %in% c("log_tau_intercept","(log_tau) intercept","exp(intercept)")) {
     .plot_require(!is.null(a$scale) && component %in% c("auto","scale"), "Select a fitted scale intercept.")
-    return(.resolved_selector(if (parameter == "exp(intercept)") "tau" else "log_tau_intercept", "scale"))
+    return(.resolved_selector(if (parameter == "exp(intercept)") parameter else "log_tau_intercept", "scale"))
   }
   exact_loc <- parameter %in% a$design$terms
   exact_scale <- !is.null(a$scale) && parameter %in% setdiff(a$scale$terms, "intercept")
@@ -182,14 +190,16 @@
   parameter <- BayesTools::bt_term_label(parameter)
   if (component %in% c("mods", "location")) {
     term <- .plot_term(parameter)
-    .plot_require(term %in% a$design$terms, "Unknown moderator term.")
-    return(.resolved_selector(term, "mods"))
+    .plot_require(term %in% a$design$terms || term == "intercept" && !is.null(.induced_intercept(a)), "Unknown moderator term.")
+    return(.resolved_selector(term, "mods", at_mean))
   }
   if (component == "scale") {
     if (!is.null(a$scale) && parameter %in% setdiff(a$scale$terms, "intercept")) {
       return(.resolved_selector(paste0("scale:", parameter), "scale"))
     }
+    if (parameter == "intercept" && !is.null(a$scale)) return(.resolved_selector("exp(intercept)", "scale"))
     if (parameter %in% c("intercept","tau","heterogeneity")) return(.resolved_selector("tau", "scale"))
+    if (parameter == "tau2" && !is.null(a$scale)) return(.resolved_selector("tau2", "random"))
     .plot_require(!is.null(a$scale) && parameter %in% a$scale$terms, "Unknown scale term.")
     return(.resolved_selector(paste0("scale:", parameter), "scale"))
   }
@@ -201,7 +211,7 @@
     if (has_rnd && in_loc) {
       .plot_error("Ambiguous term 'rho'. Select parameter_mods or component = 'random'.")
     }
-    if (in_loc && !has_rnd) return(.resolved_selector("rho", "mods"))
+    if (in_loc && !has_rnd && !"rho" %in% a$scale$terms) return(.resolved_selector("rho", "mods"))
   }
   if (component %in% c("auto","random")) parameter <- .plot_random_name(a, parameter)
   if (component == "bias" || parameter %in% c("PET","PEESE","omega","bias")) {
@@ -215,13 +225,12 @@
     .plot_require(.random_coordinate(parameter, a) || !is.null(.random_id(a, parameter)) ||
                   parameter %in% c("tau", "heterogeneity"),
                   "Unknown random-effect target.")
-    if (parameter == "tau2" && .tau_is_realized(a)) parameter <- "tau2_total"
+    if (parameter == "tau2" && (.tau_is_realized(a) || !is.null(a$component_scale))) parameter <- "tau2_total"
     return(.resolved_selector(if (parameter %in% c("tau", "heterogeneity") &&
                                   (.tau_is_realized(a) || !is.null(a$component_scale))) "tau_total" else .plot_term(parameter),
                               "random"))
   }
-  if (component == "auto" && parameter %in% setdiff(a$scale$terms, "intercept") &&
-      !parameter %in% c("tau", "heterogeneity")) {
+  if (component == "auto" && parameter %in% setdiff(a$scale$terms, "intercept")) {
     .plot_require(!parameter %in% a$design$terms,
                   "Ambiguous term. Select parameter_mods or parameter_scale.")
     return(.resolved_selector(paste0("scale:", parameter), "scale"))
@@ -234,12 +243,12 @@
   if (parameter == "tau" && (.tau_is_realized(a) || !is.null(a$component_scale))) {
     return(.resolved_selector("tau_total", "random"))
   }
-  if (parameter == "tau2" && .tau_is_realized(a)) return(.resolved_selector("tau2_total", "random"))
+  if (parameter == "tau2" && (.tau_is_realized(a) || !is.null(a$component_scale))) return(.resolved_selector("tau2_total", "random"))
   if (.random_coordinate(parameter, a) || !is.null(.random_id(a, parameter))) {
     return(.resolved_selector(parameter, "random"))
   }
-  if (parameter %in% a$design$terms) return(.resolved_selector(parameter, "mods"))
-  .resolved_selector(parameter, if (parameter == "tau") "scale" else "auto")
+  if (parameter %in% a$design$terms) return(.resolved_selector(parameter, "mods", at_mean))
+  .resolved_selector(parameter, if (parameter == "tau") "scale" else "auto", at_mean)
 }
 
 # Model and estimand in `.plot_values()`.
@@ -265,6 +274,9 @@
 # one resolver. Publication gates, variance gates and derived coefficients
 # remain separate coordinates even if their realized paths agree.
 .plot_random_name <- function(a, label) {
+  # 'study: rho[b]' is a level of a scale predictor
+  cell <- .split_component_scale_prefix(a, label)
+  if (!is.null(cell) && gsub("\\[[^]]*\\]", "", cell$rest) %in% setdiff(cell$root$design$terms, "intercept")) return(label)
   label <- .component_coordinate(a$mv, .random_name(a, label))
   key <- .label_strip_mu(label)
   loc <- .component_scale_local_map(a)
@@ -317,7 +329,11 @@
     return(.scale_event(a, key))
   }
   if (!identical(key, quantity) && key %in% names(a$mv$switches)) return(unname(a$mv$switches[[key]]))
-  if (quantity %in% c("tau_total","tau2_total","tau_common","tau2_common","tau2","log_tau_intercept")) return("tau")
+  if (!identical(key, quantity) && identical(key, names(a$mv$blocks)) && !.names_coefficient(a, quantity)) return("tau")
+  if (quantity %in% c("tau_total","tau2_total","tau_common","tau2_common","tau2","log_tau_intercept","exp(intercept)")) {
+    # One scale formula for a random effect, also a nested one, has the indicator of its SD
+    return(if (length(a$component_scale$roots) == 1L) a$component_scale$roots[[1L]]$id else "tau")
+  }
   quantity
 }
 
@@ -369,16 +385,6 @@
   if (is.na(own)) parameter else .common_sd(a, c("tau", "tau2")[own])
 }
 
-# When different scale formulas govern different blocks, a structural
-# zero intercept annuls every slope in that formula. Nonzero fixed roots
-# still vary when a slope with a continuous law moves the scale intercept.
-# Model and estimand in `.random_display()`.
-.component_display_mask <- function(a, root, fixed, standardized) {
-  point <- !is.na(fixed)
-  if (!length(root$ids)) return(point)
-  point & (fixed == 0 | .fixed_origin(a, root$design, standardized))
-}
-
 # The blocks of a quantity of an allocation tree, and those that its share divides by.
 # Model and estimand in `.selector_display()`.
 .selector_blocks <- function(tree, definition) {
@@ -395,7 +401,7 @@
 
 # The draws of a quantity of an allocation tree that are included, fixed and defined.
 # Model and estimand in `.selector_display()`.
-.allocation_state <- function(a, parameter, standardized) {
+.allocation_state <- function(a, parameter) {
   defined <- rep(TRUE, nrow(a$draws))
   tree <- .allocation_axis(a)
   definition <- tree$selectors[[parameter]]
@@ -428,20 +434,13 @@
       atom <- !include | !is.na(sd) & (sd == 0 | complete)
     }
   }
-  # Slopes of a continuous predictor move every SD but zero.
-  if (!is.null(a$scale) && !definition$proportion) {
-    sd <- .point_state(a, definition$sd)
-    zero <- !.block_active(a, blocks$own) | !is.na(sd) & sd == 0
-    atom <- zero | atom & .fixed_origin(a, a$scale, standardized)
-  }
   list(included = include, atom = atom, defined = defined)
 }
 
 # The range of the continuous part of a quantity of an allocation tree.
 # Model and estimand in `.selector_display()`.
-.selector_bounds <- function(a, parameter, definition, standardized) {
+.selector_bounds <- function(a, parameter, definition) {
   if (definition$proportion) return(c(0, 1))
-  if (.scale_shifted(a, standardized)) return(c(0, Inf))
   tree <- .allocation_axis(a)
   blocks <- .selector_blocks(tree, definition)
   multipliers <- .path_multipliers(tree, blocks$own)
@@ -485,14 +484,14 @@
 #' 3. Fractions lie in \eqn{[0,1]}. Bound a whole SD using the lower and upper
 #'    root limits times the corresponding extremes of \eqn{\sqrt m}.
 #'    Partial sums may approach zero. Square the limits for variances.
-#'    A shifted origin can require the full nonnegative range.
+#'    The roots are at the fitted origin, without a shift from the scale slopes.
 #'
 #' @section What must not change:
 #' Keep global and nested splits distinct. A zero denominator must not
 #' produce a zero-valued atom.
 #'
 #' @section Decisions:
-#' None recorded
+#' * `2027-01-01-adjusted-heterogeneity-at-the-mean`
 #'
 #' @section Checks:
 #' * `tests/testthat/test-round2-architecture.R`
@@ -508,16 +507,16 @@
   value <- .random_quantities(a, standardized)
   value <- if (parameter %in% colnames(value)) value[, parameter] else {
     blocks <- .selector_blocks(.allocation_axis(a), definition)
-    variances <- .block_variances(a, .intercept_scales(a, standardized))
+    variances <- .block_variances(a, .intercept_scales(a))
     colnames(variances) <- names(a$mv$blocks)
     own <- rowSums(variances[, blocks$own, drop = FALSE])
     total <- rowSums(variances[, blocks$all, drop = FALSE])
     if (definition$proportion) ifelse(total == 0, NA_real_, own / total) else if (grepl("(^|: )tau2", parameter)) own else sqrt(own)
   }
-  state <- .allocation_state(a, parameter, standardized)
+  state <- .allocation_state(a, parameter)
   list(values = matrix(value, ncol = 1L, dimnames = list(NULL, parameter)), labels = parameter,
        atom = matrix(state$atom, ncol = 1L), included = matrix(state$included, ncol = 1L),
-       defined = state$defined & !is.na(value), bounds = list(.selector_bounds(a, parameter, definition, standardized)))
+       defined = state$defined & !is.na(value), bounds = list(.selector_bounds(a, parameter, definition)))
 }
 
 # Model and estimand in `.random_display()`.
@@ -544,7 +543,7 @@
     val <- if (identical(entry$kind, "tau2_total")) tot_v else sqrt(tot_v)
     inc <- a$events[, root$id]
     pt <- .point_state(a, root$id)
-    at <- !inc | .component_display_mask(a, root, pt, standardized)
+    at <- !inc | !is.na(pt)
     return(list(values = matrix(val, ncol = 1L, dimnames = list(NULL, entry$public_label)),
                 labels = entry$public_label, atom = matrix(at, ncol = 1L),
                 included = matrix(inc, ncol = 1L), defined = !is.na(val), bounds = list(c(0, Inf))))
@@ -558,7 +557,7 @@
     root <- roots[[j]]
     atom <- .root_point(a, root)
     zero[, j] <- !is.na(atom) & atom == 0
-    fixed[, j] <- .component_display_mask(a, root, atom, standardized)
+    fixed[, j] <- !is.na(atom)
     active[, j] <- a$events[, root$id]
   }
   values <- .random_quantities(a, standardized)
@@ -670,8 +669,8 @@
 #'    variances by squaring SDs. Match each block to its own root and
 #'    the branch selected in each posterior row, including mixture choices.
 #' 2. A root built from separate SDs has point value
-#'    \eqn{\sqrt{\sum_j t_j^2/J}} if all are fixed. A fixed positive SD
-#'    can vary after recentering if the origin shift is continuous.
+#'    \eqn{\sqrt{\sum_j t_j^2/J}} if all are fixed. The scale slopes do not enter,
+#'    because the SDs are at the fitted origin.
 #'    A structural zero survives multiplication by any finite scale.
 #' 3. A sum of independent components adds variances. Fixed shares can
 #'    preserve an atom, while a varying split can move a fixed root's
@@ -688,7 +687,7 @@
 #' and `defined` separate, even at a point null.
 #'
 #' @section Decisions:
-#' None recorded
+#' * `2027-01-01-adjusted-heterogeneity-at-the-mean`
 #'
 #' @section Checks:
 #' * `tests/testthat/test-round2-architecture.R`
@@ -749,7 +748,7 @@
         }
       }
     } else if (!.mean_variance_anchor(a) || endsWith(parameter, "_common")) {
-      atom <- .component_display_mask(a, root, fixed, standardized)
+      atom <- !is.na(fixed)
     }
     return(list(values = values, labels = parameter, defined = !is.na(values[,1L]),
                 included = matrix(active), atom = matrix(atom), bounds = list(bounds)))
@@ -775,10 +774,7 @@
   total_correlation <- ref$family == "correlation_total"
   correlation <- total_correlation || ref$family == "correlation"
   limit <- if (proportion || total_correlation) c(0, 1) else if (correlation) c(-1, 1) else
-    if (is.null(selector)) c(0, Inf) else .selector_bounds(a, parameter, selector, standardized)
-  if (!is.null(a$scale) && any(fixed & !zero) && !proportion && !correlation && !multiplier) {
-    atom <- fixed <- zero | fixed & .fixed_origin(a, a$scale, standardized)
-  }
+    if (is.null(selector)) c(0, Inf) else .selector_bounds(a, parameter, selector)
   plan <- a$mv$structure
   if (!is.null(a$mv$component_plan) && !is.null(a$mv$component_plan$paths)) {
     paths <- a$mv$component_plan$paths
@@ -799,7 +795,7 @@
       multipliers <- vapply(paths, function(path) prod(vapply(path, function(step) step$multiplier, 0)), 0)
       atom <- counts == 0L | zero | (fixed & counts == ncol(active) & length(unique(multipliers)) == 1L)
     } else if (!is.null(.allocation_axis(a)$selectors[[parameter]])) {
-      state <- .allocation_state(a, parameter, standardized)
+      state <- .allocation_state(a, parameter)
       include <- state$included
       atom <- state$atom
       defined <- defined & state$defined
@@ -861,14 +857,15 @@
 #' @section Model and estimand of displayed coefficients:
 #' Given aligned draws \eqn{(M_d,\theta_d)}, the target is the posterior
 #' of a reported coefficient, scale, random quantity or bias parameter.
-#' A linear contrast is \eqn{L\theta_d}. On an original scale regression
-#' basis the intercept SD is \eqn{t_d\exp(c_d)} for induced shift \eqn{c_d}.
+#' A linear contrast is \eqn{L\theta_d}. The names of an SD are \eqn{t_d} at the
+#' fitted origin. On an original scale regression
+#' basis `exp(intercept)` is \eqn{t_d\exp(c_d)} for induced shift \eqn{c_d}.
 #'
 #' @section Derivation:
 #' 1. Use the location display or pass the fitted model result, coefficient
 #'    map and gate to `BayesTools::bt_project()`. Intersect the returned
 #'    inclusion event with additional target restrictions.
-#' 2. For scale roots replace linear values by the reported SD from
+#' 2. For scale intercepts replace linear values by the reported SD from
 #'    `.scale_display()` or the component display. Square it for variance.
 #'    For a log intercept use \eqn{\log t_d+c_d} only on positive rows.
 #'    A continuous shift spreads a positive fixed root over a continuum.
@@ -886,7 +883,7 @@
 #' joint posterior order and avoid smoothing point masses.
 #'
 #' @section Decisions:
-#' None recorded
+#' * `2027-01-01-adjusted-heterogeneity-at-the-mean`
 #'
 #' @section Checks:
 #' * `tests/testthat/test-plots.R`
@@ -935,10 +932,10 @@
   }
   if (parameter %in% c("PET","PEESE","omega")) return(.bias_values(fit, parameter))
   if (parameter == "bias") .plot_error("Select a bias coefficient or use a bias indicator trace.")
-  shifted <- parameter == "tau" && !is.null(fit$scale) && !standardized &&
-    any(.scale_origin(fit$scale) != 0)
-  result <- .display(object, parameter, standardized = standardized || shifted)
-  if (shifted) {
+  intercept <- parameter == "exp(intercept)"
+  result <- .display(object, if (intercept) "tau" else parameter, standardized = standardized)
+  if (intercept) result$labels <- parameter
+  if (intercept && .scale_shifted(fit, standardized)) {
     # On the original basis the SD is exp(log(tau) + a weighted slope
     # shift). A continuous active shift can turn a point intercept into a
     # continuous quantity, even when its realized value equals the atom.
@@ -1027,7 +1024,7 @@
     panel
   }
   if (identical(comp, "mods")) return(overlay(parameter, "mods"))
-  if (!is.null(.scale_reference(a, parameter)) || parameter == "log_tau_intercept") return(overlay(parameter, "scale"))
+  if (!is.null(.scale_reference(a, parameter)) || parameter %in% c("log_tau_intercept", "exp(intercept)")) return(overlay(parameter, "scale"))
   if (parameter == "tau" && .tau_is_realized(.analysis(object, allow_prior = TRUE))) parameter <- "tau_total"
   scale <- startsWith(parameter, "scale:")
   if (scale) parameter <- substring(parameter, 7L)

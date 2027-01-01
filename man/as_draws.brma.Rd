@@ -78,8 +78,7 @@ fitted layout. Model inclusion indicators are retained in both modes.}
 
 \item{standardized_coefficients}{Return the coefficients of the fitted,
 standardized predictors. The default, \code{FALSE}, returns coefficients in
-the original units of the predictors, as \code{summary()} does. Standard
-deviations with a scale formula are those at the intercept of the same scale.}
+the original units of the predictors, as \code{summary()} does.}
 
 \item{coefficient_coding}{Return the effects of factor levels (\code{"effects"}) or
 the coefficients of the design columns (\code{"raw"}). See \code{\link[=summary.brma]{summary.brma()}}.}
@@ -142,7 +141,11 @@ is zero. Fixed allocations do not create sampled shares.
 Use \code{include_auxiliary = TRUE} to retain the
 underlying increments and monitored coordinates. With a scale formula, the
 standard deviations, variances and variance shares of formula random effects
-are those at the scale intercept, as in \code{\link{summary_heterogeneity}}.
+are the adjusted ones of \code{\link{summary_heterogeneity}} for both values of
+\code{standardized_coefficients}. Continuous predictors are at their mean if the
+fitting call scaled them. \code{log_tau_intercept}, and next to random slopes the
+standard deviations, variances and correlations of the coefficients such as
+\code{tau(intercept)}, are in the units of the coefficients.
 Use \code{\link{pooled_heterogeneity}} for the average over the sample.
 Correlation and variance-share columns for formula random effects can
 contain \code{NA} when the relevant variance is zero. Summarize them on

@@ -153,7 +153,6 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`ranef.brma()`](functions/ranef.brma.md) | Fitted contributions by random source |
 | [`.reference_variance()`](functions/dot-reference_variance.md) | Typical sampling variance |
 | [`.random_measures()`](functions/dot-random_measures.md) | Coefficient SDs, correlations and variance shares |
-| [`.baseline_scale_draw()`](functions/dot-baseline_scale_draw.md) | Scale at the reported intercept |
 | [`summary_heterogeneity.brma()`](functions/summary_heterogeneity.brma.md) | Absolute and relative heterogeneity |
 
 ## R/evaluate.R

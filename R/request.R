@@ -395,11 +395,17 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   if (!"intercept" %in% design$terms && !is.null(get_arg("prior_effect"))) {
     .invalid("A location model without an intercept cannot use an effect prior.")
   }
-  reserved <- intersect(design$variables, c("bias", "effect", "mu", "mu_intercept", "heterogeneity",
-                                           "tau", if (!is.null(division)) c("total_heterogeneity", "R2"), "PET", "PEESE", "omega", "bias_indicator"))
-  if (length(reserved)) .invalid(paste("Rename reserved moderator names:", paste(reserved, collapse = ", ")))
+  # A predictor cannot share its name with an estimate, which tests and plots select
+  estimates <- c("bias", "effect", "mu", "mu_intercept", "heterogeneity", "tau", "tau2", "log_tau_intercept",
+                 if (!is.null(division)) c("total_heterogeneity", "R2"), "PET", "PEESE", "omega", "bias_indicator")
+  refuse_reserved <- function(variables, what, names = estimates) {
+    reserved <- intersect(variables, names)
+    if (length(reserved)) .invalid(paste0("Rename reserved ", what, " names: ", paste(reserved, collapse = ", ")))
+  }
+  refuse_reserved(design$variables, "moderator")
   scale <- if (!separate) .scale_plan(scale_formula, scale_data, multiplier, get_arg, get_arg("standardize_continuous_predictors", TRUE),
                        contrast, averaged)
+  refuse_reserved(scale$design$variables, "scale predictor")
   group <- c(design$terms, if (!separate) "tau")
   ids <- c(design$ids, if (!separate) "tau")
   mod_null <- .group_priors(design, get_arg("prior_mods_null"))
@@ -538,14 +544,26 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
       get_arg("standardize_continuous_predictors", TRUE), contrast, averaged, multiplier, base, base_null, frame$scales)
     random <- component_scale$mv
     component_scale$mv <- NULL
+    for (root in component_scale$roots) refuse_reserved(root$design$variables, "scale predictor")
     random$rank_one <- NULL
     variance <- list(priors = c(priors,component_scale$priors), nulls = c(nulls,component_scale$nulls),
                      group = c(group, unname(component_scale$group)))
   } else variance <- .attach_variance(priors, nulls, group, random, cluster, scale, get_arg, averaged, args)
-  has_rand_rho <- ("rho" %in% names(variance$priors)) || !is.null(random$structure$cor_id) ||
-    any(vapply(random$blocks, function(b) is.list(b) && (!is.null(b$cor_id) || isTRUE(b$structure %in% c("cs", "us"))), logical(1)))
-  if (has_rand_rho && "rho" %in% design$variables) {
-    .invalid("Rename moderator 'rho' in a model with a random-effect 'rho' parameter.")
+  has_rand_rho <- "rho" %in% names(variance$priors) || !is.null(random$structure$cor_id)
+  # The names that this model gives to the quantities of its random effects
+  sds <- vapply(component_scale$roots, function(root) root$id, "")
+  derived <- c("total", "common", if (averaged) "slab")
+  taken <- c(intersect("total", c(names(random$blocks), .canonical_parent_names(random))), intersect(c("total", "common"), sub("^tau_", "", sds)))
+  if (length(taken)) .invalid(paste0("Choose another name for the random effect '", taken[1L], "'. 'tau_", taken[1L], "' is an SD of the whole model."))
+  own <- c(if (has_rand_rho) "rho", if (!is.null(random$structure$cor_id)) "correlation",
+           if (length(random$blocks)) paste0(c("tau_", "tau2_"), rep(derived, each = 2L)), sds, sub("^tau", "tau2", sds))
+  refuse_reserved(design$variables, "moderator", own)
+  refuse_reserved(scale$design$variables, "scale predictor", own)
+  for (root in component_scale$roots) {
+    # 'study: rho' is the correlation of study, and not its scale coefficient
+    plans <- random$components[match(root$blocks, names(random$blocks))]
+    correlated <- any(vapply(plans, function(plan) !is.null(plan$cor_id), NA))
+    refuse_reserved(root$design$variables, "scale predictor", c(own, if (correlated) "rho"))
   }
   if (any(startsWith(design$terms, "scale:"))) {
     .invalid("Rename moderator 'scale' when used in an interaction (it collides with the 'scale:' component prefix).")

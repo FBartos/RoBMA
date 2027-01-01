@@ -13,7 +13,8 @@ Resolves one operand before arithmetic or selection of the test event.
 ## Model and estimand of a hypothesis operand
 
 A named coefficient or level is a scalar $`w^\top\beta`$ in the
-requested predictor units. A marginal level is the entire fitted
+requested predictor units. The name `mu` (or `effect`) is the location intercept
+of the fitted design, and `intercept` is the one in the requested units. A marginal level is the entire fitted
 location $`W(u)\gamma`$ from [`.grid()`](dot-grid.md). A derived scalar has the
 law specified by [`.scalar_target()`](dot-scalar_target.md) on the states where it is defined.
 Standalone draws represent one scalar with the supplied prior.
@@ -37,12 +38,14 @@ Standalone draws represent one scalar with the supplied prior.
 
 ## What must not change
 
-Use the declared component and basis. Keep selection weights and the
+Use the declared component and basis. `mu` and the names of an SD do not depend
+on `standardized`, so that they equal `summary_heterogeneity()`. Only the SDs of the
+coefficients next to random slopes follow it. Keep selection weights and the
 bias model indicator out of scalar tests.
 
 ## Decisions
 
-None recorded
+* `2027-01-01-adjusted-heterogeneity-at-the-mean`
 
 ## Checks
 

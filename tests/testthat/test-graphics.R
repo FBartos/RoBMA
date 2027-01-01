@@ -190,16 +190,17 @@ test_that("similarly named location and scale terms retain separate populations"
                              predictor_view = c(log_tau_g = "terms"))$payload
   expect_setequal(model_data$cells$term, c("tau", "scale:g", "scale:x"))
   expect_length(model_data$labels, 3L)
-  tau <- prepare_plot(fit, "diagnostic", "tau")$payload$values
+  expect_equal(prepare_plot(fit, "diagnostic", "tau")$payload$values$y, unname(a$draws[, "tau"]))
+  tau <- prepare_plot(fit, "diagnostic", "exp(intercept)")$payload$values
   expected <- a$draws[, "tau"] * exp(-mean(d$x) / stats::sd(d$x) * a$draws[, "log_tau_x"])
   expect_equal(tau$y, unname(expected))
   log_trace <- prepare_plot(fit, "diagnostic", "log_tau_intercept")$payload$values
   expect_equal(log_trace$y, log(tau$y))
-  expect_warning(original <- prepare_plot(fit, "posterior", "tau", density_method = "qCMDE",
+  expect_warning(original <- prepare_plot(fit, "posterior", "exp(intercept)", density_method = "qCMDE",
                                           density_control = list(samples = 400L)),
                  class = "RoBMA_density_plot_warning")
   expect_true(all(original$payload$curves$x >= 0))
-  expect_identical(original$payload$labels, "tau")
+  expect_identical(original$payload$labels, "exp(intercept)")
   expect_equal(prepare_plot(fit, "models")$payload$models,
                prepare_plot(fit, "models", parameter = "scale:g")$payload$models)
 })
@@ -443,8 +444,11 @@ test_that("a named scale formula retains its own gate and design on all plot pat
   slope <- a$draws[, "log_tau_group_x"] / stats::sd(d$x)
   intercept <- a$draws[, "tau_group"] * exp(-mean(d$x) * slope)
   expect_equal(prepare_plot(fit, "diagnostic", "group: x")$payload$values$y, unname(slope))
-  expect_equal(prepare_plot(fit, "diagnostic", "tau_group")$payload$values$y, unname(intercept))
-  origin <- prepare_plot(fit, "posterior", "tau_group", prior = TRUE, conditional = TRUE)$payload$prior
+  expect_equal(prepare_plot(fit, "diagnostic", "group: exp(intercept)")$payload$values$y, unname(intercept))
+  expect_equal(prepare_plot(fit, "diagnostic", "tau_group")$payload$values$y, unname(a$draws[, "tau_group"]))
+  fitted <- prepare_plot(fit, "posterior", "tau_group", prior = TRUE, conditional = TRUE)$payload$prior
+  expect_equal(c(fitted$spikes$x, fitted$spikes$mass), c(.3, 1))
+  origin <- prepare_plot(fit, "posterior", "group: exp(intercept)", prior = TRUE, conditional = TRUE)$payload$prior
   shift <- .1 * mean(d$x) / stats::sd(d$x)
   expect_equal(origin$spikes$x, .3)
   expect_equal(origin$spikes$mass, .5)

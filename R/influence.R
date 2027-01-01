@@ -1237,7 +1237,9 @@ dffits.brma <- function(model, ...) {
 #' @param standardized_coefficients Report coefficients on the fitted predictor
 #' basis. Set this to `TRUE` if centering an interaction with a missing
 #' lower-order term makes the original location coefficients unavailable
-#' (`BayesTools_design_basis_unavailable`).
+#' (`BayesTools_design_basis_unavailable`). The standard deviations of random
+#' effects with a scale formula are those of [summary_heterogeneity()] on either basis,
+#' except those of the coefficients next to random slopes, such as `tau(intercept)`.
 #'
 #' @param coefficient_coding Report the effects of factor levels (`"effects"`) or
 #' the coefficients of the design columns (`"raw"`). See [summary.brma()].
@@ -1361,7 +1363,9 @@ dfbetas.brma <- function(model, type = "mods", standardized_coefficients = FALSE
 #' regression terms. Constant coordinates are omitted. A singular determinant
 #' or a block with only constant coordinates gives `NaN` with a `note`
 #' attribute. For a single random quantity this ratio compares its
-#' deletion-weighted variance with its full variance.
+#' deletion-weighted variance with its full variance. The standard deviations of
+#' random effects with a scale formula are those of [summary_heterogeneity()],
+#' except those of the coefficients next to random slopes, such as `tau(intercept)`.
 #'
 #' @param model A fitted analysis. For deletion diagnostics, first store the
 #' estimate-level result of \code{add_loo()}.

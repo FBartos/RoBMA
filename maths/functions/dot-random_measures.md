@@ -7,16 +7,15 @@ Supplies random formula coordinates for summaries, plot selectors and draws.
 | --- | --- |
 | Function | `.random_measures()` in [R/estimates.R](../../R/estimates.R) |
 | Refers to | none |
-| Referred to by | [`.projected_law()`](dot-projected_law.md), [`.summary_blocks()`](dot-summary_blocks.md), [`summary_heterogeneity.brma()`](summary_heterogeneity.brma.md) |
-| Name also occurs in | `.projected_target()`, `.random_quantities()`, `summary_heterogeneity.brma()` |
+| Referred to by | [`.summary_blocks()`](dot-summary_blocks.md), [`summary_heterogeneity.brma()`](summary_heterogeneity.brma.md) |
+| Name also occurs in | `.random_quantities()`, `.unit_target()`, `summary_heterogeneity.brma()` |
 
 ## Model and estimand of random coefficient summaries
 
 At one posterior row let the fitted random coefficient vector be
 $`N(0,t_i^2G)`$ at row scale $`t_i`$. For reported basis $`B`$, the
-coefficient covariance is $`t_i^2 BGB^T`$. Report the SDs and correlations
-of the contrasts that `BayesTools::bt_random_coefficients()` lists and the
-fraction of parent variance assigned to each child.
+coefficient covariance is $`t_i^2 BGB^T`$. Report marginal SDs,
+correlations and the fraction of parent variance assigned to each child.
 The common anchor is $`\sqrt{\overline{t_i^2}}`$.
 
 ## Derivation
@@ -24,6 +23,9 @@ The common anchor is $`\sqrt{\overline{t_i^2}}`$.
 **Step 1.** Pass `plan` and block `draws` to `BayesTools::bt_covariance_at()`
 for the unique entries of $`G`$ and relative SDs. Use identity for
 standardized coefficients or `BayesTools::bt_basis()` for raw units.
+With `at_mean`, keep the diagonal of this basis, which is the basis with the centers
+$`c`$ set to zero. The coefficients are then those of $`x-c`$, so that the
+intercept is at the mean of centered predictors.
 For an incomplete hierarchy expand each $`(x-c)/s=x/s-c/s`$
 in each product and retain the coefficients of declared monomials.
 
@@ -33,11 +35,11 @@ in each product and retain the coefficients of declared monomials.
 l^T G r=\sum_{i\le j}G_{ij}(l_i r_j+1\{i\ne j\}l_j r_i).
 ```
 
-`BayesTools::bt_random_values()` uses it for the weights `left` and
-`right` of each quantity. Multiply a squared SD by the mean squared
+Taking $`l=r`$ gives squared `marginal`. Multiply by mean squared
 scale over the applicable rows (indicator cell if populated, all
-rows otherwise). The SD of a centered factor is missing if its levels
-have different SDs in original units.
+rows otherwise). Divide a cross product by both marginal SDs
+for a correlation. Exchangeable units retain common coordinates
+only where the change of units permits them.
 For a structured block with one correlation parameter, report
 that parameter on its defined rows. For example, an AR(1) block
 reports the lag-one parameter, even for designs with longer lags.
@@ -56,10 +58,9 @@ Preserve the distinction between coefficient SDs and row projections.
 
 * `2026-10-26-one-predictor-scale-per-summary`
 * `2026-10-26-unavailable-original-units-are-missing`
-* `2027-01-01-two-modes-of-factor-summaries`
+* `2027-01-01-adjusted-heterogeneity-at-the-mean`
 
 ## Checks
 
 * `tests/testthat/test-estimates.R`
-* `tests/testthat/test-coefficient-coding.R`
 * `tests/testthat/test-round2-architecture.R`

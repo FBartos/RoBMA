@@ -491,8 +491,10 @@ test_that("a centered scale intercept carries both its shift and log Jacobian", 
   expect_equal(h$prior_density, c(expected, expected * .1), tolerance = 1e-5)
   expect_equal(h$BF[1], h$BF[2], tolerance = 1e-5)
   z <- as_draws_matrix(fit, standardized_coefficients = TRUE)
-  actual <- hypothesis(fit, "tau > .1", include_probabilities = TRUE)
-  expect_equal(actual$posterior_prob_alt, mean(z[, "log_tau_intercept"] - k * z[, "log_tau_x"] > log(.1)))
+  actual <- hypothesis(fit, c("exp(intercept) > .1", "tau > .1"), include_probabilities = TRUE)
+  expect_equal(actual$posterior_prob_alt[1L], mean(z[, "log_tau_intercept"] - k * z[, "log_tau_x"] > log(.1)))
+  expect_equal(actual$posterior_prob_alt[2L], mean(z[, "log_tau_intercept"] > log(.1)))
+  expect_equal(actual$prior_prob_alt[2L], 2 * stats::pnorm(.1, 0, .35, lower.tail = FALSE))
   expect_warning(q <- hypothesis(fit, natural, include_densities = TRUE, density_control = list(samples = 20L)),
                  class = "RoBMA_density_ordinate_warning")
   expect_equal(q$prior_density, expected, tolerance = 1e-5)
@@ -638,13 +640,14 @@ test_that("a component scale slope and a shifted fixed intercept share one poste
                    class = "RoBMA_density_ordinate_warning")
     h
   }
-  shift <- test("tau_study = .3")
+  shift <- test("study: exp(intercept) = .3")
   slope <- test("log_tau_study_x = 0")
   expect_equal(slope$posterior_density, point * stats::sd(d$x), tolerance = 1e-5)
   expect_equal(shift$posterior_density, point * stats::sd(d$x) / (.3 * mean(d$x)), tolerance = 1e-5)
   expect_equal(shift$BF, slope$BF, tolerance = 1e-5)
   labels <- hypothesis_quantities(fit)
-  expect_true(labels$point_test[labels$alias == "tau_study"])
+  expect_true(labels$point_test[labels$alias == "study: exp(intercept)"])
+  expect_false(labels$point_test[labels$alias == "tau_study"])
   expect_false(labels$point_test[labels$alias == "tau_obs"])
 })
 

@@ -325,8 +325,8 @@
 # formula without one. NULL if there is none.
 # Model and estimand in `.summary_blocks()`.
 .induced_intercept_event <- function(a) {
-  basis <- bt_basis(a$design)
-  if (nrow(basis) > ncol(basis)) BayesTools::bt_project(a$fit, basis[nrow(basis), , drop = FALSE])$included[, 1L]
+  row <- .induced_intercept(a)
+  if (!is.null(row)) BayesTools::bt_project(a$fit, row)$included[, 1L]
 }
 
 # Display every term through the same map used by marginal inference. Bias
@@ -880,7 +880,12 @@ NULL
 #' @description Extract the posterior mean coefficients of a fitted analysis.
 #'
 #' @details Names distinguish location, scale and inclusion results. For variance
-#' quantities with undefined draws, the mean uses defined draws. Check the
+#' quantities with undefined draws, the mean uses defined draws. The coefficients are
+#' in the original units of the predictors, as in `summary()`. In models with several
+#' random effects, the standard deviations such as `tau(study)` are those of
+#' [summary_heterogeneity()], with continuous predictors of the scale formula at their
+#' mean if the fitting call scaled them. Names such as `tau(intercept)`, next to
+#' random slopes, are in the original units. Check the
 #' `warnings` attribute for information on predictor scales.
 #'
 #' @param object A fitted analysis.
@@ -1621,8 +1626,14 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
   loc_title <- if (has_scale) "Location" else "Meta-Regression"
   loc_inc_title <- if (has_scale) "Location Inclusion" else "Meta-Regression Inclusion"
 
-  scale_note_plain <- "exp(intercept) is the baseline heterogeneity SD (tau), already exponentiated. Other coefficients are changes in log(SD); exp(coefficient) is an SD multiplier."
-  scale_note_target <- "exp(intercept) is the baseline heterogeneity SD (tau) of the indicated target, already exponentiated. Other coefficients are changes in log(SD); exp(coefficient) is an SD multiplier."
+  # tau is at the origin of the fitted design
+  scale_note <- function(id, target) {
+    design <- a$scale
+    for (root in a$component_scale$roots) if (id == paste0("scale/", .scale_root_label(a, root))) design <- root$design
+    moved <- .at_predictor_mean(design) && !.report_standardized(design, standardized_coefficients)
+    paste0("exp(intercept) is the baseline heterogeneity SD", if (!moved) " (tau)", if (target) " of the indicated target",
+           if (moved) paste0(", with ", .fitted_origin(design, FALSE)), ", already exponentiated. Other coefficients are changes in log(SD); exp(coefficient) is an SD multiplier.")
+  }
 
   build_section <- function(section, title, id, comp, given = FALSE, footnotes = character(0)) {
     if (given && !conditional) return(NULL)
@@ -1643,7 +1654,7 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
       sub <- Filter(function(b) identical(if (is.null(b$scale_id)) "scale" else b$scale_id, sid), sc_blocks)
       tgt <- sub[[1L]]$scale_target
       ttl <- if (is.null(tgt) || !nzchar(tgt)) "Scale" else paste0("Scale ", tgt)
-      fn <- if (is.null(tgt) || !nzchar(tgt)) scale_note_plain else scale_note_target
+      fn <- scale_note(sid, !is.null(tgt) && nzchar(tgt))
       tbl_id <- if (given) paste0("conditional ", sid) else sid
       out[[tbl_id]] <- .estimate_bt_table(sub, probs, a$chain, given, diagnostics, ttl, tbl_id, tbl_id, footnotes = fn, owners = .random_owners(a))
     }

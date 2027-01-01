@@ -41,7 +41,7 @@ test_that("prior-only terms use declared cells and conditional laws without samp
 
   # An original-scale intercept contains the product of the fitted slope
   # and the shift. Both coefficients must be off to create the atom at zero.
-  shifted <- prepare_plot(spec, "prior", "mu", standardized_coefficients = FALSE)
+  shifted <- prepare_plot(spec, "prior", "intercept", standardized_coefficients = FALSE)
   expect_equal(shifted$payload$spikes$mass, .25)
   ratio <- mean(d$x) / stats::sd(d$x)
   expected <- function(x) {
@@ -49,6 +49,10 @@ test_that("prior-only terms use declared cells and conditional laws without samp
        stats::dnorm(x, sd = sqrt(.5^2 + (.25 * ratio)^2))) / 4
   }
   expect_lt(max(abs(shifted$payload$curves$y - expected(shifted$payload$curves$x))), 1e-5)
+  # the adjusted effect has the declared prior
+  adjusted <- prepare_plot(spec, "prior", "mu", standardized_coefficients = FALSE)$payload
+  expect_equal(adjusted$spikes$mass, .5)
+  expect_lt(max(abs(adjusted$curves$y - .5 * stats::dnorm(adjusted$curves$x, sd = .5))), 1e-5)
   set.seed(81L)
   rng <- .Random.seed
   grDevices::pdf(NULL)
@@ -178,11 +182,9 @@ test_that("the prior curve of tau2 starts at its finite density at zero", {
     prior_heterogeneity = prior("gamma", list(2, 6)), prior_scale = prior("normal", list(.1, .25)), only_priors = TRUE)
   curve <- plot_prior(fit, "tau2", standardized_coefficients = FALSE, prior_range = c(0, .1), n_points = 3L, as_data = TRUE)$curves
   expect_equal(curve$x, c(0, .05, .1))
-  # f(tau2 = 0) is 36 / 2 times the mean of exp(-2 S) for the shift S of log(tau) at x = 0
-  shift <- c(-1, 1) * mean(1:4) * c(.1, .25)
-  sd <- stats::sd(1:4)
+  # f(tau2 = 0) is 36 / 2 at the mean of x
   expect_true(is.finite(curve$y[1L]) && curve$y[1L] > curve$y[2L])
-  expect_equal(curve$y[1L], 18 * exp(-2 * shift[1L] / sd + 2 * (shift[2L] / sd)^2), tolerance = 1e-5)
+  expect_equal(curve$y[1L], 18, tolerance = 1e-5)
   expect_identical(.square_zero_density(prior("gamma", list(3, 6))), 0)
 })
 
