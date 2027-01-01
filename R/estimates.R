@@ -492,7 +492,7 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
 #' Average rows equally. Mix over posterior draws. Exclude sampling error.
 #'
 #' @section Decisions:
-#' None recorded
+#' `2026-10-25-pooled-heterogeneity-is-the-mean-sd`
 #'
 #' @section Checks:
 #' * `tests/testthat/test-estimates.R`
