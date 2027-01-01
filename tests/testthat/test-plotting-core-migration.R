@@ -249,16 +249,16 @@ test_that("Phase 2 cross-review plotting regressions in RoBMA", {
   expect_no_error(regplot(f_reg, mod = "x"))
   expect_no_error(plot(f_shift, "mu", prior = TRUE))
 
-  # 9. Round 4 regressions: transformed marginal prior xlim, tau2 moderator selector,
+  # 9. Round 4 regressions: transformed marginal prior xlim, moderator selector,
   # overlay x-clipping + palette + single-level factor solid prior, funnel point clipping,
   # model matrix deduplicated legend, and Base/ggplot styling dots
   d_fac <- data.frame(
     y = c(-0.2, 0.1, 0.3, 0.5, 0.2, 0.6),
     se = rep(0.15, 6L),
     grp = factor(c("a", "a", "a", "b", "b", "b")),
-    tau2 = c(-1, -0.5, 0, 0.2, 0.6, 1.1)
+    rate = c(-1, -0.5, 0, 0.2, 0.6, 1.1)
   )
-  f_fac <- brma(y, sei = se, mods = ~ grp + tau2, data = d_fac, measure = "SMD",
+  f_fac <- brma(y, sei = se, mods = ~ grp + rate, data = d_fac, measure = "SMD",
                 prior_heterogeneity = prior("point", list(0.1)),
                 sample = 150L, burnin = 80L, adapt = 200L, chains = 1L, seed = 58L,
                 silent = TRUE, convergence_checks = NULL)
@@ -273,10 +273,10 @@ test_that("Phase 2 cross-review plotting regressions in RoBMA", {
   expect_true(all(p_mm_or$prior$curves$x > 0))
   expect_gte(max(p_mm_or$prior$curves$x), 19.5)
 
-  # Moderator literally named "tau2" keeps real-line moderator prior under explicit xlim
-  p_tau2_mod <- plot(f_fac, parameter_mods = "tau2", prior = TRUE, xlim = c(-2, 2), as_data = TRUE)
-  expect_true(is.infinite(p_tau2_mod$prior$bounds$lower[1L]) && p_tau2_mod$prior$bounds$lower[1L] < 0)
-  expect_lte(min(p_tau2_mod$prior$curves$x), -1.9)
+  # A moderator keeps its real-line prior under explicit xlim
+  p_rate <- plot(f_fac, parameter_mods = "rate", prior = TRUE, xlim = c(-2, 2), as_data = TRUE)
+  expect_true(is.infinite(p_rate$prior$bounds$lower[1L]) && p_rate$prior$bounds$lower[1L] < 0)
+  expect_lte(min(p_rate$prior$curves$x), -1.9)
 
   # Single-level factor selection gets solid grey prior (lty = 1); multi-level gets dashed
   d_fac3 <- data.frame(
@@ -618,7 +618,8 @@ test_that("Snapshot review feedback fixes: left group_labels, 1..K trace iterati
   expect_identical(g_inc$labels$title, "inclusion(grp)")
 
   tr_mu <- prepare_plot(fit_mod, "diagnostic", parameter_mods = "intercept")
-  expect_identical(tr_mu$payload$main_default, "mu")
+  expect_identical(tr_mu$payload$main_default, "intercept")
+  expect_identical(prepare_plot(fit_mod, "diagnostic", "mu")$payload$main_default, "mu")
 
   # 6. Radial plot matches metafor aspect-ratio arc geometry and formula axis labels
   fit_rad <- brma(yi = y, sei = se, data = d, measure = "SMD",

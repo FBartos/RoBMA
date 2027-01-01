@@ -1,5 +1,57 @@
 # All inputs are on the physical scale. Retained sources shift the
 # conditional mean. Only integrated variation enters the normalizer.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Gaussian sources inside and outside publication selection
+#'
+#' Builds the candidate distribution for scoring, prediction and projection.
+#'
+#' @section Model and estimand of the selection frame:
+#' At a parameter draw let \eqn{Y=m+\sum_j u_j+e} with independent
+#' \eqn{u_j\sim N(0,C_j)}, \eqn{e\sim N(0,V)} and regression mean \eqn{m}
+#' including any active bias shift. For the declared retained sources
+#' \eqn{R}, the candidate law before publication is
+#' \deqn{Y\mid u_R\sim N(m+\sum_{j\in R}u_j,\sum_{j\notin R}C_j).}
+#' Here the sum includes the sampling source with covariance \eqn{V}
+#' according to its own role. Return this law and its source components.
+#'
+#' @section Derivation:
+#' 1. `.covariance_slice()` expands a block as `fixed` plus contributions
+#'    from its kernels. For owner \eqn{j}, scales \eqn{d_j} and weights
+#'    \eqn{w_l}, each entry is
+#'    \deqn{(C_j)_{ab}=d_{ja}d_{jb}\sum_{l:\mathrm{owner}(l)=j}w_l(K_l)_{ab}.}
+#'    Use the common `tau` or that owner's scales. In the cluster model the
+#'    identity and same-cluster kernels have weights \eqn{1-\rho,\rho}.
+#' 2. Retained blocks use fitted innovations or fresh standard normals.
+#'    A membership index repeats the group innovation. A group factor
+#'    first correlates those innovations. For coefficient blocks correlate
+#'    groups by `cf$L`, apply the coefficient covariance root within group,
+#'    and map coefficients through `cf$Z` and row scales. A diagonal group
+#'    kernel supplies its own SD. `reconstruct_retained_block_batch()`
+#'    applies the triangular root for general blocks or coefficient vectors.
+#' 3. Add retained effects to `location` for `latent_location`, then apply
+#'    `.bias_shift()` for `mean`. Sum integrated random covariances into `G`.
+#'    With integrated sampling use `total` \eqn{=G+V}. With retained sampling
+#'    use `G` and add the error from `reconstruct_sampling_block_batch()`
+#'    to `mean`. `skip_reconstruction` leaves that addition to the caller.
+#'
+#' @section What must not change:
+#' Keep fitted innovations aligned with their original coordinates.
+#' The complete \eqn{V} belongs to one role. Its factorization does not
+#' change which variables the publication law conditions on.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-selection-predictions.R` and `tests/testthat/test-maths-reconstruction.R`.
+#'
+#' @param a,draws Prepared analysis and parameter draws.
+#' @param location,tau Regression locations before bias and random source scales.
+#' @param observed Use fitted innovations and observed outcomes.
+#' @param skip_reconstruction Defer the sampling shift.
+#' @return Candidate locations, compact covariances and retained realizations.
+#' @noRd
 .selection_frame <- function(a, draws, location, tau, observed = TRUE, skip_reconstruction = FALSE) {
   s <- a$selection
   n <- nrow(draws)
@@ -13,7 +65,7 @@
     kernels <- list(diag(k))
     weights <- matrix(1, n, 1)
     if (!is.null(a$cluster)) {
-      kernels[[2L]] <- outer(a$cluster, a$cluster, "==") * 1
+      kernels[[2L]] <- if (is.null(a$cluster_kernel)) outer(a$cluster, a$cluster, "==") * 1 else a$cluster_kernel
       weights <- cbind(1 - draws[, "rho"], draws[, "rho"])
     }
   } else {
@@ -165,6 +217,7 @@
        G = G, G_blocks = G_blocks, retained_blocks = retained, retained_cov = retained_cov, mean = location, total = total)
 }
 
+# See `.selection_joint()` for the model and derivation.
 .selection_args <- function(a, draws, i, rows, location, covariance) {
   s <- a$selection
   b <- a$bias
@@ -182,12 +235,14 @@
               omega, s$ranks[member, ], bin, settings, refl), as.numeric)
 }
 
+# See `.selection_joint()` for the model and derivation.
 .selection_native <- function(y, args, normalizer = TRUE) {
   tryCatch(.Call(C_rm_selection, as.numeric(y), args, normalizer),
     error = function(e) stop(errorCondition(conditionMessage(e),
       class = c("RoBMA_selection_integration_error", "RoBMA_numerical_unavailable"), call = NULL)))
 }
 
+# See `.selection_joint()` for the model and derivation.
 .selection_rows <- function(a, y, indices, parameters, normalizer) {
   threads <- .selection_threads(a)
   # Cap working storage for bound argument arrays even when callers
@@ -205,8 +260,10 @@
   out
 }
 
+# See `.selection_joint()` for the model and derivation.
 .selection_eval_block <- function(a, draws, rows, indices, loc_mat, covariance,
-                                  normalizer, known = NULL, G_cov = NULL, eps = NULL) {
+                                  normalizer, known = NULL, G_cov = NULL, eps = NULL, aligned = FALSE,
+                                  control = a$selection$control) {
   if (!length(indices)) return(numeric(0))
   s <- a$selection
   b <- a$bias
@@ -233,7 +290,7 @@
   step <- max(1L, min(4096L, floor(2^24 / max(1, length(rows)^2))))
   out <- numeric(length(indices))
   omega_cols <- sprintf("omega[%d]", seq_len(bins))
-  opt_base <- as.numeric(.selection_options(a, FALSE))
+  opt_base <- as.numeric(.selection_options(a, FALSE, control))
   ranks_mat <- as_dbl_mat(s$ranks)
   for (start in seq(1L, length(out), by = step)) {
     batch <- start:min(length(out), start + step - 1L)
@@ -251,7 +308,7 @@
       opt_base = opt_base,
       branch = as.integer(draws[idx, "bias_indicator"]),
       omega = as_dbl_mat(draws[idx, omega_cols, drop = FALSE]),
-      loc = as_dbl_mat(loc_mat[idx, rows, drop = FALSE]),
+      loc = as_dbl_mat(if (aligned) loc_mat[batch, , drop = FALSE] else loc_mat[idx, rows, drop = FALSE]),
       fixed = cs$fixed,
       kernels = cs$kernels,
       weights = cs$weights,
@@ -278,6 +335,7 @@
   out
 }
 
+# See `.selection_joint()` for the model and derivation.
 .selection_log_norm <- function(a, draws, location, covariance) {
   s <- a$selection
   selection_cache_info(component = "exact")
@@ -306,6 +364,61 @@
   split(seq_len(n), ceiling(seq_len(n) / step))
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Joint likelihood of selected Gaussian blocks
+#'
+#' Used by `.joint_log_lik()`. `.selection_log_norm()` also exposes the log masses by block.
+#'
+#' @section Model and estimand of the joint selected likelihood:
+#' At a fixed draw let \eqn{\mu} include the retained random effects.
+#' Before publication \eqn{Y=\mu+u+e} with independent \eqn{u\sim N(0,G)}
+#' and \eqn{e\sim N(0,V)}. Write \eqn{W} for the product of eligible bin
+#' weights, or the product of weights at the smallest eligible p-value
+#' in each publication. Empty events and ordinary branches have weight one.
+#' With sampling integrated, the density for a block is
+#' \deqn{p(y)=\phi_M(y-\mu)W(y)/A(\mu,M),\quad M=G+V,\quad A(c,K)=E_{X\sim N(c,K)} W(X).}
+#' With sampling conditioned, tilt the law given \eqn{e} by
+#' \eqn{W(Y)/A(\mu+e,G)} and keep the Gaussian error prior. The target here
+#' is the joint log likelihood contribution at the supplied auxiliary draw.
+#'
+#' @section Derivation:
+#' 1. `.selection_frame()` supplies `mean` and `total`. `.selection_eval_block()`
+#'    assembles each block, its original SEs, branch ranks and observed bins.
+#'    For \eqn{k} rows and \eqn{r=y-\mu}, the Gaussian term is
+#'    \deqn{\log\phi_M(r)=-[k\log(2\pi)+\log|M|+r^\top M^{-1}r]/2.}
+#' 2. For conditioned sampling factor the Gaussian base into the marginal
+#'    law of \eqn{Y} and the conditional error law given \eqn{Y}. Represent
+#'    the latter by standard innovations `eps` as in `reconstruct_sampling_block_batch()`.
+#'    In these coordinates the Gaussian innovation prior is outside the score.
+#'    The likelihood relative to that prior is
+#'    \deqn{\phi_M(r)W(y)/A(\mu+e^*(y,\mathrm{eps}),G).}
+#'    Integrating over the innovations averages the reciprocal normalizer.
+#'    A deterministic candidate coordinate retains the exact observed bin.
+#' 3. `rm_selection_eval_block()` evaluates the log density or just
+#'    \eqn{\log A} at the supplied candidate law. `.selection_log_norm()`
+#'    leaves inactive draws at zero. Sum block log densities over `parts`,
+#'    applying the observation power to the entire normalized log density
+#'    for an independently weighted singleton. If the draws contain its estimate-level
+#'    effect, the power is one, and `.selection_repetitions()` adds
+#'    \eqn{(w_i-1)\log L_i} for the repetitions with this effect integrated out.
+#'
+#' @section What must not change:
+#' Keep the marginal Gaussian density with covariance \eqn{G+V} even
+#' when selection conditions on the error. A joint score generally differs
+#' from a sum of estimate deletion scores.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-selection-cache.R`, `tests/testthat/test-restored-abilities.R` and `tests/testthat/test-maths-reconstruction.R`.
+#'
+#' @param a,draws Prepared analysis and parameter draws.
+#' @param location,tau Regression locations before bias and heterogeneity scales.
+#' @param blocks Optional indices of complete event blocks.
+#' @return One joint log contribution per draw.
+#' @noRd
 .selection_joint <- function(a, draws, location, tau, blocks = NULL) {
   batches <- .selection_batches(a, nrow(draws))
   if (length(batches)) {
@@ -320,21 +433,105 @@
   all_rows <- seq_len(nrow(draws))
   if (s$sampling) innovation <- draws[, .auxiliary_names(a, "samplingContext"), drop = FALSE]
   parts <- if (is.null(blocks)) s$partition else s$partition[blocks]
+  power <- .selection_power(a)
   for (j in parts) {
-    out <- out + .selection_eval_block(
+    # Only blocks of one estimate have a weight.
+    out <- out + power[j[1L]] * .selection_eval_block(
       a, draws, j, all_rows, frame$mean, frame$total, FALSE,
       known = if (s$sampling) s$known[j, j, drop = FALSE] else NULL,
       G_cov = if (s$sampling) frame$G else NULL,
       eps = if (s$sampling) innovation[, c(j, k + j), drop = FALSE] else NULL
     )
   }
+  others <- .selection_repetitions(a, draws, frame, tau, unlist(parts))
+  if (is.null(others)) out else out + rowSums(others)
+}
+
+# Weighted estimates whose estimate-level effect publication conditions on
+# Model and estimand in `.selection_repetitions()`.
+.selection_repeated <- function(a) {
+  if (is.null(a$weights) || is.null(a$selection) || a$selection$roles[["estimate"]] != "condition") return(integer())
+  which(a$weights != 1)
+}
+
+# Powers of the rows given their retained effects. Only one repetition of an estimate has the sampled effect.
+# Model and estimand in `.selection_repetitions()`.
+.selection_power <- function(a) replace(.case_power(a), .selection_repeated(a), 1)
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Additional repetitions of weighted selected estimates
+#'
+#' Added to the scores given the sampled effects in `.selection_joint()`, `log_lik.brma()` and `.selection_cluster_score()`.
+#'
+#' @section Model and estimand of the repetition scores:
+#' A weight \eqn{w_i} counts an estimate as \eqn{w_i} repetitions, each with its own estimate-level effect and sampling error.
+#' If publication conditions on the estimate-level effect, the draws contain it for one repetition. With \eqn{L_i} the
+#' density of a repetition with this effect integrated out, given the other retained effects, the others contribute
+#' \deqn{(w_i-1)\log L_i.}
+#'
+#' @section Derivation:
+#' 1. Subtract the retained estimate-level effect from `frame$mean`. Its SD is `.within()`.
+#' 2. Orient outcomes and means by the sign of the selection. `selected_repetition()` gives \eqn{\log L_i}, as in the graph.
+#'
+#' @section What must not change:
+#' This and `.selection_power()` give the density of the graph in `.selection_graph()`.
+#'
+#' @section Decisions:
+#' `2026-12-31-weights-repeat-estimate-effects`
+#'
+#' @section Checks:
+#' `tests/testthat/test-selection-weights.R`
+#'
+#' @param a,draws Prepared analysis and parameter draws.
+#' @param frame Frame from `.selection_frame()` at these draws.
+#' @param tau Heterogeneity by draw and estimate.
+#' @param rows Estimates to include.
+#' @return Matrix of log scores by draw and estimate, zero without additional repetitions, or NULL.
+#' @noRd
+.selection_repetitions <- function(a, draws, frame, tau, rows = seq_along(a$y)) {
+  repeated <- intersect(.selection_repeated(a), rows)
+  if (!length(repeated)) return(NULL)
+  b <- a$bias
+  bins <- length(b$cuts) - 1L
+  omega <- draws[, sprintf("omega[%d]", seq_len(bins)), drop = FALSE]
+  mean <- b$sign * (frame$mean - frame$retained_blocks$estimate)[, repeated, drop = FALSE]
+  sd <- .within(a, draws, tau)[, repeated, drop = FALSE]
+  storage.mode(omega) <- storage.mode(mean) <- storage.mode(sd) <- "double"
+  score <- .Call(C_rm_selected_repetitions, as.double(b$sign * a$y[repeated]), mean, sd, as.double(a$se[repeated]^2), as.double(a$se[repeated]),
+                 as.double(b$z[2:bins]), omega, as.integer(ifelse(b$exempt, 0L, b$region))[repeated])
+  if (anyNA(score)) .numeric_error("A selection normalizer is outside numeric range.")
+  out <- matrix(0, nrow(draws), length(a$y))
+  out[, repeated] <- sweep(score, 2L, a$weights[repeated] - 1, "*")
   out
 }
 
+#' @name selection_covariances
+#' @title Access selection covariance matrices
+#'
+#' @description Count the rows of covariance weights or reconstruct the
+#' covariance for one row.
+#'
+#' @param x A selection covariance record.
+#'
+#' @param i Index of the draw.
+#'
+#' @param ... Unused.
+#'
+#' @return The number of rows or a covariance matrix.
+#'
+#' @keywords internal
+#' @order 1
+#' @rdname selection_covariances
+#' @method length selection_covariances
 length.selection_covariances <- function(x) nrow(x$weights)
 
+#' @rdname selection_covariances
+#' @method [[ selection_covariances
+#' @order 2
 `[[.selection_covariances` <- function(x, i, ...) .covariance_slice(x, i, seq_len(nrow(x$fixed)))
 
+# See `.selection_frame()` for the model and derivation.
 .covariance_slice <- function(x, i, j) {
   if (!inherits(x, "selection_covariances")) return(x[[i]][j,j,drop=FALSE])
   M <- x$fixed[j,j,drop=FALSE]

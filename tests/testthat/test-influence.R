@@ -315,3 +315,34 @@ test_that("PET and PEESE diagnostics include the exact bias offset column with d
                     seed = 72L, silent = TRUE, convergence_checks = NULL)
   check_bias_gls(f_peese, "PEESE", 1, rep(FALSE, nrow(d)))
 })
+
+test_that("scale deletion diagnostics use every SD with its own prior", {
+  d <- data.frame(y = c(.21, -.19, .25, .06, -.12, .15), x = 1:6, study = rep(1:3, each = 2L))
+  # The chain is too short to adapt, which does not matter for weights of its draws
+  f <- suppressWarnings(brma.mv(yi = y, V = diag(.04, 6), data = d, measure = "SMD", random = ~ diag(1 + x | study),
+                                prior_heterogeneity = prior_random(sd = prior("gamma", list(2, 4))), sample = 100L, burnin = 20L,
+                                adapt = 100L, chains = 1L, seed = 3L, convergence_checks = NULL, silent = TRUE))
+  f <- suppressWarnings(add_loo(f, r_eff = 1))
+  w <- loo_weights(f)
+  # Two SDs, the sampled parameters of the model
+  sds <- .analysis(f)$draws[, .analysis(f)$component_scale$roots[[1L]]$axis_ids]
+  volume <- function(p) det(stats::cov.wt(sds, p, method = "ML")$cov)
+  expect_equal(as.numeric(covratio(f, type = "scale")), unname(apply(w, 2L, volume)) / volume(rep(.01, 100)), tolerance = 1e-8)
+  expect_identical(colnames(dfbetas(f, type = "scale")), c("tau(intercept)", "tau(x)"))
+  expect_identical(dim(dfbetas(f, type = "scale", transform_factors = FALSE)), c(6L, 2L))
+
+  # Nested effects, and an SD fixed by its prior
+  law <- prior("gamma", list(2, 4))
+  fit <- function(random, law) suppressWarnings(add_loo(brma.mv(
+    yi = y, V = diag(.04, 6), data = cbind(d, obs = 1:6), measure = "SMD", random = random, prior_heterogeneity = law, sample = 100L,
+    burnin = 20L, adapt = 100L, chains = 1L, seed = 3L, convergence_checks = NULL, silent = TRUE), r_eff = 1))
+  f <- fit(~ diag(1 + x | study/obs), prior_random(sd = law))
+  w <- loo_weights(f)
+  sds <- .analysis(f)$draws[, unlist(lapply(.analysis(f)$component_scale$roots, `[[`, "axis_ids"))]
+  expect_equal(as.numeric(covratio(f, type = "scale")), unname(apply(w, 2L, volume)) / volume(rep(.01, 100)), tolerance = 1e-8)
+  expect_identical(colnames(dfbetas(f, type = "scale")),
+                   c("study:obs: tau(intercept)", "study:obs: tau(x)", "study: tau(intercept)", "study: tau(x)"))
+  f <- fit(~ diag(1 + x | study), prior_random(study = random_block(terms = list(intercept = law, x = prior("spike", list(.1))))))
+  expect_true(all(is.nan(dfbetas(f, type = "scale")[, 2L])))
+  expect_match(attr(covratio(f, type = "scale"), "note"), "constant", ignore.case = TRUE, all = FALSE)
+})

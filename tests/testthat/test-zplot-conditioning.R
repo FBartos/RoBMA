@@ -29,12 +29,15 @@ test_that("conditional z curves integrate the full fitted cluster covariance", {
     seed = 1L, convergence_checks = NULL)
   tau <- .3 * exp(.4 * as.numeric(scale(d$x)))
   B <- .6 * tcrossprod(tau) * outer(d$g, d$g, "==")
-  G <- B + diag(.4 * tau^2)
-  P <- solve(G + diag(d$se^2 / d$weight))
+  within <- .4 * tau^2
+  # Each repetition has its own estimate-level effect and shares the cluster effect.
+  P <- solve(B + diag((within + d$se^2) / d$weight))
+  cluster <- drop(B %*% P %*% (d$y - .2))
+  gain <- within / (within + d$se^2)
+  expect_lt(max(abs(conditional_ranef(fit)$cluster[1L, ] - cluster)), 1e-5)
   for (depth in c("cluster", "estimate")) {
-    target <- if (depth == "cluster") B else G
-    center <- .2 + drop(target %*% P %*% (d$y - .2))
-    latent <- if (depth == "cluster") .4 * tau^2 else diag(G - G %*% P %*% G)
+    center <- .2 + cluster + if (depth == "cluster") 0 else gain * (d$y - .2 - cluster)
+    latent <- if (depth == "cluster") within else gain * d$se^2 + (1 - gain)^2 * diag(B - B %*% P %*% B)
     sd <- sqrt(latent + d$se^2)
     p <- mean(stats::pnorm(-1.96 * d$se, center, sd) +
               stats::pnorm(1.96 * d$se, center, sd, lower.tail = FALSE))

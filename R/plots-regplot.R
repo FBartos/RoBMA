@@ -1,3 +1,6 @@
+#' @rdname regplot
+#' @method regplot brma
+#' @order 2
 regplot.brma <- function(x, mod = NULL, pred = TRUE, ci = TRUE, pi = FALSE, si = FALSE,
                          level = 95, at = NULL, digits = 2,
                          transf = NULL, atransf = NULL, targs = NULL,
@@ -9,6 +12,7 @@ regplot.brma <- function(x, mod = NULL, pred = TRUE, ci = TRUE, pi = FALSE, si =
 
 # Resolve the grouping variable from the model terms, never from a
 # coefficient label. A moderator repeated in both predictors counts once.
+# Model and estimand in `.chart_regplot()`.
 .regplot_partner <- function(a, mod) {
   designs <- c(list(a$design, a$scale), lapply(a$component_scale$roots, "[[", "design"))
   candidates <- unlist(lapply(designs, function(d) {
@@ -30,6 +34,57 @@ regplot.brma <- function(x, mod = NULL, pred = TRUE, ci = TRUE, pi = FALSE, si =
 
 # A prediction grid is a reference design. Fix nuisance moderators at their
 # training means or reference levels and vary only the displayed predictors.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Regression predictions at moderator settings
+#'
+#' Computes the line, credible limits and predictive bands for `regplot.brma()`.
+#'
+#' @section Model and estimand of regression bands:
+#' For design point \eqn{x} and reference SE \eqn{s} let \eqn{m_d=x^T\beta_d}
+#' plus any requested signed PET or PEESE offset at posterior draw \eqn{d}.
+#' The line summarizes \eqn{m_d}. A new true effect has law \eqn{N(m_d,t_d^2)}.
+#' A sampling band adds variance \eqn{s^2} and optional reporting selection.
+#' For counts this sampling band is a descriptive normal approximation.
+#'
+#' @section Derivation:
+#' 1. Vary `mod` and optionally `by`. Numeric groups use the mean and
+#'    one SD on either side when variable. Hold other numeric variables
+#'    at their means and factors at their first levels. Use the SE or
+#'    square root of the variance on a precision axis, otherwise the
+#'    override, design precision or median observed SE, in that order.
+#' 2. Pass the fit and `newdata` to `BayesTools::bt_formula_at()`.
+#'    Add the signed slopes times `reference` or its square. Average
+#'    `mu` across draws. Use empirical quantiles for categorical settings
+#'    and `.chart_hd()` for continuous credible bands.
+#' 3. Evaluate marginal SDs at those same rows. Pass `mu` and `tau` to
+#'    `.chart_conditioned()` with zero SE for true effects. Only sampling
+#'    bands add `reference` and reporting weights. A retained cluster
+#'    puts its SD outside the reporting normalizer.
+#' 4. Transform the mean and endpoints separately. Order each pair.
+#'    Default point sizes linearly map inverse sampling variances into
+#'    `plim`, giving zero-SE observations priority if present.
+#'
+#' @section What must not change:
+#' Keep precision predictors synchronized. A credible band summarizes
+#' location uncertainty alone. Predictive bands average CDFs before inversion.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-plots.R`
+#' * `tests/testthat/test-plotting-core-migration.R`
+#'
+#' @param object Fitted analysis.
+#' @param mod,at,by Grid definition.
+#' @param pred,ci,pi,si,level Requested bands and coverage.
+#' @param digits,transf,atransf,targs Output controls.
+#' @param refline,psize,plim,legend,xlab,ylab,xlim,ylim Display settings.
+#' @param sampling_bias,sei Bias and reference error.
+#' @param max_samples Draw limit.
+#' @return Study points, fitted line and interval coordinates.
+#' @noRd
 .chart_regplot <- function(object, mod = NULL, pred = TRUE, ci = TRUE, pi = FALSE, si = FALSE,
                            level = 95, at = NULL, digits = 2,
                            transf = NULL, atransf = NULL, targs = NULL,

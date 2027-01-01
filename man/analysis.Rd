@@ -222,7 +222,10 @@ on. Use these names in a data frame or named list for prediction. A table
 can be supplied outside \code{data} or constructed from its columns.
 Use distinct names for distinct predictors across tables. Regression
 plots use one grid for location and scale and reserve \code{sei} and
-\code{vi} for the observed sampling errors and variances.}
+\code{vi} for the observed sampling errors and variances. Predictors here and
+in \code{scale} cannot have the name of an estimate of the model, such as
+\code{mu}, \code{effect}, \code{tau}, \code{tau2}, \code{heterogeneity},
+or \code{rho} with a correlation or a variance allocation of random effects.}
 \item{data}{Study data frame.}
 \item{slab}{Study labels. The default numbers retained rows in their original order.}
 \item{subset}{Logical mask or positive row indices. Repeated indices retain
@@ -237,22 +240,39 @@ lose a level of such an index.}
 \item{n1i, n2i}{Treated and control sample sizes when using totals instead of non-events.}
 \item{x1i, x2i, t1i, t2i}{Treated and control events and corresponding exposures for incidence rates.}
 \item{prior_baserate, prior_lograte}{Probability or log-rate prior for the common arm midpoint.}
-\item{V}{Known sampling covariance, variance vector or a \code{known_v_factor()} declaration.}
+\item{V}{Known sampling covariance matrix, a list of the square matrices on its diagonal in the order of the estimates, a variance vector or a \code{known_v_factor()} declaration. With a singular covariance, redundant estimates such as all pairwise contrasts of a study with several arms are refused if they make the posterior improper and give a warning otherwise.}
 \item{random}{A random formula such as \code{~1 | study} or \code{~us(1 + x | study)} or a list of intercept formulas.
 A random-only factor defaults to treatment coding. Set
 \code{random_block(contrasts = ...)} to change that block explicitly.
 The wrappers \code{random()} and \code{re()} accept a block name.
+A random effect cannot have the name \code{total}, or \code{common} with its
+own scale formula or a single SD of its own, because \code{tau_total} and \code{tau_common} are
+SDs of the whole model.
 Compound symmetry can index observed cells of multiple columns with
-\code{cs(outcome + arm | study)} or \code{hcs(outcome + arm | study)}. In averaging, two separate intercept formulas are switched independently after allocation. Nested terms share one switch. In a model with two separate switches, tau_slab denotes the common SD before switching and tau_total the realized SD. Regional hypotheses about tau use tau_total. A requested point comparison on the gated total requires an explicit alternative model.}
+\code{cs(outcome + arm | study)} or \code{hcs(outcome + arm | study)}. In averaging, two separate intercept formulas are switched independently after allocation. Nested terms share one switch. In a model with two separate switches, tau_slab denotes the common SD before switching and tau_total the realized SD. Hypotheses, plots and displays of priors of tau and tau2 use the realized SD. With a scale regression, tau and tau2 are the heterogeneity at the scale intercept before switching. A requested point comparison on the gated total requires an explicit alternative model.}
 \item{R, Rscale}{Known group covariances by block and whether to standardize them to correlations.}
-\item{known_v_parameterization}{Sampling representation. For centered and mean-centered random effects, directly sampled SDs without an inclusion gate start at their prior median. Use auto for a marginal Gaussian calculation, block_mvn for independent covariance blocks, whitened for an orthogonal rotation of the outcome, mean and covariance blocks without scale regression, or latent for an explicit sampling factor.}
-\item{weights}{Positive likelihood powers per estimate.}
+\item{known_v_parameterization}{Sampling representation. For centered and mean-centered random effects, directly sampled SDs without an inclusion gate start at their prior median. Use auto for a marginal Gaussian calculation, block_mvn for independent covariance blocks, or latent for an explicit sampling factor.
+For correlated sampling errors without scale regression, whitened applies an orthogonal rotation or, for an eligible single kernel, Cholesky whitening followed by rotation. Densities on the original scale account for the change of variables.}
+\item{weights}{Positive likelihood weights per estimate. A weight of 3 counts an estimate as three estimates
+with the same value and standard error in the same cluster. Each repetition has its own
+estimate-level random effect and its own sampling error, and all repetitions share the cluster effect. In binomial
+and Poisson models, each repetition also has its own arm midpoint. The weight
+therefore multiplies the log-likelihood of the estimate with these effects integrated out, and does not
+need to be an integer. Repeating the rows of the data gives the same result only with the same priors: the default
+\code{prior_lograte} depends on all rows. Random effects, residuals, predictions and plots show the estimate once, with its original
+standard error, and the weight enters them through the fitted parameters and the cluster effects. Internally
+standardized residuals also use the weights in the projection on the fitted model. With a weight function, weights other than one need estimates
+that are selected independently given the random effects conditioned on, so they are unavailable with
+\code{known_sampling_variance = "condition"}, \code{weight_rule = "best"}, integrated random effects
+other than the estimate-level effects, and sampling covariances shared by several estimates. They are also
+unavailable with a Jeffreys prior for the heterogeneity.}
 \item{scale, prior_scale, prior_scale_null}{One-sided log-SD formula or
 additive predictor table as for \code{mods},
-slope laws and optional null laws. The intercept uses the heterogeneity
+slope laws and optional null laws, by term as for \code{prior_mods}. The intercept uses the heterogeneity
 SD prior. A named \code{intercept} in \code{prior_scale} supplies that
 positive SD law directly. For a common scale, omit the global
-heterogeneity declarations when supplying the intercept this way.
+heterogeneity declarations when supplying the intercept this way. With
+\code{prior_mods = prior_R2()} both are the prior of the total heterogeneity.
 
 For multivariate models, a named list of formulas or tables assigns separate SDs
 to random components, for example
@@ -267,11 +287,16 @@ an allocation, \code{prior_random(sd = ...)} supplies a default SD law
 to each block. Those SDs are independent draws, including when blocks
 inherit their law from \code{random_covariance(sd = ...)}. A local
 \code{random_block()} SD or covariance SD overrides an inherited one.
+\code{random_block(terms = ...)} sets the SD prior of single coefficients
+of a block, for example \code{list(intercept = ..., x = ...)}; the others keep the SD prior of the block.
 Once specified, this scale architecture must cover every random block.
 RoBMA does not add variance shares or model-averaging gates to it.
 
 Use \code{brma.mv()} to specify a complete allocation with named
-\code{random_variance_allocation()} splits. A closed gate removes that
+\code{random_variance_allocation()} splits. Several allocations, each with
+its own total SD and the blocks in its \code{terms}, and blocks with an SD
+prior of their own can be combined. An allocation of the coefficients of
+one block can also supply the SD of that block. A closed gate removes that
 component's variance. Conditional summaries, hypotheses and plots for a
 component SD require all gates along the path to that component. For a
 variance proportion, they require the component and at least one
@@ -292,15 +317,19 @@ In model averaging, a grouped component needs a single shared
 inclusion decision. Supply separate random formulas for independently
 gated blocks.}
 \item{cluster}{Group identifier shared by related estimates.}
-\item{prior_heterogeneity_allocation, prior_heterogeneity_allocation_null}{Prior and optional null law for the between-cluster variance proportion. The default is a uniform alternative without a null. Set the alternative to \code{NULL} or \code{FALSE} to use only the null.}
-\item{prior_effect, prior_heterogeneity, prior_mods}{Effect, heterogeneity and moderator priors. For moderators a named list can specify laws by term.
-An interaction of a factor with mean-difference or orthonormal contrasts and another factor needs a prior that does not depend on the order of the levels: a joint factor prior, or a normal prior with mean zero.
+\item{prior_heterogeneity_allocation, prior_heterogeneity_allocation_null}{Prior and optional null law for the between-cluster variance proportion. The default is a uniform alternative without a null. Set the alternative to \code{NULL} or \code{FALSE} to use only the null. Model averaging also accepts lists of laws with relative prior weights.}
+\item{prior_effect, prior_heterogeneity, prior_mods}{Effect, heterogeneity and moderator priors. For moderators a named list can specify laws by term, such as \code{list(f = prior_factor("mnormal", list(0, 0.5)))}, not by coefficient. Interactions have the names of \code{terms()}, in which \code{f:x} can be \code{x:f}.
+The contrasts of a factor decide which priors its terms accept. Mean-difference and orthonormal contrasts need \code{prior_factor()} with an \code{"mnormal"}, \code{"mt"} or \code{"mcauchy"} distribution, treatment and independent contrasts a univariate prior. A point at zero, a flat prior and \code{prior_regularized()} are available for all contrasts. \code{prior_R2()} is as well, except for terms whose columns add up to a constant, such as the main effect of a factor with independent contrasts. \code{prior_ordered()} sets cumulative contrasts. Other priors are refused. One prior for all moderators follows the same rule. If it is a \code{prior_factor()}, the coefficient of a numeric moderator has its univariate form, and a moderator with several numeric columns such as \code{poly(x, 2)} needs a prior of its own for \code{"mt"} and \code{"mcauchy"}. An interaction of factors with both kinds of contrasts also accepts a normal prior with mean zero.
 Model-averaged scalar effects and heterogeneity accept lists of alternative
 laws with relative prior weights. The indicator records the selected law,
 while the inclusion probability sums the mass over all alternatives.
-They refuse mixture and spike-and-slab priors, because their inclusion Bayes factors
+In model averaging, \code{NULL} or \code{FALSE} as the prior of a moderator leaves only its null law.
+
+With \code{prior_mods = prior_R2()}, \code{prior_heterogeneity} is the prior of the total heterogeneity, and the moderators and the random effects divide its variance. By default the share of the moderators has a uniform prior, and so does its division between them. \code{tau} is the remaining heterogeneity, and \code{\link{summary_R2}()} shows the division. In model averaging every moderator is included with probability one half given heterogeneity, or as stated by \code{prior_R2(inclusion = list(x = 0.3))}. A single prior such as \code{prior_R2(inclusion = prior("beta", list(1, 1)))} is the inclusion rate of all moderators. Zero total heterogeneity leaves no effects of moderators. The random effects absorb the share of an excluded moderator, so that the total keeps its prior. With \code{gate_action = "redistribute"} the other moderators divide it. With \code{gate_action = "remove"} it leaves the model, and \code{prior_heterogeneity} is the prior of the total with all moderators. The variance of the random effects is their marginal variance, averaged over the estimates. It is \eqn{\tau^2}{tau^2} unless it differs between the estimates, as with a scale regression, random slopes or separate SDs of levels. Then \code{tau} keeps its meaning, and its prior follows from those of the total and of the other parameters. Random effects with inclusion probabilities count as included. Separate priors of random-effect SDs do not support this division. With a scale regression, \code{prior_scale = list(intercept = )} is the prior of the total as well. The total needs a continuous prior or a mixture of them, and the share a single continuous prior. A value of zero of a coefficient or of \code{tau} has no point test, because a zero can come from the total, from the share of this part or from the direction of several coefficients. Use the inclusion Bayes factors of the model-averaged functions. The total and the share have tests at zero if their prior density there is finite and positive and zero is not a point mass of the tested prior. The prior density of the share can be infinite at zero if moderators can be excluded. \code{\link{hypothesis}()} and the plots know them as \code{total_heterogeneity} and \code{R2}.
+
+Model-averaged functions refuse mixture and spike-and-slab priors, because their inclusion Bayes factors
 and conditional estimates need separate alternative and null priors.
-The other functions accept \code{\link[BayesTools]{prior_mixture}} and
+The remaining functions accept \code{\link[BayesTools]{prior_mixture}} and
 \code{\link[BayesTools]{prior_spike_and_slab}} as a single prior. If it has a point at zero,
 \code{summary()} shows the inclusion of the parameter next to its estimate, which
 averages over the point, as all other results do. A moderator term has one inclusion for all its coefficients.
@@ -337,7 +366,7 @@ zero. For model averaging, a treatment default can be set with
 original units has no unique representation, the summary retains the
 affected formula on its fitted scale and records the reason.}
 \item{prior_unit_information_sd}{Scale of a single observation for the prior defaults.}
-\item{rescale_priors}{Multiplier for the scale of default and explicit effect, moderator and heterogeneity priors, including null priors. Point values, bias mechanisms and the SD priors in a complete \code{prior_random()} retain their declared units.}
+\item{rescale_priors}{Multiplier for the scale of default and explicit effect, moderator and heterogeneity priors, including null priors. Point values, bias mechanisms and the SD priors stated in \code{prior_random()} retain their declared units.}
 \item{prior_informed_field, prior_informed_subfield}{Medical prior field and calibration subgroup.}
 \item{effect_direction}{Positive, negative or detect from the sign of the median effect.}
 \item{bias_exempt}{Logical vector of rows whose reporting did not depend on significance.}

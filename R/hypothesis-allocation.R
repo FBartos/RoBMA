@@ -1,9 +1,14 @@
 # Compile a scalar selector from the same declared paths as the fitted
 # covariance. A step refers to one member of a Dirichlet split. Never infer
 # its sibling set, parent or inclusion event from posterior values.
+# Separate allocations have one tree each. Their selectors carry the SD that
+# is divided and the blocks of their tree.
+# Model and estimand in .allocation_cases().
 .allocation_axis <- function(a) {
   path <- a$mv$component_plan$paths
-  if (!length(path) || !is.null(a$component_scale)) return(NULL)
+  separate <- Filter(function(root) isTRUE(root$allocated), a$component_scale$roots)
+  if (!length(path) || !is.null(a$component_scale) && !length(separate)) return(NULL)
+  if (length(separate)) path <- path[unlist(lapply(separate, `[[`, "blocks"), use.names = FALSE)]
   mv <- a$mv
   axes <- list()
   for (key in names(path)) {
@@ -55,23 +60,31 @@
                                local = local, global = global)
   }
   root <- names(axes)[1L]
-  add("tau_total", list(), root, global = TRUE)
-  add("tau2_total", list(), root, global = TRUE)
+  if (!length(separate)) {
+    add("tau_total", list(), root, global = TRUE)
+    add("tau2_total", list(), root, global = TRUE)
+  }
+  # A share of all random effects needs one SD that is divided among them. With
+  # separate allocations it is the share of the allocation, and named by it.
+  share <- function(label, steps) {
+    owner <- if (length(separate)) paste0(axes[[steps[[1L]]$id]]$name, ": ")
+    add(paste0(owner, "tau2_prop(", label, ")"), steps, proportion = TRUE, global = TRUE)
+  }
   for (key in names(path)) {
-    for (field in c("tau", "tau2", "tau2_prop")) {
-      add(paste0(field, "(", key, ")"), path[[key]], proportion = field == "tau2_prop",
-          global = field == "tau2_prop")
-    }
+    for (field in c("tau", "tau2")) add(paste0(field, "(", key, ")"), path[[key]])
+    share(key, path[[key]])
   }
   for (entry in axes) {
     if (!is.null(entry$name)) {
+      # The names of a separate allocation refer to the variance of its blocks.
+      realized <- length(separate) > 0L && !length(entry$prefix)
       for (field in c("tau_total", "tau2_total")) {
-        add(paste0(entry$name, ": ", field), entry$prefix, entry$id)
+        add(paste0(entry$name, ": ", field), entry$prefix, entry$id, global = realized)
       }
       for (j in seq_along(entry$labels)) {
         step <- list(id = entry$id, index = j)
         add(paste0(entry$name, ": tau2_prop(", entry$labels[j], ")"),
-            c(entry$prefix, list(step)), proportion = TRUE, local = TRUE)
+            c(entry$prefix, list(step)), proportion = TRUE, local = !realized, global = realized)
       }
     }
     # Expose an intermediate or named parent without confusing it with
@@ -87,19 +100,25 @@
         }, logical(1L)))
       }, logical(1L))]
       child_total <- if (length(child_ids) == 1L) child_ids[1L] else NULL
-      for (field in c("tau", "tau2", "tau2_prop")) {
-        add(paste0(field, "(", label, ")"), full_path,
-            total = if (field == "tau2_prop") NULL else child_total,
-            proportion = field == "tau2_prop", global = field == "tau2_prop")
-      }
+      for (field in c("tau", "tau2")) add(paste0(field, "(", label, ")"), full_path, total = child_total)
+      if (!length(separate) || length(full_path) > 1L) share(label, full_path)
     }
   }
+  top <- function(id) if (length(axes[[id]]$prefix)) axes[[id]]$prefix[[1L]]$id else id
+  owner <- vapply(path, function(steps) steps[[1L]]$id, "")
+  sd <- vapply(separate, function(root) root$id, "")
+  names(sd) <- vapply(separate, function(root) owner[[root$blocks[1L]]], "")
+  selectors <- lapply(selectors, function(x) {
+    id <- if (length(x$path)) top(x$path[[1L]]$id) else top(x$total)
+    c(x, list(root = id, keys = names(path)[owner == id], sd = if (length(separate)) sd[[id]] else "tau"))
+  })
   list(path = path, axes = axes, root = root, selectors = selectors)
 }
 
-# Multiplying independent variance shares leaves one SD coordinate for
-# replacement. All other shares retain their fitted values. The third
-# split and deeper support region tests without claiming a point density.
+# Keep each independent fraction once for point and region tests.
+# A conditional density varies one coordinate and retains the others. Beyond two
+# splits only full beta products (including unit uniforms) support point tests.
+# Model and estimand in .allocation_cases().
 .append_share <- function(state, share) {
   if (is.null(share) || state$fixed && state$shift == 0) return(state)
   if (is.null(state$split)) state$split <- share else if (is.null(state$secondary)) {
@@ -110,6 +129,7 @@
 }
 
 .gate_display_name <- function(a, g) {
+  for (root in a$component_scale$roots) if (identical(root$id, g)) return(.scale_root_label(a, root))
   if (identical(g, "tau")) return("tau")
   if (identical(g, "rho")) return("rho")
   lbl <- if (!is.null(a$mv)) .gate_label(a$mv, g) else g
@@ -126,6 +146,7 @@
 
 # Format the exact conditional inclusion event from the Boolean truth table of
 # retained (include == TRUE) gate combinations over `gates`.
+# Model and estimand in .allocation_cases().
 .gate_condition_text <- function(a, gates, on_mat, tau_restricted = FALSE) {
   if (!length(gates) || !is.matrix(on_mat) || !nrow(on_mat)) {
     return(if (isTRUE(tau_restricted)) "positive tau" else NULL)
@@ -198,6 +219,7 @@
 # Local nested variance splits and unscaled subtotals owned by individual
 # component-scale roots (independent of other roots and of within-root scale
 # predictors, which cancel out of within-root shares).
+# Model and estimand in .component_scale_local_target().
 .component_scale_local_map <- function(a) {
   if (is.null(a$component_scale) || is.null(a$mv$component_plan$paths)) return(list())
   roots <- a$component_scale$roots
@@ -206,7 +228,7 @@
   out <- list()
   for (r_idx in seq_along(roots)) {
     root <- roots[[r_idx]]
-    if (length(root$blocks) <= 1L) next
+    if (length(root$blocks) <= 1L || isTRUE(root$allocated)) next
     sub_keys <- root$blocks
     sub_idx <- match(sub_keys, keys)
     pub_lbl <- .scale_root_label(a, root)
@@ -251,6 +273,41 @@
   out
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Local shares of a shared component scale
+#'
+#' Selects a total or share for scalar tests and prior plots when several blocks use one scale root.
+#'
+#' @section Model and estimand of a component root share:
+#' For a component scale \eqn{T} divided among blocks as
+#' \eqn{V_j=T^2 W_j}, with independent Dirichlet vector \eqn{W}, the target
+#' is \eqn{V_j/\sum_k V_k=W_j} given \eqn{T>0}. The total SD is \eqn{T}.
+#'
+#' @section Derivation:
+#' 1. With inclusion probability `m_r` and positive probabilities under the
+#'    alternative and null, the defining probability is
+#'    \deqn{P(T>0)=m_r p_{\rm on}+(1-m_r)p_{\rm off}.}
+#' 2. A positive probability leaves the independent beta margin from
+#'    `.allocation_share()` unchanged. Restrict posterior rows by the actual
+#'    positive-root event. Otherwise return no share cases.
+#' 3. For totals use `.scale_target()` for this root and square for variance.
+#'
+#' @section What must not change:
+#' Root inclusion and root positivity can differ. Never pool unrelated scales.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-hypothesis-allocations.R`
+#'
+#' @param a Prepared analysis.
+#' @param label Component scale selector.
+#' @param standardized Whether to retain fitted units.
+#' @param component Requested model component.
+#' @return A local scalar target or NULL for a different selector.
+#' @noRd
 .component_scale_local_target <- function(a, label, standardized, component = "auto") {
   loc <- .component_scale_local_map(a)
   if (!length(loc)) return(NULL)
@@ -306,6 +363,85 @@
   target
 }
 
+# The products of the scale multipliers above the blocks of an allocation tree
+# Model and estimand in .allocation_cases().
+.path_multipliers <- function(tree, keys = names(tree$path)) {
+  vapply(tree$path[keys], function(path) prod(vapply(path, function(step) step$multiplier, 0)), 0)
+}
+
+# Whether tau is the realized total of gated random effects. With a scale
+# regression it is the SD at the fitted origin, before the gates.
+.tau_is_realized <- function(a) length(a$mv$switches) > 0L && is.null(a$scale)
+
+# Whether the total of the random effects is the SD that an allocation divides
+# Model and estimand in .allocation_cases().
+.total_is_root <- function(a) {
+  tree <- .allocation_axis(a)
+  is.null(tree) || all(.path_multipliers(tree) == 1)
+}
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' SDs and shares after allocation gates
+#'
+#' Builds the prior branches and posterior row sets used in scalar hypotheses and prior displays.
+#'
+#' @section Model and estimand of a retained variance allocation:
+#' Let \eqn{T} be the SD of the selected root. At each split \eqn{s},
+#' draw independent Dirichlet proportions \eqn{W_s}, with declared variance
+#' factor \eqn{m_s} and active children \eqn{A_s} determined by the gates.
+#' With `gate_action = "remove"` a child retains
+#' \eqn{Q_{sj}=W_{sj}\mathbf{1}_{j\in A_s}}. Closed children lose their variance.
+#' For a path to block \eqn{b} its scale variance is
+#' \deqn{V_b=T^2\prod_{(s,j)\in b}m_s Q_{sj}.}
+#' A realized total is the sum of retained variances in its tree, and its SD
+#' is the square root. A global share divides a subtree sum by the retained
+#' total. A local share divides by the retained sum at its named split.
+#' Shares require a positive denominator.
+#'
+#' @section Derivation:
+#' 1. `.allocation_axis()` binds `steps`, `terminal` and `sd` to the declared
+#'    split and root. Products of variance factors give `dimensions`. A common
+#'    factor cancels in a share. Different factors or gates below the split
+#'    can invalidate a simple beta sum and are rejected here.
+#' 2. Enumerate the relevant distinct gates once. For indicators \eqn{g_i},
+#'    inclusion probabilities \eqn{\pi_i}, and root mixture weight \eqn{w_k},
+#'    \deqn{p_{gk}=w_k\prod_i\pi_i^{g_i}(1-\pi_i)^{1-g_i}.}
+#'    `sub_prob` is this prior mass. `sub_rows` matches both the gate pattern
+#'    and sampled mixture choice. Select the alternative or null SD law accordingly.
+#' 3. For an SD keep ancestor fractions. For a local share check the ancestors
+#'    are active but cancel their common scale. Normalize over active siblings
+#'    at the share denominator. `.allocation_share()` gives each beta ratio.
+#'    At a terminal split include the
+#'    sum of active weights. A closed path gives zero unless the denominator
+#'    itself vanishes, in which case omit the share.
+#' 4. For SDs use `slope` \eqn{\sqrt{\prod_s m_s}} and let `.append_share()`
+#'    attach each square-root factor once. For shares start from one. Set
+#'    `power` to two for variance or a product of proportions. A single share
+#'    can instead use its beta law directly, preserving its boundary density.
+#' 5. Conditional SDs require root and path inclusion and retain any spike
+#'    inside the included prior. Conditional shares require positive root
+#'    variance, an active target and a competing active fraction. Unconditional
+#'    shares retain defined zeros and ones. `.scalar_prior()` normalizes the
+#'    retained masses. Posterior tests restrict the same rows.
+#'
+#' @section What must not change:
+#' An unrelated sibling gate cannot remove a local share. A separate allocation
+#' has its own realized total. Do not equate the SD before switching with the retained SD.
+#' The internal redistribution branch rescales surviving weights to sum to one,
+#' but `.validate_random_ownership()` rejects that declaration.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-hypothesis-allocations.R`
+#'
+#' @param a Prepared analysis.
+#' @param tree Declared axes and selectors.
+#' @param selector Requested SD, variance or share.
+#' @return Scalar target with weighted cases, reporting power and conditioning text.
+#' @noRd
 .allocation_cases <- function(a, tree, selector) {
   definition <- tree$selectors[[selector]]
   if (is.null(definition)) .invalid("Unknown variance allocation target.")
@@ -313,45 +449,18 @@
   prop <- definition$proportion
   steps <- definition$path
   terminal <- definition$total
-  root <- tree$root
-  if (definition$global) {
-    dimensions <- vapply(tree$path, function(path) prod(vapply(path, function(s) s$multiplier, 0)), 0)
-    # Sums of shares over a partition are beta distributed. A partially
-    # removed descendant changes the denominator by a random amount.
-    child_gate <- any(vapply(axes[setdiff(names(axes), root)], function(x) any(nzchar(x$gates)), logical(1)))
-    if (length(unique(dimensions)) != 1L || child_gate) {
-      .density_stop("The retained total mixes different scale paths or lower-level gates. Select a block SD or a local split.", kind = "method")
-    }
-  } else if (prop && definition$local && length(steps)) {
-    # A local split on an intermediate parent also requires its strict
-    # descendants not to carry lower-level gates that alter realized variances.
-    split_id <- steps[[length(steps)]]$id
-    split_pref <- steps[-length(steps)]
-    desc_gate <- any(vapply(axes, function(ax) {
-      if (identical(ax$id, split_id) || length(ax$prefix) <= length(split_pref)) return(FALSE)
-      same_anc <- all(vapply(seq_along(split_pref), function(k) {
-        identical(ax$prefix[[k]]$id, split_pref[[k]]$id) &&
-          identical(ax$prefix[[k]]$index, split_pref[[k]]$index)
-      }, logical(1L)))
-      same_anc && identical(ax$prefix[[length(split_pref) + 1L]]$id, split_id) && any(nzchar(ax$gates))
-    }, logical(1L)))
-    if (desc_gate) {
-      .density_stop("The retained total mixes different scale paths or lower-level gates. Select a block SD or a local split.", kind = "method")
-    }
-  } else if (!is.null(terminal)) {
-    # A parent subtotal cannot ignore lower-level gates below its immediate split.
-    term_pref <- axes[[terminal]]$prefix
-    desc_gate <- any(vapply(axes, function(ax) {
-      if (identical(ax$id, terminal) || length(ax$prefix) <= length(term_pref)) return(FALSE)
-      same_anc <- all(vapply(seq_along(term_pref), function(k) {
-        identical(ax$prefix[[k]]$id, term_pref[[k]]$id) &&
-          identical(ax$prefix[[k]]$index, term_pref[[k]]$index)
-      }, logical(1L)))
-      same_anc && identical(ax$prefix[[length(term_pref) + 1L]]$id, terminal) && any(nzchar(ax$gates))
-    }, logical(1L)))
-    if (desc_gate) {
-      .density_stop("The retained total mixes different scale paths or lower-level gates. Select a block SD or a local split.", kind = "method")
-    }
+  root <- definition$root
+  sd <- definition$sd
+  # A sum of shares is beta distributed. Different scale paths and gates below
+  # the quantity change its variance, or that of its split, by a random amount.
+  blocks <- .selector_blocks(tree, definition)
+  dimensions <- .path_multipliers(tree, if (prop) blocks$all else blocks$own)
+  split <- if (definition$global) root else if (prop) steps[[length(steps)]]$id else terminal
+  child_gate <- !is.null(split) && any(vapply(axes, function(axis) {
+    split %in% vapply(axis$prefix, `[[`, "", "id") && any(nzchar(axis$gates))
+  }, NA))
+  if (length(unique(dimensions)) != 1L || child_gate) {
+    .density_stop("The retained total mixes different scale paths or lower-level gates. Select a block SD or a local split.", kind = "method")
   }
   # Collect only gates that actually affect this target: ancestor sibling gates
   # outside a local split (or outside an SD under gate_action = 'remove') are excluded.
@@ -367,7 +476,7 @@
     gate_list <- c(gate_list, axes[[terminal]]$gates)
   }
   gates <- unique(gate_list[nzchar(gate_list)])
-  if (!is.null(a$nulls$tau)) gates <- c(gates, "tau")
+  if (!is.null(a$nulls[[sd]])) gates <- c(gates, sd)
   if (length(gates) > 12L) .density_stop("More than 4096 allocation states require a smaller target.", kind = "method")
   inclusion <- a$model$inclusion[gates]
   zero <- prior("point", list(0))
@@ -382,13 +491,13 @@
     rows <- if (is.null(a$draws)) logical() else if (!length(gates)) rep(TRUE, nrow(a$draws)) else {
       rowSums(sweep(a$events[, gates, drop = FALSE], 2L, on, "!=")) == 0L
     }
-    included <- !"tau" %in% gates || "tau" %in% enabled
-    law <- if (included) a$priors$tau else a$nulls$tau
+    included <- !sd %in% gates || sd %in% enabled
+    law <- if (included) a$priors[[sd]] else a$nulls[[sd]]
     sub_laws <- if (inherits(law, "bt_mixture")) law$laws else list(law)
     sub_probs <- if (inherits(law, "bt_mixture")) law$probability else 1
     law_has_zero <- inherits(law, "bt_mixture") && any(vapply(sub_laws, function(l) l$upper == 0, logical(1L)))
     choice_vec <- if (inherits(law, "bt_mixture") && !is.null(a$draws)) {
-      .mixture_choice(a, "tau", included)
+      .mixture_choice(a, sd, included)
     } else NULL
     Filter(Negate(is.null), lapply(seq_along(sub_laws), function(m) {
       sub_law <- sub_laws[[m]]
@@ -396,7 +505,7 @@
       sub_rows <- if (!is.null(choice_vec) && length(rows)) rows & (choice_vec == m) else rows
       if (prop && sub_law$upper == 0) return(NULL)
       value <- if (prop) prior("point", list(1)) else sub_law
-      multiplier <- if (definition$global && !prop) dimensions[1L] else 1
+      multiplier <- if (prop) 1 else dimensions[[1L]]
       shares <- list()
       positive <- TRUE
       for (j in seq_along(steps)) {
@@ -410,7 +519,6 @@
           break
         }
         if (prop && definition$local && j < length(steps)) next
-        if (!prop) multiplier <- multiplier * axis$multiplier
         normalize <- axis$redistribute || (prop && (definition$local || step$id == root))
         subset <- if (normalize) which(active) else seq_along(active)
         if (length(subset) > 1L) {
@@ -421,7 +529,6 @@
         axis <- axes[[terminal]]
         active <- active_axis(axis, enabled)
         positive <- any(active)
-        if (!definition$global) multiplier <- multiplier * axis$multiplier
         if (positive && !all(active) && !axis$redistribute) {
           shares[[length(shares) + 1L]] <- .allocation_share(axis, which(active))
         }
@@ -436,7 +543,7 @@
         if (length(gates)) included_on[[length(included_on) + 1L]] <<- on
         if (prop && law_has_zero) tau_restricted <<- TRUE
       }
-      state <- .scalar_case("tau", value, sub_rows, sub_prob, condition, slope = sqrt(unname(multiplier)))
+      state <- .scalar_case(sd, value, sub_rows, sub_prob, condition, slope = sqrt(unname(multiplier)))
       for (split in shares) state <- .append_share(state, split)
       .normalize_scalar_branch(state)
     }))
@@ -460,6 +567,7 @@
        power = if (squared) 2L else 1L, cases = cases, offset = 0, condition_text = cond_text)
 }
 
+# Model and estimand in .beta_product_interval_mass().
 .gl_unit_rule <- function(n) {
   j <- seq_len(n - 1L)
   J <- matrix(0, n, n)
@@ -468,6 +576,7 @@
   list(x = (rule$values + 1) / 2, w = rule$vectors[1L, ]^2)
 }
 
+# Model and estimand in .beta_product_probability().
 .extract_beta_shapes <- function(splits) {
   ok <- vapply(splits, function(sp) {
     law <- sp$law
@@ -485,6 +594,7 @@
   list(alpha = alpha, beta = beta)
 }
 
+# Model and estimand in .beta_product_probability().
 .reduce_beta_shapes <- function(alpha, beta) {
   changed <- TRUE
   while (changed && length(alpha) > 1L) {
@@ -508,12 +618,14 @@
   list(alpha = alpha, beta = beta)
 }
 
+# Model and estimand in .beta_product_probability().
 .is_iid_beta_one <- function(alpha, beta) {
   length(alpha) >= 2L &&
     all(abs(beta - 1) <= 1e-13) &&
     all(abs(alpha - alpha[1L]) <= 1e-12 * max(1, alpha[1L]))
 }
 
+# Model and estimand in .beta_product_interval_mass().
 .beta_product_approx_u_knots <- function(alpha, beta) {
   if (min(alpha) < 1 || sum(beta) < 1) return(numeric(0))
   mu_s <- sum(digamma(alpha + beta) - digamma(alpha))
@@ -527,6 +639,7 @@
   sort(unique(u_q[is.finite(u_q) & u_q > 0 & u_q < 1]))
 }
 
+# Model and estimand in .beta_product_interval_mass().
 .beta_product_interval_breaks <- function(alpha, beta, lo, hi) {
   u_k <- .beta_product_approx_u_knots(alpha, beta)
   # Geometric ladders away from u = 0 (when lo > 0) and u = 1 (when hi < 1)
@@ -554,6 +667,50 @@
   br
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Probability in an interval of a product of fractions
+#'
+#' Integrates the product law for `.beta_product_probability()`. The node helper represents the same law over its full support.
+#'
+#' @section Model and estimand of the mass of a product interval:
+#' Let \eqn{U=\prod_i U_i} for independent \eqn{U_i\sim\operatorname{Beta}(a_i,b_i)}.
+#' The required mass is \eqn{\int_l^h f_U(u)\,du}. Equivalently, for
+#' \eqn{S=-\log U}, integrate \eqn{f_S} from \eqn{-\log h} to \eqn{-\log l}.
+#'
+#' @section Derivation:
+#' 1. After `.reduce_beta_shapes()` use a beta CDF difference for one factor or
+#'    a gamma CDF difference for identical \eqn{b_i=1,a_i=a} as derived in
+#'    `.beta_product_probability()`. Otherwise pass the shapes and nodes to
+#'    `BayesTools::bt_beta_product_log_pdf()`, with `log_scale` true for \eqn{S}.
+#' 2. Differentiating \eqn{\log B(a_i+t,b_i)} at zero gives
+#'    \deqn{\mu_S=\sum_i[\psi(a_i+b_i)-\psi(a_i)],\qquad v_S=\sum_i[\psi_1(a_i)-\psi_1(a_i+b_i)].}
+#'    Gamma quantiles with shape \eqn{\mu_S^2/v_S} and rate
+#'    \eqn{\mu_S/v_S} only place panel boundaries alongside geometric cuts.
+#' 3. The orthonormal Legendre recurrence has off-diagonals
+#'    \eqn{j/\sqrt{4j^2-1}} in `J` plus its transpose. Shift eigenvalues to
+#'    \eqn{[0,1]} by \eqn{x=(1+\lambda)/2}. Halving the interval cancels
+#'    the original weight factor two, leaving squared first eigenvector entries.
+#' 4. On a panel of width \eqn{w}, measure distance from an endpoint by
+#'    \eqn{w x^p}. Multiply each density by \eqn{wp\,x^{p-1}}. Use the log coordinate near one.
+#'    The adaptive fallback integrates panels separately. `.beta_product_nodes()`
+#'    uses both half intervals and normalizes after checking total mass, or
+#'    transforms gamma quantiles directly for identical power laws.
+#'
+#' @section What must not change:
+#' The gamma fit for knots must not replace the product density.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-maths-prior-variance.R`
+#'
+#' @param alpha,beta Shape vectors.
+#' @param lo,hi Lower and upper product bounds.
+#' @param n Quadrature order per panel.
+#' @return Prior probability of the interval.
+#' @noRd
 .beta_product_interval_mass <- function(alpha, beta, lo, hi, n = 48L) {
   if (hi <= lo) return(0)
   red <- .reduce_beta_shapes(alpha, beta)
@@ -610,6 +767,7 @@
   acc
 }
 
+# Model and estimand in .beta_product_interval_mass().
 .beta_product_interval_mass_adaptive <- function(alpha, beta, lo, hi) {
   if (hi <= lo) return(0)
   a_min <- min(alpha)
@@ -663,6 +821,7 @@
   }, error = function(e) NA_real_)
 }
 
+# Model and estimand in .beta_product_interval_mass().
 .beta_product_nodes <- function(alpha, beta, n_half = 48L) {
   if (.is_iid_beta_one(alpha, beta)) {
     d <- length(alpha)
@@ -701,6 +860,72 @@
 
 # Exact 1D C++20 log-Beta convolution for arbitrary Beta/Uniform allocation depth
 # (including single-split and reduced multi-split allocations).
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Prior probabilities of a nested SD
+#'
+#' Supplies strict tails and the continuous ordinate for `.scalar_probability()`.
+#'
+#' @section Model and estimand of the SD along an allocation path:
+#' Within one gate and mixture state, let \eqn{T=b+aR\ge0} be the root SD
+#' including fixed multipliers. Independent fractions \eqn{U_i} have beta
+#' shapes \eqn{\alpha_i,\beta_i}. The SD is \eqn{Y=T\sqrt U} with
+#' \eqn{U=\prod_i U_i}. The test needs \eqn{P(Y<x),P(Y>x)} and, when
+#' requested, \eqn{f_Y(x)}. A zero root atom belongs to a separate case.
+#'
+#' @section Derivation:
+#' 1. Reverse a beta fraction by swapping its shapes. Uniform fractions have
+#'    both shapes one. For \eqn{X\sim\operatorname{Beta}(a,b)},
+#'    \eqn{E[X^z]=B(a+z,b)/B(a,b)}. Multiplying by the moment for
+#'    \eqn{\operatorname{Beta}(a+b,c)} cancels the shared gamma factors,
+#'    giving \eqn{B(a+z,b+c)/B(a,b+c)}. Moments determine the law on
+#'    \eqn{[0,1]}, so `.reduce_beta_shapes()` combines these two factors.
+#' 2. If all reduced fractions are \eqn{\operatorname{Beta}(a,1)},
+#'    \eqn{P(-\log U_i>s)=e^{-as}}. Thus \eqn{S=-\log U} is gamma
+#'    with shape equal to the count and rate \eqn{a}. Its upper tail gives
+#'    the lower product tail.
+#' 3. For fixed \eqn{T=k>0} compare \eqn{U} with `u0` \eqn{=(x/k)^2}.
+#'    Use beta or gamma tails when available and `.beta_product_interval_mass()`
+#'    otherwise. The density is \eqn{2x f_U((x/k)^2)/k^2}, using
+#'    `BayesTools::bt_beta_product_log_pdf()` at `u0` with the reduced shapes.
+#'    At \eqn{x=k} put \eqn{B_*=\sum_i\beta_i}. By the endpoint expansion
+#'    in `.beta_product_scale_upper_density()` the limit is infinite for
+#'    \eqn{B_*<1}, zero for \eqn{B_*>1}, and otherwise
+#'    \deqn{\frac{2}{k}\prod_i\frac{\Gamma(\alpha_i+\beta_i)}{\Gamma(\alpha_i)}.}
+#' 4. For continuous \eqn{T} and a beta or gamma reduction, condition on
+#'    \eqn{T}. Add `base_below` from `BayesTools::bt_law_probability()`
+#'    with the root law, `at`, `slope` and `shift`. For \eqn{t>x} use
+#'    \eqn{s=2\log(t/x)}, hence \eqn{dt=t\,ds/2}.
+#'    \deqn{P(Y<x)=F_T(x)+\int_{s\ge0} F_U(e^{-s}) f_T(x e^{s/2})\frac{x e^{s/2}}{2}\,ds.}
+#'    For `above` use only the integral with the complementary tail.
+#' 5. For other products condition on \eqn{U} and average
+#'    \eqn{F_T(x/\sqrt u)} and its upper tail against \eqn{f_U}.
+#'    Below `u1` \eqn{=(x/t_{\max})^2} the whole mass goes below. Above
+#'    `u2` \eqn{=(x/t_{\min})^2} it goes above, clipping both cuts to support.
+#'    Use `.beta_product_scale_density()` for the density and the split
+#'    limits at zero. Compare quadrature orders and check total mass before
+#'    normalizing. Unrequested fields may be placeholders.
+#'
+#' @section What must not change:
+#' Use each independent fraction once, preserve truncation and compute each tail directly.
+#' A path with more than two full beta fractions still supplies a point
+#' density. The general non-beta fallback at this depth supplies regions only.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `maths/checks/prior-variance.wl`
+#' * `tests/testthat/test-maths-prior-variance.R`
+#' * `tests/testthat/test-hypothesis-allocations.R`
+#' * `tests/testthat/test-milestone6-allocations.R`
+#'
+#' @param state Scalar case with root and split laws.
+#' @param shapes Beta shapes in path order.
+#' @param at Threshold on the SD scale.
+#' @param need Requested probability, density or both.
+#' @return Requested density and tails with zero atom mass for a continuous branch.
+#' @noRd
 .beta_product_probability <- function(state, shapes, at, need = "all") {
   parts <- Filter(Negate(is.null), c(list(state$split, state$secondary), state$additional))
   if (at < 0) return(list(density = 0, below = 0, above = 1, atom = 0))
@@ -1244,6 +1469,45 @@
 }
 
 # Exact 1D C++20 log-Beta convolution for arbitrary nested allocation depth.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Region tests with general allocation fractions
+#'
+#' Integrates non-beta or truncated paths for `.scalar_probability()`.
+#'
+#' @section Model and estimand of a region under nested allocation:
+#' For independent continuous split laws and independent root \eqn{T},
+#' the event is \eqn{T\sqrt{\prod_i U_i}<x} or its strict reverse.
+#'
+#' @section Derivation:
+#' 1. Delegate full beta products to `.beta_product_probability()`. Otherwise
+#'    construct independent quadrature nodes using `BayesTools::bt_quantile()`
+#'    on each split at \eqn{p=u^2(3-2u)}, with weight factor \eqn{6u(1-u)}.
+#'    A reversed split uses \eqn{1-Q(1-p)}. Multiply node values and masses
+#'    separately to form `product` and `weight`.
+#' 2. For a fixed root integrate all but the last fraction. If their product
+#'    is \eqn{v}, use `BayesTools::bt_cdf()` for the final law at
+#'    \eqn{x^2/(T^2v)}, complementing both argument and CDF for a reversed split.
+#' 3. Otherwise integrate all splits. At \eqn{x/\sqrt v} use
+#'    `BayesTools::bt_law_probability()` with the root law and affine map.
+#'    For two fractions the density also takes the factor \eqn{1/\sqrt v}.
+#'    Compare successive orders for each returned quantity.
+#'
+#' @section What must not change:
+#' Limit this fallback to four numerical dimensions. An unavailable density is not zero evidence.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-hypothesis-allocations.R`
+#' * `tests/testthat/test-milestone6-allocations.R`
+#'
+#' @param state Scalar case with nested fractions.
+#' @param at SD threshold.
+#' @param need Requested fields for the beta product method.
+#' @return Strict tails, atom mass and density where available.
+#' @noRd
 .deep_probability <- function(state, at, need = "all") {
   parts <- c(list(state$split, state$secondary), state$additional)
   count <- length(parts)
@@ -1342,6 +1606,48 @@
   names(.cpc_labels(plan))
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Correlation in a named covariance block
+#'
+#' Binds a correlation selector to its fitted coordinates for `.block_target()`.
+#'
+#' @section Model and estimand of a block correlation:
+#' For Gaussian coefficients with covariance \eqn{\Sigma} on the requested
+#' basis, a pair has correlation \eqn{\Sigma_{ij}/\sqrt{\Sigma_{ii}\Sigma_{jj}}}
+#' when both variances are positive. For exchangeable units, `rho` correlates
+#' signed level contrasts and `rho_total` measures the multiple correlation
+#' with the unit's orthogonal directions. `.unit_target()` keeps finite projections.
+#' Other selectors require open block gates and a positive root SD or, for
+#' explicit SDs, both selected axes positive in an unstructured block and
+#' at least one positive axis in other structures.
+#'
+#' @section Derivation:
+#' 1. With identity correlation among \eqn{k} directions, the squared
+#'    projection is \eqn{\rho_{\rm total}^2=\sum_{j=1}^k r_j^2} for pair
+#'    correlations \eqn{r_j}. One direction gives \eqn{|r_1|}. In the
+#'    identity-leading LKJ vine on \eqn{p} axes, `.unit_law()` gives the
+#'    square a \eqn{\mathrm{Beta}(k/2,\eta+(p-k-1)/2)} law for shape \eqn{\eta}.
+#' 2. Otherwise intersect the path gates with `.root_positive_event()` or
+#'    `.axis_correlation_event()`. A common positive scale cancels. Map the
+#'    rotated, direct or `.cpc_target()` coordinates through `ids` and attach
+#'    the eligible rows.
+#'
+#' @section What must not change:
+#' Keep the selected block's prior and draw columns together even when labels repeat.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-hypothesis-allocations.R`
+#' * `tests/testthat/test-exchangeable.R`
+#'
+#' @param a Prepared analysis.
+#' @param block Qualified correlation selector.
+#' @param standardized Whether to retain fitted units.
+#' @return Scalar target for the selected correlation.
+#' @noRd
 .block_correlation <- function(a, block, standardized) {
   plan <- a$mv$components[[block$index]]
   if (!block$field %in% .correlation_aliases(plan)) .invalid("No such correlation in the named random block.")

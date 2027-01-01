@@ -6,7 +6,7 @@
 \title{37 studies from a meta-analysis of social comparison as a behavior change technique
 by \insertCite{hoppen2025meta;textual}{RoBMA}}
 \format{
-A data.frame with 9 columns and 37 observations:
+A data.frame with 9 columns and 37 observations.
 \describe{
 \item{\code{d}}{Cohen's d effect size.}
 \item{\code{v}}{Sampling variance of d.}

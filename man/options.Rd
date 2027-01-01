@@ -40,6 +40,13 @@ Automatic LOO, WAIC and marginal likelihood evaluation is requested through
 \code{autocompute.loo}, \code{autocompute.waic} and \code{autocompute.marglik}.
 Default prior scales and concentrations can be modified through the
 \code{default_UISD}, \code{default_lograte} and \code{default_bias} settings.
+\code{default_density_method.hypothesis} is the density estimator of
+\code{\link{hypothesis}()} and of the Bayes factors of
+\code{\link{marginal_means}()}, \code{"qCMDE"} (default), \code{"KDE"},
+\code{"IWMDE"} or \code{"normal"}. \code{default_density_method.plot} is the
+estimator of posterior densities in plots, \code{"KDE"} (default),
+\code{"qCMDE"} or \code{"IWMDE"}. The argument \code{density_method} of a
+function, or in \code{hypothesis_control} of \code{marginal_means()}, takes precedence.
 The \code{default_informed_priors.mods} and \code{default_informed_priors.scale}
 settings control the moderator multiplier and scale slope SD with informed priors.
 The options below are captured in the compiled model and persist on
@@ -90,9 +97,12 @@ In selection models with several sampled random effects per study, or with
 crossed or correlated groups, fixed effects, their inclusion, SDs, variance
 shares and correlations also move jointly with these effects, along
 directions that leave the likelihood unchanged. \code{"off"} disables this.
-In averages over models of publication bias of independent estimates, every
-iteration also proposes a bias model, the included effects and new values of
-all their parameters from normal approximations of each model. Clustered and
+When the model allows it, the sampler also proposes a joint update of the
+publication bias model, the included effects and their parameters using
+normal approximations for each model. This applies to averages over bias
+models for independent estimates, including \code{RoBMA.mv()} when sampling
+errors, integrated random effects and publication groups leave estimates
+independent. Clustered and
 correlated estimates and priors that JAGS samples through another parameter,
 such as the inverse gamma, do not use these jumps, nor does \code{"off"}.
 A gate move can transport its whole slab between the prior and working
@@ -126,4 +136,5 @@ The scale estimate is a number. The contrast functions return numeric matrices.
 estimate_unit_information_sd(c(.1, .2), c(10, 25))
 contr.meandif(c("A", "B", "C"))
 RoBMA.get_option("silent")
+RoBMA.get_option("default_density_method.hypothesis")
 }

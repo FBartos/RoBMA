@@ -18,13 +18,14 @@ test_that("prior printing uses colons, readable decimal rounding, and consistent
     prior_effect = prior("normal", list(0, 25.81)),
     prior_heterogeneity = prior("normal", list(0, 12.9), list(0, Inf)),
     prior_mods = list(
-      g = prior_factor("normal", list(0, 5), contrast = "meandif"),
+      g = prior_factor("mnormal", list(0, 5), contrast = "meandif"),
       x = prior("normal", list(0, 1))
     ),
     only_priors = TRUE, silent = TRUE
   )
   out_mu <- capture.output(print_prior(spec, "mu"))
-  expect_true(any(grepl("^intercept: Normal\\(0, 25\\.81\\)$", out_mu)))
+  expect_true(any(grepl("^mu: Normal\\(0, 25\\.81\\)$", out_mu)))
+  expect_true(any(grepl("^intercept: Normal\\(0, 25\\.81\\)$", capture.output(print_prior(spec, "intercept")))))
   spec_nomod <- brma(
     yi = y, sei = se, data = d, measure = "SMD",
     prior_effect = prior("normal", list(0, 25.81)),
@@ -163,7 +164,7 @@ test_that("Astra review regressions stay fixed across print methods, zplot vecto
   expect_true(any(grepl("method", h_txt, fixed = TRUE)))
 
   # 2. Single-model vs model-averaged marginal_means heading, NA rowname safety, and print dots forwarding
-  mm_single <- suppressWarnings(marginal_means(fit_single, density_method = "KDE"))
+  mm_single <- suppressWarnings(marginal_means(fit_single, hypothesis_control = list(density_method = "KDE")))
   sm_single <- summary(mm_single)
   sm_txt <- capture.output(print(sm_single, row.names = FALSE, quote = FALSE))
   expect_true(any(grepl("^Marginal Means$", sm_txt)))
@@ -239,7 +240,7 @@ test_that("Astra Round-2 regressions stay fixed across BFs, selectors, uniform/e
   )
 
   # P2-1: Model-averaged marginal means print point-null BF10/BF01/log(BF*), not Inclusion BF
-  mm_bma <- suppressWarnings(marginal_means(fit_bma, null_hypothesis = 0.2, density_method = "KDE"))
+  mm_bma <- suppressWarnings(marginal_means(fit_bma, hypothesis_control = list(hypothesis = ". = 0.2", density_method = "KDE")))
   mm_txt <- capture.output(print(summary(mm_bma)))
   expect_true(any(grepl("^Model-Averaged Marginal Means$", mm_txt)))
   expect_true(any(grepl("\\bBF10\\b", mm_txt)))
@@ -565,7 +566,7 @@ test_that("printing standardizes digits, scientific BFs, '-' for NA, measure hea
   expect_identical(bf_log_txt, "log(BF10) (m1 vs m2) = 0.0000")
 
   # 6. print.marginal_means.brma splits summary vs print args cleanly
-  mm <- suppressWarnings(marginal_means(fit_rr, bf = TRUE, density_method = "KDE"))
+  mm <- suppressWarnings(marginal_means(fit_rr, bf = TRUE, hypothesis_control = list(density_method = "KDE")))
   mm_out <- capture.output(print(mm, digits = 4L, scientific = FALSE, logBF = TRUE))
   expect_true(any(grepl("^Marginal Means$", mm_out)))
   expect_true(any(grepl("log\\(BF10\\)", mm_out)))
