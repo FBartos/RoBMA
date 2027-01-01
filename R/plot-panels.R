@@ -478,7 +478,7 @@
 
 .diagnostic_values <- function(object, fit, parameter, component = NULL, standardized = FALSE) {
   if (parameter == "log_tau_intercept") {
-    value <- .scale_display(fit, FALSE)$tau$values
+    value <- .scale_display(fit, standardized)$tau$values
     if (any(value <= 0)) .unsupported("A log-SD trace with zero-SD states")
     return(list(labels = parameter, values = log(value)))
   }
@@ -487,17 +487,17 @@
   }
   id <- .random_id(fit, parameter)
   if (!.random_coordinate(parameter, fit) && is.null(id)) {
-    return(.plot_values(object, fit, parameter, component = component))
+    return(.plot_values(object, fit, parameter, standardized, component = component))
   }
   if (parameter == "tau2" && !is.null(fit$scale)) {
     # The square of the SD at the scale intercept
     return(list(labels = parameter, values = .diagnostic_values(object, fit, "tau", component)$values^2))
   }
-  coordinates <- .cluster_variances(fit, .random_quantities(fit))
+  coordinates <- .cluster_variances(fit, .random_quantities(fit, standardized))
   label <- if (is.null(id) || is.null(fit$mv$structure$cor_label)) parameter else fit$mv$structure$cor_label
   column <- .random_column(fit, label, colnames(coordinates))
   # The shares of nested random effects have the names of the tables
-  if (!column %in% colnames(coordinates)) coordinates <- .random_quantities(fit, public = TRUE)
+  if (!column %in% colnames(coordinates)) coordinates <- .random_quantities(fit, standardized, public = TRUE)
   .plot_require(column %in% colnames(coordinates), "Select a fitted random coordinate by its summary label.")
   value <- coordinates[, column, drop = FALSE]
   if (anyNA(value)) .unsupported("A trace with undefined correlations outside the positive-SD branches")
@@ -561,7 +561,8 @@
   }
 }
 
-.trace_panel <- function(object, fit, parameter, options, component = NULL, standardized = FALSE) {
+.trace_panel <- function(object, fit, parameter, options, component = NULL, at_mean = FALSE) {
+  .plot_flag(options$standardized_coefficients, "standardized_coefficients")
   .plot_choice(options$type, c("trace","density","autocorrelation"), "type")
   .plot_choice(options$statistic, c("inclusion", "component", "switching", "value"), "statistic")
   if (options$statistic != "value") {
@@ -574,7 +575,8 @@
     values <- .indicator_traces(fit, gate, options$statistic, options$batch_size)
   } else {
     .plot_require(is.null(options$batch_size), "batch_size applies only to indicator traces.")
-    display <- .diagnostic_values(object, fit, parameter, component = component, standardized = standardized)
+    display <- .diagnostic_values(object, fit, parameter, component = component,
+                                  standardized = options$standardized_coefficients || at_mean)
     if (anyNA(display$values)) .unsupported("A trace with undefined coordinates in the retained chain")
     if (!is.null(fit$mv)) {
       display$labels <- vapply(as.character(display$labels),
@@ -624,7 +626,7 @@
   out <- list(labels = unique(values$group), values = values, statistic = options$statistic, type = options$type,
               panels = unique(values$coordinate), individual = separate && length(unique(values$coordinate)) > 1L)
   if (options$statistic == "value") {
-    if (parameter == "intercept" && (standardized || !fit$has_mods)) out$ylab_default <- "mu"
+    if (parameter == "intercept" && (at_mean || !fit$has_mods)) out$ylab_default <- "mu"
     if (length(out$panels) == 1L) {
       out$main_default <- .chart_or(out$ylab_default, out$panels[1L])
     }
@@ -683,7 +685,7 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
     models = list(predictor_view = "levels", decreasing = TRUE, component_view = "inclusion", component = "auto",
                   labels = NULL),
     diagnostic = list(type = "trace", statistic = "value", batch_size = NULL, lags = 30, component = "auto",
-                      parameter_mods = NULL, parameter_scale = NULL, individual = NULL),
+                      parameter_mods = NULL, parameter_scale = NULL, individual = NULL, standardized_coefficients = FALSE),
     posterior = list(conditional = FALSE, density_method = default_method, prior = FALSE, density_control = NULL,
                      output_measure = NULL, transform = NULL, level = NULL, individual = FALSE,
                      component = "auto", parameter_mods = NULL, parameter_scale = NULL, standardized_coefficients = FALSE),
@@ -739,7 +741,7 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
     },
     pet_peese = .bias_panel(fit, FALSE, options),
     models = .model_panel(object, fit, parameter, options),
-    diagnostic = .trace_panel(object, fit, parameter, options, component = resolved_comp, standardized = at_mean),
+    diagnostic = .trace_panel(object, fit, parameter, options, component = resolved_comp, at_mean = at_mean),
     {
       .plot_choice(options$density_method, c("KDE", "qCMDE", "IWMDE"), "density_method")
       .plot_flag(options$prior, "prior")

@@ -146,6 +146,19 @@ test_that("the names of an SD and its predictor select one quantity in every int
     expect_equal(above(nested, name), mean(trace(nested, name) > .1))
   }
   expect_equal(above(nested, "tau2_prop(g:o)"), mean(trace(nested, "tau2_prop(g:o)") > .1))
+  # coef() and influence use the SDs of the other functions
+  separate <- do.call(brma.mv, c(list(yi = quote(y), V = diag(.2^2, 9L), random = ~ 1 | g/o, scale = ~ x), settings))
+  draws <- unclass(as_draws_matrix(separate))
+  expect_equal(unname(coef(separate)["tau(g)"]), mean(draws[, "tau(g)"]))
+  expect_equal(.influence_random(.analysis(separate), "tau_total", FALSE)[, 1L], .analysis(separate)$draws[, "tau"], ignore_attr = TRUE)
+  # traces in both units
+  for (standardized in c(FALSE, TRUE)) {
+    draws <- unclass(as_draws_matrix(separate, standardized_coefficients = standardized))
+    for (name in c("log_tau_intercept", "log_tau_x", "tau_total", "tau2_prop(g)")) {
+      expect_equal(trace(separate, name, standardized_coefficients = standardized), unname(draws[, name]), info = name)
+    }
+    expect_equal(trace(separate, "exp(intercept)", standardized_coefficients = standardized), unname(exp(draws[, "log_tau_intercept"])))
+  }
   # the intercept that summary() prints for a formula without one
   fit <- univariate(BMA, mods = ~ 0 + x, scale = ~ x)
   draws <- unname(unclass(as_draws_matrix(fit))[, "mu_intercept"])

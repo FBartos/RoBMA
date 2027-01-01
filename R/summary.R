@@ -900,7 +900,11 @@ NULL
 #' @description Extract the posterior mean coefficients of a fitted analysis.
 #'
 #' @details Names distinguish location, scale and inclusion results. For variance
-#' quantities with undefined draws, the mean uses defined draws. Check the
+#' quantities with undefined draws, the mean uses defined draws. The coefficients are
+#' in the original units of the predictors, as in `summary()`. In models with several
+#' random effects, the standard deviations such as `tau(study)` are those of
+#' [summary_heterogeneity()], with continuous predictors of the scale formula at their
+#' mean if the fitting call scaled them. Check the
 #' `warnings` attribute for information on predictor scales.
 #'
 #' @param object A fitted analysis.

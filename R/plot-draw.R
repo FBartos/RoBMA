@@ -599,13 +599,14 @@ plot_models.brma <- function(x, parameter = NULL, ..., predictor_view = "levels"
 
 plot_diagnostic.brma <- function(x, parameter = NULL, parameter_mods = NULL, parameter_scale = NULL,
                                  type, plot_type = "base", lags = 30, component = "auto", ...,
-                                 statistic = "value", batch_size = NULL) {
+                                 statistic = "value", batch_size = NULL, standardized_coefficients = FALSE) {
   .analysis(x)
   if (missing(type)) .invalid("Supply a diagnostic type.")
   render <- function(..., individual = NULL) {
     data <- prepare_plot(x, "diagnostic", parameter, type = type, statistic = statistic,
                          component = component, parameter_mods = parameter_mods, parameter_scale = parameter_scale,
-                         batch_size = batch_size, lags = lags, individual = individual)
+                         batch_size = batch_size, lags = lags, individual = individual,
+                         standardized_coefficients = standardized_coefficients)
     .plot_output(data, plot_type, ...)
   }
   render(...)

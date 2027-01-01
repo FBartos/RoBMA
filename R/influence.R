@@ -1238,7 +1238,8 @@ dffits.brma <- function(model, ...) {
 #' @param standardized_coefficients Report coefficients on the fitted predictor
 #' basis. Set this to `TRUE` if centering an interaction with a missing
 #' lower-order term makes the original location coefficients unavailable
-#' (`BayesTools_design_basis_unavailable`).
+#' (`BayesTools_design_basis_unavailable`). The standard deviations of random
+#' effects with a scale formula are those of [summary_heterogeneity()] on either basis.
 #'
 #' @param transform_factors Use displayed factor effects for location and scale
 #' terms. With `FALSE`, use the unexpanded coefficient basis.
