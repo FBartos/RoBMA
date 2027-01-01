@@ -31,7 +31,7 @@ RMS is undefined and the code averages its original SD with deletion weights.
 
 ## Decisions
 
-None recorded
+`2026-10-25-pooled-heterogeneity-is-the-mean-sd`
 
 ## Checks
 

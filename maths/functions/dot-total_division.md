@@ -22,8 +22,8 @@ T^2=\sum_j\mathrm{Var}_i(x_{ij}^\top\beta_j)+c(\psi)\tau^2.
 
 $`T`$ has the prior `prior_heterogeneity`, and `prior_R2()` is the prior of the share
 of the first part and of its division between the moderators
-(`BayesTools::bt_total_budget()`). Estimates have equal weights. Under removal the
-variance of an excluded moderator belongs to the random effects. Zero total
+(`BayesTools::bt_total_budget()`). Estimates have equal weights. By default the
+random effects absorb the variance of an excluded moderator. Zero total
 heterogeneity leaves neither moderators nor random effects.
 
 ## Derivation

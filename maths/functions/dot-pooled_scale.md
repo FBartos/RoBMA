@@ -42,7 +42,7 @@ row predictions only. A centered slope can have zero pooled variance.
 
 ## Decisions
 
-None recorded
+`2026-10-25-pooled-heterogeneity-is-the-mean-sd`
 
 ## Checks
 

@@ -30,7 +30,7 @@ This baseline depends on the reported origin. Pooling uses observed rows.
 
 ## Decisions
 
-None recorded
+`2026-12-29-heterogeneity-at-the-scale-intercept`
 
 ## Checks
 

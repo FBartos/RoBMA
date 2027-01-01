@@ -53,7 +53,8 @@ Preserve the distinction between coefficient SDs and row projections.
 
 ## Decisions
 
-None recorded
+* `2026-10-26-one-predictor-scale-per-summary`
+* `2026-10-26-unavailable-original-units-are-missing`
 
 ## Checks
 

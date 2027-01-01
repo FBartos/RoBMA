@@ -43,7 +43,7 @@ only from summaries of that column.
 
 ## Decisions
 
-None recorded
+`2026-10-26-vif-averages-over-posterior-draws`
 
 ## Checks
 
