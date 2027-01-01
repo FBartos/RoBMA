@@ -248,15 +248,12 @@ test_that("the total of an allocation with scale predictors includes its multipl
     expect_equal(panel(fit, parameter)$spikes$mass, complete)
     inside(panel(fit, parameter), c(0, .4))
   }
-  # Away from it, the slope moves the total, by a constant if it is fixed.
-  for (parameter in totals) {
-    moved <- prepare_plot(fit, "posterior", parameter = parameter, standardized_coefficients = FALSE)$payload
-    expect_null(moved$spikes)
-  }
+  # The units of the coefficients do not move it.
   plain <- scaled(fixed)
   for (parameter in totals) {
+    expect_equal(prepare_plot(fit, "posterior", parameter = parameter, standardized_coefficients = FALSE)$payload, panel(fit, parameter))
     expect_equal(panel(plain, parameter)$spikes$x, .4)
-    expect_null(prepare_plot(plain, "posterior", parameter = parameter, standardized_coefficients = FALSE)$payload$spikes)
+    expect_equal(prepare_plot(plain, "posterior", parameter = parameter, standardized_coefficients = FALSE)$payload, panel(plain, parameter))
   }
   constant <- scaled(fixed, scale = "mean_variance", slope = list(x = prior("point", list(.2))))
   for (parameter in totals) {

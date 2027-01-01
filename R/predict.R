@@ -1872,9 +1872,9 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
 }
 
 # The fitted draws with the coefficients on the requested scale of the
-# predictors. The SD of a scale formula is the one at its intercept, also
-# returned as its logarithm. The sampled shares of ordered terms and auxiliary
-# coordinates stay as fitted.
+# predictors. The SD of a scale formula stays at the fitted origin, and only
+# the logarithm of its intercept moves. The sampled shares of ordered terms and
+# auxiliary coordinates stay as fitted.
 # Model and estimand in `.public_draws()`.
 .scaled_draws <- function(a, standardized) {
   draws <- a$draws
@@ -1909,12 +1909,8 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
     slopes <- design$ids[-1L]
     coefficients <- cbind(0, a$draws[, slopes, drop = FALSE]) %*% t(bt_basis(design))
     colnames(coefficients) <- c(root, slopes)
-    sd <- a$draws[, root]
-    logs[[root]] <<- log(sd) + coefficients[, 1L]
-    # The SDs and variances of formula random effects are not logarithms.
-    if (length(a$mv$blocks) && any(2 * logs[[root]] > log(.Machine$double.xmax))) .intercept_sd_range()
-    coefficients[, 1L] <- ifelse(sd == 0, 0, exp(logs[[root]]))
-    replace(coefficients)
+    logs[[root]] <<- log(a$draws[, root]) + coefficients[, 1L]
+    replace(coefficients[, slopes, drop = FALSE])
   }
   if (!is.null(a$scale)) scale(a$scale, "tau", "scale")
   for (root in a$component_scale$roots) {
@@ -1956,6 +1952,10 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
   shared <- list()
   for (label in labels) {
     if (label %in% names(known)) next
+    if (label %in% c("tau", "tau2") && .sole_scale(a)) {
+      known[[label]] <- a$events[, a$component_scale$roots[[1L]]$id]
+      next
+    }
     block <- .block_label(a, .plot_random_name(a, label))
     if (grepl("^tau2?_mult[(]", if (is.null(block)) label else block$field)) {
       known[[label]] <- if (is.null(block)) .heterogeneity_event(a) else
@@ -1994,7 +1994,8 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
 #'    and draws. Keep any induced intercept and sum transformed increments
 #'    to recover ordered totals. For log scales apply `BayesTools::bt_basis()`
 #'    to the design and multiply its matrix by \eqn{(0,\alpha)^T}.
-#'    Add the first element to \eqn{\log t} and exponentiate for an SD.
+#'    Add the first element to \eqn{\log t} for the log intercept. An SD is
+#'    \eqn{t}, at the origin of the fitted design.
 #' 2. Resolve inclusion by model group, bias branch or the random coordinate's
 #'    summary event. Variances inherit SD events and multipliers their block
 #'    event. Append reported random measures on those same rows.
@@ -2006,7 +2007,7 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
 #' draws aligned. Basis fallback must remain visible.
 #'
 #' @section Decisions:
-#' None recorded
+#' `2027-01-01-adjusted-heterogeneity-at-the-mean`
 #'
 #' @section Checks:
 #' * `tests/testthat/test-draws.R`

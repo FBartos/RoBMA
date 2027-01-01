@@ -43,15 +43,328 @@ test_that("heterogeneity distinguishes the arithmetic SD from its RMS and uses u
   tau <- .tau_draws(.analysis(f))
   expect_lt(max(abs(as.numeric(pooled_heterogeneity(f)) - rowMeans(tau))), 1e-5)
   table <- summary_heterogeneity(f)
-  # Q1: summary_heterogeneity() reports model-based baseline tau0 = exp(intercept)
-  tau0 <- as.numeric(.baseline_scale_draw(.analysis(f), .analysis(f)$scale, "tau", .analysis(f)$scale$ids[-1L])$values)
-  expect_equal(table$estimates["tau", "Mean"], mean(tau0), tolerance = 1e-5)
-  expect_equal(table$estimates["tau", "Mean"], summary(f)$estimates_scale["exp(intercept)", "Mean"], tolerance = 1e-5)
+  # the adjusted SD is the one at the mean of x, which has the prior
+  tau0 <- .analysis(f)$draws[, "tau"]
+  at_mean <- as.numeric(predict(f, newdata = data.frame(x = mean(d$x)), type = "terms.scale"))
+  expect_equal(tau0, at_mean, tolerance = 1e-8, ignore_attr = TRUE)
+  expect_equal(table$estimates["tau", "Mean"], mean(tau0), tolerance = 1e-8)
+  expect_equal(table$estimates["tau", "Mean"],
+               summary(f, standardized_coefficients = TRUE)$estimates_scale["exp(intercept)", "Mean"], tolerance = 1e-8)
+  expect_output(print(table), "with continuous predictors at their mean")
   w <- 1 / d$se^2
   typical <- (length(w) - 1) / (sum(w) - sum(w^2) / sum(w))
   expect_equal(table$estimates["I2", "Mean"], mean(100 * tau0^2 / (tau0^2 + typical)), tolerance = 1e-5)
   expect_equal(table$estimates["H2", "Mean"], mean(1 + tau0^2 / typical), tolerance = 1e-5)
   expect_equal(as.data.frame(table)$parameter, c("tau", "tau2", "I2", "H2"))
+})
+
+test_that("adjusted heterogeneity follows the scaling of the fitting call and not the coding of a predictor", {
+  d <- data.frame(y = c(.21,-.19,.25,.06,-.12,.15,.08,-.06,.22), x = 2001:2009, g = rep(1:3, each = 3),
+                  f = factor(rep(c("a", "b", "c"), 3)))
+  d$centered <- d$x - mean(d$x)
+  means <- function(...) as.data.frame(summary_heterogeneity(...))$Mean
+  univariate <- function(scale, ...) {
+    brma(yi = y, sei = rep(.2, 9L), data = d, measure = "SMD", scale = scale, sample = 300L, chains = 1L,
+         burnin = 150L, adapt = 500L, seed = 4L, convergence_checks = NULL, silent = TRUE, ...)
+  }
+  raw <- univariate(~ x)
+  expect_equal(means(raw), means(univariate(~ centered)), tolerance = 1e-6)
+  # without scaling the model has its parameters at zero
+  unscaled <- univariate(~ centered, standardize_continuous_predictors = FALSE)
+  shifted <- univariate(~ I(centered + 1), standardize_continuous_predictors = FALSE)
+  expect_output(print(summary_heterogeneity(unscaled)), "with continuous predictors at zero")
+  # a transformed predictor is not at zero itself
+  expect_output(print(summary_heterogeneity(shifted)), "with continuous terms, such as I(centered + 1), at zero", fixed = TRUE)
+  expect_output(print(summary_heterogeneity(univariate(~ poly(x, 2)))), "with continuous terms, such as poly(x, 2), at their mean", fixed = TRUE)
+  for (fit in list(unscaled, shifted)) {
+    expect_equal(means(fit)[1L], summary(fit)$estimates_scale["exp(intercept)", "Mean"], tolerance = 1e-8)
+  }
+  at_zero <- predict(shifted, newdata = data.frame(centered = -1), type = "terms.scale")
+  expect_equal(means(shifted)[1L], mean(as.numeric(at_zero)), tolerance = 1e-8)
+  # a factor has no mean to mention
+  note <- capture.output(print(summary_heterogeneity(univariate(~ f))))
+  expect_true(any(grepl("scale formula intercept. Use", note, fixed = TRUE)))
+
+  slopes <- function(random, ...) {
+    brma.mv(yi = y, V = diag(.2^2, 9L), random = random, data = d, measure = "SMD", sample = 300L, chains = 1L,
+            burnin = 150L, adapt = 500L, seed = 4L, convergence_checks = NULL, silent = TRUE, ...)
+  }
+  year <- slopes(~ x | g)
+  expect_equal(means(year), means(slopes(~ centered | g)), tolerance = 1e-6)
+  expect_output(print(summary_heterogeneity(year)), "tau(intercept), rho(intercept,x) correspond to continuous predictors", fixed = TRUE)
+  # with an interaction also the lower-order slopes depend on the origin
+  d$z <- c(3, 5, 4, 8, 2, 6, 7, 5, 9)
+  d$z_centered <- d$z - mean(d$z)
+  interaction <- summary_heterogeneity(slopes(~ x * z | g))
+  expect_equal(as.data.frame(interaction)$Mean, means(slopes(~ centered * z_centered | g)), tolerance = 1e-6)
+  note <- grep("correspond", capture.output(print(interaction)), value = TRUE)
+  for (name in c("tau(intercept)", "tau(x)", "tau(z)", "rho(x,z)", "rho(z,x:z)")) expect_match(note, name, fixed = TRUE)
+  expect_no_match(note, "tau(x:z)", fixed = TRUE)
+  for (scale in list(~ x, list(g = ~ x))) {
+    expect_output(print(summary_heterogeneity(slopes(~ x | g, scale = scale))), "tau_common corresponds to the scale formula", fixed = TRUE)
+  }
+  expect_equal(as.numeric(prepare_plot(year, "diagnostic", "tau2")$payload$values$y), as.numeric(prepare_plot(year, "diagnostic", "tau")$payload$values$y)^2)
+  fixed <- slopes(~ centered | g, standardize_continuous_predictors = FALSE)
+  estimates <- summary(fixed)$estimates
+  shown <- as.data.frame(summary_heterogeneity(fixed))
+  expect_equal(shown$Mean[shown$parameter == "rho(intercept,centered)"], estimates["rho(intercept,centered)", "Mean"], tolerance = 1e-8)
+  expect_false(any(grepl("at their mean", capture.output(print(summary_heterogeneity(fixed))))))
+})
+
+test_that("a name selects one quantity in every interface", {
+  d <- data.frame(y = c(.21,-.19,.25,.06,-.12,.15,.08,-.06,.22), x = c(1, 4, 2, 8, 5, 7, 9, 3, 6), g = rep(1:3, each = 3), o = 1:9)
+  d$mu <- d$effect <- d$tau <- d$tau2 <- d$heterogeneity <- d$x
+  settings <- list(data = d, measure = "SMD", sample = 300L, chains = 1L, burnin = 150L, adapt = 500L, seed = 4L,
+                   convergence_checks = NULL, silent = TRUE)
+  univariate <- function(fun = brma, ...) do.call(fun, c(list(yi = quote(y), sei = rep(.2, 9L), ...), settings))
+  trace <- function(fit, ...) prepare_plot(fit, "diagnostic", ...)$payload$values$y
+  above <- function(fit, name, ...) hypothesis(fit, paste(name, "> 0.1"), ..., conditional = FALSE, include_probabilities = TRUE)$posterior_prob_alt
+  # a predictor cannot share its name with an estimate
+  for (name in c("mu", "effect", "tau", "tau2", "heterogeneity")) {
+    expect_error(univariate(mods = reformulate(name)), paste("reserved moderator names:", name), class = "RoBMA_input_error")
+    expect_error(univariate(scale = reformulate(name)), paste("reserved scale predictor names:", name), class = "RoBMA_input_error")
+  }
+  expect_error(do.call(brma.mv, c(list(yi = quote(y), V = diag(.2^2, 9L), random = list(g = ~ 1 | g), scale = list(g = ~ tau)), settings)),
+               "reserved scale predictor names: tau", class = "RoBMA_input_error")
+  # or with one that this model gives to its random effects
+  d$rho <- d$correlation <- d$tau_total <- d$tau2_total <- d$tau_common <- d$tau_g <- d$x
+  settings$data <- d
+  multivariate <- function(..., fun = brma.mv) do.call(fun, c(list(yi = quote(y), V = diag(.2^2, 9L), ...), settings))
+  refused <- function(name, ...) {
+    expect_error(multivariate(mods = reformulate(name), ...), paste("reserved moderator names:", name), class = "RoBMA_input_error")
+  }
+  for (name in c("rho", "correlation")) {
+    refused(name, random = ~ x | g)
+    expect_error(multivariate(random = ~ x | g, scale = reformulate(name)), paste("reserved scale predictor names:", name), class = "RoBMA_input_error")
+  }
+  expect_error(multivariate(random = ~ 1 | g/o, scale = ~ rho), "reserved scale predictor names: rho", class = "RoBMA_input_error")
+  expect_error(univariate(scale = ~ rho, cluster = quote(g)), "reserved scale predictor names: rho", class = "RoBMA_input_error")
+  d$k <- factor(rep(c("a", "b", "c"), 3L))
+  d$z <- rev(d$x) + d$o / 5
+  settings$data <- d
+  for (first in list(~ x | g, ~ cs(k | g))) {
+    expect_error(multivariate(random = list(g = first, o = ~ 1 | o), scale = list(g = ~ rho, o = ~ 1)),
+                 "reserved scale predictor names: rho", class = "RoBMA_input_error")
+  }
+  separate <- list(g = ~ 1 | g, o = ~ 1 | o)
+  for (name in c("tau_total", "tau2_total", "tau_common", "tau_g")) {
+    refused(name, random = separate, scale = list(g = ~ x, o = ~ 1))
+    expect_error(multivariate(random = separate, scale = list(g = ~ x, o = reformulate(name))),
+                 paste("reserved scale predictor names:", name), class = "RoBMA_input_error")
+  }
+  for (name in c("total", "common")) {
+    expect_error(multivariate(random = setNames(list(~ 1 | g, ~ 1 | o), c(name, "o")), scale = setNames(list(~ x, ~ 1), c(name, "o"))),
+                 paste0("another name for the random effect '", name, "'"), class = "RoBMA_input_error")
+    expect_error(multivariate(random = setNames(list(~ x | g), name), scale = setNames(list(~ x), name)),
+                 paste0("another name for the random effect '", name, "'"), class = "RoBMA_input_error")
+  }
+  for (random in list(list(total = ~ x | g), list(total = ~ 1 | g/o, other = ~ x | k))) for (fun in list(brma.mv, BMA.mv)) {
+    expect_error(multivariate(random = random, fun = fun), "another name for the random effect 'total'", class = "RoBMA_input_error")
+  }
+  for (fun in list(brma.mv, BMA.mv)) {
+    expect_error(multivariate(random = list(total. = ~ 1 | g, o = ~ 1 | o), scale = list(total. = ~ x, o = ~ 1), fun = fun),
+                 "another name for the random effect 'total'", class = "RoBMA_input_error")
+  }
+  # without such a quantity the name is free
+  free <- list(log_tau_rho = univariate(scale = ~ rho), log_tau_g_rho = multivariate(random = ~ 1 | g, scale = list(g = ~ rho)),
+               log_tau_g_rho = multivariate(random = separate, scale = list(g = ~ rho, o = ~ 1)),
+               log_tau_o_rho = multivariate(random = list(g = ~ x | g, o = ~ 1 | o), scale = list(g = ~ 1, o = ~ rho)),
+               log_tau_g_rho = multivariate(random = list(g = ~ x + z | g, o = ~ 1 | o), scale = list(g = ~ rho, o = ~ 1)),
+               log_tau_correlation = univariate(scale = ~ correlation, cluster = quote(g)))
+  for (i in seq_along(free)) for (standardized in c(FALSE, TRUE)) {
+    name <- sub(".*_", "", names(free)[i])
+    draws <- unname(unclass(as_draws_matrix(free[[i]], standardized_coefficients = standardized))[, names(free)[i]])
+    expect_equal(trace(free[[i]], name, standardized_coefficients = standardized), draws)
+    for (component in c("auto", "scale")) expect_equal(above(free[[i]], name, component = component, standardized_coefficients = standardized), mean(draws > .1))
+    curves <- function(...) prepare_plot(free[[i]], ..., standardized_coefficients = standardized)$payload$curves
+    expect_equal(curves("prior", name)$y, curves("prior", name, component = "scale")$y)
+  }
+  # in both formulas it needs a component, as every other predictor
+  both <- univariate(mods = ~ rho, scale = ~ rho)
+  for (kind in c("diagnostic", "posterior", "prior")) expect_error(prepare_plot(both, kind, "rho"), "location and scale|Ambiguous", class = "RoBMA_error")
+  d$rho <- d$k
+  settings$data <- d
+  for (name in c("tau", "tau2")) expect_equal(trace(both, name, component = "scale"), trace(both, name))
+  for (contrast in c("treatment", "meandif", "orthonormal")) {
+    levels <- multivariate(random = ~ 1 | g, scale = list(g = ~ rho), set_contrast_factor_predictors = contrast)
+    printed <- if (contrast == "treatment") "g: rho[b]" else "g: rho[dif: b]"
+    for (name in c("rho[b]", "g: rho[b]", printed)) {
+      expect_equal(trace(levels, name), trace(levels, name, component = "scale"), info = name)
+      expect_equal(mean(trace(levels, name) > .1), above(levels, name), info = name)
+      expect_equal(prepare_plot(levels, "prior", name)$payload$curves, prepare_plot(levels, "prior", printed)$payload$curves, info = name)
+    }
+  }
+  # tau is the SD of the only random effect, also with random slopes and its own scale formula
+  for (fun in list(brma.mv, BMA.mv)) {
+    slopes <- multivariate(random = ~ x | g, scale = list(g = ~ x), fun = fun)
+    for (name in c("tau", "tau2", "tau_total", "heterogeneity")) {
+      common <- if (name == "tau2") "tau2_common" else "tau_common"
+      draws <- unname(unclass(as_draws_matrix(slopes, include_auxiliary = TRUE))[, common])
+      expect_equal(trace(slopes, name), draws, info = name)
+      for (component in c("auto", "scale")) expect_equal(above(slopes, name, component = component), mean(draws > .1), info = name)
+      for (kind in c("prior", "posterior")) {
+        expect_equal(prepare_plot(slopes, kind, name)$payload$curves$y, prepare_plot(slopes, kind, common)$payload$curves$y, info = name)
+      }
+    }
+    expect_true(all(c("tau", "tau2") %in% hypothesis_quantities(slopes)$alias))
+  }
+  # also without predictors in the scale formula
+  for (fun in list(brma.mv, BMA.mv)) for (block in c("g", "o")) {
+    constant <- if (block == "g") multivariate(random = ~ x | g, scale = list(g = ~ 1), fun = fun) else
+      multivariate(random = separate, scale = list(g = ~ x, o = ~ 1), fun = fun)
+    for (name in paste0(c("tau(", "tau2("), block, ")")) {
+      expect_equal(trace(constant, name, component = "scale"), trace(constant, name), info = name)
+      expect_equal(above(constant, name, component = "scale"), mean(trace(constant, name) > .1), info = name)
+      expect_equal(prepare_plot(constant, "posterior", name, component = "scale")$payload$curves$y, prepare_plot(constant, "posterior", name)$payload$curves$y, info = name)
+    }
+  }
+  inclusion <- function(fit, name) trace(fit, name, statistic = "inclusion", batch_size = 1L)
+  for (scale in list(~ x, ~ 1)) {
+    gated <- multivariate(random = ~ x | g, scale = list(g = scale), fun = BMA.mv)
+    for (name in c("tau", "tau2", "tau_total", "tau2_total", "tau_common", "tau2_common")) {
+      expect_equal(inclusion(gated, name), inclusion(gated, "g: tau2"), info = name)
+    }
+  }
+  nested <- multivariate(random = list(s = ~ 1 | g/o), scale = list(s = ~ x), fun = BMA.mv)
+  for (name in c("tau", "tau2", "tau_total")) expect_equal(inclusion(nested, name), inclusion(nested, "tau(s)"), info = name)
+  only <- multivariate(random = ~ 1 | g, fun = BMA.mv)
+  for (name in c("tau(g)", "g: tau")) expect_equal(inclusion(only, name), inclusion(only, "tau"), info = name)
+  # heterogeneity is tau, also for two random effects that can be absent
+  switched <- multivariate(random = separate, fun = BMA.mv)
+  expect_equal(above(switched, "heterogeneity"), above(switched, "tau"))
+  expect_equal(above(switched, "heterogeneity"), mean(trace(switched, "heterogeneity") > .1))
+  own <- random_block(sd = prior("normal", list(0, .3), list(0, Inf)))
+  declared <- multivariate(random = separate, prior_heterogeneity = prior_random(g = own, o = own))
+  expect_equal(trace(declared, "tau_g"), trace(declared, "tau(g)"))
+  both <- multivariate(random = separate, scale = list(g = ~ x, o = ~ 1))
+  expect_equal(trace(both, "tau2"), trace(both, "tau_total")^2)
+  expect_error(above(both, "tau2"), class = "RoBMA_density_method_unavailable")
+  # independent SDs of the coefficients have no joint test
+  independent <- multivariate(random = ~ x | g, prior_heterogeneity = prior_random(sd = prior("normal", list(0, .3), list(0, Inf))))
+  expect_equal(trace(independent, "tau"), trace(independent, "tau_common"))
+  for (name in c("tau", "tau2", "tau_common", "tau2_common", "g: tau", "tau(g)")) {
+    expect_error(above(independent, name), "independent SDs", class = "RoBMA_density_method_unavailable")
+  }
+  # the SD of a random effect with its own scale formula that can be absent
+  averaged <- do.call(BMA.mv, c(list(yi = quote(y), V = diag(.2^2, 9L), random = list(g = ~ 1 | g, o = ~ 1 | o), scale = list(g = ~ x, o = ~ 1),
+                                     prior_scale = list(g = list(intercept = prior("point", list(.3)), x = prior("normal", list(0, .15))),
+                                                        o = list(intercept = prior("point", list(.2))))), settings))
+  for (standardized in c(FALSE, TRUE)) for (conditional in c(FALSE, TRUE)) {
+    draws <- unclass(as_draws_matrix(averaged, standardized_coefficients = standardized, conditional = conditional))
+    expect_equal(unname(draws[, "tau_g"]), unname(draws[, "tau(g)"]))
+    expect_setequal(stats::na.omit(draws[, "tau_g"]), if (conditional) .3 else c(0, .3))
+  }
+  # also for the only random effect, and for nested ones with one formula
+  for (random in list(~ 1 | g, ~ 1 | g/o)) {
+    one <- do.call(BMA.mv, c(list(yi = quote(y), V = diag(.2^2, 9L), random = random, scale = if (length(all.vars(random)) == 1L) list(g = ~ x) else ~ x), settings))
+    included <- .analysis(one)$events[, .scale_event(.analysis(one), names(.analysis(one)$mv$blocks)[1L])]
+    for (standardized in c(FALSE, TRUE)) {
+      all <- unclass(as_draws_matrix(one, include_auxiliary = TRUE, standardized_coefficients = standardized))
+      given <- unclass(as_draws_matrix(one, include_auxiliary = TRUE, standardized_coefficients = standardized, conditional = TRUE))
+      for (name in if (length(all.vars(random)) == 1L) c("tau", "tau2", "tau_g") else c("tau_total", "tau2_total", "tau(g)")) {
+        expect_equal(given[included, name], all[included, name], info = name)
+        expect_true(all(is.na(given[!included, name])), info = name)
+      }
+    }
+    expect_equal(hypothesis(one, "tau > 0.1", conditional = TRUE, include_probabilities = TRUE)$posterior_prob_alt,
+                 mean(all[included, intersect(c("tau_total", "tau"), colnames(all))[1L]] > .1))
+  }
+  # one scale formula for nested random effects
+  nested <- do.call(brma.mv, c(list(yi = quote(y), V = diag(.2^2, 9L), random = ~ 1 | g/o, scale = list("component 1" = ~ x)), settings))
+  for (name in c("tau", "tau2")) {
+    expect_equal(mean(trace(nested, name)), subset(as.data.frame(summary_heterogeneity(nested)), parameter == name)$Mean[1L])
+    expect_equal(above(nested, name), mean(trace(nested, name) > .1))
+  }
+  expect_true(all(c("tau", "tau2", "tau_total", "tau2_total") %in% hypothesis_quantities(nested)$alias))
+  expect_equal(above(nested, "tau2_prop(g:o)"), mean(trace(nested, "tau2_prop(g:o)") > .1))
+  # coef() and influence use the SDs of the other functions
+  separate <- do.call(brma.mv, c(list(yi = quote(y), V = diag(.2^2, 9L), random = ~ 1 | g/o, scale = ~ x), settings))
+  draws <- unclass(as_draws_matrix(separate))
+  expect_equal(unname(coef(separate)["tau(g)"]), mean(draws[, "tau(g)"]))
+  expect_equal(.influence_random(.analysis(separate), "tau_total", FALSE)[, 1L], .analysis(separate)$draws[, "tau"], ignore_attr = TRUE)
+  # traces in both units
+  for (standardized in c(FALSE, TRUE)) {
+    draws <- unclass(as_draws_matrix(separate, standardized_coefficients = standardized))
+    for (name in c("log_tau_intercept", "log_tau_x", "tau_total", "tau2_prop(g)")) {
+      expect_equal(trace(separate, name, standardized_coefficients = standardized), unname(draws[, name]), info = name)
+    }
+    expect_equal(trace(separate, "exp(intercept)", standardized_coefficients = standardized), unname(exp(draws[, "log_tau_intercept"])))
+  }
+  # the intercept that summary() prints for a formula without one
+  fit <- univariate(BMA, mods = ~ 0 + x, scale = ~ x)
+  draws <- unname(unclass(as_draws_matrix(fit))[, "mu_intercept"])
+  expect_equal(trace(fit, "intercept"), draws)
+  expect_equal(above(fit, "intercept"), mean(draws > .1))
+  expect_error(hypothesis(fit, "mu > 0.1"), "no intercept", class = "RoBMA_input_error")
+  for (name in c("mu", "effect")) for (kind in c("posterior", "diagnostic", "prior")) for (component in c("auto", "mods")) {
+    expect_error(prepare_plot(fit, kind, name, component = component), "no intercept", class = "RoBMA_input_error")
+  }
+  expect_equal(above(fit, "intercept", component = "scale"), above(fit, "exp(intercept)"))
+  note <- function(...) paste(capture.output(print(summary(fit, ...))), collapse = " ")
+  expect_match(note(), "heterogeneity SD, with continuous predictors at zero,", fixed = TRUE)
+  expect_match(note(standardized_coefficients = TRUE), "heterogeneity SD (tau),", fixed = TRUE)
+  # each random effect has its own note
+  d$k <- factor(rep(c("a", "b", "c"), 3L))
+  settings$data <- d
+  fit <- do.call(brma.mv, c(list(yi = quote(y), V = diag(.2^2, 9L), random = list(g = ~ 1 | g, o = ~ 1 | o), scale = list(g = ~ x, o = ~ k)), settings))
+  expect_match(note(), "heterogeneity SD of the indicated target, with continuous predictors at zero,", fixed = TRUE)
+  expect_match(note(), "heterogeneity SD (tau) of the indicated target, already", fixed = TRUE)
+  expect_no_match(note(standardized_coefficients = TRUE), "at zero", fixed = TRUE)
+})
+
+test_that("mu and tau are the adjusted estimates in tests and plots, and the intercepts are the rows of summary()", {
+  d <- data.frame(y = c(.21,-.19,.25,.06,-.12,.15,.08,-.06,.22), x = c(1, 4, 2, 8, 5, 7, 9, 3, 6), g = rep(1:3, each = 3))
+  own <- function(...) {
+    brma(yi = y, sei = rep(.2, 9L), data = d, measure = "SMD", mods = ~ x, scale = ~ x, sample = 300L, chains = 1L,
+         burnin = 150L, adapt = 500L, seed = 4L, convergence_checks = NULL, silent = TRUE, ...)
+  }
+  trace <- function(fit, name) prepare_plot(fit, "diagnostic", name)$payload$values$y
+  curve <- function(fit, name, standardized, kind = "posterior") {
+    prepare_plot(fit, kind, name, component = if (name == "intercept") "location" else "auto", standardized_coefficients = standardized)$payload$curves[c("x", "y")]
+  }
+  above <- function(fit, name, at, standardized) {
+    hypothesis(fit, paste(name, ">", at), standardized_coefficients = standardized, include_probabilities = TRUE)$posterior_prob_alt
+  }
+  mean_of <- function(fit, name, standardized) {
+    table <- as.data.frame(summary(fit, standardized_coefficients = standardized))
+    table$Mean[table$parameter == name]
+  }
+  scaled <- own()
+  clustered <- own(cluster = d$g)
+  for (fit in list(scaled, clustered)) {
+    draws <- .analysis(fit)$draws
+    adjusted <- list(mu = draws[, "mu_intercept"], tau = draws[, "tau"])
+    expect_equal(as.data.frame(summary_heterogeneity(fit))$Mean[1L], mean(adjusted$tau), tolerance = 1e-8)
+    for (name in names(adjusted)) {
+      intercept <- c(mu = "intercept", tau = "exp(intercept)")[[name]]
+      original <- trace(fit, intercept)
+      at <- stats::median(adjusted[[name]])
+      expect_equal(trace(fit, name), unname(adjusted[[name]]), info = name)
+      expect_equal(mean(adjusted[[name]]), mean_of(fit, intercept, TRUE), tolerance = 1e-8, info = name)
+      expect_equal(mean(original), mean_of(fit, intercept, FALSE), tolerance = 1e-8, info = name)
+      for (standardized in c(FALSE, TRUE)) expect_equal(above(fit, name, at, standardized), .5, info = name)
+      expect_equal(above(fit, intercept, at, TRUE), .5, info = name)
+      expect_equal(above(fit, intercept, at, FALSE), mean(original > at), info = name)
+      # the plots of the posterior and of the prior show what the test uses
+      for (kind in c("posterior", "prior")) {
+        expect_equal(curve(fit, name, FALSE, kind), curve(fit, name, TRUE, kind), info = paste(kind, name))
+        expect_equal(curve(fit, intercept, TRUE, kind), curve(fit, name, TRUE, kind), info = paste(kind, name))
+        expect_false(isTRUE(all.equal(curve(fit, intercept, FALSE, kind), curve(fit, name, FALSE, kind))), info = paste(kind, name))
+      }
+    }
+  }
+  # nothing moves if the fitting call did not scale the predictors
+  unscaled <- own(standardize_continuous_predictors = FALSE)
+  for (name in c("mu", "tau")) {
+    intercept <- c(mu = "intercept", tau = "exp(intercept)")[[name]]
+    expect_equal(trace(unscaled, name), trace(unscaled, intercept), info = name)
+    expect_equal(mean(trace(unscaled, name)), mean_of(unscaled, intercept, FALSE), tolerance = 1e-8, info = name)
+    at <- stats::median(trace(unscaled, name))
+    for (standardized in c(FALSE, TRUE)) {
+      expect_equal(above(unscaled, name, at, standardized), .5, info = name)
+      expect_equal(curve(unscaled, name, standardized), curve(unscaled, intercept, standardized), info = name)
+    }
+  }
 })
 
 test_that("a known covariance random intercept is projected jointly", {
@@ -183,8 +496,9 @@ test_that("summary transforms a random slope and its covariance to raw predictor
   z_cf <- stats::coef(f)
   expect_equal(raw_est["rho(intercept,x)", "Mean"], mean(rho), tolerance = 1e-5)
   expect_equal(raw_het["tau(x)", "Mean"], mean(slope) / x_sd, tolerance = 1e-5)
-  expect_equal(raw_het["tau(intercept)", "Mean"], mean(raw_intercept), tolerance = 1e-5)
-  expect_equal(raw_het["rho(intercept,x)", "Mean"], mean(rho), tolerance = 1e-5)
+  # the heterogeneity summary keeps the intercept at the mean of x
+  expect_equal(raw_het["tau(intercept)", "Mean"], mean(intercept), tolerance = 1e-5)
+  expect_equal(raw_het["rho(intercept,x)", "Mean"], mean(draws[, "correlation"]), tolerance = 1e-5)
   expect_equal(unname(z_cf["tau(x)"]), mean(slope) / x_sd, tolerance = 1e-5)
   expect_equal(mean(.random_quantities(.analysis(f), standardized = TRUE)[, "tau(x)"]), mean(slope), tolerance = 1e-5)
 

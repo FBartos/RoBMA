@@ -1243,7 +1243,8 @@
 #' @section Model and estimand of the prior at the scale origin:
 #' With root SD \eqn{T} and slope contrast \eqn{S=w^\top\beta}, the target
 #' is \eqn{T e^S} or, conditional on \eqn{T>0}, \eqn{\log T+S}.
-#' The fitted origin has \eqn{S=0}.
+#' The fitted origin has \eqn{S=0}, and so has the label `tau` for both values of
+#' `standardized`.
 #'
 #' @section Derivation:
 #' 1. Obtain the gated root law with `.coordinate_prior()`. For the original
@@ -1262,7 +1263,7 @@
 #' Only the root gate is conditioned here. An all-zero prior has no log intercept.
 #'
 #' @section Decisions:
-#' None recorded
+#' * `2027-01-01-adjusted-heterogeneity-at-the-mean`
 #'
 #' @section Checks:
 #' * `tests/testthat/test-astra-final-fixes.R`
@@ -1276,6 +1277,8 @@
 #' @return Weighted components on the requested scale.
 #' @noRd
 .scale_prior <- function(a, label, standardized, conditional, root = NULL) {
+  # tau is the SD at the fitted origin, and the other names the scale intercept
+  if (label == "tau") standardized <- TRUE
   logged <- label == "log_tau_intercept"
   d <- if (is.null(root)) a$scale else root$design
   if (logged && is.null(d)) .invalid("A log-scale intercept needs a scale regression.")
@@ -1283,7 +1286,7 @@
   slopes <- data.frame(probability = 1, mean = 0, sd = 0)
   # The slopes and tau are not independent if they share the total heterogeneity.
   unit <- is.null(root) && !is.null(a$budget$unit_variance) && .scale_shifted(a, standardized)
-  terms <- if (unit) .allocation_prior_cases(a, "tau", conditional, standardized, "auto") else .coordinate_prior(a, id, conditional)
+  terms <- if (unit) .allocation_prior_cases(a, "exp(intercept)", conditional, standardized, "auto") else .coordinate_prior(a, id, conditional)
   if (!unit && !standardized && !is.null(d) && length(d$ids) > 1L) {
     weights <- .contrast_row(.scale_origin(d), 1L)
     if (any(weights != 0)) slopes <- BayesTools::bt_linear_law(a$model, weights, conditional = FALSE)

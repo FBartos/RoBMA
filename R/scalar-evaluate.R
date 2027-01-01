@@ -255,7 +255,8 @@
 #' @section Derivation:
 #' 1. `.allocation_cases()`, `.block_target()` and `.axis_target()`
 #'    supply structured branches. `.scale_target()` and
-#'    `.scale_total_target()` distinguish original and fitted origins.
+#'    `.scale_total_target()` give SDs at the fitted origin. Only the scale
+#'    intercept moves to the original origin.
 #'    Use `.unit_target()`, `.rotated_correlation()` or `.cpc_target()`
 #'    for their respective covariance maps. Direct correlations retain
 #'    only defined rows.
@@ -306,7 +307,10 @@
     if (!component %in% c("auto", "random", "scale")) .invalid("The named quantity belongs to another component.")
     return(.division_target(a, label))
   }
-  if (is.null(.scale_reference(a, label))) label <- .component_coordinate(a$mv, label)
+  reference <- .scale_reference(a, label)
+  # a predictor, which can have the name rho in a model without a correlation
+  if (!is.null(reference) && reference$term != "intercept") return(NULL)
+  if (is.null(reference)) label <- .component_coordinate(a$mv, label)
   if (!is.null(a$component_scale)) {
     cs_local <- .component_scale_local_target(a, label, standardized, component)
     if (!is.null(cs_local)) return(cs_local)
@@ -315,18 +319,17 @@
   tree <- .allocation_axis(a)
   if (!is.null(tree)) {
     key <- if (plain %in% c("tau", "tau2")) paste0(plain, "_total") else plain
-    # tau2 is the square of tau at the scale intercept. So is the total without multipliers and gates.
+    # tau2 is the square of tau with a scale formula. So is the total without multipliers and gates.
     if (!is.null(a$scale) && (plain == "tau2" ||
                               plain %in% c("tau_total", "tau2_total") && !length(a$mv$switches) && .total_is_root(a))) {
-      return(.scale_total_target(a, plain, standardized, component))
+      return(.scale_total_target(a, plain, component))
     }
     if (key %in% names(tree$selectors) &&
         !(plain %in% c("tau", "tau2") && !(.tau_is_realized(a) || is.null(a$scale) && is.null(a$budget)))) {
       if (!component %in% c("auto", "random", if (plain %in% c("tau", "tau2")) "scale")) {
         .invalid("Use the random component for a variance allocation.")
       }
-      target <- .allocation_cases(a, tree, key)
-      return(if (tree$selectors[[key]]$proportion) target else .shift_cases(a, target, standardized))
+      return(.allocation_cases(a, tree, key))
     }
   }
   local <- .component_fields(a)[[plain]]
@@ -350,7 +353,6 @@
     }
   }
   if (label == "(log_tau) intercept") label <- "log_tau_intercept"
-  moved <- FALSE
   if (!is.null(a$component_scale)) {
     root <- .scale_reference(a, label)
     if (!is.null(root) && !length(root$root$axis_ids) && root$term == "intercept") {
@@ -366,7 +368,7 @@
   if (!label %in% .scalar_catalog(a)) {
     root <- .component_total(a, label)
     if (is.null(root)) return(NULL)
-    return(.scale_total_target(a, plain, standardized, component, root))
+    return(.scale_total_target(a, plain, component, root))
   }
   if (!is.null(a$scale)) {
     field <- .parse_parameter_ref(label)
@@ -374,10 +376,8 @@
     sole <- length(a$mv$blocks) == 1L && identical(field$arg, names(a$mv$blocks)) && !.names_coefficient(a, label)
     if ((field$key %in% c("tau2", "tau_common", "tau2_common", "tau_total", "tau2_total") && is.null(field$arg) ||
          sole && field$key %in% c("tau", "tau2")) && !length(a$mv$switches)) {
-      return(.scale_total_target(a, label, standardized, if (sole && component == "scale") "auto" else component))
+      return(.scale_total_target(a, label, if (sole && component == "scale") "auto" else component))
     }
-    moved <- !label %in% c("tau", "log_tau_intercept", "exp(intercept)") &&
-      field$key %in% c("tau", "tau2", "tau_common", "tau2_common", "tau_total", "tau2_total")
   }
   if (label %in% .exchangeable_labels(a$mv$structure)) {
     if (!component %in% c("auto", "random")) .invalid("Use the random component for a correlation.")
@@ -555,9 +555,8 @@
     }
   }
   pub_gate <- if (component_type == "random" && !is.null(a$mv)) .component_coordinate(a$mv, label, public = TRUE) else label
-  target <- list(weights = setNames(1, label), gate = pub_gate, term = label, component = component_type,
-                 cases = branches, power = power, offset = 0, condition_text = cond_text)
-  if (moved) .shift_cases(a, target, standardized) else target
+  list(weights = setNames(1, label), gate = pub_gate, term = label, component = component_type,
+       cases = branches, power = power, offset = 0, condition_text = cond_text)
 }
 
 # Model and estimand in .scalar_probability().

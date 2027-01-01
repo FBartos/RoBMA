@@ -493,18 +493,19 @@ test_that("slopes of the scale move the prior of tau and the moderators", {
     expect_lt(abs(log(bf / exact[[statement]])), .1, label = paste(method, statement))
   }
 
-  # The SDs of clusters at the origin of the predictor
+  # The SDs of clusters at the mean of the predictor, compared with the draws and the prior around the value
   fit <- fitted_model(brma, mods = ~ lat, scale = ~ year, prior_mods = prior_R2(), cluster = quote(lab), data = weak, sample = 10000L)
   for (part in c("tau(between)", "tau(within)")) {
     bf <- suppressWarnings(as.data.frame(hypothesis(fit, paste(part, "= .1"))))$BF10
-    expect_lt(abs(log(bf)), .1)
-    expect_no_error(plot_prior(fit, part, standardized_coefficients = FALSE, as_data = TRUE))
+    around <- as.data.frame(hypothesis(fit, sprintf("(%1$s > .08) & (%1$s < .12)", part), include_probabilities = TRUE))
+    expect_lt(abs(log(bf * around$posterior_prob_alt / around$prior_prob_alt)), .15)
+    expect_equal(plot_prior(fit, part, standardized_coefficients = FALSE, as_data = TRUE), plot_prior(fit, part, as_data = TRUE))
   }
-  below <- function(...) BayesTools::bt_cdf(.prior_request(fit, "tau", "auto", ..., FALSE)[[1L]][[1L]]$law, .1)
+  below <- function(...) BayesTools::bt_cdf(.prior_request(fit, "exp(intercept)", "auto", ..., FALSE)[[1L]][[1L]]$law, .1)
   expect_gt(below(FALSE), below(TRUE) + .05)
   # one is not the limit of an SD
   bf <- function(statement) suppressWarnings(as.data.frame(hypothesis(fit, statement)))$BF10
-  expect_equal(bf("log_tau_intercept = 0"), bf("tau = 1"))
+  expect_equal(bf("log_tau_intercept = 0"), bf("exp(intercept) = 1"))
 })
 
 test_that("heavy tails and an intercept of the scale divide the total", {
@@ -639,7 +640,7 @@ test_that("tests in original units accept heavy tails of the total", {
   heavy <- random_variance_allocation("split", terms = c("kind", "lab_kind"), sd = prior("cauchy", list(0, .5), list(0, Inf)))
   fit <- brma.mv(y, v, mods = ~ lat, scale = ~ year, data = bcg, measure = "RR", prior_effect = effect, prior_mods = prior_R2(), random = ~ 1 | kind / lab,
                  prior_heterogeneity = prior_random(heavy), sample = 400L, seed = 1L, silent = TRUE, convergence_checks = NULL)
-  test <- function(method) suppressWarnings(as.data.frame(hypothesis(fit, "tau(kind) = .1", standardized_coefficients = FALSE, density_method = method)))$BF10
+  test <- function(method) suppressWarnings(as.data.frame(hypothesis(fit, "exp(intercept) = .1", density_method = method)))$BF10
   expect_equal(test("IWMDE"), test("qCMDE"), tolerance = .15)
 })
 
@@ -654,7 +655,7 @@ test_that("IWMDE follows the scale of a divided total", {
                          sample = 2000L, burnin = 500L, adapt = 500L, chains = 2L, seed = 1L, silent = TRUE, convergence_checks = NULL))
   }
   fit <- scaled(.05)
-  test <- function(method) suppressWarnings(as.data.frame(hypothesis(fit, "tau = .005", density_method = method, density_control = list(samples = Inf))))$BF10
+  test <- function(method) suppressWarnings(as.data.frame(hypothesis(fit, "exp(intercept) = .005", density_method = method, density_control = list(samples = Inf))))$BF10
   # 2.184 by integration over the parameters and models
   expect_equal(test("IWMDE"), 2.184, tolerance = .1)
   expect_equal(test("qCMDE"), 2.184, tolerance = .1)
@@ -674,7 +675,7 @@ test_that("IWMDE follows the scale of a divided total", {
     included <- a$events[a$events[, grep("^tau", colnames(a$events))] == 1, gate]
     expect_gt(sum(included), 5)
     for (method in c("IWMDE", "qCMDE")) {
-      value <- suppressWarnings(hypothesis(fitted, "tau = .001", density_method = method, density_control = list(samples = 200L)))
+      value <- suppressWarnings(hypothesis(fitted, "exp(intercept) = .001", density_method = method, density_control = list(samples = 200L)))
       diagnostics <- density_diagnostics(value)
       # 50 draws of each model of the scale are added to a proportional sample.
       expect_gte(diagnostics$evaluated_rows, 198 + max(0, min(sum(included), 50) - 200 * mean(included)))
@@ -749,7 +750,7 @@ test_that("a mixture of the total is the only difference between models", {
   expect_equal(as.numeric(table(factor(indicator, 1:2))) / length(indicator), as.data.frame(summary_models(fit))$post_prob)
 })
 
-test_that("IWMDE of tau in original units does not fit a proposal in each model of the scale", {
+test_that("IWMDE of the scale intercept in original units does not fit a proposal in each model of the scale", {
   set.seed(78)
   data <- data.frame(x = rnorm(40), v = runif(40, .02, .06))
   data$y <- .35 + .35 * data$x + rnorm(40, 0, sqrt(.15^2 + data$v))
@@ -757,7 +758,7 @@ test_that("IWMDE of tau in original units does not fit a proposal in each model 
   fit <- suppressWarnings(BMA(y, v, mods = ~ x, scale = ~ z1 + z2 + z3 + z4, data = data, measure = "RR", prior_effect = prior("normal", list(0, 1)),
                               prior_heterogeneity = prior("normal", list(0, .5), list(0, Inf)), prior_mods = prior("normal", list(0, .5)), prior_scale = prior("normal", list(0, .1)),
                               sample = 1500L, seed = 12L, chains = 2L, adapt = 500L, burnin = 500L, silent = TRUE, convergence_checks = NULL))
-  test <- function(method) suppressWarnings(as.data.frame(hypothesis(fit, "tau = .15", density_method = method, density_control = list(samples = Inf))))$BF10
+  test <- function(method) suppressWarnings(as.data.frame(hypothesis(fit, "exp(intercept) = .15", density_method = method, density_control = list(samples = Inf))))$BF10
   expect_equal(test("IWMDE"), test("qCMDE"), tolerance = 1e-3)
 })
 
@@ -774,15 +775,14 @@ test_that("the prior of the remaining variance does not start at a false zero", 
   # The density has a pole at zero, which a range from zero leaves out.
   pole <- brma(y, v, mods = ~ lat, data = bcg, measure = "RR", prior_effect = effect, prior_mods = prior_R2(), prior_heterogeneity = prior("gamma", list(1.5, 5)), only_priors = TRUE)
   expect_true(all(is.finite(plot_prior(pole, "tau2", prior_range = c(0, .25), as_data = TRUE)$curves$y)))
-  # So does a density that rises far beyond the rest of the range in original units.
+  # A scale predictor does not change the prior at its mean.
   steep <- brma(y, v, mods = ~ lat, scale = ~ year, data = bcg, measure = "RR", prior_effect = effect, prior_mods = prior_R2(), prior_heterogeneity = prior("uniform", list(.1, .6)), only_priors = TRUE)
   curve <- plot_prior(steep, "tau2", standardized_coefficients = FALSE, prior_range = c(0, .25), as_data = TRUE)$curves
-  expect_gt(min(curve$x), 0)
-  expect_lt(max(curve$y), 1000)
+  expect_equal(curve, plot_prior(steep, "tau2", prior_range = c(0, .25), as_data = TRUE)$curves)
   # Doubles do not resolve it for a scale at year zero far from recent years.
   recent <- brma(y, v, mods = ~ lat, scale = ~ year, data = transform(bcg, year = 2015 + (0:12) %/% 2), measure = "RR", prior_effect = effect, prior_mods = prior_R2(),
                  prior_heterogeneity = prior("invgamma", list(1, .15)), only_priors = TRUE)
-  expect_true(all(is.finite(plot_prior(recent, "tau2", standardized_coefficients = FALSE, prior_range = c(0, .25), as_data = TRUE)$curves$y)))
+  expect_true(all(is.finite(plot_prior(recent, "exp(intercept)", standardized_coefficients = FALSE, prior_range = c(0, .25), as_data = TRUE)$curves$y)))
   expect_no_error(utils::capture.output(print_prior(recent, "tau2", standardized_coefficients = FALSE)))
   # A share of the moderators whose prior vanishes at one gives a zero.
   bounded <- brma(y, v, mods = ~ lat, scale = ~ year, data = bcg, measure = "RR", prior_effect = effect, prior_mods = prior_R2(prior("beta", list(3, 3))), prior_heterogeneity = prior("uniform", list(.1, .6)), only_priors = TRUE)

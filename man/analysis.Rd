@@ -222,7 +222,10 @@ on. Use these names in a data frame or named list for prediction. A table
 can be supplied outside \code{data} or constructed from its columns.
 Use distinct names for distinct predictors across tables. Regression
 plots use one grid for location and scale and reserve \code{sei} and
-\code{vi} for the observed sampling errors and variances.}
+\code{vi} for the observed sampling errors and variances. Predictors here and
+in \code{scale} cannot have the name of an estimate of the model, such as
+\code{mu}, \code{effect}, \code{tau}, \code{tau2}, \code{heterogeneity},
+or \code{rho} with a correlation or a variance allocation of random effects.}
 \item{data}{Study data frame.}
 \item{slab}{Study labels. The default numbers retained rows in their original order.}
 \item{subset}{Logical mask or positive row indices. Repeated indices retain
@@ -242,6 +245,9 @@ lose a level of such an index.}
 A random-only factor defaults to treatment coding. Set
 \code{random_block(contrasts = ...)} to change that block explicitly.
 The wrappers \code{random()} and \code{re()} accept a block name.
+A random effect cannot have the name \code{total}, or \code{common} with its
+own scale formula or a single SD of its own, because \code{tau_total} and \code{tau_common} are
+SDs of the whole model.
 Compound symmetry can index observed cells of multiple columns with
 \code{cs(outcome + arm | study)} or \code{hcs(outcome + arm | study)}. In averaging, two separate intercept formulas are switched independently after allocation. Nested terms share one switch. In a model with two separate switches, tau_slab denotes the common SD before switching and tau_total the realized SD. Hypotheses, plots and displays of priors of tau and tau2 use the realized SD. With a scale regression, tau and tau2 are the heterogeneity at the scale intercept before switching. A requested point comparison on the gated total requires an explicit alternative model.}
 \item{R, Rscale}{Known group covariances by block and whether to standardize them to correlations.}

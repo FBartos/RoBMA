@@ -35,7 +35,9 @@ posterior determinant. Calculations use unexpanded fitted coordinates for
 regression terms. Constant coordinates are omitted. A singular determinant
 or a block with only constant coordinates gives \code{NaN} with a \code{note}
 attribute. For a single random quantity this ratio compares its
-deletion-weighted variance with its full variance.
+deletion-weighted variance with its full variance. The standard deviations of
+random effects with a scale formula are those of \code{\link[=summary_heterogeneity]{summary_heterogeneity()}},
+except those of the coefficients next to random slopes, such as \code{tau(intercept)}.
 }
 \examples{
 \dontrun{

@@ -14,13 +14,15 @@ Builds scalar hypotheses for the scale intercept, its logarithm and its variance
 
 In a scale regression with root SD $`T`$ and fitted slope vector
 $`\beta`$, the SD at design row $`z`$ is $`T\exp(z^\top\beta)`$.
-The reported intercept is $`Y=T\exp(w^\top\beta)`$ at the requested
-origin. Its variance is $`Y^2`$. The log intercept is
-$`\log T+w^\top\beta`$ only where $`T>0`$.
+The names of an SD (`tau`, `tau2`, `tau(study)`, `tau_study`) are $`T`$, or $`T^2`$.
+This is the fitted origin, where continuous predictors are at their mean if the
+fitting call scaled them and at zero if it did not.
+The intercept `exp(intercept)` is $`Y=T\exp(w^\top\beta)`$ at the requested
+origin. The log intercept is $`\log T+w^\top\beta`$ only where $`T>0`$.
 
 ## Derivation
 
-1. At the fitted origin $`w=0`$. Otherwise take the slope entries in the
+1. For an SD name and at the fitted origin $`w=0`$. Otherwise take the slope entries in the
    first row of `.original_basis()` as `map`, treating magnitudes below
    $`10^{-10}`$ as rounding error. For a predictor centered at $`m`$
    and divided by $`s`$, its weight is $`-m/s`$.
@@ -38,11 +40,11 @@ $`\log T+w^\top\beta`$ only where $`T>0`$.
 ## What must not change
 
 Keep slope dependence within posterior rows. A log test excludes structural
-zeros and a natural-scale test retains them.
+zeros and a natural-scale test retains them. An SD name does not depend on `standardized`.
 
 ## Decisions
 
-None recorded
+* `2027-01-01-adjusted-heterogeneity-at-the-mean`
 
 ## Checks
 
