@@ -23,7 +23,8 @@ $`C=D^{-1}KD^{-1}`$ with $`D_{gg}=\sqrt{K_{gg}}`$.
 
 **Step 2.** For `cor0` subtract the minimum entry of `C` from every entry
 and restore the unit diagonal. For `cov0` subtract the minimum
-covariance without dividing. With $`J`$ the matrix of ones,
+covariance without dividing. An extended matrix of a prediction keeps the
+minimum of the fitted one. With $`J`$ the matrix of ones,
 
 ```math
 G_{\mathrm{cor0}}=\frac{C-\min(C)J}{1-\min(C)},\qquad G_{\mathrm{cov0}}=K-\min(K)J.
@@ -38,7 +39,7 @@ Repeated labels share an effect. Scaling precedes expansion to rows.
 
 ## Decisions
 
-None recorded
+2027-01-01-extended-group-covariance
 
 ## Checks
 

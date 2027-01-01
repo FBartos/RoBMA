@@ -112,20 +112,21 @@
   paste0(names(a$mv$blocks)[block], ": ", c("tau", "tau2")[col(fields)[at]])
 }
 
-# The total heterogeneity and the share of the moderators, which are independent
-# in the prior. The share is defined by models with heterogeneity.
+# The total heterogeneity and the share of the moderators. The share is defined by
+# models with heterogeneity.
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Tests of the total heterogeneity and of the share of the moderators
 #'
 #' @section Model and estimand of the divided quantities:
-#' In `.total_division()` let \eqn{T} be the total heterogeneity and
-#' \eqn{R^2=\sum_jV_j/T^2} the realized share of the included moderators.
+#' In `.total_division()` let \eqn{T} be the total heterogeneity of the included moderators and
+#' the random effects and \eqn{R^2=\sum_jV_j/T^2} the realized share of the included moderators.
 #' \eqn{R^2} is defined if \eqn{T>0}. It is zero without a moderator.
 #'
 #' @section Derivation:
 #' 1. \eqn{T} has a point at zero with probability one minus `total_inclusion` and
-#'    its prior law otherwise.
+#'    the law of `BayesTools::bt_total_budget_total()` otherwise, which is `prior_heterogeneity`
+#'    unless excluded moderators remove their shares.
 #' 2. `BayesTools::bt_total_budget_share()` gives the law of \eqn{R^2} with an included
 #'    moderator, and the probability of one given \eqn{T>0}. The point at zero has the rest.
 #' 3. Pair each case with the draws of its models. Conditional tests keep models
@@ -156,7 +157,7 @@
     text <- "inclusion of a moderator"
     absent <- on & !open
   } else {
-    law <- budget$total
+    law <- BayesTools::bt_total_budget_total(budget)
     p <- budget$total_inclusion
     open <- on
     text <- "inclusion of tau"
