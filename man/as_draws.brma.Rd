@@ -72,8 +72,7 @@ fitted layout. Model inclusion indicators are retained in both modes.}
 
 \item{standardized_coefficients}{Return the coefficients of the fitted,
 standardized predictors. The default, \code{FALSE}, returns coefficients in
-the original units of the predictors, as \code{summary()} does. Standard
-deviations with a scale formula are those at the intercept of the same scale.}
+the original units of the predictors, as \code{summary()} does.}
 
 \item{conditional}{Set the draws of each coefficient, standard deviation,
 correlation, variance share and bias parameter to \code{NA} where its term

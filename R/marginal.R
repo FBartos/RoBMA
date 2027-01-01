@@ -1,13 +1,29 @@
 # The adjusted effect, the intercept at the origin of the fitted design. The
-# name 'intercept' is the row of summary(), in the requested units.
-.is_mean_effect <- function(parameter) parameter %in% c("mu", "effect")
+# name 'intercept' is the row of summary(), in the requested units. A predictor
+# of the scale formula can have one of the names.
+.is_mean_effect <- function(parameter, a, component = "auto") {
+  scale <- c(a$scale$terms, unlist(lapply(a$component_scale$roots, function(root) root$design$terms)))
+  parameter %in% c("mu", "effect") && component != "scale" && !(component == "auto" && parameter %in% scale)
+}
+
+# The row of the intercept that centered predictors define in a formula
+# without one, in original units. NULL if there is none.
+# Model and estimand in `.summary_blocks()`.
+.induced_intercept <- function(a) {
+  if (is.null(a$design) || "intercept" %in% a$design$terms) return(NULL)
+  basis <- tryCatch(bt_basis(a$design), BayesTools_design_basis_unavailable = function(e) NULL)
+  if (NROW(basis) <= NCOL(basis)) return(NULL)
+  row <- basis[nrow(basis), , drop = FALSE]
+  rownames(row) <- "intercept"
+  row
+}
 
 # Reporting, marginal grids and hypothesis tests share the same linear map.
 .term <- function(a, parameter) {
   if (!is.character(parameter) || length(parameter) != 1L || is.na(parameter)) .invalid("Select a single term.")
   if (parameter %in% c("mu", "mu_intercept", "effect")) parameter <- "intercept"
   if (parameter == "heterogeneity") parameter <- "tau"
-  if (!parameter %in% c(a$design$terms, "tau")) .invalid(paste("Unknown term", parameter))
+  if (!parameter %in% c(a$design$terms, "tau", if (!is.null(.induced_intercept(a))) "intercept")) .invalid(paste("Unknown term", parameter))
   parameter
 }
 
@@ -304,6 +320,10 @@
   if (term == "tau" && identical(d, a$design) && !"tau" %in% d$terms) {
     return(matrix(1, 1L, 1L, dimnames = list("tau", "tau")))
   }
+  if (term == "intercept" && identical(d, a$design) && !term %in% d$terms) {
+    if (standardized) .invalid("The formula has no intercept. Only the one in original units can be selected, with standardized_coefficients = FALSE.")
+    return(.induced_intercept(a))
+  }
   index <- which(d$terms == term)
   basis <- if (standardized) {
     I <- diag(length(d$ids))
@@ -523,9 +543,11 @@
                        gate = NULL, term = term, component = "location")))
   }
   map <- list(weights = .term_matrix(a, term, standardized, keep_reference = keep_reference))
-  if (!standardized && !scalar_tau) map <- .map_contributions(a, map$weights, term)
-  tc <- if (!scalar_tau) .term_cells(a$design, term, keep_reference) else NULL
-  c(map, list(gate = term, term = term, component = if (scalar_tau) "heterogeneity" else "location",
+  induced <- term == "intercept" && !term %in% a$design$terms
+  if (induced) map <- .map_contributions(a, map$weights) else
+    if (!standardized && !scalar_tau) map <- .map_contributions(a, map$weights, term)
+  tc <- if (!scalar_tau && !induced) .term_cells(a$design, term, keep_reference) else NULL
+  c(map, list(gate = if (!induced) term, term = term, component = if (scalar_tau) "heterogeneity" else "location",
               cells = if (!is.null(tc)) tc$cells else NULL))
 }
 

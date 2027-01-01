@@ -56,9 +56,13 @@ Continuous predictors are at their mean, and the contrasts decide how factors en
 the intercept. This is \code{exp(intercept)} of
 \code{summary(object, standardized_coefficients = TRUE)}. With
 \code{standardize_continuous_predictors = FALSE} the model is fitted to the
-original values of the predictors, so that continuous predictors are at zero. SDs and
+original values of the predictors, so that continuous predictors are at zero. A term such as
+\code{log(x)} or \code{poly(x, 2)} is at its own mean or at zero, and not \code{x}. SDs and
 correlations of random intercepts next to random slopes follow the same rule, and the
-SDs of the slopes are in the original units. For models without scale predictors,
+SDs of the slopes are in the original units. With an interaction of the random slopes, the
+rule also applies to the SDs and correlations of the lower-order slopes. \code{summary()},
+\code{hypothesis()} and plots show these random-effect quantities with the predictors at
+zero, or at their mean with \code{standardized_coefficients = TRUE}. For models without scale predictors,
 \code{summary_heterogeneity()} reports the root mean square SD and mean
 variance across rows.
 

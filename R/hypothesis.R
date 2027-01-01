@@ -171,7 +171,7 @@
     return(list(weights = setNames(1, label), gate = label, term = label, component = "draws",
                 cases = list(branch), power = 1L, offset = 0))
   }
-  if (.is_mean_effect(label)) standardized <- TRUE
+  if (.is_mean_effect(label, a, component)) standardized <- TRUE
   if (startsWith(label, "(mu) ") && !grepl(": (tau|rho)", label)) {
     if (!component %in% c("auto", "location", "mods")) .invalid("A location label needs the location component.")
     label <- sub("^\\(mu\\) ", "", label)
@@ -1279,6 +1279,7 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
   scalar_cat <- .scalar_catalog(a)
   regions_only <- "Only regions are available for a prior on single values."
   entries <- c(
+    if (!standardized && !is.null(.induced_intercept(a))) list(list(term = "intercept", alias = "intercept", comp = "mods", scale = FALSE)),
     if (a$has_mods && "intercept" %in% loc_terms) list(list(term = "mu", alias = "mu", comp = "mods", scale = FALSE)),
     lapply(loc_terms, function(t) {
       al <- if (t == "intercept" && !a$has_mods) "mu"
@@ -1292,7 +1293,7 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
     lapply(scale_terms, function(t) {
       cand <- paste0("log_tau_", t)
       al <- if (cand %in% c(loc_terms, scale_terms)) paste0("scale:", t) else cand
-      list(term = t, alias = al, comp = "scale", scale = TRUE)
+      list(term = if (t %in% c("tau", "tau2", "heterogeneity")) cand else t, alias = al, comp = "scale", scale = TRUE)
     })
   )
   terms <- vapply(entries, function(e) e$alias, "", USE.NAMES = FALSE)
@@ -1314,7 +1315,7 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
                         contrast_test = NA, point_test_methods = "",
                         contrast_test_methods = NA_character_, reason = tau_unavail))
     }
-    target <- .target(object, term, standardized || .is_mean_effect(term), component = entry$comp)
+    target <- .target(object, term, standardized || .is_mean_effect(term, a, entry$comp), component = entry$comp)
     design <- if (!is.null(target$design)) target$design else if (scale) a$scale else a$design
     factors <- intersect(strsplit(target$term, ":", fixed = TRUE)[[1L]], names(design$levels))
     bracket <- length(factors) > 0L

@@ -496,6 +496,8 @@
   coordinates <- .cluster_variances(fit, .random_quantities(fit))
   label <- if (is.null(id) || is.null(fit$mv$structure$cor_label)) parameter else fit$mv$structure$cor_label
   column <- .random_column(fit, label, colnames(coordinates))
+  # The shares of nested random effects have the names of the tables
+  if (!column %in% colnames(coordinates)) coordinates <- .random_quantities(fit, public = TRUE)
   .plot_require(column %in% colnames(coordinates), "Select a fitted random coordinate by its summary label.")
   value <- coordinates[, column, drop = FALSE]
   if (anyNA(value)) .unsupported("A trace with undefined correlations outside the positive-SD branches")
@@ -526,10 +528,13 @@
 }
 
 .default_posterior_xlab <- function(fit, parameter, result, marginal = FALSE,
-                                    output_measure = NULL, transform = NULL, component = NULL) {
+                                    output_measure = NULL, transform = NULL, component = NULL, at_mean = FALSE) {
   comp <- if (is.null(component)) attr(parameter, "component", exact = TRUE) else component
   param <- as.character(parameter)
-  base <- if (marginal || param %in% c("intercept", "mu", "effect", "mu_intercept")) {
+  # the row of summary() next to the adjusted effect mu
+  base <- if (param == "intercept" && fit$has_mods && !marginal && !at_mean) {
+    "Effect Size: intercept"
+  } else if (marginal || param %in% c("intercept", "mu", "effect", "mu_intercept")) {
     "Effect Size"
   } else if (param %in% c("tau", "heterogeneity", "tau_total")) {
     "Heterogeneity"
@@ -802,7 +807,7 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
         result <- .publicize_plot_panel(result, fit$mv)
       }
       param_pub <- if (!is.null(fit$mv)) .component_coordinate(fit$mv, parameter, public = TRUE) else parameter
-      result$xlab_default <- .default_posterior_xlab(fit, param_pub, result, marginal, out_measure, out_transform, component = resolved_comp)
+      result$xlab_default <- .default_posterior_xlab(fit, param_pub, result, marginal, out_measure, out_transform, component = resolved_comp, at_mean = at_mean)
       result
     }
   )

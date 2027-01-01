@@ -223,10 +223,10 @@ test_that("component scales drive prediction, pooling, projection and influence 
   expect_lt(max(abs(as.numeric(pooled_heterogeneity(fit, component = "total")) -
                       sqrt(rowMeans(study)^2 + .2^2))), 1e-5)
   expect_lt(max(abs(x[, "tau_total"] - sqrt(.3^2 + .2^2))), 1e-5)
-  # in original units, the total of the draws is the one at x = 0
+  # in original units, the SDs of the draws stay at the mean of x and the intercept is the one at x = 0
   x <- as.matrix(as_draws_matrix(fit))
-  baseline <- .3 * exp(-slope * mean(d$x)/stats::sd(d$x))
-  expect_lt(max(abs(x[, "tau_total"] - sqrt(baseline^2 + .2^2))), 1e-5)
+  expect_lt(max(abs(x[, "tau_total"] - sqrt(.3^2 + .2^2))), 1e-5)
+  expect_lt(max(abs(x[, "log_tau_study_intercept"] - (log(.3) - slope * mean(d$x)/stats::sd(d$x)))), 1e-5)
   expect_error(ranef(fit, expand = FALSE), class = "RoBMA_ranef_expand_required")
   shifts <- ranef(fit, expand = TRUE)
   fixed <- as.matrix(predict(fit))

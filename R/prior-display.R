@@ -129,7 +129,8 @@
   if (is.null(parameter)) parameter <- if (component == "scale") "tau" else "mu"
   if (length(parameter) != 1L) .invalid("Select one prior for a single panel.")
   # mu is the intercept at the fitted origin
-  if (.is_mean_effect(parameter)) standardized <- TRUE
+  at_mean <- .is_mean_effect(parameter, a, component)
+  if (at_mean) standardized <- TRUE
   parameter <- .scale_name(a, parameter, component)
   if (startsWith(parameter, "omega[")) .invalid("Use parameter = 'omega' for the prior of the selection weights.")
   if (identical(parameter, "random") &&
@@ -320,9 +321,11 @@
                                raw_selector = parsed_sel$raw)
     W <- W[matcher, , drop = FALSE]
   }
-  if (.is_mean_effect(parameter)) rownames(W) <- "mu"
-  mapped <- .map_contributions(a, levels_of(W), term)
-  .linear_prior(a, mapped$weights, term, conditional, mapped$dynamic)
+  if (at_mean) rownames(W) <- "mu"
+  # the intercept of a formula without one has no inclusion of its own
+  own <- if (term %in% a$design$terms) term
+  mapped <- if (is.null(own)) .map_contributions(a, W) else .map_contributions(a, levels_of(W), term)
+  .linear_prior(a, mapped$weights, own, conditional, mapped$dynamic)
 }
 
 # Model and estimand in .prior_poles_of().

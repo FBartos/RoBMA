@@ -1997,18 +1997,25 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
   do.call(cbind, result)
 }
 
-# Whether the fitting call centered a predictor of the design, so that its
-# intercept is at the mean of the predictor
+# Whether the fitting call scaled the predictors of the design, so that its
+# intercept is at their mean
 .at_predictor_mean <- function(design) {
-  any(design$center != 0) || !is.null(design$shift) || any(vapply(design$parts, .at_predictor_mean, logical(1L)))
+  any(design$center != 0) || any(design$scale != 1) || !is.null(design$shift) ||
+    any(vapply(design$parts, .at_predictor_mean, logical(1L)))
+}
+
+# The value of the continuous predictors at the intercept. A term such as
+# log(x) or poly(x, 2) is at its own mean or zero, and not x.
+.fitted_origin <- function(design, at_mean = .at_predictor_mean(design), owner = "") {
+  terms <- grep("(", names(design$numeric), fixed = TRUE, value = TRUE)
+  paste(if (length(terms)) paste0("continuous terms", owner, ", such as ", terms[1L], ",") else paste0("continuous predictors", owner),
+        if (at_mean) "at their mean" else "at zero")
 }
 
 .scale_baseline_footnote <- function(design, target_label = "Heterogeneity") {
   if (is.null(design) || !length(setdiff(design$terms, "intercept"))) return(character(0))
   paste0(target_label, " corresponds to the scale formula intercept",
-         if (length(design$numeric)) {
-           if (.at_predictor_mean(design)) " with continuous predictors at their mean" else " with continuous predictors at zero"
-         },
+         if (length(design$numeric)) paste0(" with ", .fitted_origin(design)),
          ". Use pooled_heterogeneity() for the sample average.")
 }
 
@@ -2107,9 +2114,13 @@ NULL
 #' the intercept. This is \code{exp(intercept)} of
 #' \code{summary(object, standardized_coefficients = TRUE)}. With
 #' \code{standardize_continuous_predictors = FALSE} the model is fitted to the
-#' original values of the predictors, so that continuous predictors are at zero. SDs and
+#' original values of the predictors, so that continuous predictors are at zero. A term such as
+#' \code{log(x)} or \code{poly(x, 2)} is at its own mean or at zero, and not \code{x}. SDs and
 #' correlations of random intercepts next to random slopes follow the same rule, and the
-#' SDs of the slopes are in the original units. For models without scale predictors,
+#' SDs of the slopes are in the original units. With an interaction of the random slopes, the
+#' rule also applies to the SDs and correlations of the lower-order slopes. \code{summary()},
+#' \code{hypothesis()} and plots show these random-effect quantities with the predictors at
+#' zero, or at their mean with \code{standardized_coefficients = TRUE}. For models without scale predictors,
 #' \code{summary_heterogeneity()} reports the root mean square SD and mean
 #' variance across rows.
 #'
@@ -2223,7 +2234,9 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), compon
           sqrt(Reduce("+", lapply(base_blocks[grp[[nm]]], function(x) x^2)))
         }), sel_names)
       }
-      block_notes <- setNames(rep(list(base_fn), length(scales)), names(scales))
+      # The tables of single random effects have no total
+      block_notes <- setNames(rep(list(if (base_tgt == "tau" || identical(component, "total")) base_fn else .scale_baseline_footnote(a$scale)),
+                                  length(scales)), names(scales))
       total_note <- base_fn
       total_vars <- do.call(cbind, lapply(base_blocks, function(x) as.numeric(x)^2))
     } else if (has_comp_scale && length(block_keys) > 0L) {
@@ -2270,7 +2283,7 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), compon
       extra_fn <- block_notes[[id]]
       if (id != "total" && !is.na(j) && !is.null(.effect_plan(a, j))) {
         measures <- .random_measures(a, scales[[id]], block = j, at_mean = TRUE)
-        extra_fn <- c(extra_fn, .random_mean_footnote(.effect_plan(a, j)$design, names(measures)))
+        extra_fn <- c(extra_fn, .random_mean_footnote(measures, .random_measures(a, scales[[id]], block = j), .effect_plan(a, j)$design))
         return(.heterogeneity_table(measures, probs, public, extra_footnotes = extra_fn))
       }
       average <- id == "total" && !has_global_scale && !has_comp_scale && .design_changes_total(a)
@@ -2287,7 +2300,7 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), compon
       if (id == "total" && length(block_keys) == 1L && !is.null(a$mv$structure)) {
         block <- .random_measures(a, scales[[id]], at_mean = TRUE)
         measures <- c(measures, block[startsWith(names(block), "rho")])
-        extra_fn <- c(extra_fn, .random_mean_footnote(.effect_plan(a, 1L)$design, names(measures)))
+        extra_fn <- c(extra_fn, .random_mean_footnote(measures, .random_measures(a, scales[[id]]), .effect_plan(a, 1L)$design))
       }
       .heterogeneity_table(measures, probs, public, extra_footnotes = extra_fn)
     })
@@ -2346,13 +2359,15 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), compon
   .heterogeneity_table(measures, probs, "heterogeneity", extra_footnotes = extra_fn)
 }
 
-# Names the origin of the coordinates that depend on it
-.random_mean_footnote <- function(design, names) {
-  if (is.null(design) || !.at_predictor_mean(design)) return(character(0))
-  shown <- c(if ("tau(intercept)" %in% names) "tau(intercept)", grep("^rho\\(intercept,", names, value = TRUE))
+# Names the SDs and correlations that differ from those with the predictors at
+# zero, which summary() shows. With an interaction these are also the lower-order slopes.
+# A variance follows its SD.
+.random_mean_footnote <- function(measures, at_zero, design) {
+  shown <- grep("^(tau|rho)[(]", names(measures), value = TRUE)
+  shown <- shown[!vapply(shown, function(name) name %in% names(at_zero) && isTRUE(all.equal(measures[[name]], at_zero[[name]])), NA)]
   if (!length(shown)) return(character(0))
   paste0(paste(shown, collapse = ", "), if (length(shown) > 1L) " correspond" else " corresponds",
-         " to continuous predictors of the random effects at their mean.")
+         " to ", .fitted_origin(design, TRUE, " of the random effects"), ".")
 }
 
 # Whether the predictors or known covariance matrices of the random effects give them

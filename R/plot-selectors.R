@@ -148,7 +148,7 @@
   }
   .plot_require(is.character(parameter) && length(parameter) == 1L && !is.na(parameter),
                 "Specify one named plot parameter.")
-  at_mean <- .is_mean_effect(parameter)
+  at_mean <- .is_mean_effect(parameter, a, component)
   if (component %in% c("auto", "scale", "random")) {
     own <- .intercept_sd(a, parameter)
     if (!is.null(own)) {
@@ -188,7 +188,7 @@
   parameter <- BayesTools::bt_term_label(parameter)
   if (component %in% c("mods", "location")) {
     term <- .plot_term(parameter)
-    .plot_require(term %in% a$design$terms, "Unknown moderator term.")
+    .plot_require(term %in% a$design$terms || term == "intercept" && !is.null(.induced_intercept(a)), "Unknown moderator term.")
     return(.resolved_selector(term, "mods", at_mean))
   }
   if (component == "scale") {
@@ -228,7 +228,7 @@
                               "random"))
   }
   if (component == "auto" && parameter %in% setdiff(a$scale$terms, "intercept") &&
-      !parameter %in% c("tau", "heterogeneity")) {
+      !parameter %in% c("tau", "tau2", "heterogeneity")) {
     .plot_require(!parameter %in% a$design$terms,
                   "Ambiguous term. Select parameter_mods or parameter_scale.")
     return(.resolved_selector(paste0("scale:", parameter), "scale"))
