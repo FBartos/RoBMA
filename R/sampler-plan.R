@@ -150,17 +150,50 @@
   sites
 }
 
-# Exchange is worthwhile only where a dense Gaussian integral is needed.
-# Adding diagonal heterogeneity preserves both cheap decompositions. For
-# other integrated kernels we retain the ordinary correction. At execution
-# the domain hook also checks each actual covariance at both endpoints.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' When to use auxiliary observations for selection
+#'
+#' Chooses a correction for `.sampler_groups()` from the declared model.
+#'
+#' @section Model and estimand of the selection sampler:
+#' Given the retained effects, `.selection_graph()` uses Gaussian blocks
+#' with mean \eqn{m} and covariance \eqn{C=V+\sum_j D_j K_j D_j} over the
+#' integrated sources. For product selection, one block contributes
+#' \eqn{\phi_C(y-m)H(y)/E[H(Y)]}, where \eqn{H} multiplies the publication
+#' weights of eligible rows. Preserve this density for every branch.
+#'
+#' @section Derivation:
+#' 1. Require integrated sampling error, unit case powers and at least one
+#'    product selection branch. Retained effects enter `selectedMean`. They
+#'    need not be independent across rows once averaged out.
+#' 2. Keep the ordinary sampler if any block exceeds eight rows. Look for
+#'    one five- to eight-row block with correlated `known` errors, without
+#'    a factor or nested representation and with diagonal integrated
+#'    kernels on those rows. Scaling either axis leaves their zeros intact.
+#' 3. Only corrected normal groups can opt in. In those groups recheck both
+#'    endpoints in `exchange_correction()`, including three- and four-row
+#'    siblings. A shared integrated effect in a sibling still enters its full
+#'    covariance. Integrate ineligible corrections.
+#'
+#' @section What must not change:
+#' Use the partition for the fitted likelihood. A prediction or deletion
+#' conditioning set and the location at which a mean is reported do not
+#' define a sampling block.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-selection-exchange.R`
+#' * `tests/testthat/test-selection-weights.R`
+#' * `tests/testthat/test-selection-grouped.R`
+#' @noRd
 .dense_selection_exchange <- function(spec) {
   s <- spec$selection
   if (is.null(s) || s$sampling || !all(spec$weights == 1) ||
       !any(spec$bias$kind == "selection" & !s$best)) return(FALSE)
-  # Keep the trigger and cap in sync with selection_event.h. A qualifying
-  # block also enables exchange on dense siblings of three or four rows.
-  # Above eight rows the rare-event envelope is unavailable.
+  # The envelope in selection_exchange.h has the same eight-row limit.
   if (any(lengths(s$partition) > 8L)) return(FALSE)
   for (rows in s$partition[lengths(s$partition) >= 5L]) {
     V <- s$known[rows, rows, drop = FALSE]
@@ -176,6 +209,7 @@
   FALSE
 }
 
+# See `.dense_selection_exchange()` for the eligibility of corrected groups.
 .sampler_groups <- function(spec, sites, gaussian, working) {
   policy <- spec$sampler_policy
   if (policy$selection.sampler=="jags.default") return(list())
@@ -559,13 +593,6 @@
     namespace = "RoBMA", modules = "RoBMA", inactive_likelihood_invariant = TRUE,
     branches = length(spec$bias$kind), grid = policy$selection.coarse_grid,
     rules = policy$selection.coarse_max_rules, min_acceptance = policy$selection.coarse_min_acceptance)
-  # Older runtimes ignore optional group fields when encoding the plan.
-  for (i in seq_along(groups)) {
-    if (isTRUE(groups[[i]]$exchange) && !isTRUE(spec$model$sampler_plan_spec$groups[[i]]$exchange)) {
-      stop(errorCondition("Install BayesTools with exchange corrections to fit this selection model.",
-                          class = c("RoBMA_unavailable", "RoBMA_error"), call = NULL))
-    }
-  }
   spec$sampler_plan <- groups
   spec
 }

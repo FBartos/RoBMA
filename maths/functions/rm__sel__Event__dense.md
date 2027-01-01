@@ -8,7 +8,7 @@ General numerical rule in `Event::normalizer_dense()`.
 | Function | `rm::sel::Event::dense()` in [src/selection_integrals.cpp](../../src/selection_integrals.cpp) |
 | Refers to | [`rm::sel::Event::mixture()`](rm__sel__Event__mixture.md), [`rm::sel::Event::sequence()`](rm__sel__Event__sequence.md), [`rm::sel::paths::sum()`](rm__sel__paths__sum.md) |
 | Referred to by | [`rm::sel::Event::mixture()`](rm__sel__Event__mixture.md), [`rm::sel::Event::nested()`](rm__sel__Event__nested.md), [`rm::sel::Event::normalizer_cov()`](rm__sel__Event__normalizer_cov.md), [`rm::sel::Event::proposal_dense()`](rm__sel__Event__proposal_dense.md), [`rm::sel::Event::sequence()`](rm__sel__Event__sequence.md), [`rm::sel::paths::sum()`](rm__sel__paths__sum.md) |
-| Name also occurs in | `src/jeffreys.h`, `src/mv_postfit.cpp`, `src/selection_event.h`, `src/selection_integrals.cpp`, `src/selection_jags.cpp`, `src/selection_paths.h`, `src/selection_types.h` |
+| Name also occurs in | `src/jeffreys.h`, `src/mv_postfit.cpp`, `src/selection_event.h`, `src/selection_exchange.h`, `src/selection_integrals.cpp`, `src/selection_jags.cpp`, `src/selection_paths.h`, `src/selection_types.h` |
 
 ## Model and estimand of the dense Gaussian normalizer
 

@@ -35,6 +35,13 @@ refreshes. \code{probabilities} contains the requested transition-time
 probabilities aligned with the retained draws. The \code{nested_weights}
 attribute describes any shared weight coordinates.
 
+For each corrected sweep, \code{sampling_simulated} counts proposals that
+attempted auxiliary draws for any block, even if an attempt limit led
+to integration. The remaining corrections count as \code{sampling_ordinary}.
+The corresponding accepted counts are \code{sampling_simulated_accepted} and
+\code{sampling_ordinary_accepted}. Column names in \code{details} omit the
+\code{sampling_} prefix. Extra shift and scale moves are excluded.
+
 For fits with discrete model choices the \code{movement} attribute contains
 \code{component}, \code{chain}, \code{state}, \code{draws}, \code{switches}, \code{visited} and
 \code{constant}. Each state's row repeats the switch count for the whole chain

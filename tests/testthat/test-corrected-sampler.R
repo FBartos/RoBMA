@@ -180,6 +180,9 @@ test_that("both corrections recover the moments of five dependent estimates", {
   expect_equal(info$sampling_proposed, 1000)
   expect_equal(info$sampling_simulated, info$sampling_proposed)
   expect_equal(info$sampling_simulated_accepted, info$sampling_accepted)
+  # Reversing the sign of the projected mean shift lowers acceptance
+  # below .8 on this design even with a correct final ratio.
+  expect_gt(info$acceptance_rate, .825)
   expect_lt(info$sampling_simulated_accepted, info$sampling_simulated)
   expect_equal(counters$simulated, counters$proposed)
   expect_equal(counters$simulated_accepted, counters$accepted)
@@ -206,7 +209,11 @@ test_that("both corrections recover the moments of five dependent estimates", {
   }, numeric(1L))
   weight <- exp(log_posterior - max(log_posterior))
   target <- c(sum(grid * weight), sum(grid^2 * weight)) / sum(weight)
-  for (fit in list(ordinary, exchange)) {
+  # At the default spacing an omitted correction can give similar moments.
+  .corrected_cache_policy()
+  coarse <- run()
+  expect_gt(selection_sampler_info(fit = coarse)$sampling_simulated, 0)
+  for (fit in list(ordinary, exchange, coarse)) {
     expect_equal(selection_sampler_info(fit = fit)$fallback_samplers, 0L)
     summary <- .pair_diagnostic(fit)
     expect_lt(summary$mcse[1L], .012)

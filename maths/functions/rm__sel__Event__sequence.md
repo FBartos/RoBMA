@@ -8,7 +8,7 @@ Used by [`Event::dense()`](rm__sel__Event__dense.md) and [`Event::proposal_dense
 | Function | `rm::sel::Event::sequence()` in [src/selection_integrals.cpp](../../src/selection_integrals.cpp) |
 | Refers to | [`rm::sel::Event::dense()`](rm__sel__Event__dense.md), [`rm::sel::Event::proposal_dense()`](rm__sel__Event__proposal_dense.md) |
 | Referred to by | [`rm::sel::Event::dense()`](rm__sel__Event__dense.md), [`rm::sel::Event::mixture()`](rm__sel__Event__mixture.md), [`rm::sel::Event::proposal_dense()`](rm__sel__Event__proposal_dense.md), [`rm::sel::paths::sum()`](rm__sel__paths__sum.md) |
-| Name also occurs in | `src/selection_event.h`, `src/selection_integrals.cpp`, `src/selection_paths.h` |
+| Name also occurs in | `src/selection_event.h`, `src/selection_exchange.h`, `src/selection_integrals.cpp`, `src/selection_paths.h` |
 
 ## Model and estimand of a sequential importance weight
 

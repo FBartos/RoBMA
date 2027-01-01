@@ -76,8 +76,7 @@ proposal and auxiliary draws from the original selection model. Rank-one
 and nested covariances retain their ordinary integration rules. If every
 block has fewer than five estimates or any block has more than eight,
 the entire fit uses ordinary integration for the correction.
-Install BayesTools with support for exchange corrections before building
-RoBMA. Use the same BayesTools build when fitting or extending these models.
+Increasing the integration budget does not replace the Gaussian proposal.
 
 A sampler with per-direction acceptance
 below \code{selection.coarse_min_acceptance} after 50 corrections by integration

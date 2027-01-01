@@ -1500,8 +1500,49 @@ double Event::normalizer_r1(const double* mu, const double* load, const double* 
   }
 
 
-// Proposal only. Weight each row once and match the first two moments
-// of the remaining signed outcomes, keeping all their covariances.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
+//' Sequential Gaussian approximation of a publication probability
+//'
+//' Supplies a deterministic denominator to `Event::proposal()`.
+//'
+//' @section Model and estimand of the projected product weight:
+//' For signed observations \eqn{X\sim N(m,v)} at the rounded proposal
+//' coordinates, approximate \eqn{Z=E[\prod_{i\in E}w_i(X_i)]}. Here
+//' `m` starts at `sign` times `mu`, `v` at `cov`, and \eqn{E} contains the
+//' nonzero `region` rows. The approximation only determines the proposal.
+//'
+//' @section Derivation:
+//' 1. At row \eqn{i}, set \eqn{d=\sqrt{v_{ii}}} (`sd`) and
+//'    \eqn{T=(X_i-m_i)/d}. With descending thresholds
+//'    \eqn{z_k=(c_k\,\mathrm{se}_i-m_i)/d}, put \eqn{\Delta_k=w_k-w_{k+1}}.
+//'    The row weight is its bottom value plus
+//'    \eqn{\sum_k\Delta_k 1(T\ge z_k)}. Add the log of its expectation
+//'    \eqn{M} (`mass`) from `eval_active_row()` to `log_mass`.
+//' 2. Integrate \eqn{t\phi(t)=-\phi'(t)} and
+//'    \eqn{(t^2-1)\phi(t)=-(t\phi(t))'} above each threshold. The sums
+//'    `a` and `b` give the weighted first and centered second moments.
+//' \deqn{E_w[T]=a/M,\quad \mathrm{Var}_w(T)=1+b/M-(a/M)^2,\quad a=\sum_k\Delta_k\phi(z_k),\quad b=\sum_k\Delta_k z_k\phi(z_k).}
+//' 3. For remaining rows \eqn{J}, write \eqn{X_J=m_J+v_{Ji}T/d+\epsilon}
+//'    with independent residual covariance \eqn{v_{JJ}-v_{Ji}v_{iJ}/d^2}.
+//'    Weighting affects only \eqn{T}. Thus `shift` and `change` give
+//' \deqn{m'_J=m_J+v_{Ji}a/(Md),\qquad v'_{JJ}=v_{JJ}+v_{Ji}v_{iJ}\{b/(Md^2)-(a/(Md))^2\}.}
+//' 4. Replace this tilted marginal by a Gaussian with those moments and
+//'    repeat. Only the lower triangle is read. Return a failed projection
+//'    to the ordinary proposal rule if the moments cannot be formed.
+//'
+//' @section What must not change:
+//' Keep the cross-covariances and the ordering. The fitted numerator and
+//' the auxiliary law in `exchange_correction()` use the original inputs.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' * `tests/testthat/test-selection-exchange.R`
+//' * `tests/testthat/test-corrected-sampler.R`
+//' * `maths/checks/selection-exchange.py`
+//' @noRd
 static double projected_log_mass(const Event& e, const double* mu, const double* cov) {
   const int n=e.n;
   ActiveCuts ac;
@@ -1564,7 +1605,10 @@ static double projected_log_mass(const Event& e, const double* mu, const double*
 //'    rows. `proposal_r1` subtracts squared loadings to recover residual
 //'    variance. `proposal_nested` adds the diagonal change divided by squared
 //'    row units to the residual variance and recomputes transition width.
-//' 3. `proposal_integral` tries a factor, then nested representations and
+//' 3. For an eligible product block, use `projected_log_mass()` at the
+//'    rounded inputs, irrespective of the integration budget. If the
+//'    projection fails or is inapplicable, continue with the usual rule.
+//' 4. `proposal_integral` tries a factor, then nested representations and
 //'    `Event::proposal_dense()`. `proposal_factor_integral` uses the
 //'    `Event::factor_integral_ptr()` Hermite sum with one fewer candidate
 //'    rule if the cap exceeds one. A failed coarse calculation can use
@@ -1612,10 +1656,7 @@ double Event::proposal(const double* mu,const double* cov,const Gaussian& g,rm::
       anchor.W[int(rank[j])]=w[j];
     }
     anchor.weights=w.data();
-    // A dense three- or four-row sibling can dominate a mixed update
-    // even with a tensor rule. Keep larger requested tensor rules intact.
-    if(request.exchange && !best && exchange_block(n) &&
-       (n<kExchangeTriggerRows || !proposal_rule(grid.max_rules,n-1,true))) {
+    if(request.exchange && !best && exchange_block(n)) {
       const double projected=projected_log_mass(anchor,center.data(),variance.data());
       if(std::isfinite(projected)) return projected;
     }

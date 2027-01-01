@@ -6,9 +6,9 @@ Adapts the proposal normalizer of [`Event::proposal()`](rm__sel__Event__proposal
 | | |
 | --- | --- |
 | Function | `rm_eval_selection_proposal()` in [src/selection_jags.cpp](../../src/selection_jags.cpp) |
-| Refers to | [`Selected::logDensity()`](Selected__logDensity.md), [`rm::sel::Event::evaluate()`](rm__sel__Event__evaluate.md), [`rm::sel::Event::proposal()`](rm__sel__Event__proposal.md) |
-| Referred to by | none |
-| Name also occurs in | `src/paired.cpp`, `src/selection_jags.cpp`, `src/surrogate.h` |
+| Refers to | [`Selected::logDensity()`](Selected__logDensity.md), [`rm::sel::Event::evaluate()`](rm__sel__Event__evaluate.md), [`rm::sel::Event::proposal()`](rm__sel__Event__proposal.md), [`rm::sel::exchange_correction()`](rm__sel__exchange_correction.md) |
+| Referred to by | [`rm::sel::exchange_correction()`](rm__sel__exchange_correction.md) |
+| Name also occurs in | `src/paired.cpp`, `src/selection_exchange.h`, `src/selection_jags.cpp`, `src/surrogate.h` |
 
 ## Model and estimand of the selection proposal score
 
@@ -34,6 +34,10 @@ Replacing only the normalizer gives `out_log_density`
 limit the integration rules. A nonfinite result or caught domain or
 runtime error sets $`\log\widetilde Z=0`$ for that event and leaves
 `used_surrogate` set.
+
+**Step 4.** For a paired evaluation, pass both unrounded endpoints to
+[`exchange_correction()`](rm__sel__exchange_correction.md) if either used the surrogate. Otherwise
+both log scores are exact and the correction is zero.
 
 ## What must not change
 

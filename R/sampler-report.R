@@ -18,12 +18,7 @@
         chain <- seen[group]
         plan <- a$sampler_plan[[group]]
         if (!identical(plan$method,entry[[2L]])) .invalid("Sampler assignment changed during fitting.")
-        # A saved exchange run can predate the two extra counts. Retain its
-        # totals and leave the split unknown, also after later extensions.
-        simulated <- c(0, 0)
-        if (isTRUE(plan$exchange)) {
-          simulated <- if (length(v) >= 13L) v[12:13] else c(NA_real_, NA_real_)
-        }
+        simulated <- v[12:13]
         ordinary <- if (plan$coarse) v[6:7] - simulated else c(0, 0)
         detail[[length(detail)+1L]] <- data.frame(
           run=i, chain=chain, method=plan$method, nodes=paste(plan$nodes,collapse=","),
