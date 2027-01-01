@@ -470,7 +470,7 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`.sampled_effects()`](functions/dot-sampled_effects.md) | Retained multivariate selection effects |
 | [`.free_parameter()`](functions/dot-free_parameter.md) | Free parameters in the variance tree |
 | [`.random_effect_moves()`](functions/dot-random_effect_moves.md) | Study effects and the variance allocation |
-| [`.bias_model_jumps()`](functions/dot-bias_model_jumps.md) | Independent bias models |
+| [`.bias_model_jumps()`](functions/dot-bias_model_jumps.md) | Independent and clustered bias models |
 | [`.declare_samplers()`](functions/dot-declare_samplers.md) | Composition of posterior updates |
 
 ## R/scalar-blocks.R
