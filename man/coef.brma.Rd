@@ -24,7 +24,8 @@ quantities with undefined draws, the mean uses defined draws. The coefficients a
 in the original units of the predictors, as in \code{summary()}. In models with several
 random effects, the standard deviations such as \code{tau(study)} are those of
 \code{\link[=summary_heterogeneity]{summary_heterogeneity()}}, with continuous predictors of the scale formula at their
-mean if the fitting call scaled them. Check the
+mean if the fitting call scaled them. Names such as \code{tau(intercept)}, next to
+random slopes, are in the original units. Check the
 \code{warnings} attribute for information on predictor scales.
 }
 \seealso{

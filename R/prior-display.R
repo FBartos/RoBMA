@@ -129,7 +129,7 @@
   if (is.null(parameter)) parameter <- if (component == "scale") "tau" else "mu"
   if (length(parameter) != 1L) .invalid("Select one prior for a single panel.")
   # mu is the intercept at the fitted origin
-  at_mean <- .is_mean_effect(parameter, a, component)
+  at_mean <- .is_mean_effect(parameter)
   if (at_mean) standardized <- TRUE
   parameter <- .scale_name(a, parameter, component)
   if (startsWith(parameter, "omega[")) .invalid("Use parameter = 'omega' for the prior of the selection weights.")

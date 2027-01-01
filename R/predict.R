@@ -1952,6 +1952,10 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
   shared <- list()
   for (label in labels) {
     if (label %in% names(known)) next
+    if (label %in% c("tau", "tau2") && .sole_scale(a)) {
+      known[[label]] <- a$events[, a$component_scale$roots[[1L]]$id]
+      next
+    }
     block <- .block_label(a, .plot_random_name(a, label))
     if (grepl("^tau2?_mult[(]", if (is.null(block)) label else block$field)) {
       known[[label]] <- if (is.null(block)) .heterogeneity_event(a) else

@@ -132,7 +132,9 @@ underlying increments and monitored coordinates. With a scale formula, the
 standard deviations, variances and variance shares of formula random effects
 are the adjusted ones of \code{\link{summary_heterogeneity}} for both values of
 \code{standardized_coefficients}. Continuous predictors are at their mean if the
-fitting call scaled them. \code{log_tau_intercept} is in the units of the coefficients.
+fitting call scaled them. \code{log_tau_intercept}, and next to random slopes the
+standard deviations and correlations of the coefficients such as
+\code{tau(intercept)}, are in the units of the coefficients.
 Use \code{\link{pooled_heterogeneity}} for the average over the sample.
 Correlation and variance-share columns for formula random effects can
 contain \code{NA} when the relevant variance is zero. Summarize them on

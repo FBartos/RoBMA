@@ -551,8 +551,6 @@
 # names the SDs of a clustered model tau [within] and tau [between].
 .scale_name <- function(a, label, component = "auto") {
   if (component == "scale" && label == "intercept" && (!is.null(a$scale) || !is.null(a$component_scale))) label <- "exp(intercept)"
-  # A predictor of the scale formula with the name of an SD
-  if (component == "scale" && label %in% intersect(c("tau", "tau2", "heterogeneity"), a$scale$terms)) return(paste0("log_tau_", label))
   if (is.null(a$mv) && label %in% .cluster_names) return(sub(" \\[(.*)\\]$", "(\\1)", label))
   if (.sole_scale(a) && !component %in% c("mods", "location") && !label %in% a$design$terms &&
       label %in% c("tau", "tau2", "tau_total", "tau2_total")) {
@@ -561,7 +559,7 @@
   # One scale formula for several random effects gives the SD of their total
   if (length(a$component_scale$roots) == 1L && !length(a$component_scale$roots[[1L]]$axis_ids) && length(a$mv$blocks) > 1L &&
       !component %in% c("mods", "location") && label %in% c("tau", "tau2") &&
-      !label %in% c(a$design$terms, a$component_scale$roots[[1L]]$design$terms)) {
+      !label %in% a$design$terms) {
     return(paste0(label, "_total"))
   }
   roots <- Filter(function(root) !length(root$axis_ids) && length(root$ids) > 0L, a$component_scale$roots)

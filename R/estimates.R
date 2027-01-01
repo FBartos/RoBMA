@@ -2283,6 +2283,7 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), compon
       extra_fn <- block_notes[[id]]
       if (id != "total" && !is.na(j) && !is.null(.effect_plan(a, j))) {
         measures <- .random_measures(a, scales[[id]], block = j, at_mean = TRUE)
+        if ("tau_common" %in% names(measures)) extra_fn <- sub("^tau corresponds", "tau_common corresponds", extra_fn)
         extra_fn <- c(extra_fn, .random_mean_footnote(measures, .random_measures(a, scales[[id]], block = j), .effect_plan(a, j)$design))
         return(.heterogeneity_table(measures, probs, public, extra_footnotes = extra_fn))
       }

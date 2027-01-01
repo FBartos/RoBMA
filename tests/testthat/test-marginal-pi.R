@@ -330,56 +330,7 @@ test_that("marginal_means PI handles known R, logical R-parsed slopes, endpoint 
   mu_big <- a_big$draws[, "mu_intercept"]
   expect_equal(mean(stats::pnorm(mm_big$PI_0.975, mu_big, fac_sd)), 0.975, tolerance = 1e-6)
 
-  # 5. Scale predictor named "tau" (numeric and meandif factor) displays cleanly in summary() and coef().
-  d_tau <- data.frame(y = c(0.1, -0.1, 0.2, 0.3, -0.2, 0.4), se = 0.2,
-                      tau = factor(rep(c("a", "b", "c"), 2L)))
-  fit_tau_f <- brma(yi = y, sei = se, data = d_tau, scale = ~tau,
-                    set_contrast_factor_predictors = "meandif", measure = "SMD",
-                    chains = 1L, sample = 100L, burnin = 50L, adapt = 200L,
-                    seed = 305L, silent = TRUE, convergence_checks = NULL)
-  s_tau_f <- summary(fit_tau_f)
-  expect_identical(rownames(s_tau_f$estimates_scale),
-                   c("exp(intercept)", "tau[dif: a]", "tau[dif: b]", "tau[dif: c]"))
-  expect_true("(log_tau) tau[dif: a]" %in% names(coef(fit_tau_f)))
-
-  d_tau_n <- data.frame(y = c(0.1, -0.1, 0.2, 0.3, -0.2, 0.4), se = 0.2, tau = 1:6, alt = 1:6)
-  fit_tau_n <- brma(yi = y, sei = se, data = d_tau_n, scale = ~tau, measure = "SMD",
-                    chains = 1L, sample = 100L, burnin = 50L, adapt = 200L,
-                    seed = 306L, silent = TRUE, convergence_checks = NULL)
-  fit_alt_n <- brma(yi = y, sei = se, data = d_tau_n, scale = ~alt, measure = "SMD",
-                    chains = 1L, sample = 100L, burnin = 50L, adapt = 200L,
-                    seed = 306L, silent = TRUE, convergence_checks = NULL)
-  s_tau_n <- summary(fit_tau_n)
-  expect_identical(rownames(s_tau_n$estimates_scale), c("exp(intercept)", "tau"))
-  expect_true("(log_tau) tau" %in% names(coef(fit_tau_n)))
-
-  # Printed scale labels for a predictor named "tau" resolve to the scale slope,
-  # while standalone "tau" and "heterogeneity" continue to select scalar heterogeneity.
-  for (std in c(FALSE, TRUE)) {
-    h_tau_s <- hypothesis(fit_tau_n, "(log_tau) tau > 0.1", standardized_coefficients = std)
-    h_alt_s <- hypothesis(fit_alt_n, "(log_tau) alt > 0.1", standardized_coefficients = std)
-    expect_identical(h_tau_s$rows$target, "scale")
-    expect_equal(h_tau_s$BF, h_alt_s$BF, tolerance = 1e-12)
-  }
-  h_tau_sd <- hypothesis(fit_tau_n, "tau > 0.1", standardized_coefficients = TRUE)
-  h_het_sd <- hypothesis(fit_tau_n, "heterogeneity > 0.1", standardized_coefficients = TRUE)
-  expect_identical(names(.operand(fit_tau_n, "(log_tau) tau", TRUE, "auto")$weights), "log_tau_tau")
-  expect_identical(names(.operand(fit_tau_n, "tau", TRUE, "auto")$weights), "tau")
-  expect_equal(h_tau_sd$BF, h_het_sd$BF, tolerance = 1e-12)
-
-  d_tau_f2 <- data.frame(y = c(0.1, -0.1, 0.2, 0.3, -0.2, 0.4), se = 0.2,
-                         tau = factor(rep(c("a", "b", "c"), 2L)),
-                         alt = factor(rep(c("a", "b", "c"), 2L)))
-  fit_alt_f <- brma(yi = y, sei = se, data = d_tau_f2, scale = ~alt,
-                    set_contrast_factor_predictors = "meandif", measure = "SMD",
-                    chains = 1L, sample = 100L, burnin = 50L, adapt = 200L,
-                    seed = 305L, silent = TRUE, convergence_checks = NULL)
-  h_tau_fac <- hypothesis(fit_tau_f, "(log_tau) tau[dif: a] > 0.1")
-  h_alt_fac <- hypothesis(fit_alt_f, "(log_tau) alt[dif: a] > 0.1")
-  expect_identical(h_tau_fac$rows$target, "scale")
-  expect_equal(h_tau_fac$BF, h_alt_fac$BF, tolerance = 1e-12)
-
-  # 6. Integer Rscale aliases (1L, 2L) match string/double correlation scaling on unobserved active groups.
+  # 5. Integer Rscale aliases (1L, 2L) match string/double correlation scaling on unobserved active groups.
   d_gi <- data.frame(y = c(0.1, 0.2, 0.3, 0.0, 0.25, 0.35), se = 0.2, g = c(1, 2, 3, 1, 2, 3))
   R_gi <- diag(c(1, 4, 9)); rownames(R_gi) <- colnames(R_gi) <- c("1", "2", "3")
   for (rs in list("cor", 1, 1L, "cor0", 2, 2L, TRUE)) {

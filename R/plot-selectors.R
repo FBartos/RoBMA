@@ -148,7 +148,7 @@
   }
   .plot_require(is.character(parameter) && length(parameter) == 1L && !is.na(parameter),
                 "Specify one named plot parameter.")
-  at_mean <- .is_mean_effect(parameter, a, component)
+  at_mean <- .is_mean_effect(parameter)
   if (component %in% c("auto", "scale", "random")) {
     own <- .intercept_sd(a, parameter)
     if (!is.null(own)) {
@@ -228,7 +228,7 @@
                               "random"))
   }
   if (component == "auto" && parameter %in% setdiff(a$scale$terms, "intercept") &&
-      !parameter %in% c("tau", "tau2", "heterogeneity")) {
+      !parameter %in% c("tau", "heterogeneity")) {
     .plot_require(!parameter %in% a$design$terms,
                   "Ambiguous term. Select parameter_mods or parameter_scale.")
     return(.resolved_selector(paste0("scale:", parameter), "scale"))
@@ -246,7 +246,7 @@
     return(.resolved_selector(parameter, "random"))
   }
   if (parameter %in% a$design$terms) return(.resolved_selector(parameter, "mods", at_mean))
-  .resolved_selector(parameter, if (parameter == "tau") "scale" else "auto")
+  .resolved_selector(parameter, if (parameter == "tau") "scale" else "auto", at_mean)
 }
 
 # Model and estimand in `.plot_values()`.

@@ -1,10 +1,6 @@
 # The adjusted effect, the intercept at the origin of the fitted design. The
-# name 'intercept' is the row of summary(), in the requested units. A predictor
-# of the scale formula can have one of the names.
-.is_mean_effect <- function(parameter, a, component = "auto") {
-  scale <- c(a$scale$terms, unlist(lapply(a$component_scale$roots, function(root) root$design$terms)))
-  parameter %in% c("mu", "effect") && component != "scale" && !(component == "auto" && parameter %in% scale)
-}
+# name 'intercept' is the row of summary(), in the requested units.
+.is_mean_effect <- function(parameter) parameter %in% c("mu", "effect")
 
 # The row of the intercept that centered predictors define in a formula
 # without one, in original units. NULL if there is none.

@@ -904,7 +904,8 @@ NULL
 #' in the original units of the predictors, as in `summary()`. In models with several
 #' random effects, the standard deviations such as `tau(study)` are those of
 #' [summary_heterogeneity()], with continuous predictors of the scale formula at their
-#' mean if the fitting call scaled them. Check the
+#' mean if the fitting call scaled them. Names such as `tau(intercept)`, next to
+#' random slopes, are in the original units. Check the
 #' `warnings` attribute for information on predictor scales.
 #'
 #' @param object A fitted analysis.
@@ -1608,7 +1609,7 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
   # tau is at the origin of the fitted design
   scale_note <- function(id, target) {
     design <- a$scale
-    for (root in a$component_scale$roots) if (root$id == id) design <- root$design
+    for (root in a$component_scale$roots) if (id == paste0("scale/", .scale_root_label(a, root))) design <- root$design
     moved <- .at_predictor_mean(design) && !.report_standardized(design, standardized_coefficients)
     paste0("exp(intercept) is the baseline heterogeneity SD", if (!moved) " (tau)", if (target) " of the indicated target",
            if (moved) paste0(", with ", .fitted_origin(design, FALSE)), ", already exponentiated. Other coefficients are changes in log(SD); exp(coefficient) is an SD multiplier.")
