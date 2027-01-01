@@ -5,12 +5,14 @@
   list(law = law, mass = unname(mass), multiplier = unname(multiplier))
 }
 
-# The prior of the total heterogeneity that the moderators divide
+# The prior of the total heterogeneity of the moderators and the random effects, and
+# the declared one, which differs if excluded moderators remove their shares
 # Model and estimand in .division_target().
-.total_prior <- function(a) {
+.total_prior <- function(a, law = BayesTools::bt_total_budget_total(a$budget)) {
   p <- a$budget$total_inclusion
-  c(if (p < 1) list(.prior_component(prior("point", list(0)), mass = 1 - p)), list(.prior_component(a$budget$total, mass = p)))
+  c(if (p < 1) list(.prior_component(prior("point", list(0)), mass = 1 - p)), list(.prior_component(law, mass = p)))
 }
+.declared_total <- function(a) .total_prior(a, a$budget$total)
 
 # Model and estimand in .linear_prior().
 .coordinate_prior <- function(a, key, conditional = FALSE, multiplier = 1) {

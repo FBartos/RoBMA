@@ -2138,9 +2138,11 @@ print_prior.brma <- function(x, parameter, parameter_mods, parameter_scale, comp
       return(.print_prior_random(a, standardized_coefficients, settings))
     }
     if (!is.null(a$budget) && term %in% c("tau", "total_heterogeneity", "R2") && owner[i] != "mods") {
-      parts <- switch(term, tau = .prior_request(x, term, "auto", standardized_coefficients, FALSE)[[1L]], total_heterogeneity = .total_prior(a), list(.prior_component(a$budget$share)))
-      # The declared share is that of all moderators.
-      if (term == "R2" && (any(a$budget$terms < 1) || a$budget$total_inclusion < 1)) term <- "R2 (all moderators included)"
+      parts <- switch(term, tau = .prior_request(x, term, "auto", standardized_coefficients, FALSE)[[1L]], total_heterogeneity = .declared_total(a), list(.prior_component(a$budget$share)))
+      # The declared share is that of all moderators, and so is the total if excluded moderators leave it.
+      if (term == "R2" && (any(a$budget$terms < 1) || a$budget$total_inclusion < 1) || term == "total_heterogeneity" && a$budget$remove) {
+        term <- paste(term, "(all moderators included)")
+      }
       return(.print_measure(setNames(list(parts), term), settings$silent, settings$digits))
     }
     if (identical(term, "bias") && owner[i] %in% c("auto", "bias") && !is.null(a$bias)) {

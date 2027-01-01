@@ -1117,12 +1117,15 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 #' \eqn{T} has the prior `prior_heterogeneity`, and `prior_R2()` is the prior of the share
 #' of the first part and of its division between the moderators
 #' (`BayesTools::bt_total_budget()`). Estimates have equal weights. By default the
-#' random effects absorb the variance of an excluded moderator. Zero total
+#' random effects absorb the variance of an excluded moderator. If it leaves the model instead
+#' (`gate_action = "remove"`), \eqn{\tau} and the included moderators keep their priors, and
+#' `prior_heterogeneity` is the prior of the total with all moderators. Zero total
 #' heterogeneity leaves neither moderators nor random effects.
 #'
 #' @section Derivation:
 #' 1. \eqn{T}, the share, its division and the directions of the slopes are independent.
-#'    They give \eqn{\beta} and then \eqn{\tau=\sqrt{(T^2-\sum_jV_j)/c(\psi)}}.
+#'    They give \eqn{\beta} and then \eqn{\tau=\sqrt{(T^2-\sum_jV_j)/c(\psi)}}. Under
+#'    removal the sum contains the excluded moderators as well.
 #' 2. The null of \eqn{T} is a point at zero. `total_inclusion` is the prior probability
 #'    of a positive total, `weight` of the alternative divided by the sum of both weights.
 #' 3. `.unit_variance()` gives \eqn{c(\psi)}, which is one with one SD for all estimates.
@@ -1133,7 +1136,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 #'    variance over them is zero. The division has no prior for it and refuses this coding.
 #'
 #' @section What must not change:
-#' The prior of the total does not depend on the moderators. Likelihood weights do not weight
+#' The prior of the total does not depend on the moderators in the model, except under removal. Likelihood weights do not weight
 #' the variance over the estimates.
 #'
 #' @section Decisions:
