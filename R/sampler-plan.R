@@ -439,7 +439,7 @@
 .random_effect_moves <- function(spec, working = NULL) {
   model <- spec$model
   if (!is.null(spec$random_backend) || !is.null(spec$component_scale) || !is.null(spec$scale) || !is.null(spec$budget$unit_variance) ||
-      length(model$modifiers) || length(model$aliases)) return(NULL)
+      length(model$modifiers) || length(model$aliases) || !is.null(model$gate_prior)) return(NULL)
   # The moves take priors of the variances that do not depend on each other.
   free <- function(id) !.jeffreys_tau(spec) && .free_parameter(model, id)
   blocks <- .sampled_effects(spec, free)
