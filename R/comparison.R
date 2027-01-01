@@ -360,7 +360,9 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
   class(result) <- unique(c("RoBMA_loo", class(result)))
   if (!cache) return(result)
   attr(result, "RoBMA_controls") <- controls
-  .with_result(object, name, result)
+  object <- .with_result(object, name, result)
+  # See `.stored_studentized()`.
+  if (name == "loo") .with_result(object, "studentized", new.env(parent = emptyenv())) else object
 }
 
 # See `.psis_result()`.

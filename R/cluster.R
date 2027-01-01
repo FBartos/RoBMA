@@ -51,6 +51,10 @@
 #' 7. The effect given the other rows has a density proportional to \eqn{\varphi(z)\prod_e L_{e,-D}}. `.effect_moments()` averages the
 #'    predictive law of one new estimate over it: the logarithms of both tails, of the positive and the negative part of the mean and
 #'    of the second moment.
+#' 8. At draws with equal publication weights the events have normal laws given \eqn{z}, and `.normal_scores()` needs no nodes.
+#'    With the residual \eqn{g_i-d_iz} and the variance \eqn{V_i} of row \eqn{i} given its event, and its power \eqn{w_i}, \eqn{z} has
+#'    precision \eqn{P=1+\sum_jw_jM_jd_j/V_j} and linear term \eqn{b=\sum_jw_jM_jg_j/V_j} given all rows. Without row \eqn{i} these are
+#'    \eqn{P_i=P-w_id_i^2/V_i} and \eqn{b_i=b-w_id_ig_i/V_i}, and a new estimate has the law \eqn{N(y_i-g_i+d_ib_i/P_i,\,V_i+d_i^2/P_i)}.
 #'
 #' @section What must not change:
 #' A single node applies to all rows of a deleted set. The rest \eqn{c} must stay independent of \eqn{z}: averaging an effect and
@@ -390,12 +394,58 @@
   list(full = full, part = part)
 }
 
+# Draws at which the publication weights are equal, so that the estimates have a normal law given the effects
+.normal_draws <- function(law) {
+  # Powers of joint events are not powers of their conditional laws.
+  joint <- unlist(law$events[lengths(law$events) > 1L])
+  if (law$a$family != "normal" || any(law$power[joint] != 1)) return(logical(law$n))
+  if (!law$selected) return(rep(TRUE, law$n))
+  law$omega[, 1L] > 0 & rowSums(law$omega != law$omega[, 1L]) == 0
+}
+
+# Scores and predictive laws of the estimates `use` at draws with equal publication weights. They have the same direction.
+# See `.effect_scores()` for the derivation.
+.normal_scores <- function(law, directions, rows, use, draws) {
+  size <- c(length(draws), length(rows))
+  residual <- rep(law$y[rows], each = size[1L]) - directions$base[draws, , drop = FALSE]
+  loading <- if (dim(directions$loadings)[3L]) matrix(directions$loadings[draws, , 1L], size[1L]) else matrix(0, size[1L], size[2L])
+  variance <- law$variance[draws, rows, drop = FALSE]
+  # The residual of each estimate given its event is g - d z.
+  g <- residual
+  d <- loading
+  for (e in unique(law$event_of[rows])) {
+    at <- match(law$events[[e]], rows)
+    if (length(at) == 1L) next
+    part <- .event_regression(law, e)
+    variance[, at] <- part$variance[draws, ]
+    for (i in seq_along(at)) {
+      q <- matrix(part$coefficient[draws, i, ], size[1L])
+      g[, at[i]] <- rowSums(q * residual[, at, drop = FALSE])
+      d[, at[i]] <- rowSums(q * loading[, at, drop = FALSE])
+    }
+  }
+  weight <- rep(law$power[rows], each = size[1L]) / variance
+  precision <- 1 + rowSums(weight * loading * d)
+  linear <- rowSums(weight * loading * g)
+  at <- match(use, rows)
+  take <- function(x) x[, at, drop = FALSE]
+  rest <- pmax(precision - take(weight * d^2), 1)
+  left <- linear - take(weight * d * g)
+  location <- take(d) * left / rest
+  list(score = rep(law$power[use], each = size[1L]) * -.5 * log(2 * pi * take(variance)) +
+         .5 * (linear^2 / precision - left^2 / rest - log(precision / rest) - take(weight * g^2)),
+       mean = rep(law$y[use], each = size[1L]) - take(g) + location, variance = take(variance) + take(d)^2 / rest)
+}
+
 # Scores of single estimates, and the predictive law at `values`
 # See `.effect_scores()` for the model and derivation.
 .estimate_scores <- function(law, values = NULL) {
   sources <- law$sources
   score <- matrix(0, law$n, law$k)
   moments <- if (!is.null(values)) array(0, c(law$n, law$k, 5L))
+  normal <- which(.normal_draws(law))
+  other <- setdiff(seq_len(law$n), normal)
+  exact <- if (!is.null(values)) lapply(1:4, function(j) matrix(0, length(normal), law$k))
   # Estimates with the same effects share their integral.
   same <- length(sources) < 2L || is.null(law$a$component_scale)
   key <- if (same && length(sources)) do.call(paste, lapply(unlist(lapply(sources, "[[", "kernels"), FALSE), function(K) {
@@ -405,6 +455,16 @@
   for (set in split(seq_len(law$k), key)) for (use in split(set, ceiling(seq_along(set) / 20))) {
     rows <- .effect_rows(law, sources, use)
     directions <- .effect_directions(law, sources, use[1L], rows)
+    if (length(normal)) {
+      part <- .normal_scores(law, directions, rows, use, normal)
+      score[normal, use] <- part$score
+      if (!is.null(values)) {
+        z <- sweep(-part$mean, 2L, values[use], "+") / sqrt(part$variance)
+        new <- list(part$mean, part$variance, stats::pnorm(z, log.p = TRUE), stats::pnorm(-z, log.p = TRUE))
+        for (j in 1:4) exact[[j]][, use] <- new[[j]]
+      }
+    }
+    if (!length(other)) next
     center <- law$location[, use, drop = FALSE]
     unit <- sqrt(law$variance[, use, drop = FALSE])
     for (j in seq_along(use)) unit[, j] <- sqrt(unit[, j]^2 + .effect_covariance(law, sources, use[j], use[j])[, 1L])
@@ -417,15 +477,15 @@
                                       center[draw, j], unit[draw, j])
       })
       do.call(cbind, c(list(value$full, rest), parts))
-    })
+    }, draws = other)
     m <- length(use)
     rest <- out[, 1L + seq_len(m), drop = FALSE]
-    score[, use] <- out[, 1L] - rest
+    score[other, use] <- out[, 1L] - rest
     if (is.null(values)) next
-    for (j in seq_len(m)) moments[, use[j], ] <- out[, 1L + m + (j - 1L) * 5L + 1:5, drop = FALSE] - rest[, j]
-    first <- exp(moments[, use, 3L]) - exp(moments[, use, 4L])
-    moments[, use, 5L] <- unit^2 * (exp(moments[, use, 5L]) - first^2)
-    moments[, use, 3L] <- center + unit * first
+    for (j in seq_len(m)) moments[other, use[j], ] <- out[, 1L + m + (j - 1L) * 5L + 1:5, drop = FALSE] - rest[, j]
+    first <- exp(moments[other, use, 3L]) - exp(moments[other, use, 4L])
+    moments[other, use, 5L] <- unit[other, ]^2 * (exp(moments[other, use, 5L]) - first^2)
+    moments[other, use, 3L] <- center[other, ] + unit[other, ] * first
   }
   if (is.null(values)) return(list(score = score))
   slice <- function(j) matrix(moments[, , j], law$n)
@@ -435,7 +495,13 @@
   total <- .log_pair_sum(lower, upper)
   lower <- lower - total
   upper <- upper - total
-  list(score = score, moments = list(mean = slice(3L), variance = slice(5L), integrated = TRUE,
+  mean <- slice(3L)
+  variance <- slice(5L)
+  mean[normal, ] <- exact[[1L]]
+  variance[normal, ] <- exact[[2L]]
+  lower[normal, ] <- exact[[3L]]
+  upper[normal, ] <- exact[[4L]]
+  list(score = score, moments = list(mean = mean, variance = variance, integrated = TRUE,
     cdf = ifelse(lower <= upper, exp(lower), -expm1(upper)), log_lower = lower, log_upper = upper))
 }
 

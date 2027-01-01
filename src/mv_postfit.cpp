@@ -5521,6 +5521,53 @@ inline double log_add(double x, double y) {
   return std::isfinite(largest) ? largest + std::log1p(std::exp(-std::fabs(x - y))) : largest;
 }
 
+// Both tails of the standard normal at x. The smaller one keeps its digits.
+// See `rm_selection_step()` for the model and derivation.
+struct Tails {
+  double x, lower, upper;
+  explicit Tails(double x_) : x(x_) {
+    const double small = 0.5 * std::erfc(std::fabs(x_) * kInvSqrt2);
+    lower = x_ > 0.0 ? 1.0 - small : small;
+    upper = x_ > 0.0 ? small : 1.0 - small;
+  }
+};
+inline double interval_mass(const Tails& lo, const Tails& hi) {
+  if (!(lo.x < hi.x)) return 0.0;
+  return lo.x > 0.0 ? lo.upper - hi.upper : hi.lower - lo.lower;
+}
+
+// Log masses on the scale of probabilities. Masses near the smallest double return false and need log tails.
+// See `rm_selection_step()` for the model and derivation.
+inline bool step_masses(double mu, double s, const double* edges, const double* weight, int n, int bins,
+                        bool split, double limit, double& mass, double& lower, double& upper) {
+  double sum = 0.0, below = 0.0, above = 0.0;
+  const Tails z(split ? (limit - mu) / s : 0.0);
+  Tails hi((edges[0] - mu) / s);
+  for (int j = 0; j < bins; ++j) {
+    const Tails lo((edges[j + 1] - mu) / s);
+    const double w = weight[static_cast<R_xlen_t>(j) * n], bin = w * interval_mass(lo, hi);
+    sum += bin;
+    if (split) {
+      if (z.x >= hi.x) {
+        below += bin;
+      } else if (z.x <= lo.x) {
+        above += bin;
+      } else {
+        below += w * interval_mass(lo, z);
+        above += w * interval_mass(z, hi);
+      }
+    }
+    hi = lo;
+  }
+  if (!(sum > 1e-280) || (split && !(std::min(below, above) > 1e-280))) return false;
+  mass = std::log(sum);
+  if (split) {
+    lower = std::log(below);
+    upper = std::log(above);
+  }
+  return std::isfinite(mass);
+}
+
 }  // namespace
 
 // ---------------------------------------------------------------------------
@@ -5546,7 +5593,8 @@ inline double log_add(double x, double y) {
 //'    \eqn{w_j[\Phi(a_j)-\Phi(a_{j+1})]}. `log_interval_mass()` differences
 //'    probabilities on the log scale as in `log_norm_interval()`. `log_add()` combines log masses
 //'    \eqn{x,y} as \eqn{\max(x,y)+\log(1+\exp(-|x-y|))}.
-//'    Split only the bin crossing `limit` for `lower` and `upper`.
+//'    Split only the bin crossing `limit` for `lower` and `upper`. Masses above \eqn{10^{-280}} do not need the log scale
+//'    until their last step (`step_masses()`).
 //' 2. Integrate \eqn{u\phi=-\phi'} and \eqn{u^2\phi=\phi-(u\phi)'}.
 //'    The infinite endpoints vanish. Adjacent bins give
 //' \deqn{\delta_j=(w_j-w_{j+1})\phi(a_{j+1})/A,\qquad E_w U=\sum_j\delta_j,\qquad E_w U^2=1+\sum_j a_{j+1}\delta_j.}
@@ -5588,10 +5636,11 @@ extern "C" SEXP rm_selection_step(SEXP mu_s, SEXP sd_s, SEXP edges_s, SEXP weigh
   for (int i = 0; i < n; ++i) {
     if ((i & 4095) == 4095) R_CheckUserInterrupt();
     const double s = sd[n_sd == 1 ? 0 : i];
-    const LogTails z(has_limit ? (limit - mu[i]) / s : 0.0);
     double mass = R_NegInf, lower = R_NegInf, upper = R_NegInf;
-    LogTails hi((edges[0] - mu[i]) / s);
-    for (int j = 0; j < bins; ++j) {
+    const bool done = step_masses(mu[i], s, edges, weight + i, n, bins, has_limit && !mass_only, limit, mass, lower, upper);
+    const LogTails z(!done && has_limit ? (limit - mu[i]) / s : 0.0);
+    LogTails hi(done ? 0.0 : (edges[0] - mu[i]) / s);
+    for (int j = 0; !done && j < bins; ++j) {
       const LogTails lo((edges[j + 1] - mu[i]) / s);
       const double log_w = std::log(weight[i + static_cast<R_xlen_t>(j) * n]);
       const double bin = log_w + log_interval_mass(lo, hi);
