@@ -11,7 +11,7 @@
 }
 
 .unit_fit <- function(random, sd, fun = brma.mv, V = d$vi, data = d, d = .unit_data(), ...) {
-  fun(yi = yi, V = V, data = data, measure = "SMD", random = random, prior_effect = .point(.1), 
+  fun(yi = yi, V = V, data = data, measure = "SMD", random = random, prior_effect = .point(.1),
       prior_heterogeneity = do.call(prior_random, lapply(sd, function(x) random_block(sd = .point(x)))),
       chains = 1L, sample = 4L, burnin = 0L, adapt = 0L, seed = 1L, silent = TRUE, convergence_checks = NULL, ...)
 }
@@ -80,4 +80,17 @@ test_that("names of factors have to be unique", {
   expect_identical(ncol(log_lik(fit, unit = "drug/lab")), 6L)
   named <- .unit_fit(list(~ 1 | study, ~ 1 | estimate), list(study = .2, estimate = .1), d = d)
   expect_error(loo(named), "Rename it", class = "RoBMA_input_error")
+})
+
+test_that("a factor named 'cluster' is not an alias of other factors", {
+  d <- .unit_data()
+  d$cluster <- d$drug
+  fit <- .unit_fit(list(~ 1 | study, ~ 1 | cluster), list(study = .2, cluster = .15), data = d)
+  other <- .unit_fit(list(~ 1 | study, ~ 1 | cluster), list(study = .1, cluster = .15), data = d)
+  saved <- function(unit) suppressWarnings(list(loo(fit, unit = unit), loo(other, unit = unit)))
+  study <- saved("study")
+  cluster <- saved("cluster")
+  expect_error(loo_compare(study[[1L]], study[[2L]], unit = "cluster"), "instead of 'cluster'")
+  expect_error(loo_compare(cluster[[1L]], cluster[[2L]], unit = "study"), "instead of 'study'")
+  expect_equal(nrow(suppressWarnings(loo_compare(cluster[[1L]], cluster[[2L]], unit = "cluster"))), 2L)
 })

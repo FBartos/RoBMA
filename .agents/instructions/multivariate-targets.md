@@ -46,8 +46,8 @@ An integer likelihood weight `w` repeats the estimate `w` times. Each
 repetition has its own estimate-level effect and sampling error, and all
 repetitions share the cluster effect: the power applies to the density with the
 estimate-level effect integrated out. In normal models without selection, cluster
-effects therefore use the precision `1 + sum(w b^2 / (h + s^2))`. Selection models keep the sampled
-cluster effects. The estimate-level effect of the row
+effects therefore use the precision `1 + sum(w b^2 / (h + s^2))`. Selection models sample the
+cluster effects, and their scores average over these numerically. The estimate-level effect of the row
 uses `s^2`, never `s^2/w`. In count models each repetition also has its own
 midpoint. The graph samples the effect and midpoint of one repetition, and
 `drmpairs` adds `(w - 1)` times the marginal log likelihood of the pair.

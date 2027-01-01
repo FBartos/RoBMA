@@ -737,7 +737,7 @@ log_lik.brma <- function(object, unit = "estimate", ...) {
       ll <- ll + .selection_parts(a,a$draws,frame$mean,sd,conditional_weights = frame$conditional_weights)
       if (!is.null(a$weights)) ll <- sweep(ll, 2L, a$weights, "*")
     }
-    if (selection$sampling) attr(ll, "sampled") <- .conditioned_effects(selection)
+    if (selection$sampling) attr(ll, "sampled") <- .conditioned_effects(a)
   } else if (a$family != "normal") {
     ll <- .count_scores(a)
   } else if (a$multilevel) {

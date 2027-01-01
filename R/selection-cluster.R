@@ -381,7 +381,8 @@
 #'    integrated variances vanish, `.cluster_terms()` integrates both random
 #'    effects, including those the help says to hold fixed. Otherwise
 #'    `.cluster_sampling_score()` retains the declared random context.
-#'    The attributes `sampled` and `averaged_branches` record this for WAIC.
+#'    The attributes `sampled` and `averaged_branches` record this for WAIC. They follow from the declared bias models, not from the
+#'    ones that the draws visited.
 #' 2. Independence makes joint log scores additive over the events.
 #'
 #' @section What must not change:
@@ -407,9 +408,10 @@
   # With no variable publication tilt the ordinary Gaussian deletion
   # law integrates every random source and sampling error.
   weights <- a$draws[, sprintf("omega[%d]", seq_len(ncol(s$ranks))), drop = FALSE]
-  ordinary <- a$bias$kind[a$draws[, "bias_indicator"]] != "selection" |
-    apply(weights, 1L, function(w) all(w == w[1L])) |
+  selection <- a$bias$kind[a$draws[, "bias_indicator"]] == "selection"
+  flat <- apply(weights, 1L, function(w) all(w == w[1L])) |
     vapply(seq_len(nrow(a$draws)), function(i) all(diag(frame$G[[i]])[!a$bias$exempt] == 0), logical(1))
+  ordinary <- !selection | flat
   if (any(ordinary)) out[ordinary, ] <- .cluster_terms(a, "cluster", TRUE, a$draws[ordinary, , drop = FALSE])
   for (event in s$partition) for (g in unique(a$cluster[event])) {
     rows <- intersect(event, clusters[[g]])
@@ -419,15 +421,21 @@
       out[i, g] <- out[i, g] + score
     }
   }
-  if (!all(ordinary)) {
-    attr(out, "sampled") <- .conditioned_effects(s)
-    attr(out, "averaged_branches") <- any(ordinary)
+  if (any(a$bias$kind == "selection") && !(any(selection) && all(flat[selection]))) {
+    attr(out, "sampled") <- .conditioned_effects(a, frame)
+    attr(out, "averaged_branches") <- any(a$bias$kind != "selection")
   }
   out
 }
 
-# The random effects of every estimate on which selection is conditioned, for `.score_target()`
-.conditioned_effects <- function(selection) {
-  retained <- names(selection$source_roles)[selection$source_roles == "condition"]
-  if (length(retained)) paste0("deleted:", retained) else character()
+# The random effects with a positive variance on which selection is conditioned, for `.score_target()`
+.conditioned_effects <- function(a, frame = .selection_frame(a, a$draws, .location(a), .tau_draws(a))) {
+  s <- a$selection
+  cov <- frame$retained_cov
+  owner <- s$owner[s$owner %in% s$retained]
+  used <- vapply(s$retained, function(j) {
+    at <- which(owner == j)
+    any(rowSums(cov$weights[, at, drop = FALSE] > 0) > 0 & rowSums(cov$roots[[cov$index[at[1L]]]] > 0) > 0)
+  }, TRUE)
+  if (any(used)) paste0("deleted:", s$keys[s$retained][used], ":all") else character()
 }

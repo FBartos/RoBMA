@@ -40,8 +40,9 @@ the deleted estimates keeps its fitted values. Scores average jointly over at mo
 estimates. Nested effects, such as those of labs within a study, need one dimension each. If more are necessary, only the
 effects that all deleted estimates share are averaged, and their other effects keep the fitted values, for example the effects
 of the estimates in a study with six estimates that is published by its best result.
-If publication is also conditioned on the sampling errors, all conditioned effects keep their fitted values, and a grouping
-factor of \code{random} cannot be left out.
+If publication is also conditioned on the sampling errors, the conditioned effects keep their fitted values, and a grouping
+factor of \code{random} cannot be left out. Scores of a deleted cluster average over all its effects at draws without
+publication bias, and if the effects on which publication is not conditioned have no variance.
 
 LOO estimates the same quantity in both cases, but large Pareto k values are more frequent.
 WAIC depends on the fitted values. A best-rule event crossing the deletion

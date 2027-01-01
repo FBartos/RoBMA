@@ -236,7 +236,7 @@ test_that("WAIC records whether scores with conditioned sampling errors average 
   point <- function(x) prior("point", list(x))
   fit <- function(rho, bias = prior_weightfunction("one-sided", .05, wf_fixed(c(1, .3)), model = selection_model(known_sampling_variance = "condition"))) {
     args <- list(yi = c(.3, .1, .4, .2), sei = rep(.2, 4L), cluster = c(1, 1, 2, 2), measure = "SMD", effect_direction = "positive", prior_effect = point(.1),
-                 prior_heterogeneity = point(.18), prior_heterogeneity_allocation = point(rho), chains = 1L, sample = 20L, burnin = 20L, adapt = 20L, seed = 1L,
+                 prior_heterogeneity = point(.18), prior_heterogeneity_allocation = point(rho), chains = 1L, sample = 20L, burnin = 20L, adapt = 100L, seed = 1L,
                  silent = TRUE, convergence_checks = NULL)
     if (is.null(bias)) do.call(brma, args[names(args) != "effect_direction"]) else do.call(bselmodel, c(args, list(prior_bias = bias)))
   }
@@ -256,10 +256,178 @@ test_that("WAIC distinguishes fitted effects of the deleted estimates from those
   fit <- function(...) bselmodel(yi = y, sei = se, cluster = cluster, data = d, measure = "SMD", effect_direction = "positive",
     prior_effect = point(.1), prior_heterogeneity = point(.24), prior_heterogeneity_allocation = point(.65),
     prior_bias = prior_weightfunction("one-sided", .05, wf_fixed(c(1, .25)), model = selection_model(...)),
-    chains = 1L, sample = 10L, burnin = 20L, adapt = 20L, seed = 1L, silent = TRUE, convergence_checks = NULL)
+    chains = 1L, sample = 10L, burnin = 20L, adapt = 100L, seed = 1L, silent = TRUE, convergence_checks = NULL)
   score <- function(x) suppressWarnings(waic(x, unit = "cluster"))
   # The first model averages the effect of the deleted cluster given the other. The second keeps its fitted value.
   others <- score(fit(weight_rule = "best", group = "pub"))
   own <- score(fit(known_sampling_variance = "condition"))
   expect_error(loo_compare(others, own), "retained context")
+})
+
+# Eight estimates in four clusters for models with fixed parameters
+.cluster_data <- data.frame(y = c(.25, -.11, .22, .11, .06, .12, .25, -.06), se = c(.11, .12, .18, .11, .10, .14, .12, .15), cluster = rep(1:4, each = 2))
+
+.cluster_bias <- function(...) prior_weightfunction("one-sided", .05, wf_fixed(c(1, .25)), model = selection_model(...))
+
+.cluster_fit <- function(rho = NULL, pub = 1:8, sample = 10L, ...) {
+  point <- function(x) prior("point", list(x))
+  data <- cbind(.cluster_data, pub = pub)
+  args <- list(yi = data$y, sei = data$se, data = data, measure = "SMD", effect_direction = "positive", prior_effect = point(.1),
+               prior_heterogeneity = point(.24), chains = 1L, sample = sample, burnin = 20L, adapt = 100L, seed = 1L, silent = TRUE, convergence_checks = NULL)
+  bias <- list(...)
+  if (!missing(pub)) bias <- c(bias, list(weight_rule = "best", group = "pub"))
+  if (!is.null(rho)) args <- c(args, list(cluster = .cluster_data$cluster, prior_heterogeneity_allocation = point(rho)))
+  do.call(bselmodel, c(args, list(prior_bias = do.call(.cluster_bias, bias))))
+}
+
+test_that("WAIC does not condition on effects without variance", {
+  quiet <- function(...) suppressWarnings(waic(...))
+  for (sampling in c(FALSE, TRUE)) {
+    fit <- function(rho) if (sampling) .cluster_fit(rho, known_sampling_variance = "condition") else .cluster_fit(rho, pub = rep(1:2, 4))
+    none <- quiet(fit(NULL))
+    zero <- quiet(fit(0))
+    expect_equal(zero$pointwise, none$pointwise, tolerance = 1e-10)
+    expect_equal(nrow(suppressWarnings(loo_compare(zero, none))), 2L)
+    expect_error(loo_compare(zero, quiet(fit(.65))), "retained context")
+  }
+})
+
+test_that("WAIC distinguishes the other estimates whose effects a score uses", {
+  first <- .cluster_fit(.65, pub = c(1, 2, 1, 2, 3, 4, 3, 4))
+  second <- .cluster_fit(.65, pub = c(1, 2, 3, 4, 1, 2, 3, 4))
+  for (unit in c("cluster", "estimate")) {
+    scores <- suppressWarnings(lapply(list(first, second), waic, unit = unit))
+    expect_error(loo_compare(scores[[1L]], scores[[2L]]), "retained context")
+    expect_equal(nrow(suppressWarnings(loo_compare(loo(first, unit = unit), loo(second, unit = unit)))), 2L)
+  }
+  # Two effects of one slope determine each other, and nothing else enters the scores.
+  slope <- .effects_fit(~ 0 + I(2 * dose - 1) | study, list(study = .2))
+  expect_identical(attr(log_lik(slope), "RoBMA_target")$retained_random_context, "none")
+})
+
+test_that("the context of WAIC does not depend on the visited bias models", {
+  point <- function(x) prior("point", list(x))
+  fit <- RoBMA(yi = .cluster_data$y, sei = .cluster_data$se, cluster = .cluster_data$cluster, measure = "SMD", effect_direction = "positive",
+    prior_effect = point(.1), prior_effect_null = NULL, prior_heterogeneity = point(.2), prior_heterogeneity_null = NULL,
+    prior_heterogeneity_allocation = point(.5), prior_bias_null = prior_none(), prior_bias = .cluster_bias(known_sampling_variance = "condition"),
+    chains = 1L, sample = 60L, burnin = 50L, adapt = 100L, seed = 1L, silent = TRUE, convergence_checks = NULL)
+  a <- as.list.environment(.analysis(fit), all.names = TRUE)
+  selected <- a$bias$kind[a$draws[, "bias_indicator"]] == "selection"
+  expect_true(any(selected) && !all(selected))
+  context <- function(use) {
+    part <- a
+    part$draws <- a$draws[use, , drop = FALSE]
+    part$chain <- a$chain[use]
+    .score_target(part, .selection_cluster_score(part), .deletion_unit(a, "cluster"))$retained_random_context
+  }
+  expect_identical(context(selected), context(rep(TRUE, 60L)))
+  expect_identical(context(!selected), context(rep(TRUE, 60L)))
+})
+
+test_that("the score of a draw does not depend on effects of other draws", {
+  # Studies of six estimates with a best-result rule: six effects if the estimates have their own, and two otherwise
+  point <- function(x) prior("point", list(x))
+  d <- data.frame(study = rep(1:2, each = 6), lab = rep(1:4, each = 3), id = 1:12, y = c(.24, .19, .27, -.11, -.04, .02, .08, .23, .09, .16, .03, .24))
+  fit <- RoBMA.mv(yi = y, V = diag(.14^2, 12), data = d, random = list(~ 1 | study, ~ 1 | lab, ~ 1 | id), measure = "SMD", effect_direction = "positive",
+    prior_effect = point(.1), prior_effect_null = NULL, prior_heterogeneity = point(.22), prior_heterogeneity_null = point(0), prior_bias_null = NULL,
+    prior_bias = .cluster_bias(weight_rule = "best", group = "study", estimate_random_effects = "condition"),
+    chains = 1L, sample = 60L, burnin = 100L, adapt = 100L, seed = 10L, silent = TRUE, convergence_checks = NULL)
+  a <- as.list.environment(.analysis(fit), all.names = TRUE)
+  variance <- .mv_weights(a, a$draws) * .tau_draws(a)[, 1L]^2
+  labs <- variance[, 3L] == 0 & variance[, 2L] > 0
+  expect_true(any(labs) && any(variance[, 3L] > 0))
+  score <- log_lik(fit, unit = "study")[labs, , drop = FALSE]
+  alone <- a
+  alone$draws <- a$draws[labs, , drop = FALSE]
+  alone$chain <- a$chain[labs]
+  expect_equal(unname(score), .effect_scores(alone, d$study), ignore_attr = TRUE, tolerance = 1e-3)
+  # The two effects of a study integrated on a grid
+  z <- as.matrix(expand.grid(seq(-6, 6, by = .1), seq(-6, 6, by = .1)))
+  weight <- stats::dnorm(z[, 1L]) * stats::dnorm(z[, 2L]) * .01
+  for (i in head(which(labs), 3L)) for (s in 1:2) {
+    at <- which(d$study == s)
+    root <- chol(variance[i, 1L] + diag(variance[i, 2L], 2L))
+    effect <- (z %*% root)[, d$lab[at] - 2 * (s - 1)]
+    density <- rowSums(matrix(stats::dnorm(rep(d$y[at], each = nrow(z)), .1 + effect, .14, log = TRUE), nrow(z)))
+    none <- rowSums(matrix(stats::pnorm(stats::qnorm(.95) * .14, .1 + effect, .14, log.p = TRUE), nrow(z)))
+    observed <- if (any(d$y[at] > stats::qnorm(.95) * .14)) 1 else .25
+    expect_lt(abs(score[match(i, which(labs)), s] - log(sum(weight * exp(density) * observed / (1 - .75 * exp(none))))), .03)
+  }
+})
+
+test_that("residuals and influence accept predictive means on one side of an estimate and draws without heterogeneity", {
+  point <- function(x) prior("point", list(x))
+  for (condition in c("integrate", "condition")) {
+    fit <- RoBMA(yi = .cluster_data$y, sei = .cluster_data$se, cluster = .cluster_data$cluster, measure = "SMD", effect_direction = "positive",
+      prior_effect = point(.1), prior_effect_null = NULL, prior_heterogeneity = point(.2), prior_heterogeneity_null = point(0),
+      prior_heterogeneity_allocation = point(.5), prior_bias_null = prior_none(), prior_bias = .cluster_bias(estimate_random_effects = condition),
+      chains = 1L, sample = 100L, burnin = 100L, adapt = 100L, seed = 11L, silent = TRUE, convergence_checks = NULL)
+    fit <- suppressWarnings(add_loo(fit))
+    draws <- .analysis(fit)$draws
+    # The distribution of the first estimate given the second of its cluster, at the parameters of each draw
+    cdf <- function(tau, omega) {
+      z <- seq(-8, 8, by = .04)
+      weight <- stats::dnorm(z) * .04
+      own <- tau * sqrt(.5) * (condition == "condition") * z
+      sd <- sqrt(.cluster_data$se^2 + (condition == "integrate") * tau^2 / 2)
+      cut <- stats::qnorm(.95) * .cluster_data$se
+      y <- .cluster_data$y
+      mean <- outer(.1 + tau * sqrt(.5) * z, own, `+`)
+      average <- function(x) drop(x %*% weight)
+      mass <- function(i) omega + (1 - omega) * stats::pnorm(mean - cut[i], sd = sd[i])
+      other <- average(stats::dnorm(y[2L], mean, sd[2L]) * (if (y[2L] > cut[2L]) 1 else omega) / mass(2L))
+      below <- average((stats::pnorm(y[1L], mean, sd[1L]) - (1 - omega) * stats::pnorm(min(cut[1L], y[1L]), mean, sd[1L])) / mass(1L))
+      sum(weight * other * below) / sum(weight * other)
+    }
+    expected <- sum(loo_weights(fit)[, 1L] * mapply(cdf, draws[, "tau"], draws[, "omega[2]"]))
+    expect_equal(suppressWarnings(rstudent(fit))$z[1L], stats::qnorm(expected), tolerance = 1e-5)
+    expect_true(all(is.finite(suppressWarnings(influence(fit))$inf$z)))
+  }
+  # All sampled heterogeneity is positive, and the mean of estimate 20 is always below its center.
+  d <- metadat::dat.konstantopoulos2011
+  fit <- bselmodel(yi = yi, vi = vi, cluster = district, data = d, measure = "SMD", prior_effect = point(.1), prior_heterogeneity = point(.3),
+    prior_heterogeneity_allocation = point(.8), prior_bias = .cluster_bias(), effect_direction = "positive",
+    chains = 1L, sample = 20L, burnin = 20L, adapt = 100L, seed = 1L, silent = TRUE, convergence_checks = NULL)
+  expect_true(all(is.finite(suppressWarnings(rstudent(add_loo(fit)))$z)))
+})
+
+test_that("separate intercepts and slopes of a study are averaged at precise estimates", {
+  # The slope has opposite signs within each study, so that the estimates determine the intercept well.
+  point <- function(x) prior("point", list(x))
+  d <- data.frame(study = rep(1:2, each = 4), dose = rep(c(-1, -1/3, 1/3, 1), 2), id = 1:8, y = c(-.32, .05, .31, .72, .55, .41, .18, .09),
+                  se = c(.05, .045, .06, .05, .055, .05, .045, .06))
+  fit <- bselmodel.mv(yi = y, V = diag(d$se^2), random = list(~ 1 | study, slope = ~ 0 + dose | study, ~ 1 | id), data = d, measure = "SMD",
+    effect_direction = "positive", prior_effect = point(.1), standardize_continuous_predictors = FALSE,
+    prior_heterogeneity = prior_random(study = random_block(sd = point(.4)), slope = random_block(sd = point(.4)), id = random_block(sd = point(.03))),
+    prior_bias = prior_weightfunction("one-sided", .05, wf_fixed(c(1, .3))), chains = 1L, sample = 20L, burnin = 50L, adapt = 100L, seed = 1L,
+    silent = TRUE, convergence_checks = NULL)
+  z <- as.matrix(expand.grid(seq(-5, 5, by = .02), seq(-5, 5, by = .02)))
+  sd <- sqrt(d$se^2 + .03^2)
+  limit <- stats::qnorm(.95) * d$se
+  exact <- vapply(1:2, function(s) {
+    value <- -.5 * rowSums(z^2) + log(.02^2 / (2 * pi))
+    for (i in which(d$study == s)) {
+      mean <- .1 + .4 * z[, 1L] + .4 * d$dose[i] * z[, 2L]
+      value <- value + stats::dnorm(d$y[i], mean, sd[i], log = TRUE) + (if (d$y[i] > limit[i]) 0 else log(.3)) -
+        log(.3 + .7 * stats::pnorm(mean - limit[i], sd = sd[i]))
+    }
+    max(value) + log(sum(exp(value - max(value))))
+  }, 0)
+  expect_lt(max(abs(sweep(log_lik(fit, unit = "study"), 2L, exact))), 1e-3)
+})
+
+test_that("WAIC distinguishes the contexts of nested and joint integrals", {
+  point <- function(x) prior("point", list(x))
+  d <- data.frame(region = rep(1:2, each = 8), study = rep(1:4, each = 4), lab = rep(1:8, each = 2), dose = rep(c(-1, 1), 8),
+                  y = c(.3, .1, .2, .4, -.1, .15, .25, .05, .35, .2, .1, .3, .22, .17, .08, .31))
+  fit <- function(random, ...) bselmodel.mv(yi = y, V = diag(.12^2, 16), random = random, data = d, measure = "SMD", effect_direction = "positive",
+    prior_effect = point(.1), prior_heterogeneity = do.call(prior_random, lapply(list(...), function(x) random_block(sd = point(x)))),
+    standardize_continuous_predictors = FALSE,
+    prior_bias = .cluster_bias(), chains = 1L, sample = 10L, burnin = 20L, adapt = 100L, seed = 1L, silent = TRUE, convergence_checks = NULL)
+  nested <- fit(list(~ 1 | region, ~ 1 | study, ~ 1 | lab), region = .15, study = .2, lab = .1)
+  joint <- fit(list(~ 1 | region, slope = ~ dose | study, ~ 1 | lab), region = .15, slope = .2, lab = .1)
+  entries <- function(x) attr(.effect_scores(.analysis(x), d$study), "sampled")[[1L]]
+  expect_true("nested:region,study" %in% entries(nested))
+  expect_false(any(startsWith(entries(joint), "nested:")))
+  expect_error(loo_compare(suppressWarnings(waic(nested, unit = "study")), suppressWarnings(waic(joint, unit = "study"))), "retained context")
 })

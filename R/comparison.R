@@ -140,13 +140,15 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
 # Random effects at their sampled values by name, with their groups in observation order.
 # See `.score_target()` for retained source membership.
 .retained_memberships <- function(a, sampled) {
-  sampled <- unique(sub("^(others|deleted):", "", unlist(sampled)))
-  setNames(lapply(sort(sampled), function(key) {
+  sampled <- as.character(unlist(sampled))
+  keys <- if (!is.null(a$mv)) names(a$mv$terms) else c("cluster", "estimate")
+  keys <- sort(keys[vapply(keys, function(key) any(startsWith(sampled, paste0("others:", key, ":")) | startsWith(sampled, paste0("deleted:", key, ":"))), TRUE)])
+  setNames(lapply(keys, function(key) {
     labels <- if (!is.null(a$mv)) a$mv$terms[[key]] else
       if (key == "cluster") a$cluster else seq_along(a$y)
     if (length(labels) != length(a$y)) .invalid("Incomplete retained random-effect membership.")
     match(labels, unique(labels))
-  }), sort(sampled))
+  }), keys)
 }
 
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
@@ -181,7 +183,7 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
 #'    the same independent SEs describe the same experiment.
 #' 2. Scores use the remaining data. The attribute `sampled` of the scores lists the
 #'    random effects that each of them conditions on, separately for the effects of the deleted
-#'    set and for the others (`.sampled_sources()`), and `.retained_memberships()` records
+#'    set and for those of other estimates (`.sampled_sources()`), and `.retained_memberships()` records
 #'    their groups. Some branches of a mixture can average while others condition.
 #'    The identity has this fact, but not the draws, which differ between chains.
 #'    `.compared_target()` ignores them for LOO, whose scores at sampled and at
@@ -425,8 +427,9 @@ add_waic.brma <- function(object, unit = "estimate", ...) {
 #' estimates. Nested effects, such as those of labs within a study, need one dimension each. If more are necessary, only the
 #' effects that all deleted estimates share are averaged, and their other effects keep the fitted values, for example the effects
 #' of the estimates in a study with six estimates that is published by its best result.
-#' If publication is also conditioned on the sampling errors, all conditioned effects keep their fitted values, and a grouping
-#' factor of \code{random} cannot be left out.
+#' If publication is also conditioned on the sampling errors, the conditioned effects keep their fitted values, and a grouping
+#' factor of \code{random} cannot be left out. Scores of a deleted cluster average over all its effects at draws without
+#' publication bias, and if the effects on which publication is not conditioned have no variance.
 #'
 #' LOO estimates the same quantity in both cases, but large Pareto k values are more frequent.
 #' WAIC depends on the fitted values. A best-rule event crossing the deletion
@@ -578,7 +581,11 @@ check_loo.brma <- function(object, unit = "estimate", ...) {
 .comparable_scores <- function(models, unit) {
   if (length(models) < 2L) .invalid("Supply at least two models for comparison.")
   if (!is.null(unit) && (!is.character(unit) || length(unit) != 1L || is.na(unit))) .invalid("Supply 'unit' as one name.")
-  names <- function(x) c(attr(x, "RoBMA_unit", exact = TRUE), attr(x, "RoBMA_unit_names", exact = TRUE), attr(x, "RoBMA_target", exact = TRUE)$unit)
+  names <- function(x) {
+    public <- c(attr(x, "RoBMA_unit", exact = TRUE), attr(x, "RoBMA_unit_names", exact = TRUE))
+    # The target of a grouping factor has the unit "cluster", which can also be the name of another factor.
+    if (length(public)) public else attr(x, "RoBMA_target", exact = TRUE)$unit
+  }
   fitted <- vapply(models, inherits, TRUE, "brma")
   saved <- lapply(models[!fitted], names)
   if (!is.null(unit) && !any(fitted) && all(lengths(saved) > 0L) && !unit %in% unlist(saved)) {
