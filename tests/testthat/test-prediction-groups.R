@@ -188,6 +188,19 @@ test_that("an extended R predicts new groups from their relatives", {
   refused("covariances of the fit", changed)
   refused("names of the fit: study", list(est = K))
   refused("needs a data frame", K, data = NULL)
+  # a group without variance has no effect, and does not matter if it is not in the new data
+  none <- groups_fit(random = ~ 1 | study, R = list(study = K[fitted, fitted]), Rscale = "none", samples = 60L)
+  flat <- rbind(cbind(K, G = 0), G = 0)
+  for (depth in c("marginal", "estimate")) {
+    expect_lt(max(abs(as.matrix(at(none, flat, depth, data = data.frame(study = "G"))) - .2)), 1e-8)
+    draws <- lapply(list(K, flat), function(R) {
+      set.seed(1)
+      as.matrix(at(none, R, depth))
+    })
+    expect_equal(draws[[2L]], draws[[1L]])
+  }
+  refused("positive variances", flat, data = data.frame(study = "G"), object = groups_fit(random = ~ 1 | study, R = list(study = K[fitted, fitted]), samples = 60L))
+  expect_error(groups_fit(random = ~ 1 | study, R = list(study = K[fitted, fitted]), Rscale = "scaled"), "Unknown group covariance scaling", class = "RoBMA_input_error")
   expect_no_error(predict(fit, data.frame(x = 1), R = K))
 
   # a fit with one group
@@ -644,8 +657,17 @@ test_that("a response of a selection model selects on the effects of fitted and 
   fit <- groups_fit(random = ~ 1 | study, fun = bselmodel.mv, effect_direction = "positive",
                     prior_bias = prior_weightfunction("one-sided", .025, wf_fixed(c(1, .3)), model = selection_model(other_random_effects = "integrate")))
   set.seed(1)
-  draws <- predict(fit, data.frame(study = c("A", "Z")), type = "response", conditioning_depth = "declared", quiet = TRUE,
-                   V_new = c(.04, .04), bias_adjusted = FALSE)
+  warnings <- testthat::capture_warnings(draws <- predict(fit, data.frame(study = c("A", "Z")), type = "response", conditioning_depth = "declared",
+                                                          V_new = c(.04, .04), bias_adjusted = FALSE))
+  expect_identical(warnings, "The fitted data have no group study = \"Z\". Its effect is a new draw.")
+  # two estimates of a new study share its effect
+  pair <- function(labels) {
+    set.seed(1)
+    stats::cor(as.matrix(predict(fit, data.frame(study = labels), type = "estimate", conditioning_depth = "declared", V_new = c(.04, .04),
+                                 bias_adjusted = FALSE, quiet = TRUE)))[1L, 2L]
+  }
+  expect_gt(pair(c("Z", "Z")), .99)
+  expect_lt(abs(pair(c("Z", "Y"))), .1)
   expect_match(attr(draws, "title"), "Observations Posterior Prediction", fixed = TRUE)
   draws <- as.matrix(draws)
   # the fitted effect of A is fixed in the new publication, the effect of Z is a part of it
@@ -658,4 +680,16 @@ test_that("a response of a selection model selects on the effects of fitted and 
   }
   expected <- c(stats::integrate(function(z) selected(mean + sqrt(variance) * z, .2) * stats::dnorm(z), -10, 10)$value, selected(.2, sqrt(.29)))
   expect_lt(max(abs(colMeans(draws) - expected) / apply(draws, 2L, stats::sd)), 4.5 / sqrt(nrow(draws)))
+
+  # close relatives, whose conditional covariance has rounding errors
+  K <- .98^abs(outer(1:8, 1:8, "-"))
+  dimnames(K) <- rep(list(LETTERS[1:8]), 2L)
+  fit <- groups_fit(random = ~ 1 | study, fun = bselmodel.mv, effect_direction = "positive", R = list(study = K[1:4, 1:4]), samples = 60L,
+                    prior_bias = prior_weightfunction("one-sided", .025, wf_fixed(c(1, .3)), model = selection_model(other_random_effects = "integrate")))
+  new <- data.frame(study = c("E", "F"))
+  geometry <- .linked_geometry(.extend_groups(.analysis(fit), K, new), new)
+  expect_true(isSymmetric(geometry$fresh$kernel[[1L]], tol = 0))
+  for (type in c("estimate", "response")) {
+    expect_no_error(predict(fit, new, type = type, R = K, conditioning_depth = "declared", V_new = c(.04, .04), bias_adjusted = FALSE))
+  }
 })

@@ -101,7 +101,8 @@
   a <- as.list.environment(a, all.names = TRUE)
   for (key in names(R)) {
     spec <- groups[[key]]
-    K <- .check_group_covariance(R[[key]])
+    # a group without variation has no effect
+    K <- .check_group_covariance(R[[key]], positive = FALSE)
     fitted <- .check_group_covariance(spec$R)
     # the rows of the fitted groups in both matrices
     group <- a$mv$terms[[key]]
@@ -113,16 +114,17 @@
     spec$R <- K
     complete <- all(spec$columns %in% names(data)) && !anyNA(data[spec$columns])
     new <- if (complete) .covariance_rows(.related_group(a, spec, data), rownames(K))
-    K <- .scale_group_covariance(K, spec$scaling, fitted)
+    keep <- unique(c(rows, new[!is.na(new)]))
+    K <- .scale_group_covariance(K[keep, keep, drop = FALSE], spec$scaling, fitted)
+    rows <- match(rows, keep)
     old <- .scale_group_covariance(fitted, spec$scaling)[used, used, drop = FALSE]
     if (any(abs(K[rows, rows, drop = FALSE] - old) > 1e-8 * max(diag(old)))) {
       .invalid("'R' must have the covariances of the fit for the fitted groups.")
     }
-    keep <- unique(c(rows, new[!is.na(new)]))
-    K <- K[keep, keep, drop = FALSE]
     .check_semidefinite(K)
-    if (!is.null(spec$fitted_tuples)) names(spec$fitted_tuples) <- match(rows, keep)
-    spec[c("R", "scaling")] <- list(K, "scaled")
+    if (!is.null(spec$fitted_tuples)) names(spec$fitted_tuples) <- rows
+    spec$R <- K
+    spec$scaled <- TRUE
     a$mv$prediction_groups[[key]] <- spec
   }
   a
@@ -159,12 +161,14 @@
     })
     group <- .prediction_group(spec, as.data.frame(joint, optional = TRUE))
     .check_group_rows(group, spec$R)
-    kernel <- .group_kernel(group, spec$R, spec$scaling)
+    kernel <- .group_kernel(group, spec$R, spec$scaling, isTRUE(spec$scaled))
     group <- as.integer(group)
     known <- group[new] %in% group[old]
     first <- which(!duplicated(group[old]))
     cross <- kernel[first, new, drop = FALSE]
     fresh <- kernel[new, new, drop = FALSE] - crossprod(cross, .pseudoinverse(kernel[first, first, drop = FALSE]) %*% cross)
+    # the products differ by rounding between the triangles
+    fresh <- (fresh + t(fresh)) / 2
     fresh[known, ] <- 0
     fresh[, known] <- 0
     fresh[abs(fresh) < 1e-10 * max(diag(kernel))] <- 0

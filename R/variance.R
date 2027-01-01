@@ -117,13 +117,12 @@
 #' @section Checks:
 #' `tests/testthat/test-maths-declared-priors.R`.
 #' @noRd
-.group_kernel <- function(group, K, Rscale) {
+.group_kernel <- function(group, K, Rscale, scaled = FALSE) {
   if (is.null(K)) return(outer(as.integer(group),as.integer(group),"==") * 1)
   if (isTRUE(attr(group, "ambiguous_dot_labels", exact = TRUE))) {
     .invalid("Distinct nested grouping combinations collide under '.' labels for the group covariance.")
   }
   # .extend_groups() has checked and scaled its matrix.
-  scaled <- identical(Rscale, "scaled")
   if (!scaled) K <- .check_group_covariance(K)
   rows <- .covariance_rows(group, rownames(K))
   if (anyNA(rows)) .invalid("Use matching row and column names for the group covariance.")
@@ -138,12 +137,12 @@
 }
 
 # Model and estimand in `.group_kernel()`.
-.check_group_covariance <- function(K) {
+.check_group_covariance <- function(K, positive = TRUE) {
   if (!is.matrix(K) || !is.numeric(K) || any(!is.finite(K)) || nrow(K) != ncol(K) ||
       is.null(rownames(K)) || is.null(colnames(K)) || anyDuplicated(rownames(K)) ||
       anyDuplicated(colnames(K)) || anyNA(rownames(K)) || any(rownames(K) == "") || !setequal(rownames(K), colnames(K))) .invalid("Use matching row and column names for the group covariance.")
   K <- K[, rownames(K), drop = FALSE]
-  if (!isSymmetric(K) || any(diag(K) <= 0)) .invalid("Supply a symmetric group covariance with positive diagonal.")
+  if (!isSymmetric(K) || positive && any(diag(K) <= 0)) .invalid("Supply a symmetric group covariance with positive diagonal.")
   K
 }
 
@@ -163,6 +162,7 @@
   # The likelihood in C++ reads doubles.
   storage.mode(K) <- "double"
   if (Rscale %in% c("cor","cor0")) {
+    if (any(diag(K) <= 0)) .invalid("A correlation needs positive variances of the groups.")
     K <- stats::cov2cor(K)
     reference <- stats::cov2cor(reference)
   }

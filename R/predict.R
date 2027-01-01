@@ -159,7 +159,7 @@
     group <- if (is.null(spec$R)) .prediction_group(spec, newdata) else .related_group(a, spec, newdata)
     groups[[key]] <- group
     if (!is.null(spec$R)) .check_group_rows(group, spec$R)
-    R <- .group_kernel(group, spec$R, spec$scaling)
+    R <- .group_kernel(group, spec$R, spec$scaling, isTRUE(spec$scaled))
     plan <- .effect_plan(a, j)
     kernels <- c(kernels, .design_kernels(R, plan, if (!is.null(plan)) .prediction_design(plan, spec, newdata)))
   }
@@ -1180,7 +1180,7 @@
     target$mv$kernel <- geometry$kernel
     target$mv$blocks <- if (!is.null(geometry$blocks)) geometry$blocks else lapply(names(geometry$groups), function(key) {
       spec <- a$mv$prediction_groups[[key]]
-      .group_kernel(geometry$groups[[key]], spec$R, spec$scaling)
+      .group_kernel(geometry$groups[[key]], spec$R, spec$scaling, isTRUE(spec$scaled))
     })
     names(target$mv$blocks) <- names(geometry$groups)
     network <- Reduce("+", lapply(geometry$kernel, abs), init = abs(context$V))
