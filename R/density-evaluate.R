@@ -587,6 +587,11 @@ density_diagnostics.RoBMA_density_ordinate_error <- function(object, ...) {
                      error = function(e) NULL)
       if (!is.null(p0) && is.infinite(p0$density)) at <- at[at != 0]
     }
+    # The density of a part of a divided total can be infinite at its ends.
+    if (!is.null(a$budget) && any(at %in% 0:1)) {
+      finite <- function(x) is.finite(tryCatch(.prior_at(a, t, x, conditional, need = "density")$density, error = function(e) NA_real_))
+      at <- at[!at %in% 0:1 | vapply(at, function(x) x %in% 0:1 && finite(x), NA)]
+    }
     estimate <- .ordinate_result(a, t, z, at, method, control, labels[j], plot = TRUE)
     curves[[length(curves) + 1L]] <- data.frame(x = at, y = estimate$density, group = labels[j])
     bounds_list[[length(bounds_list) + 1L]] <- data.frame(

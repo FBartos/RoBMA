@@ -159,6 +159,12 @@ test_that("a removed share of a moderator reduces the total heterogeneity", {
   expect_equal(division$Mean[division$parameter == "total (prior)"], mean(draws[, "total_heterogeneity"]), tolerance = 1e-6)
   expect_output(print(summary_R2(fit)), "'prior_heterogeneity' is the prior of the total with all moderators", fixed = TRUE)
   expect_output(print_prior(fit), "total_heterogeneity (before the exclusion of moderators): Normal(0, 0.5)[0, Inf]", fixed = TRUE)
+  # Infinite densities at the ends leave these out of the curves.
+  poles <- fitted_model(BMA, mods = ~ lat, prior_mods = prior_R2(prior("beta", list(.5, .5)), gate_action = "remove"), sample = 1000L, data = low)
+  for (part in names(values)) {
+    curve <- suppressWarnings(plot(poles, parameter = part, density_method = "qCMDE", as_data = TRUE))
+    expect_true(all(is.finite(unlist(Filter(is.numeric, as.data.frame(curve$curves))))), label = part)
+  }
   # Every moderator is part of the model of brma(), whose total has the stated prior.
   whole <- function(...) fitted_model(brma, mods = ~ lat + year, prior_mods = prior_R2(...), sample = 200L)
   expect_equal(posterior::as_draws_matrix(whole(gate_action = "remove")), posterior::as_draws_matrix(whole()))
