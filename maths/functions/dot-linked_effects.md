@@ -49,7 +49,8 @@ keeps the uncertainty of coefficients that the fitted rows do not identify.
 are $`b_*=R_{*f}R_{ff}^{-1}b_f+w`$, where $`w`$ has group
 covariance $`R_{**}-R_{*f}R_{ff}^{-1}R_{f*}`$ and is independent of the
 fitted groups. `.joint_groups()` puts the first part here, and the caller
-draws $`w`$ as a new effect.
+draws $`w`$ as a new effect. `.extend_groups()` takes $`R`$ from `R_new`. Its part for
+the fitted groups must equal the fitted one, so their law does not change.
 
 **Step 5.** Without sampling errors, $`V=0`$, use the pseudoinverse of $`G`$ if it is
 singular. The residuals lie in its range.
@@ -63,7 +64,7 @@ at the fitted rows, also on those without a new row.
 
 ## Decisions
 
-2026-12-31-groups-in-new-data
+2026-12-31-groups-in-new-data, 2027-01-01-extended-group-covariance
 
 ## Checks
 

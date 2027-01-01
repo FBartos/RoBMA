@@ -77,6 +77,48 @@
   factor(label, levels = unique(c(known[known %in% label], label[!is.na(label)])))
 }
 
+# The analysis whose new rows take the covariance of their groups from `R_new`, which
+# has the fitted groups and new ones. Like `R`, it is a matrix or a list by block.
+# Model and estimand in `.linked_effects()`.
+.extend_groups <- function(a, R_new) {
+  groups <- a$mv$prediction_groups
+  keys <- names(groups)[!vapply(groups, function(spec) is.null(spec$R), NA)]
+  if (!length(keys)) .invalid("'R_new' extends the matrix 'R' of the fit, which this model does not have.")
+  if (is.matrix(R_new) && length(keys) == 1L) R_new <- setNames(list(R_new), keys)
+  if (!is.list(R_new) || !length(R_new) || is.null(names(R_new)) || anyDuplicated(names(R_new)) || !all(names(R_new) %in% keys)) {
+    .invalid(sprintf("Supply 'R_new' as a list of matrices with the names of 'R': %s.", paste(keys, collapse = ", ")))
+  }
+  a <- as.list.environment(a, all.names = TRUE)
+  for (key in names(R_new)) {
+    spec <- groups[[key]]
+    K <- .check_group_covariance(R_new[[key]])
+    .check_labels(rownames(K), "R_new")
+    fitted <- .check_group_covariance(spec$R)
+    rows <- match(BayesTools::bt_group_text(rownames(fitted)), BayesTools::bt_group_text(rownames(K)))
+    used <- .covariance_rows(a$mv$terms[[key]], rownames(fitted))
+    absent <- rownames(fitted)[used[is.na(rows[used])]]
+    if (length(absent)) .invalid(sprintf("'R_new' has no row for the fitted group \"%s\".", absent[1L]))
+    K <- .scale_group_covariance(K, spec$scaling, fitted)
+    old <- .scale_group_covariance(fitted, spec$scaling)[used, used]
+    if (any(abs(K[rows[used], rows[used]] - old) > 1e-8 * max(diag(K)))) {
+      .invalid("'R_new' must have the covariances of 'R' for the fitted groups.")
+    }
+    ev <- eigen(K, symmetric = TRUE, only.values = TRUE)$values
+    if (min(ev) < -max(ev) * length(ev) * 1e-12) .invalid("'R_new' must be positive semidefinite after the scaling 'Rscale' of the fit.")
+    if (!is.null(spec$fitted_tuples)) names(spec$fitted_tuples) <- rows[as.integer(names(spec$fitted_tuples))]
+    spec[c("R", "scaling")] <- list(K, "none")
+    a$mv$prediction_groups[[key]] <- spec
+  }
+  a
+}
+
+.check_group_rows <- function(group, R) {
+  outside <- levels(group)[is.na(.covariance_rows(group, rownames(R)))]
+  if (length(outside)) {
+    .invalid(sprintf("The group covariance has no row for \"%s\". Supply a matrix of the fitted and the new groups in 'R_new'.", outside[1L]))
+  }
+}
+
 # The groups of one block for the fitted rows followed by the new rows, and the
 # group covariance split into `kernel`, the part that the fitted groups explain at the
 # new rows, and `fresh`, the covariance that is left.
@@ -100,8 +142,7 @@
       c(as.character(.group_factor(fitted[[name]], name)), as.character(.fitted_labels(data[[name]], fitted[[name]], name)))
     })
     group <- .prediction_group(spec, as.data.frame(joint, optional = TRUE))
-    outside <- levels(group)[is.na(.covariance_rows(group, rownames(spec$R)))]
-    if (length(outside)) .invalid(sprintf("The group covariance has no row for \"%s\".", outside[1L]))
+    .check_group_rows(group, spec$R)
     kernel <- .group_kernel(group, spec$R, spec$scaling)
     group <- as.integer(group)
     known <- group[new] %in% group[old]
@@ -192,7 +233,8 @@
 #'    are \eqn{b_*=R_{*f}R_{ff}^{-1}b_f+w}, where \eqn{w} has group
 #'    covariance \eqn{R_{**}-R_{*f}R_{ff}^{-1}R_{f*}} and is independent of the
 #'    fitted groups. `.joint_groups()` puts the first part here, and the caller
-#'    draws \eqn{w} as a new effect.
+#'    draws \eqn{w} as a new effect. `.extend_groups()` takes \eqn{R} from `R_new`. Its part for
+#'    the fitted groups must equal the fitted one, so their law does not change.
 #' 5. Without sampling errors, \eqn{V=0}, use the pseudoinverse of \eqn{G} if it is
 #'    singular. The residuals lie in its range.
 #'
@@ -203,7 +245,7 @@
 #' at the fitted rows, also on those without a new row.
 #'
 #' @section Decisions:
-#' 2026-12-31-groups-in-new-data
+#' 2026-12-31-groups-in-new-data, 2027-01-01-extended-group-covariance
 #'
 #' @section Checks:
 #' * `tests/testthat/test-prediction-groups.R`

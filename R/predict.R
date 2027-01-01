@@ -162,6 +162,7 @@
     }
     group <- .prediction_group(spec, rows)
     groups[[key]] <- group
+    if (!is.null(spec$R)) .check_group_rows(group, spec$R)
     R <- .group_kernel(group, spec$R, spec$scaling)
     plan <- .effect_plan(a, j)
     kernels <- c(kernels, .design_kernels(R, plan, if (!is.null(plan)) .prediction_design(plan, spec, newdata)))
@@ -1633,13 +1634,14 @@
 #' @param V_new New sampling covariance.
 #' @param conditioning_depth Retained fitted sources.
 #' @param new_groups Labels of new groups shared by rows.
+#' @param R_new Known covariance of the fitted and the new groups.
 #' @param ... Extra arguments.
 #' @return Posterior samples or component samples.
 #' @noRd
 predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TRUE,
                          output_measure = NULL, transform = NULL, probs = c(.025, .5, .975),
                          bias_adjusted = TRUE, quiet = FALSE, conditional = FALSE, V_new = NULL,
-                         conditioning_depth = "marginal", new_groups = NULL, ...) {
+                         conditioning_depth = "marginal", new_groups = NULL, R_new = NULL, ...) {
   specified <- !missing(conditioning_depth)
   a <- .analysis(object)
   if (...length()) {
@@ -1692,6 +1694,10 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
       .invalid("'new_groups' is a vector of labels. Use NA in 'newdata' for a new group per row.")
     }
     if (!a$multilevel && !length(a$mv$blocks)) .invalid("The model has no grouping variable for 'new_groups'.")
+  }
+  if (!is.null(R_new)) {
+    if (!is.data.frame(newdata)) .invalid("'R_new' needs a data frame 'newdata'.")
+    a <- .extend_groups(a, R_new)
   }
   context <- .prediction_context(a, newdata, type, bias_adjusted, V_new, new_groups, fresh = !linked, quiet = quiet)
   newdata <- context$data

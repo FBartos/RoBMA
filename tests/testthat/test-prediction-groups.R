@@ -111,6 +111,61 @@ test_that("coefficients, scales and relatives of fitted groups enter new rows", 
   expect_no_error(predict(fit, new, type = "estimate", conditioning_depth = "estimate", new_groups = new$study[0L]))
 })
 
+test_that("an extended R predicts new groups from their relatives", {
+  levels <- LETTERS[1:6]
+  R <- .2 + .7^abs(outer(1:6, 1:6, "-")) * .8
+  R[5L, 1:4] <- R[1:4, 5L] <- c(.25, .3, .4, .5)
+  R[6L, 1:5] <- R[1:5, 6L] <- c(.35, .4, .5, .55, .4)
+  dimnames(R) <- list(levels, levels)
+  K <- R * tcrossprod(c(1, 1.1, 1, 1.2, 1.5, 1.2))
+  fitted <- LETTERS[1:4]
+  new <- data.frame(study = c("E", "B", "F", "E"))
+  id <- c(groups_data$study, new$study)
+  at <- function(fit, R_new, depth = "estimate", data = new, ...) {
+    predict(fit, data, type = "estimate", conditioning_depth = depth, R_new = R_new, quiet = TRUE, ...)
+  }
+  lower <- min(R[fitted, fitted])
+  # the minimum of the fit, so that the fitted groups keep their covariances
+  kernels <- list(none = K, cor = R, cor0 = (R - lower) / (1 - lower), cov0 = K - min(K[fitted, fitted]))
+  for (scaling in names(kernels)) {
+    fit <- groups_fit(random = ~ 1 | study, R = list(study = K[fitted, fitted]), Rscale = scaling)
+    joint <- .25 * unname(kernels[[scaling]][id, id])
+    law <- groups_law(joint)
+    set.seed(1)
+    expect_law(at(fit, K[6:1, 6:1]), law$mean, law$cov)
+    # without the fitted effects the new groups have the covariance of R_new
+    set.seed(1)
+    expect_law(at(fit, list(study = K), "marginal"), rep(.2, 4L), joint[9:12, 9:12])
+  }
+
+  # the same as a fit with all groups
+  wider <- groups_fit(random = ~ 1 | study, R = list(study = K), Rscale = "cov0", samples = 200L)
+  narrow <- groups_fit(random = ~ 1 | study, R = list(study = K[c(fitted, "E"), c(fitted, "E")]), Rscale = "cov0", samples = 200L)
+  set.seed(1)
+  expected <- as.matrix(at(wider, NULL))
+  set.seed(1)
+  expect_equal(as.matrix(at(narrow, K)), expected)
+
+  refused <- function(pattern, ..., object = fit) expect_error(at(object, ...), pattern, class = "RoBMA_input_error")
+  refused("no row for \"G\"", K, data = data.frame(study = "G"))
+  refused("no row for \"G\"", K, depth = "marginal", data = data.frame(study = "G"))
+  refused("no row for the fitted group \"A\"", K[-1L, -1L])
+  refused("covariances of 'R'", 2 * K)
+  refused("names of 'R': study", list(est = K))
+  refused("needs a data frame", K, data = NULL)
+  refused("does not have", K, object = groups_fit(random = ~ 1 | study, samples = 60L))
+
+  # nested groups are named by all their labels, in any order of the rows
+  cells <- c(paste(groups_data$study, groups_data$est, sep = "."), "A.3", "E.1")
+  R <- .5^abs(outer(seq_along(cells), seq_along(cells), "-"))
+  dimnames(R) <- list(cells, cells)
+  nested <- groups_fit(random = ~ 1 | study:est, R = R[1:8, 1:8])
+  new <- data.frame(study = c("E", "A", "C"), est = c(1, 3, 2))
+  law <- groups_law(.25 * unname(R[c(1:8, 10, 9, 7), c(1:8, 10, 9, 7)]))
+  set.seed(1)
+  expect_law(at(nested, R[10:1, 10:1], data = new), law$mean, law$cov)
+})
+
 test_that("new estimates of fitted clusters use the sampled cluster effects", {
   fit <- function(fun = brma, ...) suppressWarnings(fun(yi = groups_data$y, sei = sqrt(groups_data$v), cluster = study, data = groups_data, measure = "SMD",
     prior_effect = prior("point", list(.2)), prior_heterogeneity = prior("point", list(.5)),
@@ -287,6 +342,13 @@ test_that("the law of a new row does not depend on the other new rows", {
   expect_law(predict(related(), data.frame(study = c("A", "E", "E", "F", "F")), type = "estimate", conditioning_depth = "estimate"), exact$mean, exact$cov)
   for (role in c("integrate", "condition")) {
     fit <- related(fun = bselmodel.mv, prior_bias = biased(role), effect_direction = "positive")
+    narrow <- groups_fit(random = ~ 1 | study, R = list(study = R[1:4, 1:4]), fun = bselmodel.mv, prior_bias = biased(role), effect_direction = "positive")
+    selected <- lapply(list(fit, narrow), function(object) {
+      set.seed(1)
+      as.matrix(predict(object, data.frame(study = c("A", "E", "F")), type = "response", conditioning_depth = "estimate",
+                        V_new = diag(.04, 3L), bias_adjusted = FALSE, R_new = if (identical(object, narrow)) R))
+    })
+    expect_equal(selected[[2L]], selected[[1L]])
     set.seed(1)
     alone <- as.matrix(predict(fit, data.frame(study = c("F", "F")), type = "estimate", conditioning_depth = "estimate"))
     joint <- as.matrix(predict(fit, data.frame(study = c("A", "E", "F", "F")), type = "estimate", conditioning_depth = "estimate"))

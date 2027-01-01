@@ -10,6 +10,7 @@
 - Estimate marginal likelihoods and compare models using BayesTools' built-in bridge methods, including product-space bridge sampling for gated and multi-branch models.
 - Use `conditioning_depth = "declared"`, `"cluster"` and `"estimate"` with `predict(newdata = )`. Fitted groups keep their effects, `NA` or a label in the new argument `new_groups` is a new group, and other labels are an error. By default all groups are new, as without `newdata`.
 - `random_new_levels()` is removed.
+- Predict groups without estimates from their relatives with `predict(R_new = )`, a known covariance that extends `R` of the fit.
 - Include prediction intervals (`PI_*`) in `summary()` output for `marginal_means()` on fitted `brma` models.
 - Support point hypotheses and prior overlays for random-share ordered-level contrasts.
 - Support point hypothesis tests and prior overlays for nested heterogeneity allocations with more than two shares.
