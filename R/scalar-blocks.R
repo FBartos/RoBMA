@@ -185,13 +185,13 @@
 #' @return Scalar cases, conditioning label and reporting power.
 #' @noRd
 .block_target <- function(a, block, standardized, component) {
-  if (!component %in% c("auto", "random")) .invalid("Use the random component for a block coefficient.")
   plan <- a$mv$components[[block$index]]
   aggregate <- block$field %in% c("tau", "tau2", "tau_common", "tau2_common")
   # The SD of an allocated block comes from its tree.
   own_scale <- !is.null(a$component_scale) && !.is_allocated(a, block$index)
   # The SD of the block is the root of its own scale, unless its axes have separate SDs.
   own_root <- aggregate && own_scale && !length(.effect_plan(a, block$index)$axis_ids)
+  if (!component %in% c("auto", "random", if (own_root) "scale")) .invalid("Use the random component for a block coefficient.")
   if (aggregate && .mean_variance_anchor(a, block$index)) {
     block$field <- paste0(sub("_common$", "", block$field), "_common")
   }
@@ -206,7 +206,8 @@
   }
   if (is.null(plan)) {
     if (aggregate && length(a$mv$structure$axis_ids)) {
-      .density_stop("The coefficients have independent SDs. Test one of them, such as 'tau(intercept)'.", kind = "method")
+      .density_stop(paste0("The coefficients have independent SDs. Test one of them, such as 'tau(", rev(.sd_labels(a$mv$structure))[1L], ")'."),
+                    kind = "method")
     }
     if (!is.null(a$mv$structure) && !own_root) {
       return(.scalar_target(a, block$field, standardized, component))

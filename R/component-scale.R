@@ -542,7 +542,7 @@
 # by the name of the tables.
 .sole_common <- function(a, label) {
   roots <- a$component_scale$roots
-  if (length(roots) != 1L || length(roots[[1L]]$axis_ids) || length(a$mv$blocks) != 1L || !.mean_variance_anchor(a) ||
+  if (length(roots) != 1L || length(a$mv$blocks) != 1L || !.mean_variance_anchor(a) ||
       label %in% a$design$terms || !label %in% c("tau", "tau2", "tau_total", "tau2_total")) return(label)
   paste0(sub("_total$", "", label), "_common")
 }

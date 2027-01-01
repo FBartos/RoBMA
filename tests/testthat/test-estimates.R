@@ -140,6 +140,7 @@ test_that("a name selects one quantity in every interface", {
   expect_error(multivariate(random = ~ 1 | g/o, scale = ~ rho), "reserved scale predictor names: rho", class = "RoBMA_input_error")
   expect_error(univariate(scale = ~ rho, cluster = quote(g)), "reserved scale predictor names: rho", class = "RoBMA_input_error")
   d$k <- factor(rep(c("a", "b", "c"), 3L))
+  d$z <- rev(d$x) + d$o / 5
   settings$data <- d
   for (first in list(~ x | g, ~ cs(k | g))) {
     expect_error(multivariate(random = list(g = first, o = ~ 1 | o), scale = list(g = ~ rho, o = ~ 1)),
@@ -157,18 +158,31 @@ test_that("a name selects one quantity in every interface", {
     expect_error(multivariate(random = setNames(list(~ x | g), name), scale = setNames(list(~ x), name)),
                  paste0("another name for the random effect '", name, "'"), class = "RoBMA_input_error")
   }
-  expect_error(multivariate(random = list(total = ~ x | g)), "another name for the random effect 'total'", class = "RoBMA_input_error")
+  for (random in list(list(total = ~ x | g), list(total = ~ 1 | g/o, other = ~ x | k))) for (fun in list(brma.mv, BMA.mv)) {
+    expect_error(multivariate(random = random, fun = fun), "another name for the random effect 'total'", class = "RoBMA_input_error")
+  }
   # without such a quantity the name is free
   free <- list(log_tau_rho = univariate(scale = ~ rho), log_tau_g_rho = multivariate(random = ~ 1 | g, scale = list(g = ~ rho)),
                log_tau_g_rho = multivariate(random = separate, scale = list(g = ~ rho, o = ~ 1)),
                log_tau_o_rho = multivariate(random = list(g = ~ x | g, o = ~ 1 | o), scale = list(g = ~ 1, o = ~ rho)),
+               log_tau_g_rho = multivariate(random = list(g = ~ x + z | g, o = ~ 1 | o), scale = list(g = ~ rho, o = ~ 1)),
                log_tau_correlation = univariate(scale = ~ correlation, cluster = quote(g)))
   for (i in seq_along(free)) for (standardized in c(FALSE, TRUE)) {
     name <- sub(".*_", "", names(free)[i])
     draws <- unname(unclass(as_draws_matrix(free[[i]], standardized_coefficients = standardized))[, names(free)[i]])
     expect_equal(trace(free[[i]], name, standardized_coefficients = standardized), draws)
     for (component in c("auto", "scale")) expect_equal(above(free[[i]], name, component = component, standardized_coefficients = standardized), mean(draws > .1))
+    curves <- function(...) prepare_plot(free[[i]], ..., standardized_coefficients = standardized)$payload$curves
+    expect_equal(curves("prior", name)$y, curves("prior", name, component = "scale")$y)
   }
+  # in both formulas it needs a component, as every other predictor
+  both <- univariate(mods = ~ rho, scale = ~ rho)
+  for (kind in c("diagnostic", "posterior", "prior")) expect_error(prepare_plot(both, kind, "rho"), "location and scale|Ambiguous", class = "RoBMA_error")
+  d$rho <- d$k
+  settings$data <- d
+  for (name in c("tau", "tau2")) expect_equal(trace(both, name, component = "scale"), trace(both, name))
+  levels <- multivariate(random = ~ 1 | g, scale = list(g = ~ rho))
+  expect_equal(mean(trace(levels, "rho[b]") > .1), above(levels, "rho[b]"))
   # tau is the SD of the only random effect, also with random slopes and its own scale formula
   for (fun in list(brma.mv, BMA.mv)) {
     slopes <- multivariate(random = ~ x | g, scale = list(g = ~ x), fun = fun)
@@ -176,18 +190,27 @@ test_that("a name selects one quantity in every interface", {
       common <- if (name == "tau2") "tau2_common" else "tau_common"
       draws <- unname(unclass(as_draws_matrix(slopes, include_auxiliary = TRUE))[, common])
       expect_equal(trace(slopes, name), draws, info = name)
-      expect_equal(above(slopes, name), mean(draws > .1), info = name)
+      for (component in c("auto", "scale")) expect_equal(above(slopes, name, component = component), mean(draws > .1), info = name)
       for (kind in c("prior", "posterior")) {
         expect_equal(prepare_plot(slopes, kind, name)$payload$curves$y, prepare_plot(slopes, kind, common)$payload$curves$y, info = name)
       }
     }
     expect_true(all(c("tau", "tau2") %in% hypothesis_quantities(slopes)$alias))
   }
+  inclusion <- function(fit, name) trace(fit, name, statistic = "inclusion", batch_size = 1L)
+  for (scale in list(~ x, ~ 1)) {
+    gated <- multivariate(random = ~ x | g, scale = list(g = scale), fun = BMA.mv)
+    for (name in c("tau", "tau2", "tau_total", "tau2_total", "tau_common", "tau2_common")) {
+      expect_equal(inclusion(gated, name), inclusion(gated, "g: tau2"), info = name)
+    }
+  }
   both <- multivariate(random = separate, scale = list(g = ~ x, o = ~ 1))
   expect_equal(trace(both, "tau2"), trace(both, "tau_total")^2)
+  expect_error(above(both, "tau2"), class = "RoBMA_density_method_unavailable")
   # independent SDs of the coefficients have no joint test
   independent <- multivariate(random = ~ x | g, prior_heterogeneity = prior_random(sd = prior("normal", list(0, .3), list(0, Inf))))
-  for (name in c("tau_common", "tau2_common", "g: tau", "tau(g)")) {
+  expect_equal(trace(independent, "tau"), trace(independent, "tau_common"))
+  for (name in c("tau", "tau2", "tau_common", "tau2_common", "g: tau", "tau(g)")) {
     expect_error(above(independent, name), "independent SDs", class = "RoBMA_density_method_unavailable")
   }
   # the SD of a random effect with its own scale formula that can be absent

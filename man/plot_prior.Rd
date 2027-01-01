@@ -113,8 +113,8 @@ variance of the total over the included components, as are \code{tau_total} and
 \code{tau2_total}. With a scale regression
 \code{tau} and \code{tau2} are instead the adjusted SD and variance before
 switching. Use \code{tau_slab} for the SD before switching. For
-component-specific scale models, select the scale by its fitted name. An
-unqualified \code{tau} does not identify a component. Prepare an independent plot
+component-specific scale models of several random effects, select the scale by
+its fitted name. An unqualified \code{tau} does not identify a component. Prepare an independent plot
 record with \code{prepare_plot(x, "prior", parameter)}. The continuous curve
 includes its probability weight, while point masses appear separately. The
 location prior of a factor uses its fitted contrasts. Linear combinations of

@@ -199,6 +199,7 @@
     }
     if (parameter == "intercept" && !is.null(a$scale)) return(.resolved_selector("exp(intercept)", "scale"))
     if (parameter %in% c("intercept","tau","heterogeneity")) return(.resolved_selector("tau", "scale"))
+    if (parameter == "tau2" && !is.null(a$scale)) return(.resolved_selector("tau2", "random"))
     .plot_require(!is.null(a$scale) && parameter %in% a$scale$terms, "Unknown scale term.")
     return(.resolved_selector(paste0("scale:", parameter), "scale"))
   }
@@ -210,7 +211,7 @@
     if (has_rnd && in_loc) {
       .plot_error("Ambiguous term 'rho'. Select parameter_mods or component = 'random'.")
     }
-    if (in_loc && !has_rnd) return(.resolved_selector("rho", "mods"))
+    if (in_loc && !has_rnd && !"rho" %in% a$scale$terms) return(.resolved_selector("rho", "mods"))
   }
   if (component %in% c("auto","random")) parameter <- .plot_random_name(a, parameter)
   if (component == "bias" || parameter %in% c("PET","PEESE","omega","bias")) {
@@ -273,6 +274,8 @@
 # one resolver. Publication gates, variance gates and derived coefficients
 # remain separate coordinates even if their realized paths agree.
 .plot_random_name <- function(a, label) {
+  # 'study: rho[b]' is a level of a scale predictor
+  if (!is.null(a$component_scale) && label %in% names(.printed_coefficients(a))) return(label)
   label <- .component_coordinate(a$mv, label)
   key <- .label_strip_mu(label)
   loc <- .component_scale_local_map(a)
@@ -325,7 +328,10 @@
     return(.scale_event(a, key))
   }
   if (!identical(key, quantity) && key %in% names(a$mv$switches)) return(unname(a$mv$switches[[key]]))
-  if (quantity %in% c("tau_total","tau2_total","tau_common","tau2_common","tau2","log_tau_intercept","exp(intercept)")) return("tau")
+  if (quantity %in% c("tau_total","tau2_total","tau_common","tau2_common","tau2","log_tau_intercept","exp(intercept)")) {
+    # The only random effect with its own scale formula has the indicator of that SD
+    return(if (!is.null(a$component_scale) && length(a$mv$blocks) == 1L) .scale_event(a, names(a$mv$blocks)) else "tau")
+  }
   quantity
 }
 

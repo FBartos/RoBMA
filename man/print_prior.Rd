@@ -71,8 +71,8 @@ variance of the total over the included components, as are \code{tau_total} and
 \code{tau2_total}. With a scale regression
 \code{tau} and \code{tau2} are instead the adjusted SD and variance before
 switching. Use \code{tau_slab} for the SD before switching. For
-component-specific scale models, select the scale by its fitted name. An
-unqualified \code{tau} does not identify a component.
+component-specific scale models of several random effects, select the scale by
+its fitted name. An unqualified \code{tau} does not identify a component.
 
 To inspect the random structure as a whole, request \code{parameter = "random"}.
 Choose a component when a term appears in both location and scale. The

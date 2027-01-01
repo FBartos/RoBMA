@@ -137,9 +137,8 @@
       (component == "random" || (component == "auto" && !"random" %in% c(a$design$terms, a$scale$terms)))) {
     .invalid("Cannot plot the full random-effect specification; select an individual random-effect quantity or use print_prior(x, parameter = 'random').")
   }
-  if (component %in% c("random", "auto") && is.null(.scale_reference(a, parameter))) {
-    parameter <- .component_coordinate(a$mv, parameter)
-  }
+  reference <- .scale_reference(a, parameter)
+  if (component %in% c("random", "auto") && is.null(reference)) parameter <- .component_coordinate(a$mv, parameter)
 
   # Intercepts on the scale predictor have a positive SD law. They are
   # distinct from the Normal laws on its log-scale slopes.
@@ -155,7 +154,7 @@
       parts <- .allocation_prior_cases(a, field, conditional, standardized)
       return(setNames(list(parts), field))
     }
-    block <- .block_label(a, parameter)
+    block <- if (is.null(reference)) .block_label(a, parameter)
     if (!is.null(block) && !block$field %in% c("tau","tau2","tau_common","tau2_common")) {
       parts <- .block_prior(a, block, standardized, conditional)
       if (!is.null(parts)) return(setNames(list(parts), paste0(block$key, ": ", block$field)))
@@ -1433,8 +1432,8 @@
 #' `tau2_total`. With a scale regression
 #' `tau` and `tau2` are instead the adjusted SD and variance before
 #' switching. Use `tau_slab` for the SD before switching. For
-#' component-specific scale models, select the scale by its fitted name. An
-#' unqualified `tau` does not identify a component.
+#' component-specific scale models of several random effects, select the scale by
+#' its fitted name. An unqualified `tau` does not identify a component.
 #'
 #' To inspect the random structure as a whole, request `parameter = "random"`.
 #' Choose a component when a term appears in both location and scale. The
@@ -1541,8 +1540,8 @@ print_prior <- function(x, ...) UseMethod("print_prior")
 #' `tau2_total`. With a scale regression
 #' `tau` and `tau2` are instead the adjusted SD and variance before
 #' switching. Use `tau_slab` for the SD before switching. For
-#' component-specific scale models, select the scale by its fitted name. An
-#' unqualified `tau` does not identify a component. Prepare an independent plot
+#' component-specific scale models of several random effects, select the scale by
+#' its fitted name. An unqualified `tau` does not identify a component. Prepare an independent plot
 #' record with \code{prepare_plot(x, "prior", parameter)}. The continuous curve
 #' includes its probability weight, while point masses appear separately. The
 #' location prior of a factor uses its fitted contrasts. Linear combinations of
