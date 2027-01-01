@@ -66,17 +66,22 @@ test_that("cluster selection averages powered row densities over the effect of t
 test_that("a best rule beyond the deleted cluster caps ranks at the observed sibling", {
   fit <- .cluster_selection_fit(selection_model(weight_rule = "best", group = "block"))
   a <- .analysis(fit)
-  source <- .selection_frame(a, a$draws, .location(a), .tau_draws(a))
-  mu <- source$mean[, c(1L, 3L)]
-  out <- .selection_cluster_score(a)
+  mu <- .selection_frame(a, a$draws, .location(a), .tau_draws(a))$mean[, c(1L, 3L)]
+  out <- log_lik(fit, unit = "cluster")
+  sd <- sqrt(.2^2 + .6*.15^2)
+  z <- seq(-8, 8, by = .01)
   for (i in seq_len(nrow(out))) for (j in 1:2) {
     rows <- which(a$cluster == j)
-    sd <- sqrt(.2^2 + .6*.15^2)
-    norm <- 1 - .3*pnorm(qnorm(.975)*.2, mu[i,j], sd)
+    # The effect of the deleted cluster is averaged, the other keeps its sampled value.
+    deleted <- .05 + sqrt(.4)*.15*z
+    low <- pnorm(qnorm(.975)*.2, deleted, sd)
+    other <- pnorm(qnorm(.975)*.2, mu[i, 3 - j], sd)
+    published <- 1 - .3*low*other
+    density <- dnorm(a$y[rows[1]], deleted, sd) * dnorm(a$y[rows[2]], deleted, sd)
     # Row one wins the first publication event even when its sibling
     # in the second cluster is deleted. Only the second event then tilts.
-    weight <- if (j == 1) log(.7) - 2*log(norm) else log(.7) - log(norm)
-    expected <- sum(dnorm(a$y[rows], mu[i,j], sd, log = TRUE)) + weight
+    first <- if (j == 1) 1 - .3*low else 1
+    expected <- log(sum(dnorm(z)*density*.7/published^2) / sum(dnorm(z)*first*(1 - .3*low)/published^2))
     expect_lt(abs(out[i,j] - expected), 1e-5)
   }
 })
@@ -84,7 +89,7 @@ test_that("a best rule beyond the deleted cluster caps ranks at the observed sib
 test_that("cluster scores integrate the shared Normal effect before publication", {
   fit <- .cluster_selection_fit(selection_model(other_random_effects = "integrate"))
   a <- .analysis(fit)
-  out <- .selection_cluster_score(a)
+  out <- log_lik(fit, unit = "cluster")
   for (j in 1:2) {
     y <- a$y[a$cluster == j]
     sd <- sqrt(.2^2 + .6 * .15^2)

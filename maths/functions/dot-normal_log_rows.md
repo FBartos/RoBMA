@@ -7,8 +7,8 @@
 | --- | --- |
 | Function | `.normal_log_rows()` in [R/evaluate.R](../../R/evaluate.R) |
 | Refers to | [`.bias_shift()`](dot-bias_shift.md), [`.selection_joint()`](dot-selection_joint.md), [`.selection_parts()`](dot-selection_parts.md), [`rm_normal_selection_loglik()`](rm_normal_selection_loglik.md) |
-| Referred to by | [`.compile()`](dot-compile.md), [`.selection_cluster_score()`](dot-selection_cluster_score.md), [`.target_log_lik()`](dot-target_log_lik.md), [`log_lik.brma()`](log_lik.brma.md) |
-| Name also occurs in | `.selection_cluster_score()`, `.target_log_lik()`, `log_lik.brma()` |
+| Referred to by | [`.compile()`](dot-compile.md), [`.target_log_lik()`](dot-target_log_lik.md), [`log_lik.brma()`](log_lik.brma.md) |
+| Name also occurs in | `.target_log_lik()`, `log_lik.brma()` |
 
 ## Model and estimand of the conditional normal likelihood
 

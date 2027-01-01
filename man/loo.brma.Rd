@@ -11,7 +11,9 @@
 \item{x}{A fitted analysis.}
 
 \item{unit}{Use \code{"estimate"} for one effect or pair of counts at a time,
-or \code{"cluster"} to delete a declared cluster.}
+or \code{"cluster"} to delete a declared cluster. Models with \code{random}
+delete the levels of one of its grouping factors by name, such as
+\code{"study"}.}
 
 \item{...}{Supply \code{r_eff} or \code{parallel} as in \code{\link[=add_loo]{add_loo()}} to request a fresh
 computation.}
@@ -28,14 +30,15 @@ Compute PSIS-LOO from the pointwise log scores of \code{\link[=log_lik]{log_lik(
 retrieve the stored result for the requested unit.
 }
 \details{
-With \code{unit = "cluster"}, the scores average over the effect of the
-deleted cluster, and with \code{unit = "estimate"} over its distribution given
-the other estimates of the cluster. Some selection models use the fitted values of
-the random effects that \code{selection_model()} conditions on instead. These are models
-that select the best result of a group and models that condition on more than one random effect, such as those of
-studies and estimates, on a random slope or on the sampling errors. Large Pareto k values are more frequent for them. Random effects declared for integration enter the joint
-covariance before publication. A best-rule event crossing the deletion
-boundary retains the observed ranks outside the cluster. For conditioned
+The scores average over the random effects of the deleted estimates given the
+remaining estimates. With \code{unit = "cluster"}, or a grouping factor of \code{random}, all effects that belong
+only to the deleted estimates have their distribution in the population. Two kinds of selection models use some fitted values of
+random effects instead. With crossed grouping factors, or with effects of studies and of estimates, the part of the other effects that
+does not depend on those of the deleted estimates keeps its fitted values.
+If publication is conditioned on the sampling errors, so do the random effects that \code{selection_model()} conditions on.
+LOO estimates the same quantity in both cases, but large Pareto k values are more frequent.
+WAIC depends on the fitted values. A best-rule event crossing the deletion
+boundary retains the observed ranks outside the deleted set. For conditioned
 sampling errors, deletion removes those belonging to the deleted cluster. The
 calculation averages reciprocal normalizers under the Gaussian error law given
 the outcomes. For partial events it also integrates the retained event

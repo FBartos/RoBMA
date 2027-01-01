@@ -40,9 +40,9 @@ Keep this constant in the score and use $`v_i`$ for a fresh observation.
 1. `.outcome_id()` identifies the ordered observations, sampling
    uncertainties, measure, family and powers. A diagonal matrix and
    the same independent SEs describe the same experiment.
-2. Independent rows and Gaussian conditionals integrating random
-   effects both use remaining data. `.retained_memberships()` records
-   any additional held random sources by name and membership partition.
+2. Scores use the remaining data. The attribute `sampled` of the scores names the
+   random effects at their sampled values, and `.retained_memberships()` records
+   their groups. If only some draws use them, their indices are also part of the identity.
    `.compared_target()` ignores them for LOO, whose scores at sampled and at
    averaged effects estimate the same quantity. Those of WAIC do not.
    A sampling-conditioned event crossing the boundary also retains
@@ -58,7 +58,7 @@ over rows generally differs from a joint log likelihood.
 
 ## Decisions
 
-`2026-10-26-weighted-cluster-loo`
+`2026-10-26-weighted-cluster-loo`, `2027-01-01-loo-averages-over-effects`
 
 ## Checks
 

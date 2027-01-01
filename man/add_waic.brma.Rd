@@ -15,7 +15,9 @@ add_waic(object, ...)
 \item{...}{Unused.}
 
 \item{unit}{Use \code{"estimate"} for one effect or pair of counts at a time,
-or \code{"cluster"} to delete a declared cluster.}
+or \code{"cluster"} to delete a declared cluster. Models with \code{random}
+delete the levels of one of its grouping factors by name, such as
+\code{"study"}.}
 }
 \value{
 The analysis with WAIC scores and settings attached. Retrieve the

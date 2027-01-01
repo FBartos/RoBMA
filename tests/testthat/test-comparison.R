@@ -134,9 +134,9 @@ test_that("product and best selection can be compared by LOO", {
   d <- data.frame(y = c(.15, .12, -.04, .09, .18, .07, .1, -.02), se = rep(.2, 8),
                   cl = factor(rep(1:4, each = 2L)), other = factor(rep(1:4, 2L)))
   point <- function(x) prior("point", list(x))
-  fit <- function(rule, clusters = d$cl, condition = "condition") {
-    model <- selection_model(other_random_effects = condition, weight_rule = rule)
-    bselmodel(yi = y, sei = se, data = d, cluster = clusters, measure = "SMD",
+  fit <- function(rule, condition = "condition", ...) {
+    model <- selection_model(other_random_effects = condition, weight_rule = rule, ...)
+    bselmodel(yi = y, sei = se, data = d, cluster = cl, measure = "SMD",
       prior_effect = point(.1), prior_heterogeneity = point(.1),
       prior_heterogeneity_allocation = point(.25),
       prior_bias = prior_weightfunction("one-sided", .05, wf_fixed(c(1, .6)), model = model),
@@ -149,13 +149,16 @@ test_that("product and best selection can be compared by LOO", {
     a <- add_loo(product, unit = unit)
     b <- add_loo(best, unit = unit)
     expect_equal(nrow(loo_compare(a, b, unit = unit)), 2L)
-    expect_error(suppressWarnings(loo_compare(waic(product, unit = unit), waic(best, unit = unit))), "retained context")
+    expect_equal(nrow(suppressWarnings(loo_compare(waic(product, unit = unit), waic(best, unit = unit)))), 2L)
   }
   target <- attr(log_lik(best), "RoBMA_target")
-  different <- fit("best", d$other)
-  expect_false(identical(target, attr(log_lik(different), "RoBMA_target")))
-  integrated <- fit("best", condition = "integrate")
-  expect_false(identical(target, attr(log_lik(integrated), "RoBMA_target")))
+  # Scores that average over all effects do not depend on how the model declares them.
+  expect_identical(target, attr(log_lik(fit("best", condition = "integrate")), "RoBMA_target"))
+  # Publications across clusters keep the effects of the other clusters at their sampled values.
+  crossed <- fit("best", group = "other")
+  expect_false(identical(target, attr(log_lik(crossed), "RoBMA_target")))
+  expect_equal(nrow(suppressWarnings(loo_compare(add_loo(product), add_loo(crossed)))), 2L)
+  expect_error(suppressWarnings(loo_compare(waic(product), waic(crossed))), "retained context")
 })
 
 test_that("evidence generics are shared between the paired packages", {

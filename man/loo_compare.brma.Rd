@@ -12,8 +12,8 @@
 
 \item{...}{Additional analyses or compatible RoBMA LOO scores.}
 
-\item{unit}{The predictive deletion unit, \code{"estimate"} or
-\code{"cluster"}.}
+\item{unit}{The predictive deletion unit, \code{"estimate"},
+\code{"cluster"}, or a grouping factor of \code{random} such as \code{"study"}.}
 }
 \value{
 A \code{compare.loo} table ordered by expected predictive performance.
@@ -24,13 +24,12 @@ Compare at least two fitted models by PSIS-LOO.
 \details{
 Use the same outcome family, measure, observations in the same
 order, likelihood powers and sampling covariance. For predictive comparisons
-the deletion units and retained conditioning context must agree. Cluster
-deletion additionally requires matching cluster partitions and labels.
-Estimate-level scores that integrate Gaussian effects analytically and those
-of independent Gaussian fits both condition on the remaining data. LOO
-scores at the fitted values of random effects estimate the same quantity. WAIC
-at these values is a different quantity and needs the same conditioning
-context. Do not mix LOO and WAIC scores. Pass fitted analyses or
+the deletion units must agree. Deletion of clusters or of the levels of a
+grouping factor requires the same groups and labels, whatever the name of the unit.
+LOO can be compared between models that average over the random effects and models
+that use some of their fitted values, see \code{\link[=loo.brma]{loo.brma()}}. WAIC
+at fitted values is a different quantity and can only be compared between models that use
+the same ones. Do not mix LOO and WAIC scores. Pass fitted analyses or
 \code{RoBMA_loo} objects directly to \code{loo_compare()} to enforce strict
 RoBMA target-compatibility validation. Passing a plain \code{list}
 dispatches to \pkg{loo}'s default method, which checks observation counts

@@ -362,9 +362,10 @@
 
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
-#' Joint deletion of a selected cluster
+#' Joint deletion of a cluster given sampled errors
 #'
-#' Provides cluster columns of `log_lik.brma()` for the specialized cluster model.
+#' Provides the cluster columns of `log_lik.brma()` if publication conditions on the sampling errors.
+#' `.effect_scores()` serves all other selection models.
 #'
 #' @section Model and estimand of selected cluster scores:
 #' For a cluster \eqn{g}, the target at a draw is
@@ -372,31 +373,16 @@
 #' effects shift the mean. Integrated within and shared effects contribute
 #' their respective terms to the Gaussian covariance:
 #' \deqn{G_{ij}=\tau_i\tau_j[(1-\rho)1_{i=j}+\rho 1_{g_i=g_j}].}
-#' Include only integrated terms. Each Gaussian publication block is
-#' weighted by the product of eligible weights or by the weight at the
-#' smallest eligible p-value per publication, and divided by its expected
-#' weight. With conditioned sampling, remove the errors in the deleted cluster.
+#' Include only integrated terms. Remove the errors in the deleted cluster.
 #'
 #' @section Derivation:
-#' 1. Split each independent event block into deleted `rows` and `outside`.
-#'    With sampling integrated, Gaussian blocks in different clusters are
-#'    independent given the context. Retained product weights cancel. For
-#'    best selection `.cluster_event_args()` caps each candidate rank at the
-#'    best eligible observed rank outside. For resulting weight \eqn{w},
-#'    `.selection_native()` contributes
-#'    \deqn{\log\phi_{G+S^2}(y-\mu)+\log w(y)-\log E[w(Y)],}
-#'    where \eqn{S} is diagonal with the deleted SEs and the expectation
-#'    uses the deleted Gaussian base. Independent scalar scores from
-#'    `.normal_log_rows()` can be summed directly.
-#' 2. With sampling conditioned, classify each draw before splitting events.
+#' 1. Classify each draw before splitting events.
 #'    If selection is inactive, all bin weights agree or all eligible
 #'    integrated variances vanish, `.cluster_terms()` integrates both random
 #'    effects, including those the help says to hold fixed. Otherwise
 #'    `.cluster_sampling_score()` retains the declared random context.
-#' 3. Independence makes joint log scores additive. Multiply each event
-#'    contribution by its case power where admitted (independent singletons).
-#'    If the draws contain the estimate-level effects, this power is one, and
-#'    `.selection_repetitions()` adds \eqn{(w_i-1)\log L_i} for each estimate of the cluster.
+#'    The attributes `sampled` and `averaged_draws` record this for WAIC.
+#' 2. Independence makes joint log scores additive over the events.
 #'
 #' @section What must not change:
 #' Delete the whole cluster jointly. Preserve the outside publication event,
@@ -409,53 +395,34 @@
 #' @section Checks:
 #' `tests/testthat/test-cluster.R`.
 #'
-#' @param a Prepared clustered analysis.
+#' @param a Prepared clustered analysis with conditioned sampling errors.
 #' @return A matrix of joint log scores by draw and cluster.
 #' @noRd
 .selection_cluster_score <- function(a) {
-  if (!a$multilevel || !is.null(a$mv) || !.selected(a)) .unsupported("Cluster selection for this model")
   clusters <- unname(split(seq_along(a$cluster), a$cluster))
-  mu <- .location(a)
-  tau <- .tau_draws(a)
-  if (is.null(a$selection)) {
-    rows <- .normal_log_rows(a, a$draws, mu, tau)
-    return(t(rowsum(t(rows), a$cluster)))
-  }
   s <- a$selection
   design <- .cluster_designs(s$control)
-  frame <- .selection_frame(a, a$draws, mu, tau)
+  frame <- .selection_frame(a, a$draws, .location(a), .tau_draws(a))
   out <- matrix(0, nrow(a$draws), length(clusters))
-  use <- seq_len(nrow(out))
-  power <- .selection_power(a)
-  if (s$sampling) {
-    # With no variable publication tilt the ordinary Gaussian deletion
-    # law integrates every random source and sampling error.
-    weights <- a$draws[, sprintf("omega[%d]", seq_len(ncol(s$ranks))), drop = FALSE]
-    ordinary <- a$bias$kind[a$draws[, "bias_indicator"]] != "selection" |
-      apply(weights, 1L, function(w) all(w == w[1L])) |
-      vapply(seq_len(nrow(a$draws)), function(i) all(diag(frame$G[[i]])[!a$bias$exempt] == 0), logical(1))
-    if (any(ordinary)) out[ordinary, ] <- .cluster_terms(a, "cluster", TRUE,
-      a$draws[ordinary, , drop = FALSE])
-    use <- use[!ordinary]
-  }
-  for (event in s$partition) {
-    for (g in unique(a$cluster[event])) {
-      rows <- intersect(event, clusters[[g]])
-      outside <- setdiff(event, rows)
-      for (i in use) {
-        score <- if (s$sampling) {
-          .cluster_sampling_score(a, frame, i, event, rows, design)
-        } else {
-          args <- .cluster_event_args(a, i, rows, outside, frame$location[i,rows],
-                                     .covariance_slice(frame$cov, i, rows))
-          .selection_native(a$y[rows], args, FALSE)
-        }
-        if (!is.finite(score)) .cluster_selection_error("A cluster selection score is not finite.")
-        out[i,g] <- out[i,g] + power[event[1L]] * score
-      }
+  # With no variable publication tilt the ordinary Gaussian deletion
+  # law integrates every random source and sampling error.
+  weights <- a$draws[, sprintf("omega[%d]", seq_len(ncol(s$ranks))), drop = FALSE]
+  ordinary <- a$bias$kind[a$draws[, "bias_indicator"]] != "selection" |
+    apply(weights, 1L, function(w) all(w == w[1L])) |
+    vapply(seq_len(nrow(a$draws)), function(i) all(diag(frame$G[[i]])[!a$bias$exempt] == 0), logical(1))
+  if (any(ordinary)) out[ordinary, ] <- .cluster_terms(a, "cluster", TRUE, a$draws[ordinary, , drop = FALSE])
+  for (event in s$partition) for (g in unique(a$cluster[event])) {
+    rows <- intersect(event, clusters[[g]])
+    for (i in which(!ordinary)) {
+      score <- .cluster_sampling_score(a, frame, i, event, rows, design)
+      if (!is.finite(score)) .cluster_selection_error("A cluster selection score is not finite.")
+      out[i, g] <- out[i, g] + score
     }
   }
-  others <- .selection_repetitions(a, a$draws, frame, tau)
-  if (!is.null(others)) out <- out + t(rowsum(t(others), a$cluster, reorder = FALSE))
+  retained <- names(s$source_roles)[s$source_roles == "condition"]
+  if (length(retained) && !all(ordinary)) {
+    attr(out, "sampled") <- retained
+    if (any(ordinary)) attr(out, "averaged_draws") <- ordinary
+  }
   out
 }

@@ -133,24 +133,15 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
   list(name = unit, group = groups[[1L]], labels = unique(sets[[1L]]))
 }
 
-# Record the declared source and its grouping in observation order. The
-# independent product kernel and a joint event can retain the same source
-# even though one of them does not require an explicit selection plan.
+# Random effects at their sampled values by name, with their groups in observation order.
 # See `.score_target()` for retained source membership.
-.retained_memberships <- function(a, context) {
-  if (.averages_effects(a)) return(list())
-  if (!is.null(a$selection)) {
-    roles <- a$selection$source_roles
-    keys <- sort(names(roles)[roles == "condition"])
-  } else if (identical(context, "fitted_cluster") && isTRUE(a$multilevel)) {
-    keys <- if (is.null(a$mv$between)) "cluster" else names(a$mv$terms)[a$mv$between]
-  } else return(list())
-  setNames(lapply(keys, function(key) {
+.retained_memberships <- function(a, sampled) {
+  setNames(lapply(sort(sampled), function(key) {
     labels <- if (!is.null(a$mv)) a$mv$terms[[key]] else
       if (key == "cluster") a$cluster else seq_along(a$y)
     if (length(labels) != length(a$y)) .invalid("Incomplete retained random-effect membership.")
     match(labels, unique(labels))
-  }), keys)
+  }), sort(sampled))
 }
 
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
@@ -183,9 +174,9 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
 #' 1. `.outcome_id()` identifies the ordered observations, sampling
 #'    uncertainties, measure, family and powers. A diagonal matrix and
 #'    the same independent SEs describe the same experiment.
-#' 2. Independent rows and Gaussian conditionals integrating random
-#'    effects both use remaining data. `.retained_memberships()` records
-#'    any additional held random sources by name and membership partition.
+#' 2. Scores use the remaining data. The attribute `sampled` of the scores names the
+#'    random effects at their sampled values, and `.retained_memberships()` records
+#'    their groups. If only some draws use them, their indices are also part of the identity.
 #'    `.compared_target()` ignores them for LOO, whose scores at sampled and at
 #'    averaged effects estimate the same quantity. Those of WAIC do not.
 #'    A sampling-conditioned event crossing the boundary also retains
@@ -199,7 +190,7 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
 #' over rows generally differs from a joint log likelihood.
 #'
 #' @section Decisions:
-#' `2026-10-26-weighted-cluster-loo`
+#' `2026-10-26-weighted-cluster-loo`, `2027-01-01-loo-averages-over-effects`
 #'
 #' @section Checks:
 #' * `tests/testthat/test-comparison.R`
@@ -217,17 +208,14 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
   if (ncol(values) != length(labels) || nrow(values) != length(a$chain)) {
     .evidence_error("Scores must align with the fitted chains and deletion units.")
   }
-  # Independent and analytically integrated Gaussian scores both predict
-  # deleted observations conditional on the remaining data. A sampled
-  # cluster effect imposes an additional conditioning context.
-  context <- attr(values, "retained_context", exact = TRUE)
-  identity <- .retained_memberships(a, context)
+  # All scores predict the deleted observations from the remaining data. Random effects at their
+  # sampled values add to what WAIC conditions on.
+  context <- "remaining_data"
+  identity <- .retained_memberships(a, attr(values, "sampled", exact = TRUE))
+  # Scores that average in some draws and use sampled effects in others
+  identity$draws <- attr(values, "averaged_draws", exact = TRUE)
   plan <- a$selection
   if (unit == "estimate" && length(identity) == 1L) group <- identity[[1L]]
-  if (is.null(context) || context %in% c("independent", "new_cluster", "other_estimates",
-                                       "fitted_cluster", "retained_random", "sampling_conditioned")) {
-    context <- "remaining_data"
-  }
   if (isTRUE(plan$sampling)) {
     crossing <- if (unit == "estimate") any(lengths(plan$partition) > 1L) else
       any(vapply(plan$partition, function(rows) length(unique(group[rows])) > 1L, logical(1)))
@@ -301,7 +289,8 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
   n <- nrow(values)
   k <- ncol(values)
   shift <- apply(values, 2L, max)
-  varying <- which(apply(values, 2L, function(x) any(x != x[1L])))
+  # Scores that are constant up to rounding need no importance sampling.
+  varying <- which(apply(values, 2L, function(x) any(x != x[1L] & abs(x - x[1L]) > 1e-10)))
   centered <- sweep(values[, varying, drop = FALSE], 2L, shift[varying], "-")
   if (any(!is.finite(centered))) .evidence_error("The range of the log likelihood is too wide for PSIS.")
   if (is.null(r_eff)) {
@@ -379,6 +368,7 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
   attr(result, "yhash") <- paste(
     method, compared$unit, compared$data_hash, compared$retained_context,
     compared$retained_random_context, paste(compared$partition, collapse = ","),
+    if (compared$unit == "cluster") paste(compared$targets, collapse = ","),
     sep = "|"
   )
   class(result) <- unique(c("RoBMA_loo", class(result)))
@@ -413,14 +403,15 @@ add_waic.brma <- function(object, unit = "estimate", ...) {
 #' @description Compute PSIS-LOO from the pointwise log scores of [log_lik()] or
 #' retrieve the stored result for the requested unit.
 #'
-#' @details With \code{unit = "cluster"}, the scores average over the effect of the
-#' deleted cluster, and with \code{unit = "estimate"} over its distribution given
-#' the other estimates of the cluster. Some selection models use the fitted values of
-#' the random effects that \code{selection_model()} conditions on instead. These are models
-#' that select the best result of a group and models that condition on more than one random effect, such as those of
-#' studies and estimates, on a random slope or on the sampling errors. Large Pareto k values are more frequent for them. Random effects declared for integration enter the joint
-#' covariance before publication. A best-rule event crossing the deletion
-#' boundary retains the observed ranks outside the cluster. For conditioned
+#' @details The scores average over the random effects of the deleted estimates given the
+#' remaining estimates. With \code{unit = "cluster"}, or a grouping factor of \code{random}, all effects that belong
+#' only to the deleted estimates have their distribution in the population. Two kinds of selection models use some fitted values of
+#' random effects instead. With crossed grouping factors, or with effects of studies and of estimates, the part of the other effects that
+#' does not depend on those of the deleted estimates keeps its fitted values.
+#' If publication is conditioned on the sampling errors, so do the random effects that \code{selection_model()} conditions on.
+#' LOO estimates the same quantity in both cases, but large Pareto k values are more frequent.
+#' WAIC depends on the fitted values. A best-rule event crossing the deletion
+#' boundary retains the observed ranks outside the deleted set. For conditioned
 #' sampling errors, deletion removes those belonging to the deleted cluster. The
 #' calculation averages reciprocal normalizers under the Gaussian error law given
 #' the outcomes. For partial events it also integrates the retained event
@@ -599,13 +590,12 @@ check_loo.brma <- function(object, unit = "estimate", ...) {
 #'
 #' @details Use the same outcome family, measure, observations in the same
 #' order, likelihood powers and sampling covariance. For predictive comparisons
-#' the deletion units and retained conditioning context must agree. Cluster
-#' deletion additionally requires matching cluster partitions and labels.
-#' Estimate-level scores that integrate Gaussian effects analytically and those
-#' of independent Gaussian fits both condition on the remaining data. LOO
-#' scores at the fitted values of random effects estimate the same quantity. WAIC
-#' at these values is a different quantity and needs the same conditioning
-#' context. Do not mix LOO and WAIC scores. Pass fitted analyses or
+#' the deletion units must agree. Deletion of clusters or of the levels of a
+#' grouping factor requires the same groups and labels, whatever the name of the unit.
+#' LOO can be compared between models that average over the random effects and models
+#' that use some of their fitted values, see [loo.brma()]. WAIC
+#' at fitted values is a different quantity and can only be compared between models that use
+#' the same ones. Do not mix LOO and WAIC scores. Pass fitted analyses or
 #' \code{RoBMA_loo} objects directly to \code{loo_compare()} to enforce strict
 #' RoBMA target-compatibility validation. Passing a plain \code{list}
 #' dispatches to \pkg{loo}'s default method, which checks observation counts
@@ -652,13 +642,12 @@ loo_compare.brma <- function(x, ..., unit = "estimate") {
 #'
 #' @details Use the same outcome family, measure, observations in the same
 #' order, likelihood powers and sampling covariance. For predictive comparisons
-#' the deletion units and retained conditioning context must agree. Cluster
-#' deletion additionally requires matching cluster partitions and labels.
-#' Estimate-level scores that integrate Gaussian effects analytically and those
-#' of independent Gaussian fits both condition on the remaining data. LOO
-#' scores at the fitted values of random effects estimate the same quantity. WAIC
-#' at these values is a different quantity and needs the same conditioning
-#' context. Do not mix LOO and WAIC scores. Pass fitted analyses or
+#' the deletion units must agree. Deletion of clusters or of the levels of a
+#' grouping factor requires the same groups and labels, whatever the name of the unit.
+#' LOO can be compared between models that average over the random effects and models
+#' that use some of their fitted values, see [loo.brma()]. WAIC
+#' at fitted values is a different quantity and can only be compared between models that use
+#' the same ones. Do not mix LOO and WAIC scores. Pass fitted analyses or
 #' \code{RoBMA_loo} objects directly to \code{loo_compare()} to enforce strict
 #' RoBMA target-compatibility validation. Passing a plain \code{list}
 #' dispatches to \pkg{loo}'s default method, which checks observation counts
@@ -734,8 +723,8 @@ NULL
 #' PSIS-LOO scores. The fitted models may have different numbers of draws.
 #'
 #' @details Use the same outcome family, measure, observations in the same
-#' order, likelihood powers and sampling covariance. The partition and retained
-#' conditioning context must agree. Set relative efficiency and parallelism
+#' order, likelihood powers and sampling covariance. Deletion units other than
+#' single estimates must have the same groups and labels. Set relative efficiency and parallelism
 #' when computing the scores with [add_loo()]. Missing scores are computed on
 #' demand. The optimization uses one pointwise expected log predictive density
 #' per unit and model, so models can have different numbers of draws. These

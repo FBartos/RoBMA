@@ -7,7 +7,7 @@ Used by [`.pair_marginal()`](dot-pair_marginal.md) and `.effect_integral()`.
 | --- | --- |
 | Function | `.hermite_rule()` in [R/paired.R](../../R/paired.R) |
 | Refers to | [`.pair_marginal()`](dot-pair_marginal.md) |
-| Referred to by | [`.effect_scores()`](dot-effect_scores.md), [`.pair_marginal()`](dot-pair_marginal.md) |
+| Referred to by | [`.pair_marginal()`](dot-pair_marginal.md) |
 | Name also occurs in | `.projection_rule()` |
 
 ## Model and estimand of Gaussian quadrature

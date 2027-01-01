@@ -507,8 +507,7 @@
 #' @section What must not change:
 #' Use the original SE for thresholds. Rank by p-value even for nonmonotone
 #' weights. Permitted case powers multiply the complete log score in
-#' `log_lik.brma()`, or add `.selection_repetitions()` if the draws contain the
-#' estimate-level effect. They leave predictive moments and tails unpowered.
+#' `log_lik.brma()`. They leave predictive moments and tails unpowered.
 #'
 #' @section Decisions:
 #' None recorded

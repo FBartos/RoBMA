@@ -8,7 +8,7 @@ Used by `.selected_moments()` and [`.sampling_deletion()`](dot-sampling_deletion
 | Function | `.selection_step()` in [R/selection-delete.R](../../R/selection-delete.R) |
 | Refers to | [`.sampling_deletion()`](dot-sampling_deletion.md), [`rm_selection_step()`](rm_selection_step.md) |
 | Referred to by | [`.sampling_deletion()`](dot-sampling_deletion.md), [`.studentized()`](dot-studentized.md), [`rm_selection_step()`](rm_selection_step.md) |
-| Name also occurs in | `.effect_moments()`, `.selected_moments()`, `.selected_predictive()`, `.selection_error_integral()` |
+| Name also occurs in | `.event_part()`, `.predictive_parts()`, `.selected_moments()`, `.selected_predictive()`, `.selection_error_integral()` |
 
 ## Model and estimand of a selection step
 

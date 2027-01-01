@@ -8,7 +8,7 @@ Compute the gradient and negative Hessian used to place the quadrature nodes.
 | Function | `Pair::evaluate()` in [src/paired.cpp](../../src/paired.cpp) |
 | Refers to | [`.pair_log_rows()`](dot-pair_log_rows.md) |
 | Referred to by | [`Pair::integrate()`](Pair__integrate.md) |
-| Name also occurs in | `.cluster_log_average()`, `.selection_error_integral()`, `update.brma()`, `src/jeffreys.h`, `src/mv_postfit.cpp`, `src/pair_profile.h`, `src/paired.cpp`, `src/rm_selection_batch.h`, `src/selection_event.h`, `src/selection_integrals.cpp`, `src/selection_jags.cpp`, `src/selection_types.h` |
+| Name also occurs in | `.average_directions()`, `.cluster_log_average()`, `.selection_error_integral()`, `update.brma()`, `src/jeffreys.h`, `src/mv_postfit.cpp`, `src/pair_profile.h`, `src/paired.cpp`, `src/rm_selection_batch.h`, `src/selection_event.h`, `src/selection_integrals.cpp`, `src/selection_jags.cpp`, `src/selection_types.h` |
 
 ## Model and estimand of the local count integrand
 

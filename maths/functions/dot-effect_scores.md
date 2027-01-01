@@ -1,71 +1,97 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
-# Averaging over the effect of a cluster
+# Averaging scores over the random effects of deleted estimates
 
-[`log_lik.brma()`](log_lik.brma.md) uses these integrals to delete clusters and estimates of count models and of selection models whose
-publication depends on each estimate alone. [`.cluster_terms()`](dot-cluster_terms.md) has the closed form without selection.
+[`log_lik.brma()`](log_lik.brma.md) uses these integrals for selection models without conditioned sampling errors and for counts with clusters.
+[`.cluster_terms()`](dot-cluster_terms.md) and [`.mv_terms()`](dot-mv_terms.md) have closed forms without selection.
 
 | | |
 | --- | --- |
 | Function | `.effect_scores()` in [R/cluster.R](../../R/cluster.R) |
-| Refers to | [`.cluster_terms()`](dot-cluster_terms.md), [`.hermite_rule()`](dot-hermite_rule.md), [`.pair_marginal()`](dot-pair_marginal.md), [`log_lik.brma()`](log_lik.brma.md) |
-| Referred to by | [`.pair_marginal()`](dot-pair_marginal.md), [`log_lik.brma()`](log_lik.brma.md) |
+| Refers to | [`.cluster_terms()`](dot-cluster_terms.md), [`.mv_terms()`](dot-mv_terms.md), [`.pair_marginal()`](dot-pair_marginal.md), [`log_lik.brma()`](log_lik.brma.md) |
+| Referred to by | [`.pair_marginal()`](dot-pair_marginal.md), [`.selection_cluster_score()`](dot-selection_cluster_score.md), [`log_lik.brma()`](log_lik.brma.md) |
 | Name also occurs in | `log_lik.brma()` |
 
-## Model and estimand of scores averaged over the cluster effect
+## Model and estimand of scores averaged over random effects
 
-Given global parameters, draw $`Z_g\sim N(0,1)`$ independently per cluster. The mean of row $`i`$ is
-$`m_i+b_i Z_g`$ with $`b_i=\tau_i\sqrt\rho`$ and its within SD is $`\tau_i\sqrt{1-\rho}`$. Other selection models
-with one random intercept on which publication is conditioned have their own SDs of this effect and of the remaining
-effects, and its groups instead of the clusters.
-Let $`l_i(z)`$ be the log likelihood of the row at this mean, including its weight $`w_i`$ as a power.
-For counts it is [`.pair_marginal()`](dot-pair_marginal.md), which integrates the pair's midpoint and deviation. For normal outcomes with
-density $`f_i=N(m_i+b_i z,v_i)`$ and reporting weight $`h_i`$ (one for exempt rows),
+Given global parameters $`\theta`$, let $`x\sim N(0,R)`$ be the sum of the retained random effects of each estimate. A source
+$`s`$ with SDs $`r_{si}`$ and group kernels $`K_{sl}`$ with weights $`u_{sl}`$ contributes
 
 ```math
-l_i(z)=w_i[\log f_i(y_i)+\log h_i(y_i)-\log E_{f_i}h_i(Y_i)].
+R_{ij}=\sum_s r_{si}r_{sj}\sum_l u_{sl}K_{sl,ij}.
 ```
 
-For a set $`A`$ of rows of one cluster define
+All other random effects are part of the row covariance $`G`$. Publication events $`e`$ are independent given $`x`$ and
+have the likelihood
 
 ```math
-I(A)=\log\int\varphi(z)\exp\left[\sum_{i\in A}l_i(z)\right]\,dz,\qquad I(\emptyset)=0.
+L_e(x)=N(y_e;m_e+x_e,G_e)\,h_e(y_e)/E[h_e(Y_e)\mid x].
 ```
 
-Deleting cluster $`g`$ has the score $`\log p(y_g\mid\theta)=I(g)`$. Deleting estimate $`i`$ has the score
-$`\log p(y_i\mid y_{g\setminus i},\theta)=I(g)-I(g\setminus i)`$.
+An event of one estimate has its weight $`w_i`$ as a power. For counts $`L_i`$ is [`.pair_marginal()`](dot-pair_marginal.md). Deleting the set $`D`$
+has the score
+
+```math
+\log p(y_D\mid y_{-D},\theta,c)=\log\int\varphi(z)\prod_e L_e\,dz-\log\int\varphi(z)\prod_e L_{e,-D}\,dz,
+```
+
+where $`L_{e,-D}=L_e/p_e(y_{D\cap e}\mid y_{e\setminus D},x)`$ is the likelihood of the other estimates of the event. The
+integral is over the effects $`x_D`$ of the deleted estimates. The context $`c`$ is the part of the other effects that is
+independent of $`x_D`$. It keeps its sampled value and is empty with one grouping factor.
 
 ## Derivation
 
-**Step 1.** To choose nodes, approximate the effect summaries `y` by independent normals given $`z`$, with `variance`
-$`v_i=(1-\rho)\tau_i^2+se_i^2`$. The quadratic in $`z`$ is $`z^2+\sum_{i\in A} w_i(y_i-m_i-b_i z)^2/v_i`$.
-Equating coefficients with $`q(z-c)^2`$ gives `precision` and `mode`
+**Step 1.** Write $`x_D=M_D z`$ with $`M_D`$ from a Cholesky factor of $`R_{DD}`$ without its zero pivots. For every row $`j`$,
+$`x_j=M_j z+c_j`$ with $`M_j=\mathrm{Cov}(x_j,z)`$, and $`c=x-Mz`$ is independent of $`z`$. `.effect_directions()`
+evaluates $`c`$ at the sampled effects. A single estimate needs one direction, $`M_j=R_{ji}/\sqrt{R_{ii}}`$.
+
+**Step 2.** The sampled $`c`$ has its posterior distribution given all data. For every such context Bayes' formula gives
 
 ```math
-q=1+\sum_{i\in A}w_i b_i^2/v_i,\qquad c=q^{-1}\sum_{i\in A}w_i b_i(y_i-m_i)/v_i.
+E\left[\frac{1}{p(y_D\mid y_{-D},\theta,c)}\;\Big|\;y\right]=\frac{p(y_{-D})}{p(y)},
 ```
 
-**Step 2.** With `width` $`d=1/\sqrt q`$, substitute $`z=c+dt`$. At each node add the log likelihoods of the rows and
-$`\log\varphi(z)`$. Add the [`.hermite_rule()`](dot-hermite_rule.md) log offset, sum on the probability scale and add $`\log d`$ for
-the Jacobian.
+so that LOO does not depend on the choice of $`c`$. WAIC does. `sampled` names the effects that enter $`c`$.
 
-**Step 3.** Accept when successive rules agree within $`10^{-5}`$ log units for every draw and set. Otherwise signal
-integration failure.
+**Step 3.** Only events with a row whose effect depends on $`z`$ enter both integrals. They use the same nodes, and the second integrand
+is the first divided by the conditional density of the deleted rows, from `.event_part()`. It is the normal regression of
+$`y_D`$ on the rest of the event, with the publication weights given the rest. For a best-result event the observed
+ranks of the rest cap the candidate ranks (`.cluster_event_args()`).
 
-**Step 4.** The effect given the other rows has a density proportional to $`\varphi(z)\exp[\sum_{j\in g\setminus i}l_j(z)]`$.
-`summary` averages the predictive law of row $`i`$ over it: means, second moments and both tails. These
-averages come from the nodes of $`I(g\setminus i)`$ and have to agree within $`10^{-4}`$.
+**Step 4.** Publication given an estimate-level effect alone makes $`L_i`$ a function of this effect, and an estimate with weight
+$`w_i`$ is $`w_i`$ estimates with separate effects. This effect is integrated within the row and the power applies to
+the result, $`w_i\log E[L_i(X)]`$ (`C_rm_selected_repetitions`, $`w_i=1`$ within $`L_i`$).
+
+**Step 5.** Effects $`a`$ that are equal for all deleted rows up to their SDs, and effects $`b`$ whose groups lie within $`D`$, give a
+nested integral over at most one dimension each,
+
+```math
+\int\varphi(a)\prod_{k}\int\varphi(b_k)\prod_{e\subset D_k}L_e\,db_k\,da,
+```
+
+with independent subsets $`D_k`$. Other sets use a joint integral over up to five dimensions. If $`x_D`$ has more, only
+$`a`$ is averaged and the other effects stay in $`c`$.
+
+**Step 6.** `BayesTools::bt_averaged_loglik()` places the nodes of each draw with a normal approximation of the rows and extends
+them until the integrands are negligible.
+
+**Step 7.** The effect given the other rows has a density proportional to $`\varphi(z)\prod_e L_{e,-D}`$. `.effect_moments()` averages the
+predictive law of one new estimate over it: the logarithms of both tails, of the positive and the negative part of the mean and
+of the second moment.
 
 ## What must not change
 
-A single node applies to all rows of a set. The approximate effect summaries only locate the nodes. Each set has its
-own nodes, because one precise estimate can determine the effect and its deletion then leaves a much wider law.
-The weight is a power of the normalized row likelihood. The predictive law of a new row has no power.
+A single node applies to all rows of a deleted set. The rest $`c`$ must stay independent of $`z`$: averaging an effect and
+keeping a correlated one at its sampled value is not a score of a deletion. The normalizer of an event refers to all of its
+estimates, including the deleted ones. The weight is a power of the normalized likelihood. The predictive law of a new estimate
+has no power.
 
 ## Decisions
 
-`2027-01-01-loo-averages-over-effects`, `2026-10-26-weighted-cluster-loo`
+`2027-01-01-loo-averages-over-effects`, `2026-12-31-weights-repeat-estimate-effects`
 
 ## Checks
 
 * `tests/testthat/test-cluster.R`
 * `tests/testthat/test-loo-effects.R`
+* `tests/testthat/test-loo-units.R`
+* `tests/testthat/test-selection-weights.R`
