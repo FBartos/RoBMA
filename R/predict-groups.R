@@ -77,34 +77,34 @@
   factor(label, levels = unique(c(known[known %in% label], label[!is.na(label)])))
 }
 
-# The analysis whose new rows take the covariance of their groups from `R_new`, which
-# has the fitted groups and new ones. Like `R`, it is a matrix or a list by block.
+# The analysis whose new rows take the covariance of their groups from `R`, which has
+# the fitted groups and new ones. As in the fit, it is a matrix or a list by block.
 # Model and estimand in `.linked_effects()`.
-.extend_groups <- function(a, R_new) {
+.extend_groups <- function(a, R) {
   groups <- a$mv$prediction_groups
   keys <- names(groups)[!vapply(groups, function(spec) is.null(spec$R), NA)]
-  if (!length(keys)) .invalid("'R_new' extends the matrix 'R' of the fit, which this model does not have.")
-  if (is.matrix(R_new) && length(keys) == 1L) R_new <- setNames(list(R_new), keys)
-  if (!is.list(R_new) || !length(R_new) || is.null(names(R_new)) || anyDuplicated(names(R_new)) || !all(names(R_new) %in% keys)) {
-    .invalid(sprintf("Supply 'R_new' as a list of matrices with the names of 'R': %s.", paste(keys, collapse = ", ")))
+  if (!length(keys)) .invalid("'R' extends the known covariance 'R' of the fit, which this model does not have.")
+  if (is.matrix(R) && length(keys) == 1L) R <- setNames(list(R), keys)
+  if (!is.list(R) || !length(R) || is.null(names(R)) || anyDuplicated(names(R)) || !all(names(R) %in% keys)) {
+    .invalid(sprintf("Supply 'R' as a list of matrices with the names of the fit: %s.", paste(keys, collapse = ", ")))
   }
   a <- as.list.environment(a, all.names = TRUE)
-  for (key in names(R_new)) {
+  for (key in names(R)) {
     spec <- groups[[key]]
-    K <- .check_group_covariance(R_new[[key]])
-    .check_labels(rownames(K), "R_new")
+    K <- .check_group_covariance(R[[key]])
+    .check_labels(rownames(K), "R")
     fitted <- .check_group_covariance(spec$R)
     rows <- match(BayesTools::bt_group_text(rownames(fitted)), BayesTools::bt_group_text(rownames(K)))
     used <- .covariance_rows(a$mv$terms[[key]], rownames(fitted))
     absent <- rownames(fitted)[used[is.na(rows[used])]]
-    if (length(absent)) .invalid(sprintf("'R_new' has no row for the fitted group \"%s\".", absent[1L]))
+    if (length(absent)) .invalid(sprintf("'R' has no row for the fitted group \"%s\".", absent[1L]))
     K <- .scale_group_covariance(K, spec$scaling, fitted)
     old <- .scale_group_covariance(fitted, spec$scaling)[used, used]
     if (any(abs(K[rows[used], rows[used]] - old) > 1e-8 * max(diag(K)))) {
-      .invalid("'R_new' must have the covariances of 'R' for the fitted groups.")
+      .invalid("'R' must have the covariances of the fit for the fitted groups.")
     }
     ev <- eigen(K, symmetric = TRUE, only.values = TRUE)$values
-    if (min(ev) < -max(ev) * length(ev) * 1e-12) .invalid("'R_new' must be positive semidefinite after the scaling 'Rscale' of the fit.")
+    if (min(ev) < -max(ev) * length(ev) * 1e-12) .invalid("'R' must be positive semidefinite after the scaling 'Rscale' of the fit.")
     if (!is.null(spec$fitted_tuples)) names(spec$fitted_tuples) <- rows[as.integer(names(spec$fitted_tuples))]
     spec[c("R", "scaling")] <- list(K, "none")
     a$mv$prediction_groups[[key]] <- spec
@@ -115,7 +115,7 @@
 .check_group_rows <- function(group, R) {
   outside <- levels(group)[is.na(.covariance_rows(group, rownames(R)))]
   if (length(outside)) {
-    .invalid(sprintf("The group covariance has no row for \"%s\". Supply a matrix of the fitted and the new groups in 'R_new'.", outside[1L]))
+    .invalid(sprintf("The group covariance has no row for \"%s\". Supply a matrix of the fitted and the new groups in 'R'.", outside[1L]))
   }
 }
 
@@ -233,7 +233,7 @@
 #'    are \eqn{b_*=R_{*f}R_{ff}^{-1}b_f+w}, where \eqn{w} has group
 #'    covariance \eqn{R_{**}-R_{*f}R_{ff}^{-1}R_{f*}} and is independent of the
 #'    fitted groups. `.joint_groups()` puts the first part here, and the caller
-#'    draws \eqn{w} as a new effect. `.extend_groups()` takes \eqn{R} from `R_new`. Its part for
+#'    draws \eqn{w} as a new effect. `.extend_groups()` takes an extended \eqn{R}. Its part for
 #'    the fitted groups must equal the fitted one, so their law does not change.
 #' 5. Without sampling errors, \eqn{V=0}, use the pseudoinverse of \eqn{G} if it is
 #'    singular. The residuals lie in its range.

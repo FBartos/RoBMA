@@ -121,8 +121,8 @@ test_that("an extended R predicts new groups from their relatives", {
   fitted <- LETTERS[1:4]
   new <- data.frame(study = c("E", "B", "F", "E"))
   id <- c(groups_data$study, new$study)
-  at <- function(fit, R_new, depth = "estimate", data = new, ...) {
-    predict(fit, data, type = "estimate", conditioning_depth = depth, R_new = R_new, quiet = TRUE, ...)
+  at <- function(fit, R, depth = "estimate", data = new, ...) {
+    predict(fit, data, type = "estimate", conditioning_depth = depth, R = R, quiet = TRUE, ...)
   }
   lower <- min(R[fitted, fitted])
   # the minimum of the fit, so that the fitted groups keep their covariances
@@ -133,7 +133,7 @@ test_that("an extended R predicts new groups from their relatives", {
     law <- groups_law(joint)
     set.seed(1)
     expect_law(at(fit, K[6:1, 6:1]), law$mean, law$cov)
-    # without the fitted effects the new groups have the covariance of R_new
+    # without the fitted effects the new groups have the covariance of R
     set.seed(1)
     expect_law(at(fit, list(study = K), "marginal"), rep(.2, 4L), joint[9:12, 9:12])
   }
@@ -150,8 +150,8 @@ test_that("an extended R predicts new groups from their relatives", {
   refused("no row for \"G\"", K, data = data.frame(study = "G"))
   refused("no row for \"G\"", K, depth = "marginal", data = data.frame(study = "G"))
   refused("no row for the fitted group \"A\"", K[-1L, -1L])
-  refused("covariances of 'R'", 2 * K)
-  refused("names of 'R': study", list(est = K))
+  refused("covariances of the fit", 2 * K)
+  refused("names of the fit: study", list(est = K))
   refused("needs a data frame", K, data = NULL)
   refused("does not have", K, object = groups_fit(random = ~ 1 | study, samples = 60L))
 
@@ -346,7 +346,7 @@ test_that("the law of a new row does not depend on the other new rows", {
     selected <- lapply(list(fit, narrow), function(object) {
       set.seed(1)
       as.matrix(predict(object, data.frame(study = c("A", "E", "F")), type = "response", conditioning_depth = "estimate",
-                        V_new = diag(.04, 3L), bias_adjusted = FALSE, R_new = if (identical(object, narrow)) R))
+                        V_new = diag(.04, 3L), bias_adjusted = FALSE, R = if (identical(object, narrow)) R))
     })
     expect_equal(selected[[2L]], selected[[1L]])
     set.seed(1)

@@ -20,7 +20,7 @@ log_lik(object, ...)
 \method{predict}{brma}(object, newdata = NULL, type = "terms", as_measure = TRUE, output_measure = NULL,
     transform = NULL, probs = c(0.025, 0.5, 0.975), bias_adjusted = TRUE, quiet = FALSE,
     conditional = FALSE, V_new = NULL, conditioning_depth = "marginal", new_groups = NULL,
-    R_new = NULL, ...)
+    R, ...)
 
 marginal_grid(object, parameter)
 
@@ -61,9 +61,9 @@ hypothesis(object, ...)
 \item{conditional}{Condition on the effect for prediction or on the final contrast event for inference. For a single model with a spike-and-slab prior, inference averages over the spike with either setting, and conditional prediction is not available.}
 \item{V_new}{Sampling covariance for new Gaussian responses and unadjusted selection predictions.}
 \item{new_groups}{Labels of new groups or clusters in \code{newdata} that several rows share, if \code{conditioning_depth} keeps fitted effects.}
-\item{R_new}{Known covariance of the groups in \code{newdata} for a model fitted with \code{R}, a matrix or a list with the
-names of \code{R}. It has the rows and columns of the fitted groups, with the covariances of \code{R}, and of new ones.
-\code{Rscale} applies to it as in the fit. The default is \code{R}.}
+\item{R}{Known covariance of the groups in \code{newdata} for a model fitted with \code{R}, a matrix or a list with the
+names of \code{R}. It has the rows and columns of the fitted groups, with the covariances of the fit, and of new ones.
+\code{Rscale} applies to it as in the fit. If omitted, the matrix of the fit is used.}
 \item{conditioning_depth}{Fitted effects to keep: \code{"marginal"} for none, \code{"cluster"} for the effects of \code{cluster}, \code{"estimate"} for all effects or \code{"declared"} for those of all labelled groups. See Details for its use with \code{newdata}.}
 \item{parameter}{Term to evaluate or name of a standalone sample.}
 \item{hypothesis_control}{Options of the test in the summary of the marginal means, a list of any of
@@ -146,7 +146,7 @@ A model without a grouping column, such as \code{brma(yi, sei)}, has no labels
 of its estimates, so \code{newdata} cannot name them. If the
 value of \code{cluster} was not a column of the data, supply the labels as the
 column \code{cluster}. Supply all group
-labels for known \code{R}. A group of \code{R} or \code{R_new} without estimates is
+labels for known \code{R}. A group of \code{R}, in the fit or in \code{predict()}, without estimates is
 predicted from its relatives and need not be in \code{new_groups}. A column named \code{cluster} is used only if the
 fitted grouping column is missing. Use fitted levels of an indexed covariance.
 

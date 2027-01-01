@@ -1651,14 +1651,14 @@
 #' @param V_new New sampling covariance.
 #' @param conditioning_depth Retained fitted sources.
 #' @param new_groups Labels of new groups shared by rows.
-#' @param R_new Known covariance of the fitted and the new groups.
+#' @param R Known covariance of the fitted and the new groups.
 #' @param ... Extra arguments.
 #' @return Posterior samples or component samples.
 #' @noRd
 predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TRUE,
                          output_measure = NULL, transform = NULL, probs = c(.025, .5, .975),
                          bias_adjusted = TRUE, quiet = FALSE, conditional = FALSE, V_new = NULL,
-                         conditioning_depth = "marginal", new_groups = NULL, R_new = NULL, ...) {
+                         conditioning_depth = "marginal", new_groups = NULL, R, ...) {
   specified <- !missing(conditioning_depth)
   a <- .analysis(object)
   if (...length()) {
@@ -1712,9 +1712,9 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
     }
     if (!a$multilevel && !length(a$mv$blocks)) .invalid("The model has no grouping variable for 'new_groups'.")
   }
-  if (!is.null(R_new)) {
-    if (!is.data.frame(newdata)) .invalid("'R_new' needs a data frame 'newdata'.")
-    a <- .extend_groups(a, R_new)
+  if (!missing(R) && !is.null(R)) {
+    if (!is.data.frame(newdata)) .invalid("'R' needs a data frame 'newdata'.")
+    a <- .extend_groups(a, R)
   }
   context <- .prediction_context(a, newdata, type, bias_adjusted, V_new, new_groups, fresh = !linked, quiet = quiet)
   newdata <- context$data
