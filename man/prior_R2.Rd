@@ -9,7 +9,7 @@ prior_R2(
   concentration = 1,
   share = prior("beta", list(1, 1)),
   inclusion = NULL,
-  gate_action = c("remove", "redistribute"),
+  gate_action = NULL,
   total_inclusion = NULL,
   kernel = "exact",
   dilution = 0,
@@ -25,8 +25,9 @@ number or one for each moderator by name.}
 \item{inclusion}{Inclusion probabilities of the moderators in the model-averaged functions,
 one half by default: a named list, or a prior of their common inclusion rate.}
 
-\item{gate_action}{With \code{"remove"} the share of an excluded moderator belongs to
-the random effects, and with \code{"redistribute"} to the other moderators.}
+\item{gate_action}{With \code{"absorb"}, the default, the random effects take the share of an
+excluded moderator, so that the total keeps its prior. With \code{"redistribute"} the other moderators
+divide it. \code{"remove"} is not available, because the total would shrink.}
 
 \item{dilution}{Exponent of the penalty for overlapping moderators in the prior of the
 models. Zero applies none.}

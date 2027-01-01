@@ -549,8 +549,9 @@ NULL
 #' number or one for each moderator by name.
 #' @param inclusion Inclusion probabilities of the moderators in the model-averaged functions,
 #' one half by default: a named list, or a prior of their common inclusion rate.
-#' @param gate_action With `"remove"` the share of an excluded moderator belongs to
-#' the random effects, and with `"redistribute"` to the other moderators.
+#' @param gate_action With `"absorb"`, the default, the random effects take the share of an
+#' excluded moderator, so that the total keeps its prior. With `"redistribute"` the other moderators
+#' divide it. `"remove"` is not available, because the total would shrink.
 #' @param dilution Exponent of the penalty for overlapping moderators in the prior of the
 #' models. Zero applies none.
 #' @param share,total_inclusion,kernel,weights Settings of other models in
@@ -565,7 +566,7 @@ NULL
 #'   concentration = 1,
 #'   share = prior("beta", list(1, 1)),
 #'   inclusion = NULL,
-#'   gate_action = c("remove", "redistribute"),
+#'   gate_action = NULL,
 #'   total_inclusion = NULL,
 #'   kernel = "exact",
 #'   dilution = 0,
