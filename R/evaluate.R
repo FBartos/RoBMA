@@ -737,7 +737,7 @@ log_lik.brma <- function(object, unit = "estimate", ...) {
       ll <- ll + .selection_parts(a,a$draws,frame$mean,sd,conditional_weights = frame$conditional_weights)
       if (!is.null(a$weights)) ll <- sweep(ll, 2L, a$weights, "*")
     }
-    if (selection$sampling) attr(ll, "sources") <- .conditioned_effects(a)
+    if (selection$sampling) attr(ll, "sampled") <- .conditioned_effects(a)
   } else if (a$family != "normal") {
     ll <- .count_scores(a)
   } else if (a$multilevel) {
@@ -755,6 +755,6 @@ log_lik.brma <- function(object, unit = "estimate", ...) {
     attr(ll, "retained_context") <- if (unit == "cluster") "new_cluster" else "other_estimates"
   }
   attr(ll, "RoBMA_target") <- .score_target(a, ll, deleted)
-  attr(ll, "sampled") <- attr(ll, "sources") <- attr(ll, "averaged_branches") <- NULL
+  attr(ll, "sampled") <- NULL
   ll
 }

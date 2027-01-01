@@ -90,7 +90,7 @@
     sampled[[d]] <- c(others, unique(if (length(others)) kept else grep("^deleted:", kept, value = TRUE)))
   }
   .check_averages(law)
-  structure(score, sampled = sampled, sources = names(law$sources))
+  structure(score, sampled = sampled)
 }
 
 # Predictive moments and tails of each estimate given the others.
@@ -432,7 +432,6 @@
     moments[, use, 3L] <- center + unit * first
   }
   attr(score, "sampled") <- lapply(seq_len(law$k), function(i) .sampled_sources(law, i))
-  attr(score, "sources") <- names(law$sources)
   if (is.null(values)) return(list(score = score))
   slice <- function(j) matrix(moments[, , j], law$n)
   lower <- slice(1L)

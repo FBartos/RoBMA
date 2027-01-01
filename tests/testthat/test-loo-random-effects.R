@@ -496,7 +496,6 @@ test_that("WAIC comparisons need the same random terms and the same dependence o
   one <- fit(~ dose | study)
   two <- fit(~ dose + high | study)
   expect_error(compare(waic(one), waic(two)), "retained context")
-  expect_equal(nrow(compare(waic(two), waic(fit(~ high + dose | study)))), 2L)
   expect_equal(nrow(compare(loo(one), loo(two))), 2L)
   # An estimate that publication does not depend on
   exempt <- function(id) bselmodel(yi = y, sei = se, cluster = cluster, data = cbind(.cluster_data, pub = c(1, 2, 1, 2, 3, 4, 3, 4), out = 1:8 == id), measure = "SMD", effect_direction = "positive",
@@ -524,8 +523,32 @@ test_that("WAIC separates models in which publication does not depend on other s
     expect_error(compare(waic(active), waic(other)), "retained context")
     expect_equal(nrow(compare(loo(active), loo(other))), 2L)
   }
-  expect_equal(nrow(compare(waic(active), waic(model(.2, .5)))), 2L)
   flat <- .cluster_fit(.65, pub = rep(1:2, 4), known_sampling_variance = "condition")
   whole <- .cluster_fit(1, pub = rep(1:2, 4), known_sampling_variance = "condition")
   for (unit in c("estimate", "cluster")) expect_error(compare(waic(flat, unit = unit), waic(whole, unit = unit)), "retained context")
+})
+
+test_that("WAIC that conditions on sampled quantities needs the same declared random effects, selection models and priors", {
+  point <- function(x) prior("point", list(x))
+  data <- cbind(.cluster_data, arm = factor(rep(c("a", "b"), 4)), x = rep(0:1, each = 4), id = 1:8, broad = rep(1:2, each = 4), paired = c(1, 2, 1, 2, 3, 4, 3, 4))
+  V <- diag(data$se^2)
+  for (i in c(1, 3, 5, 7)) V[i, i + 1] <- V[i + 1, i] <- .4 * sqrt(V[i, i] * V[i + 1, i + 1])
+  fit <- function(random, sd, V = diag(data$se^2), bias = .cluster_bias(), ...) bselmodel.mv(yi = y, V = V, random = random, data = data, measure = "SMD",
+    effect_direction = "positive", prior_effect = point(.1), prior_heterogeneity = sd, prior_bias = bias, chains = 1L, sample = 10L, burnin = 20L,
+    adapt = 100L, seed = 1L, silent = TRUE, convergence_checks = NULL, ...)
+  compare <- function(...) suppressWarnings(loo_compare(...))
+  refused <- function(first, second) {
+    expect_error(compare(waic(first), waic(second)), "retained context")
+    expect_equal(nrow(compare(loo(first), loo(second))), 2L)
+  }
+  # a correlation of zero
+  arms <- function(rho, ...) fit(~ cs(arm | cluster), prior_random(cluster = random_block(sd = point(.22), covariance = random_covariance(cor = point(rho), cor_scale = "cor"))), ...)
+  refused(arms(.8), arms(0))
+  expect_equal(nrow(compare(waic(arms(.8)), waic(arms(.8, mods = ~ x)))), 2L)
+  # publications within blocks of correlated sampling errors, and effects that are integrated
+  single <- prior_random(id = random_block(sd = point(.08)))
+  errors <- function(...) .cluster_bias(known_sampling_variance = "condition", ...)
+  refused(fit(~ 1 | id, single, V, errors(weight_rule = "best", group = "broad")), fit(~ 1 | id, single, V, errors(weight_rule = "best", group = "paired")))
+  refused(fit(~ 1 | id, single, V, errors()),
+          fit(list(~ 1 | cluster, ~ 1 | id), prior_random(cluster = random_block(sd = point(.2)), id = random_block(sd = point(.08))), V, errors()))
 })

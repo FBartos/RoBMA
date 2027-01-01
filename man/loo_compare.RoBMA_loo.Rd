@@ -28,7 +28,7 @@ grouping factor requires the same groups and labels, whatever the name of the un
 LOO can be compared between models that average over the random effects and models
 that use some of their fitted values, see \code{\link[=loo.brma]{loo.brma()}}. WAIC
 at fitted values is a different quantity and can only be compared between models with
-the same random effects, coded in the same way, and the same dependence of publication on other estimates. Do not mix LOO and WAIC scores. Pass fitted analyses or
+the same random effects, selection model and priors of these. LOO can compare all models. Do not mix LOO and WAIC scores. Pass fitted analyses or
 \code{RoBMA_loo} objects directly to \code{loo_compare()} to enforce strict
 RoBMA target-compatibility validation. Passing a plain \code{list}
 dispatches to \pkg{loo}'s default method, which checks observation counts
