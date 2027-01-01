@@ -381,7 +381,7 @@
 #'    integrated variances vanish, `.cluster_terms()` integrates both random
 #'    effects, including those the help says to hold fixed. Otherwise
 #'    `.cluster_sampling_score()` retains the declared random context.
-#'    The attributes `sampled` and `averaged_branches` record this for WAIC. They follow from the declared bias models, not from the
+#'    The attributes `sources` and `averaged_branches` record this for WAIC. They follow from the declared bias models, not from the
 #'    ones that the draws visited.
 #' 2. Independence makes joint log scores additive over the events.
 #'
@@ -422,7 +422,7 @@
     }
   }
   if (any(a$bias$kind == "selection") && !all(still) && !(any(selection) && all(flat[selection]))) {
-    attr(out, "sampled") <- .conditioned_effects(a, frame)
+    attr(out, "sources") <- .conditioned_effects(a, frame)
     attr(out, "averaged_branches") <- any(a$bias$kind != "selection")
   }
   out
@@ -437,5 +437,5 @@
     at <- which(owner == j)
     any(rowSums(cov$weights[, at, drop = FALSE] > 0) > 0 & rowSums(cov$roots[[cov$index[at[1L]]]] > 0) > 0)
   }, TRUE)
-  if (any(used)) paste0("deleted:", s$keys[s$retained][used], ":all") else character()
+  s$keys[s$retained][used]
 }

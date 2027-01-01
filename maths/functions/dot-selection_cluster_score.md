@@ -31,7 +31,7 @@ Include only integrated terms. Remove the errors in the deleted cluster.
    integrated variances vanish, [`.cluster_terms()`](dot-cluster_terms.md) integrates both random
    effects, including those the help says to hold fixed. Otherwise
    [`.cluster_sampling_score()`](dot-cluster_sampling_score.md) retains the declared random context.
-   The attributes `sampled` and `averaged_branches` record this for WAIC. They follow from the declared bias models, not from the
+   The attributes `sources` and `averaged_branches` record this for WAIC. They follow from the declared bias models, not from the
    ones that the draws visited.
 2. Independence makes joint log scores additive over the events.
 

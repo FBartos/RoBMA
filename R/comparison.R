@@ -137,18 +137,26 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
   list(name = unit, group = groups[[1L]], labels = unique(sets[[1L]]), names = unique(c(factors[chosen], paths[chosen])))
 }
 
-# Random effects at their sampled values by name, with their groups in observation order.
+# The random terms on which publication is conditioned: their groups in observation order and the kernels of their covariances
+# in any order of the terms and coefficients.
 # See `.score_target()` for retained source membership.
-.retained_memberships <- function(a, sampled) {
-  sampled <- as.character(unlist(sampled))
-  keys <- if (!is.null(a$mv)) names(a$mv$terms) else c("cluster", "estimate")
-  keys <- sort(keys[vapply(keys, function(key) any(startsWith(sampled, paste0("others:", key, ":")) | startsWith(sampled, paste0("deleted:", key, ":"))), TRUE)])
-  setNames(lapply(keys, function(key) {
+.retained_terms <- function(a, keys) {
+  keys <- sort(keys)
+  groups <- setNames(lapply(keys, function(key) {
     labels <- if (!is.null(a$mv)) a$mv$terms[[key]] else
       if (key == "cluster") a$cluster else seq_along(a$y)
     if (length(labels) != length(a$y)) .invalid("Incomplete retained random-effect membership.")
     match(labels, unique(labels))
   }), keys)
+  kernels <- if (is.null(a$mv)) list(a$cluster_kernel) else a$mv$kernel[a$selection$owner %in% match(keys, a$selection$keys)]
+  list(groups = groups, kernels = sort(vapply(kernels, function(K) digest::digest(if (!is.null(K)) signif(unname(K) + 0, 10), algo = "xxhash64"), "")))
+}
+
+# The other estimates on which the publication of an estimate depends: events that cross the deleted sets, whether the
+# best result decides, and the estimates without selection
+.publication_context <- function(a, events) {
+  events <- lapply(events, sort)
+  list(events = events[order(vapply(events, `[`, 1, 1L))], best = sort(unique(a$selection$best[a$bias$kind == "selection"])), exempt = which(a$bias$exempt))
 }
 
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
@@ -183,13 +191,14 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
 #'    the same independent SEs describe the same experiment.
 #' 2. Scores use the remaining data. The attribute `sampled` of the scores lists the
 #'    random effects that each of them conditions on, separately for the effects of the deleted
-#'    set and for those of other estimates (`.sampled_sources()`), and `.retained_memberships()` records
-#'    their groups. Some branches of a mixture can average while others condition.
+#'    set and for those of other estimates (`.sampled_sources()`). If there are any, the identity has all
+#'    random terms on which publication is conditioned (`.retained_terms()`) and the
+#'    dependence between estimates (`.publication_context()`), so that only models with the same terms agree. Some branches of a mixture can average while others condition.
 #'    The identity has this fact, but not the draws, which differ between chains.
 #'    `.compared_target()` ignores them for LOO, whose scores at sampled and at
 #'    averaged effects estimate the same quantity. Those of WAIC do not.
 #'    A sampling-conditioned event crossing the boundary also retains
-#'    the other sampling errors. `sampling_events` has the events of these estimates.
+#'    the other sampling errors. `sampling_events` has these events.
 #' 3. Store the partition and column identities. `.comparable_scores()`
 #'    requires matching targets and criteria. `loo::loo_compare()` compares
 #'    aligned pointwise scores by summing paired differences.
@@ -221,10 +230,13 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
   # sampled values add to what WAIC conditions on.
   context <- "remaining_data"
   sampled <- attr(values, "sampled", exact = TRUE)
-  identity <- .retained_memberships(a, sampled)
+  # Scores with conditioned sampling errors use the sampled effects of all their `sources`.
+  sources <- attr(values, "sources", exact = TRUE)
   plan <- a$selection
-  if (unit == "estimate" && length(identity) == 1L) group <- identity[[1L]]
+  identity <- if (if (is.null(sampled)) length(sources) else length(unlist(sampled))) .retained_terms(a, sources)
+  if (unit == "estimate" && length(identity$groups) == 1L) group <- identity$groups[[1L]]
   if (length(identity)) {
+    if (!is.null(plan)) identity$publication <- .publication_context(a, plan$partition[lengths(plan$partition) > 1L])
     identity$conditioned <- unique(vapply(if (is.list(sampled)) sampled else list(sampled), function(x) paste(sort(x), collapse = " "), ""))
     if (length(identity$conditioned) > 1L) identity$sets <- vapply(sampled, function(x) paste(sort(x), collapse = " "), "")
     identity$mixed <- isTRUE(attr(values, "averaged_branches", exact = TRUE))
@@ -233,8 +245,6 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
     crossing <- if (unit == "estimate") lengths(plan$partition) > 1L else
       vapply(plan$partition, function(rows) length(unique(group[rows])) > 1L, logical(1))
     if (any(crossing)) context <- "remaining_data_and_remaining_sampling_errors"
-    events <- lapply(plan$partition[crossing], sort)
-    events <- events[order(vapply(events, `[`, 1, 1L))]
   }
   target <- list(version = 1L, data_hash = .outcome_id(a), unit = unit, partition = group,
     retained_context = context, target = if (unit == "cluster") "cluster_joint" else "estimate_log_score",
@@ -245,7 +255,7 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
   } else if (isTRUE(plan$sampling)) {
     target$sampling_deletion_policy <- "declared_retained_context"
   }
-  if (isTRUE(plan$sampling) && any(crossing)) target$sampling_events <- events
+  if (isTRUE(plan$sampling) && any(crossing)) target$sampling_events <- .publication_context(a, plan$partition[crossing])
   target
 }
 
@@ -631,8 +641,8 @@ check_loo.brma <- function(object, unit = "estimate", ...) {
 #' grouping factor requires the same groups and labels, whatever the name of the unit.
 #' LOO can be compared between models that average over the random effects and models
 #' that use some of their fitted values, see [loo.brma()]. WAIC
-#' at fitted values is a different quantity and can only be compared between models that use
-#' the same ones. Do not mix LOO and WAIC scores. Pass fitted analyses or
+#' at fitted values is a different quantity and can only be compared between models with
+#' the same random effects and the same dependence of publication on other estimates. Do not mix LOO and WAIC scores. Pass fitted analyses or
 #' \code{RoBMA_loo} objects directly to \code{loo_compare()} to enforce strict
 #' RoBMA target-compatibility validation. Passing a plain \code{list}
 #' dispatches to \pkg{loo}'s default method, which checks observation counts
@@ -683,8 +693,8 @@ loo_compare.brma <- function(x, ..., unit = "estimate") {
 #' grouping factor requires the same groups and labels, whatever the name of the unit.
 #' LOO can be compared between models that average over the random effects and models
 #' that use some of their fitted values, see [loo.brma()]. WAIC
-#' at fitted values is a different quantity and can only be compared between models that use
-#' the same ones. Do not mix LOO and WAIC scores. Pass fitted analyses or
+#' at fitted values is a different quantity and can only be compared between models with
+#' the same random effects and the same dependence of publication on other estimates. Do not mix LOO and WAIC scores. Pass fitted analyses or
 #' \code{RoBMA_loo} objects directly to \code{loo_compare()} to enforce strict
 #' RoBMA target-compatibility validation. Passing a plain \code{list}
 #' dispatches to \pkg{loo}'s default method, which checks observation counts

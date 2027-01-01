@@ -37,8 +37,8 @@ has the score
 where $`L_{e,-D}=L_e/p_e(y_{D\cap e}\mid y_{e\setminus D},x)`$ is the likelihood of the other estimates of the event. The
 integral is over the effects $`x_D`$ of the deleted estimates. The context $`c`$ is the part of the other effects that is
 independent of $`x_D`$. It keeps its sampled value. It is empty if the effects of the deleted estimates determine
-all other effects that enter the score, as with one random intercept whose levels do not share a publication event. With a random slope the
-effects of two estimates of a study do not determine each other.
+all other effects that enter the score, as with one random intercept whose levels do not share a publication event. With a random
+intercept and slope the effects of two estimates with different values of the predictor do not determine each other.
 
 ## Derivation
 

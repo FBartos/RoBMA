@@ -20,8 +20,8 @@
 #' where \eqn{L_{e,-D}=L_e/p_e(y_{D\cap e}\mid y_{e\setminus D},x)} is the likelihood of the other estimates of the event. The
 #' integral is over the effects \eqn{x_D} of the deleted estimates. The context \eqn{c} is the part of the other effects that is
 #' independent of \eqn{x_D}. It keeps its sampled value. It is empty if the effects of the deleted estimates determine
-#' all other effects that enter the score, as with one random intercept whose levels do not share a publication event. With a random slope the
-#' effects of two estimates of a study do not determine each other.
+#' all other effects that enter the score, as with one random intercept whose levels do not share a publication event. With a random
+#' intercept and slope the effects of two estimates with different values of the predictor do not determine each other.
 #'
 #' @section Derivation:
 #' 1. Write \eqn{x_D=M_D z} with \eqn{M_D} from a Cholesky factor of \eqn{R_{DD}} without its zero pivots. For every row \eqn{j},
@@ -90,7 +90,7 @@
     sampled[[d]] <- c(others, unique(if (length(others)) kept else grep("^deleted:", kept, value = TRUE)))
   }
   .check_averages(law)
-  structure(score, sampled = sampled)
+  structure(score, sampled = sampled, sources = names(law$sources))
 }
 
 # Predictive moments and tails of each estimate given the others.
@@ -432,6 +432,7 @@
     moments[, use, 3L] <- center + unit * first
   }
   attr(score, "sampled") <- lapply(seq_len(law$k), function(i) .sampled_sources(law, i))
+  attr(score, "sources") <- names(law$sources)
   if (is.null(values)) return(list(score = score))
   slice <- function(j) matrix(moments[, , j], law$n)
   lower <- slice(1L)
@@ -556,9 +557,9 @@
   sources <- law$sources
   outside <- setdiff(.effect_rows(law, sources, set), set)
   if (!length(sources) || !length(outside)) return(character())
-  # Covariances at some draws with the most effects of each source, which are in units of the source and have irregular multipliers
+  # Covariances at some draws with a positive variance and the most effects of each source, in units of the source with irregular multipliers
   draws <- lapply(sources, function(x) {
-    count <- rowSums(x$weights != 0)
+    count <- rowSums(x$weights != 0) * (rowSums(x$root > 0) > 0)
     at <- which(count == max(count))
     at[round(seq(1, length(at), length.out = 5L))]
   })
@@ -578,7 +579,7 @@
         variance <- variance + x$weights[i, l] * diag(x$kernels[[l]])[rows]
       }
       variance <- variance * root^2
-      unit <- (1 + (s * .6180339887) %% 1) / max(variance, .Machine$double.xmin)
+      unit <- if (any(variance > 0)) (1 + (s * .6180339887) %% 1) / max(variance) else 0
       total <- total + unit * part * tcrossprod(root[own], root)
       size <- size + unit * variance
     }

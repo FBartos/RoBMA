@@ -462,3 +462,48 @@ test_that("WAIC distinguishes the other sampling errors that a score uses", {
   renamed <- .cluster_fit(.65, pub = c(8, 2, 8, 2, 3, 4, 3, 4), known_sampling_variance = "condition")
   expect_equal(nrow(suppressWarnings(loo_compare(waic(fits[[1L]]), waic(renamed)))), 2L)
 })
+
+test_that("scores of averaged models with random slopes are available and do not depend on the order of the draws", {
+  data <- data.frame(study = rep(1:6, each = 3), dose = rep(0:2, 6),
+                     y = c(.22, .09, .13, .18, .15, -.01, .22, .11, .06, .12, .25, -.06, .02, .31, .14, .12, -.15, -.09))
+  fit <- RoBMA.mv(yi = y, V = diag(.15^2, 18), random = ~ dose | study, data = data, measure = "SMD", effect_direction = "positive",
+                  chains = 1L, sample = 200L, burnin = 200L, adapt = 200L, seed = 10L, silent = TRUE, convergence_checks = NULL)
+  scores <- log_lik(fit)
+  expect_true(all(is.finite(scores)))
+  expect_true(all(is.finite(suppressWarnings(rstudent(add_loo(fit)))$z)))
+  a <- as.list.environment(.analysis(fit), all.names = TRUE)
+  active <- .active_sources(.effect_law(a)$sources, 200L)$use[, 1L]
+  expect_true(any(active) && !all(active))
+  context <- function(order) {
+    part <- a
+    part$draws <- a$draws[order, , drop = FALSE]
+    .sampled_sources(.effect_law(part), 1L)
+  }
+  # 'active' draws first or last, or few of them
+  for (order in list(order(active), order(!active), c(rep(which(!active)[1L], 20L), which(active)[1L], rep(which(!active)[2L], 20L)))) {
+    expect_identical(context(order), "others:study:2,3")
+  }
+})
+
+test_that("WAIC comparisons need the same random terms and the same dependence of publication", {
+  data <- data.frame(study = rep(1:4, each = 3), dose = rep(0:2, 4), y = c(.32, -.07, .23, .48, .25, -.11, .22, .11, .06, .12, .25, -.06))
+  data$high <- as.numeric(data$dose == 2)
+  point <- function(x) prior("point", list(x))
+  fit <- function(random) bselmodel.mv(yi = y, V = diag(.12^2, 12), random = random, data = data, measure = "SMD", effect_direction = "positive",
+    prior_effect = point(.1), standardize_continuous_predictors = FALSE, prior_heterogeneity = prior_random(study = random_block(sd = point(.15))),
+    prior_bias = .cluster_bias(), chains = 1L, sample = 20L, burnin = 50L, adapt = 100L, seed = 1L, silent = TRUE, convergence_checks = NULL)
+  compare <- function(...) suppressWarnings(loo_compare(...))
+  one <- fit(~ dose | study)
+  two <- fit(~ dose + high | study)
+  expect_error(compare(waic(one), waic(two)), "retained context")
+  expect_equal(nrow(compare(waic(two), waic(fit(~ high + dose | study)))), 2L)
+  expect_equal(nrow(compare(loo(one), loo(two))), 2L)
+  # An estimate that publication does not depend on
+  exempt <- function(id) bselmodel(yi = y, sei = se, cluster = cluster, data = cbind(.cluster_data, pub = c(1, 2, 1, 2, 3, 4, 3, 4), out = 1:8 == id), measure = "SMD", effect_direction = "positive",
+    prior_effect = point(.1), prior_heterogeneity = point(.24), prior_heterogeneity_allocation = point(.65), bias_exempt = out,
+    prior_bias = .cluster_bias(weight_rule = "best", group = "pub", known_sampling_variance = "condition"),
+    chains = 1L, sample = 10L, burnin = 20L, adapt = 100L, seed = 1L, silent = TRUE, convergence_checks = NULL)
+  for (unit in c("estimate", "cluster")) {
+    expect_error(compare(waic(exempt(0), unit = unit), waic(exempt(3), unit = unit)), "retained context")
+  }
+})

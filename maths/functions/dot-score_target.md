@@ -42,13 +42,14 @@ Keep this constant in the score and use $`v_i`$ for a fresh observation.
    the same independent SEs describe the same experiment.
 2. Scores use the remaining data. The attribute `sampled` of the scores lists the
    random effects that each of them conditions on, separately for the effects of the deleted
-   set and for those of other estimates (`.sampled_sources()`), and `.retained_memberships()` records
-   their groups. Some branches of a mixture can average while others condition.
+   set and for those of other estimates (`.sampled_sources()`). If there are any, the identity has all
+   random terms on which publication is conditioned (`.retained_terms()`) and the
+   dependence between estimates (`.publication_context()`), so that only models with the same terms agree. Some branches of a mixture can average while others condition.
    The identity has this fact, but not the draws, which differ between chains.
    `.compared_target()` ignores them for LOO, whose scores at sampled and at
    averaged effects estimate the same quantity. Those of WAIC do not.
    A sampling-conditioned event crossing the boundary also retains
-   the other sampling errors. `sampling_events` has the events of these estimates.
+   the other sampling errors. `sampling_events` has these events.
 3. Store the partition and column identities. `.comparable_scores()`
    requires matching targets and criteria. `loo::loo_compare()` compares
    aligned pointwise scores by summing paired differences.
