@@ -10,14 +10,15 @@
 
 ## Model and estimand of the divided quantities
 
-In [`.total_division()`](dot-total_division.md) let $`T`$ be the total heterogeneity and
-$`R^2=\sum_jV_j/T^2`$ the realized share of the included moderators.
+In [`.total_division()`](dot-total_division.md) let $`T`$ be the total heterogeneity of the included moderators and
+the random effects and $`R^2=\sum_jV_j/T^2`$ the realized share of the included moderators.
 $`R^2`$ is defined if $`T>0`$. It is zero without a moderator.
 
 ## Derivation
 
 1. $`T`$ has a point at zero with probability one minus `total_inclusion` and
-   its prior law otherwise.
+   the law of `BayesTools::bt_total_budget_total()` otherwise, which is `prior_heterogeneity`
+   unless excluded moderators remove their shares.
 2. `BayesTools::bt_total_budget_share()` gives the law of $`R^2`$ with an included
    moderator, and the probability of one given $`T>0`$. The point at zero has the rest.
 3. Pair each case with the draws of its models. Conditional tests keep models

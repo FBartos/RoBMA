@@ -26,8 +26,10 @@ number or one for each moderator by name.}
 one half by default: a named list, or a prior of their common inclusion rate.}
 
 \item{gate_action}{With \code{"absorb"}, the default, the random effects take the share of an
-excluded moderator, so that the total keeps its prior. With \code{"redistribute"} the other moderators
-divide it. \code{"remove"} is not available, because the total would shrink.}
+excluded moderator. With \code{"redistribute"} the other moderators divide it, or the random effects
+take it if there are none. The total keeps its prior under both. With \code{"remove"} the share leaves the model, so that the
+random effects and the included moderators keep their priors. \code{prior_heterogeneity} is then the prior of the
+total of the model with all moderators, and the total is smaller without some of them.}
 
 \item{dilution}{Exponent of the penalty for overlapping moderators in the prior of the
 models. Zero applies none.}

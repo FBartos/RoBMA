@@ -29,7 +29,7 @@
 - Report the coefficients of reference levels that a formula such as `~ f + f:x` fixes at zero in a message.
 - Refuse priors of factor interactions that depend on the order of the levels.
 - Apply `rescale_priors` to uniform, gamma, exponential, lognormal and ordered priors.
-- Divide the prior of the total heterogeneity between the moderators and the random effects with `prior_mods = prior_R2()`.
+- Divide the prior of the total heterogeneity between the moderators and the random effects with `prior_mods = prior_R2()`. The random effects take the share of an excluded moderator, or `gate_action` gives it to the other moderators or removes it.
 - Give all levels of a factor with meandif or orthonormal contrasts the same prior under `prior_R2()`, whatever their numbers of estimates.
 - Name the average variance of the random effects over the estimates `tau2_average` in `summary_heterogeneity(component = "total")` if it differs from `tau2_total`.
 - Show how the moderators and the random effects of any meta-regression divide the heterogeneity with `summary_R2()`.

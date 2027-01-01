@@ -822,7 +822,7 @@
 #' @return Projected prior components or NULL for a different selector.
 #' @noRd
 .random_prior <- function(a, label, standardized, conditional) {
-  if (!is.null(a$budget) && label == "total_heterogeneity") return(if (conditional) list(.prior_component(a$budget$total)) else .total_prior(a))
+  if (!is.null(a$budget) && label == "total_heterogeneity") return(if (conditional) list(.prior_component(BayesTools::bt_total_budget_total(a$budget))) else .total_prior(a))
   if (!is.null(a$budget) && label == "R2") {
     share <- BayesTools::bt_total_budget_share(a$budget)
     p <- if (conditional) 1 else share$weight
