@@ -32,7 +32,7 @@ $`V_B/V_S`$ on $`V_S>0`$. Inclusion and definition are separate.
 3. Fractions lie in $`[0,1]`$. Bound a whole SD using the lower and upper
    root limits times the corresponding extremes of $`\sqrt m`$.
    Partial sums may approach zero. Square the limits for variances.
-   A shifted origin can require the full nonnegative range.
+   The roots are at the fitted origin, without a shift from the scale slopes.
 
 ## What must not change
 
@@ -41,7 +41,7 @@ produce a zero-valued atom.
 
 ## Decisions
 
-None recorded
+* `2027-01-01-adjusted-heterogeneity-at-the-mean`
 
 ## Checks
 

@@ -50,12 +50,15 @@ measures of heterogeneity (I^2, H^2) for a fitted brma object.
 }
 \details{
 Under location-scale models, \code{summary_heterogeneity()} reports
-the baseline heterogeneity matching \code{exp(intercept)} in \code{Scale}
-(while \code{pooled_heterogeneity()} reports the observed-sample average).
-The reference uses zero on the original continuous predictor scales and the
-fitted factor contrasts when the intercept can be recovered. A footnote
-identifies a fitted-scale intercept when back-transformation is unavailable
-or overflows. For models without scale predictors,
+the adjusted heterogeneity, which is the SD at the intercept of the fitted scale
+formula (while \code{pooled_heterogeneity()} reports the observed-sample average).
+Continuous predictors are at their mean, and the contrasts decide how factors enter
+the intercept. This is \code{exp(intercept)} of
+\code{summary(object, standardized_coefficients = TRUE)}. With
+\code{standardize_continuous_predictors = FALSE} the model is fitted to the
+original values of the predictors, so that continuous predictors are at zero. SDs and
+correlations of random intercepts next to random slopes follow the same rule, and the
+SDs of the slopes are in the original units. For models without scale predictors,
 \code{summary_heterogeneity()} reports the root mean square SD and mean
 variance across rows.
 

@@ -218,7 +218,6 @@
       if (length(root$blocks) > 1L) {
         split <- Find(function(x) identical(x$kind, "share") && identical(x$block_key, block$key), .component_scale_local_map(a))
         if (is.null(split)) .unsupported("A shared block SD")
-        if (any(vapply(target$cases, function(s) !is.null(s$scale_shift), NA))) .stop_shifted_sd()
         target$cases <- lapply(target$cases, .append_share, .allocation_share(split$axis, split$index))
       }
       target$term <- paste0(block$key, ": ", block$field)
@@ -247,13 +246,9 @@
     if (length(root$blocks) != 1L) .unsupported("A coefficient SD with a shared component scale")
     source <- .scale_target(a, root$id, standardized, list(logged = FALSE, root = root))
     cases <- source$cases
-    if (!aggregate && key %in% c("tau", "tau2") && any(vapply(cases, function(s) !is.null(s$scale_shift), NA))) {
-      .stop_shifted_sd()
-    }
   } else {
     if (is.null(axis)) .unsupported("A nested or varying block scale")
     alloc_tgt <- .allocation_cases(a, axis, paste0("tau(", block$key, ")"))
-    if (key %in% c("tau", "tau2", "tau_common", "tau2_common")) alloc_tgt <- .shift_cases(a, alloc_tgt, standardized)
     cases <- alloc_tgt$cases
     cond_text <- alloc_tgt$condition_text
   }
@@ -428,7 +423,8 @@
   if (!is.null(a$component_scale)) {
     for (root in a$component_scale$roots) {
       if (length(root$axis_ids)) next
-      labels <- c(labels, root$id, paste0("log_", root$id, "_intercept"))
+      labels <- c(labels, root$id, paste0("log_", root$id, "_intercept"),
+                  if (length(root$ids)) paste0(if (isTRUE(root$allocated)) root$label else .scale_root_label(a, root), ": exp(intercept)"))
     }
     cs_loc <- c(names(tree$selectors), unique(vapply(.component_scale_local_map(a), `[[`, "", "public_label")))
     return(unique(c(labels, cs_loc, .axis_fields(a, plan), c(names(.cpc_labels(plan)), .exchangeable_labels(plan)), .rotation_labels(a),

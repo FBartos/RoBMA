@@ -43,15 +43,112 @@ test_that("heterogeneity distinguishes the arithmetic SD from its RMS and uses u
   tau <- .tau_draws(.analysis(f))
   expect_lt(max(abs(as.numeric(pooled_heterogeneity(f)) - rowMeans(tau))), 1e-5)
   table <- summary_heterogeneity(f)
-  # Q1: summary_heterogeneity() reports model-based baseline tau0 = exp(intercept)
-  tau0 <- as.numeric(.baseline_scale_draw(.analysis(f), .analysis(f)$scale, "tau", .analysis(f)$scale$ids[-1L])$values)
-  expect_equal(table$estimates["tau", "Mean"], mean(tau0), tolerance = 1e-5)
-  expect_equal(table$estimates["tau", "Mean"], summary(f)$estimates_scale["exp(intercept)", "Mean"], tolerance = 1e-5)
+  # the adjusted SD is the one at the mean of x, which has the prior
+  tau0 <- .analysis(f)$draws[, "tau"]
+  at_mean <- as.numeric(predict(f, newdata = data.frame(x = mean(d$x)), type = "terms.scale"))
+  expect_equal(tau0, at_mean, tolerance = 1e-8, ignore_attr = TRUE)
+  expect_equal(table$estimates["tau", "Mean"], mean(tau0), tolerance = 1e-8)
+  expect_equal(table$estimates["tau", "Mean"],
+               summary(f, standardized_coefficients = TRUE)$estimates_scale["exp(intercept)", "Mean"], tolerance = 1e-8)
+  expect_output(print(table), "with continuous predictors at their mean")
   w <- 1 / d$se^2
   typical <- (length(w) - 1) / (sum(w) - sum(w^2) / sum(w))
   expect_equal(table$estimates["I2", "Mean"], mean(100 * tau0^2 / (tau0^2 + typical)), tolerance = 1e-5)
   expect_equal(table$estimates["H2", "Mean"], mean(1 + tau0^2 / typical), tolerance = 1e-5)
   expect_equal(as.data.frame(table)$parameter, c("tau", "tau2", "I2", "H2"))
+})
+
+test_that("adjusted heterogeneity follows the scaling of the fitting call and not the coding of a predictor", {
+  d <- data.frame(y = c(.21,-.19,.25,.06,-.12,.15,.08,-.06,.22), x = 2001:2009, g = rep(1:3, each = 3),
+                  f = factor(rep(c("a", "b", "c"), 3)))
+  d$centered <- d$x - mean(d$x)
+  means <- function(...) as.data.frame(summary_heterogeneity(...))$Mean
+  univariate <- function(scale, ...) {
+    brma(yi = y, sei = rep(.2, 9L), data = d, measure = "SMD", scale = scale, sample = 300L, chains = 1L,
+         burnin = 150L, adapt = 500L, seed = 4L, convergence_checks = NULL, silent = TRUE, ...)
+  }
+  raw <- univariate(~ x)
+  expect_equal(means(raw), means(univariate(~ centered)), tolerance = 1e-6)
+  # without scaling the model has its parameters at zero
+  unscaled <- univariate(~ centered, standardize_continuous_predictors = FALSE)
+  shifted <- univariate(~ I(centered + 1), standardize_continuous_predictors = FALSE)
+  for (fit in list(unscaled, shifted)) {
+    expect_output(print(summary_heterogeneity(fit)), "with continuous predictors at zero")
+    expect_equal(means(fit)[1L], summary(fit)$estimates_scale["exp(intercept)", "Mean"], tolerance = 1e-8)
+  }
+  at_zero <- predict(shifted, newdata = data.frame(centered = -1), type = "terms.scale")
+  expect_equal(means(shifted)[1L], mean(as.numeric(at_zero)), tolerance = 1e-8)
+  # a factor has no mean to mention
+  note <- capture.output(print(summary_heterogeneity(univariate(~ f))))
+  expect_true(any(grepl("scale formula intercept. Use", note, fixed = TRUE)))
+
+  slopes <- function(random, ...) {
+    brma.mv(yi = y, V = diag(.2^2, 9L), random = random, data = d, measure = "SMD", sample = 300L, chains = 1L,
+            burnin = 150L, adapt = 500L, seed = 4L, convergence_checks = NULL, silent = TRUE, ...)
+  }
+  year <- slopes(~ x | g)
+  expect_equal(means(year), means(slopes(~ centered | g)), tolerance = 1e-6)
+  expect_output(print(summary_heterogeneity(year)), "tau(intercept), rho(intercept,x) correspond to continuous predictors", fixed = TRUE)
+  fixed <- slopes(~ centered | g, standardize_continuous_predictors = FALSE)
+  estimates <- summary(fixed)$estimates
+  shown <- as.data.frame(summary_heterogeneity(fixed))
+  expect_equal(shown$Mean[shown$parameter == "rho(intercept,centered)"], estimates["rho(intercept,centered)", "Mean"], tolerance = 1e-8)
+  expect_false(any(grepl("at their mean", capture.output(print(summary_heterogeneity(fixed))))))
+})
+
+test_that("mu and tau are the adjusted estimates in tests and plots, and the intercepts are the rows of summary()", {
+  d <- data.frame(y = c(.21,-.19,.25,.06,-.12,.15,.08,-.06,.22), x = c(1, 4, 2, 8, 5, 7, 9, 3, 6), g = rep(1:3, each = 3))
+  own <- function(...) {
+    brma(yi = y, sei = rep(.2, 9L), data = d, measure = "SMD", mods = ~ x, scale = ~ x, sample = 300L, chains = 1L,
+         burnin = 150L, adapt = 500L, seed = 4L, convergence_checks = NULL, silent = TRUE, ...)
+  }
+  trace <- function(fit, name) prepare_plot(fit, "diagnostic", name)$payload$values$y
+  curve <- function(fit, name, standardized, kind = "posterior") {
+    prepare_plot(fit, kind, name, component = if (name == "intercept") "location" else "auto", standardized_coefficients = standardized)$payload$curves[c("x", "y")]
+  }
+  above <- function(fit, name, at, standardized) {
+    hypothesis(fit, paste(name, ">", at), standardized_coefficients = standardized, include_probabilities = TRUE)$posterior_prob_alt
+  }
+  mean_of <- function(fit, name, standardized) {
+    table <- as.data.frame(summary(fit, standardized_coefficients = standardized))
+    table$Mean[table$parameter == name]
+  }
+  scaled <- own()
+  clustered <- own(cluster = d$g)
+  for (fit in list(scaled, clustered)) {
+    draws <- .analysis(fit)$draws
+    adjusted <- list(mu = draws[, "mu_intercept"], tau = draws[, "tau"])
+    expect_equal(as.data.frame(summary_heterogeneity(fit))$Mean[1L], mean(adjusted$tau), tolerance = 1e-8)
+    for (name in names(adjusted)) {
+      intercept <- c(mu = "intercept", tau = "exp(intercept)")[[name]]
+      original <- trace(fit, intercept)
+      at <- stats::median(adjusted[[name]])
+      expect_equal(trace(fit, name), unname(adjusted[[name]]), info = name)
+      expect_equal(mean(adjusted[[name]]), mean_of(fit, intercept, TRUE), tolerance = 1e-8, info = name)
+      expect_equal(mean(original), mean_of(fit, intercept, FALSE), tolerance = 1e-8, info = name)
+      for (standardized in c(FALSE, TRUE)) expect_equal(above(fit, name, at, standardized), .5, info = name)
+      expect_equal(above(fit, intercept, at, TRUE), .5, info = name)
+      expect_equal(above(fit, intercept, at, FALSE), mean(original > at), info = name)
+      # the plots of the posterior and of the prior show what the test uses
+      for (kind in c("posterior", "prior")) {
+        expect_equal(curve(fit, name, FALSE, kind), curve(fit, name, TRUE, kind), info = paste(kind, name))
+        expect_equal(curve(fit, intercept, TRUE, kind), curve(fit, name, TRUE, kind), info = paste(kind, name))
+        expect_false(isTRUE(all.equal(curve(fit, intercept, FALSE, kind), curve(fit, name, FALSE, kind))), info = paste(kind, name))
+      }
+    }
+  }
+  # nothing moves if the fitting call did not scale the predictors
+  unscaled <- own(standardize_continuous_predictors = FALSE)
+  for (name in c("mu", "tau")) {
+    intercept <- c(mu = "intercept", tau = "exp(intercept)")[[name]]
+    expect_equal(trace(unscaled, name), trace(unscaled, intercept), info = name)
+    expect_equal(mean(trace(unscaled, name)), mean_of(unscaled, intercept, FALSE), tolerance = 1e-8, info = name)
+    at <- stats::median(trace(unscaled, name))
+    for (standardized in c(FALSE, TRUE)) {
+      expect_equal(above(unscaled, name, at, standardized), .5, info = name)
+      expect_equal(curve(unscaled, name, standardized), curve(unscaled, intercept, standardized), info = name)
+    }
+  }
 })
 
 test_that("a known covariance random intercept is projected jointly", {
@@ -183,8 +280,9 @@ test_that("summary transforms a random slope and its covariance to raw predictor
   z_cf <- stats::coef(f)
   expect_equal(raw_est["rho(intercept,x)", "Mean"], mean(rho), tolerance = 1e-5)
   expect_equal(raw_het["tau(x)", "Mean"], mean(slope) / x_sd, tolerance = 1e-5)
-  expect_equal(raw_het["tau(intercept)", "Mean"], mean(raw_intercept), tolerance = 1e-5)
-  expect_equal(raw_het["rho(intercept,x)", "Mean"], mean(rho), tolerance = 1e-5)
+  # the heterogeneity summary keeps the intercept at the mean of x
+  expect_equal(raw_het["tau(intercept)", "Mean"], mean(intercept), tolerance = 1e-5)
+  expect_equal(raw_het["rho(intercept,x)", "Mean"], mean(draws[, "correlation"]), tolerance = 1e-5)
   expect_equal(unname(z_cf["tau(x)"]), mean(slope) / x_sd, tolerance = 1e-5)
   expect_equal(mean(.random_quantities(.analysis(f), standardized = TRUE)[, "tau(x)"]), mean(slope), tolerance = 1e-5)
 

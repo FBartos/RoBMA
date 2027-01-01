@@ -23,6 +23,9 @@ The common anchor is $`\sqrt{\overline{t_i^2}}`$.
 **Step 1.** Pass `plan` and block `draws` to `BayesTools::bt_covariance_at()`
 for the unique entries of $`G`$ and relative SDs. Use identity for
 standardized coefficients or `BayesTools::bt_basis()` for raw units.
+With `at_mean`, keep the diagonal of this basis, which is the basis with the centers
+$`c`$ set to zero. The coefficients are then those of $`x-c`$, so that the
+intercept is at the mean of centered predictors.
 For an incomplete hierarchy expand each $`(x-c)/s=x/s-c/s`$
 in each product and retain the coefficients of declared monomials.
 
@@ -55,6 +58,7 @@ Preserve the distinction between coefficient SDs and row projections.
 
 * `2026-10-26-one-predictor-scale-per-summary`
 * `2026-10-26-unavailable-original-units-are-missing`
+* `2027-01-01-adjusted-heterogeneity-at-the-mean`
 
 ## Checks
 

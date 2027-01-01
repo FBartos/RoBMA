@@ -24,7 +24,8 @@ test_that("prior printing uses colons, readable decimal rounding, and consistent
     only_priors = TRUE, silent = TRUE
   )
   out_mu <- capture.output(print_prior(spec, "mu"))
-  expect_true(any(grepl("^intercept: Normal\\(0, 25\\.81\\)$", out_mu)))
+  expect_true(any(grepl("^mu: Normal\\(0, 25\\.81\\)$", out_mu)))
+  expect_true(any(grepl("^intercept: Normal\\(0, 25\\.81\\)$", capture.output(print_prior(spec, "intercept")))))
   spec_nomod <- brma(
     yi = y, sei = se, data = d, measure = "SMD",
     prior_effect = prior("normal", list(0, 25.81)),

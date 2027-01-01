@@ -8,13 +8,14 @@ Supplies component and common scale priors to [`.prior_request()`](dot-prior_req
 | Function | `.scale_prior()` in [R/prior-projection.R](../../R/prior-projection.R) |
 | Refers to | [`.prior_request()`](dot-prior_request.md), [`.random_prior()`](dot-random_prior.md), [`.scale_shift_law_prob()`](dot-scale_shift_law_prob.md) |
 | Referred to by | [`.prior_request()`](dot-prior_request.md), [`.random_prior()`](dot-random_prior.md) |
-| Name also occurs in | `.fmt_scale_prior_lines()`, `.prior_request()`, `.random_prior()`, `.total_scale_prior()` |
+| Name also occurs in | `.block_prior()`, `.fmt_scale_prior_lines()`, `.prior_request()`, `.random_prior()` |
 
 ## Model and estimand of the prior at the scale origin
 
 With root SD $`T`$ and slope contrast $`S=w^\top\beta`$, the target
 is $`T e^S`$ or, conditional on $`T>0`$, $`\log T+S`$.
-The fitted origin has $`S=0`$.
+The fitted origin has $`S=0`$, and so has the label `tau` for both values of
+`standardized`.
 
 ## Derivation
 
@@ -36,7 +37,7 @@ Only the root gate is conditioned here. An all-zero prior has no log intercept.
 
 ## Decisions
 
-None recorded
+* `2027-01-01-adjusted-heterogeneity-at-the-mean`
 
 ## Checks
 

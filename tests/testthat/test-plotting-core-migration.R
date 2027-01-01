@@ -618,7 +618,8 @@ test_that("Snapshot review feedback fixes: left group_labels, 1..K trace iterati
   expect_identical(g_inc$labels$title, "inclusion(grp)")
 
   tr_mu <- prepare_plot(fit_mod, "diagnostic", parameter_mods = "intercept")
-  expect_identical(tr_mu$payload$main_default, "mu")
+  expect_identical(tr_mu$payload$main_default, "intercept")
+  expect_identical(prepare_plot(fit_mod, "diagnostic", "mu")$payload$main_default, "mu")
 
   # 6. Radial plot matches metafor aspect-ratio arc geometry and formula axis labels
   fit_rad <- brma(yi = y, sei = se, data = d, measure = "SMD",

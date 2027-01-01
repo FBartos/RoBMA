@@ -1,4 +1,4 @@
-# At the original origin, SD = tau * exp(w' b). Preserve the observed
+# At the original origin, exp(intercept) = tau * exp(w' b). Preserve the observed
 # slope vector for the posterior chart, and integrate its declared
 # Normal mixture independently for the prior. The log version excludes
 # structural zero-SD states, where it is undefined.
@@ -11,12 +11,14 @@
 #' @section Model and estimand of the scale intercept:
 #' In a scale regression with root SD \eqn{T} and fitted slope vector
 #' \eqn{\beta}, the SD at design row \eqn{z} is \eqn{T\exp(z^\top\beta)}.
-#' The reported intercept is \eqn{Y=T\exp(w^\top\beta)} at the requested
-#' origin. Its variance is \eqn{Y^2}. The log intercept is
-#' \eqn{\log T+w^\top\beta} only where \eqn{T>0}.
+#' The names of an SD (`tau`, `tau2`, `tau(study)`, `tau_study`) are \eqn{T}, or \eqn{T^2}.
+#' This is the fitted origin, where continuous predictors are at their mean if the
+#' fitting call scaled them and at zero if it did not.
+#' The intercept `exp(intercept)` is \eqn{Y=T\exp(w^\top\beta)} at the requested
+#' origin. The log intercept is \eqn{\log T+w^\top\beta} only where \eqn{T>0}.
 #'
 #' @section Derivation:
-#' 1. At the fitted origin \eqn{w=0}. Otherwise take the slope entries in the
+#' 1. For an SD name and at the fitted origin \eqn{w=0}. Otherwise take the slope entries in the
 #'    first row of `.original_basis()` as `map`, treating magnitudes below
 #'    \eqn{10^{-10}} as rounding error. For a predictor centered at \eqn{m}
 #'    and divided by \eqn{s}, its weight is \eqn{-m/s}.
@@ -33,28 +35,32 @@
 #'
 #' @section What must not change:
 #' Keep slope dependence within posterior rows. A log test excludes structural
-#' zeros and a natural-scale test retains them.
+#' zeros and a natural-scale test retains them. An SD name does not depend on `standardized`.
 #'
 #' @section Decisions:
-#' None recorded
+#' * `2027-01-01-adjusted-heterogeneity-at-the-mean`
 #'
 #' @section Checks:
 #' * `tests/testthat/test-astra-final-fixes.R` (original origin)
 #'
 #' @param a Prepared analysis.
-#' @param label Reported intercept label.
-#' @param standardized Whether to evaluate at the fitted origin.
-#' @param reference Optional component root and log flag.
+#' @param label Reported name.
+#' @param standardized Whether to evaluate the intercept at the fitted origin.
+#' @param reference Optional component root, log flag and intercept flag.
 #' @return Scalar cases with scale shifts and the reporting map.
 #' @noRd
 .scale_target <- function(a, label, standardized, reference = NULL) {
   logged <- if (is.null(reference)) label == "log_tau_intercept" else reference$logged
   id <- if (is.null(reference)) "tau" else reference$root$id
   d <- if (is.null(reference)) a$scale else reference$root$design
-  map <- if (standardized) matrix(numeric(), 1L, 0L) else .scale_origin(d)
-  map <- map[, colSums(abs(map)) > 0, drop = FALSE]
+  # tau is the SD at the fitted origin. Only the scale intercept moves with the units of the predictors.
+  moves <- !standardized && if (is.null(reference)) label != "tau" else isTRUE(reference$intercept)
   shift <- NULL
-  if (!standardized && ncol(map)) shift <- .origin_shift(a, map)
+  if (moves) {
+    map <- .scale_origin(d)
+    map <- map[, colSums(abs(map)) > 0, drop = FALSE]
+    if (ncol(map)) shift <- .origin_shift(a, map)
+  }
   branches <- list()
   for (on in c(TRUE, FALSE)) {
     law <- if (on) a$priors[[id]] else a$nulls[[id]]
@@ -93,39 +99,19 @@
   shift
 }
 
-# An SD that is a share of tau moves with the scale intercept. Without a
-# divided total, a product of the share and the shift has no prior here.
-# Model and estimand in .divided_part().
-.shift_cases <- function(a, target, standardized) {
-  if (!.scale_shifted(a, standardized)) return(target)
-  if (is.null(a$budget$unit_variance)) .stop_shifted_sd()
-  map <- .scale_origin(a$scale)
-  shift <- .origin_shift(a, map[, colSums(abs(map)) > 0, drop = FALSE])
-  target$cases <- lapply(target$cases, function(s) {
-    if (s$slope != 0) s$scale_shift <- shift
-    s
-  })
-  target
-}
-
-# The total SD or variance of several random effects at the scale intercept.
+# The total SD or variance of several random effects at the fitted origin.
 # Model and estimand in .scale_target().
-.scale_total_target <- function(a, label, standardized, component, root = NULL) {
+.scale_total_target <- function(a, label, component, root = NULL) {
   if (!component %in% c("auto", "random", if (label == "tau2") "scale")) {
     .invalid("Use the random component for a variance allocation.")
   }
-  target <- if (is.null(root)) .scale_target(a, "tau", standardized) else
-    .scale_target(a, root$id, standardized, list(logged = FALSE, root = root))
+  target <- if (is.null(root)) .scale_target(a, "tau", TRUE) else
+    .scale_target(a, root$id, TRUE, list(logged = FALSE, root = root))
   target$weights <- setNames(1, label)
   target$term <- label
   target$component <- "random"
   target$power <- if (startsWith(label, "tau2")) 2L else 1L
   target
-}
-
-.stop_shifted_sd <- function() {
-  .density_stop(paste("This SD is a multiple of the scale intercept, which depends on the scale predictors.",
-                      "Use standardized_coefficients = TRUE."), kind = "shifted")
 }
 
 # Predictors that are not centered move the scale intercept in original units.
@@ -141,15 +127,6 @@
   map <- .original_basis(d)[1L, -1L, drop = FALSE]
   map[abs(map) < 1e-10] <- 0
   map
-}
-
-# The draws in which the slopes do not move the scale intercept continuously
-# Model and estimand in .scale_target().
-.fixed_origin <- function(a, d, standardized) {
-  if (.report_standardized(d, standardized)) return(rep(TRUE, nrow(a$draws)))
-  weights <- .scale_origin(d)
-  if (all(weights == 0)) return(rep(TRUE, nrow(a$draws)))
-  bt_project(a$fit, weights)$atom[, 1L]
 }
 
 # Exact / s-coordinate quantile-anchored integration for Y = T * exp(S),

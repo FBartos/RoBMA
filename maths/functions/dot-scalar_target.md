@@ -30,7 +30,8 @@ V_k=G_k T^2 U_k,\qquad V=\sum_k V_k,\qquad P_k=V_k/V\quad(V>0).
 
 1. [`.allocation_cases()`](dot-allocation_cases.md), [`.block_target()`](dot-block_target.md) and `.axis_target()`
    supply structured branches. [`.scale_target()`](dot-scale_target.md) and
-   `.scale_total_target()` distinguish original and fitted origins.
+   `.scale_total_target()` give SDs at the fitted origin. Only the scale
+   intercept moves to the original origin.
    Use `.unit_target()`, `.rotated_correlation()` or [`.cpc_target()`](dot-cpc_target.md)
    for their respective covariance maps. Direct correlations retain
    only defined rows.

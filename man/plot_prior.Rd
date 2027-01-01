@@ -92,9 +92,14 @@ enter posterior inference. The plot omits flagged singularities at zero and
 represents atoms separately.
 
 For a single global scale regression, \code{"log_tau_intercept"} returns the
-log-SD intercept. \code{"exp(intercept)"} and \code{"tau"} display its
-natural scale. With \code{standardized_coefficients = FALSE} the
-distribution includes the shift from centering of Gaussian slopes. For
+log-SD intercept. \code{"exp(intercept)"}
+displays its natural scale. With \code{standardized_coefficients = FALSE} their
+distribution includes the shift from centering of Gaussian slopes. \code{tau}, \code{tau2} and the
+standard deviations of random effects are the adjusted ones of \code{\link[=summary_heterogeneity]{summary_heterogeneity()}},
+with continuous predictors at their mean if the fitting call scaled them, for both values of
+\code{standardized_coefficients}.
+Likewise, \code{mu} is the adjusted effect, and \code{intercept} follows
+\code{standardized_coefficients}. For
 random effects, select the quantity by name, e.g. \code{"tau(x)"},
 \code{"tau2_prop(x)"} or \code{"rho(intercept,x)"}. Use \code{component =
 "random"} to disambiguate a selection. Explicit independent SD priors apply
@@ -106,7 +111,7 @@ allocation for these axes and for fixed SDs with a positive sum of squares.
 For independently switched random intercepts, \code{tau} and \code{tau2} are the SD and
 variance of the total over the included components, as are \code{tau_total} and
 \code{tau2_total}. With a scale regression
-\code{tau} and \code{tau2} are instead the SD and variance at the scale intercept, before
+\code{tau} and \code{tau2} are instead the adjusted SD and variance before
 switching. Use \code{tau_slab} for the SD before switching. For
 component-specific scale models, select the scale by its fitted name. An
 unqualified \code{tau} does not identify a component. Prepare an independent plot

@@ -23,8 +23,8 @@ frequency. A continuous branch can yield the same numerical value.
    variances by squaring SDs. Match each block to its own root and
    the branch selected in each posterior row, including mixture choices.
 2. A root built from separate SDs has point value
-   $`\sqrt{\sum_j t_j^2/J}`$ if all are fixed. A fixed positive SD
-   can vary after recentering if the origin shift is continuous.
+   $`\sqrt{\sum_j t_j^2/J}`$ if all are fixed. The scale slopes do not enter,
+   because the SDs are at the fitted origin.
    A structural zero survives multiplication by any finite scale.
 3. A sum of independent components adds variances. Fixed shares can
    preserve an atom, while a varying split can move a fixed root's
@@ -43,7 +43,7 @@ and `defined` separate, even at a point null.
 
 ## Decisions
 
-None recorded
+* `2027-01-01-adjusted-heterogeneity-at-the-mean`
 
 ## Checks
 

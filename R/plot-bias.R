@@ -869,12 +869,13 @@ ggplot_add.RoBMA_spike_overlay <- function(object, plot, ...) {
     } else parameter <- .plot_selector(fit, parameter, parameter_mods, parameter_scale, component)
   }
   resolved_comp <- attr(parameter, "component", exact = TRUE)
+  standardized <- standardized_coefficients || isTRUE(attr(parameter, "at_mean", exact = TRUE))
   parameter <- as.character(parameter)
   .plot_require(is.null(density_method) && is.null(density_control),
                 "Choose a posterior density estimator only for posterior overlays.")
   eff_measure <- if (marginal && is.null(output_measure) && is.null(transform)) object$output_measure else output_measure
   eff_transform <- if (marginal && is.null(output_measure) && is.null(transform)) object$transform else transform
-  log_sd <- !marginal && grepl("^tau2?($|_|[(])", parameter) && identical(toupper(eff_transform), "LOG")
+  log_sd <- !marginal && (grepl("^tau2?($|_|[(])", parameter) || endsWith(parameter, "exp(intercept)")) && identical(toupper(eff_transform), "LOG")
   src_measure <- if (log_sd) {
     "sd"
   } else if (!marginal && grepl("^(scale:|log_tau[._])", parameter)) {
@@ -886,7 +887,7 @@ ggplot_add.RoBMA_spike_overlay <- function(object, plot, ...) {
     src_measure, eff_measure, eff_transform,
     log_sd = log_sd, standalone_overlay = TRUE
   )
-  panel <- .plot_prior_overlay(object, parameter, conditional, standardized_coefficients,
+  panel <- .plot_prior_overlay(object, parameter, conditional, standardized,
                                component = resolved_comp, cover_range = line_cov, level = if (!marginal) level)
   panel <- .transform_posterior(panel, object, parameter, output_measure, transform)
   .plot_record(fit$source, "prior", parameter, panel)

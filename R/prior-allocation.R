@@ -689,8 +689,8 @@
   }
   if (!is.null(a$component_scale)) {
     root <- a$component_scale$roots[[a$component_scale$block_root[j]]]
-    total <- .total_scale_prior(a, standardized, conditional, root = root)
-  } else total <- .total_scale_prior(a, standardized, conditional)
+    total <- .scale_prior(a, "tau", TRUE, conditional, root)
+  } else total <- .scale_prior(a, "tau", TRUE, conditional)
   parts <- if (mixed) .shifted_axis(plan, basis, total, a$mv$component_plan$paths[[j]]) else
     .allocated_sd(total, .path_fraction(path), multiplier)
   if (variance) parts <- .square_sd(parts)
@@ -754,18 +754,6 @@
   NULL
 }
 
-# The prior of the total SD, with predictors at the scale intercept. Its
-# product with a variance share has no density when the shift is random.
-# Model and estimand in .random_prior().
-.total_scale_prior <- function(a, standardized, conditional, shared = TRUE, root = NULL) {
-  total <- .scale_prior(a, "tau", standardized, conditional, root)
-  if (shared && any(vapply(total, function(part) identical(part$law$distribution, "scale_shift"), NA))) {
-    .plot_error("The prior of an SD that combines a variance share with scale predictors needs standardized_coefficients = TRUE.",
-                "RoBMA_unsupported_plot")
-  }
-  total
-}
-
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Marginal prior of a random component
@@ -780,7 +768,7 @@
 #' variance, fitted share, multiplier or correlation under its defining event.
 #'
 #' @section Derivation:
-#' 1. Select the root by `.scale_prior()`. For the ordinary cluster model
+#' 1. Select the root by `.scale_prior()` at the fitted origin. For the ordinary cluster model
 #'    \eqn{P=\rho} between clusters and \eqn{P=1-\rho} within clusters.
 #'    Reflection maps bounds to \eqn{[1-H,1-L]} with unit absolute Jacobian.
 #'    Swap beta shapes, reflect a normal mean or reverse a point or uniform interval.
@@ -809,7 +797,8 @@
 #' realized scales distinct. Refuse unsupported joint scale projections.
 #'
 #' @section Decisions:
-#' `2026-10-26-rescaled-sd-keeps-its-exact-prior`
+#' * `2026-10-26-rescaled-sd-keeps-its-exact-prior`
+#' * `2027-01-01-adjusted-heterogeneity-at-the-mean`
 #'
 #' @section Checks:
 #' * `tests/testthat/test-hypothesis-allocations.R`
@@ -846,13 +835,13 @@
   }
   if (label %in% c("tau2", "tau2_total", "tau2_common") || startsWith(label, "tau2(")) {
     sd_label <- sub("^tau2", "tau", label)
-    parts <- if (sd_label == "tau") .scale_prior(a, "tau", standardized, conditional) else
+    parts <- if (sd_label == "tau") .scale_prior(a, "tau", TRUE, conditional) else
       .random_prior(a, sd_label, standardized, conditional)
     if (is.null(parts)) return(NULL)
     return(.square_sd(parts))
   }
   if (a$multilevel && is.null(a$mv) && label %in% c("tau(between)", "tau(within)")) {
-    total <- .total_scale_prior(a, standardized, conditional)
+    total <- .scale_prior(a, "tau", TRUE, conditional)
     fractions <- .coordinate_prior(a, "rho")
     return(do.call(c, lapply(fractions, function(part) {
       law <- part$law
@@ -866,9 +855,9 @@
     if (startsWith(label, "rho(") || startsWith(label,"rho_total(") || label %in% c("rho", "correlation")) {
       return(.correlation_prior(plan, label, standardized))
     }
-    if (label == "tau_common" && .mean_variance_anchor(a)) return(.total_scale_prior(a, standardized, conditional, FALSE))
+    if (label == "tau_common" && .mean_variance_anchor(a)) return(.scale_prior(a, "tau", TRUE, conditional))
     if (plan$type == "id" && length(unique(plan$design$terms)) == 1L && label == paste0("tau(", unique(plan$design$terms), ")")) {
-      total <- .total_scale_prior(a, standardized, conditional, FALSE)
+      total <- .scale_prior(a, "tau", TRUE, conditional)
       if (standardized) return(total)
       # all coefficients of the term have one SD, for slopes in the units of their predictor
       basis <- .random_basis(plan$design)[seq_along(plan$labels), , drop = FALSE]
@@ -891,7 +880,7 @@
       if (label == paste0("tau_mult", target)) {
         return(list(.prior_component(.mapped_prior(share, "sqrt", sqrt(dimension)))))
       }
-      total <- .total_scale_prior(a, standardized, conditional, shared = heterogeneous)
+      total <- .scale_prior(a, "tau", TRUE, conditional)
       factor <- 1
       if (!standardized && !is.null(plan$design)) {
         column <- .sd_column(plan, j)
@@ -902,7 +891,7 @@
       return(.allocated_sd(total, share, factor * sqrt(dimension)))
     }
   }
-  if (length(keys) == 1L && label == paste0("tau(", keys, ")")) return(.total_scale_prior(a, standardized, conditional, FALSE))
+  if (length(keys) == 1L && label == paste0("tau(", keys, ")")) return(.scale_prior(a, "tau", TRUE, conditional))
   if (length(keys) < 2L || !is.null(plan)) return(NULL)
   if (!is.null(a$mv$component_plan)) {
     if (!label %in% names(.allocation_axis(a)$selectors)) return(NULL)
@@ -925,7 +914,7 @@
       .invalid("No positive heterogeneity state defines the requested variance fraction.")
     }
   }
-  total <- if (is.na(share_id)) .total_scale_prior(a, standardized, conditional) else NULL
+  total <- if (is.na(share_id)) .scale_prior(a, "tau", TRUE, conditional) else NULL
   zero <- list(.prior_component(prior("point", list(0))))
   one <- list(.prior_component(prior("point", list(1))))
   if (conditional && label == "tau_total" && weights[1L] > 0) weights <- c(0, weights[-1L] / sum(weights[-1L]))

@@ -67,7 +67,8 @@
 #' 2. With gated random totals, `tau_slab` precedes switching and `tau_total`
 #'    and `tau2_total` report retained SD and variance. `tau` and `tau2`
 #'    are the retained totals, as in tests and summaries. With a scale
-#'    regression they are the SD and variance at the scale intercept, before switching.
+#'    regression they are the SD and variance at the fitted origin, before switching,
+#'    for both values of `standardized`. `exp(intercept)` and its logarithm move.
 #'    A realized total or share uses `.allocation_prior_cases()`
 #'    or `.random_prior()`. Explicit axes use `.axis_prior()` and a scale
 #'    intercept uses `.scale_prior()`. A paired midpoint takes its declared law.
@@ -84,7 +85,7 @@
 #' Separate a structural point from a continuous ordinate at the same value.
 #'
 #' @section Decisions:
-#' None recorded
+#' * `2027-01-01-adjusted-heterogeneity-at-the-mean`
 #'
 #' @section Checks:
 #' * `tests/testthat/test-prior-display.R`
@@ -127,6 +128,8 @@
   if (.averages_spikes(a)) conditional <- FALSE
   if (is.null(parameter)) parameter <- if (component == "scale") "tau" else "mu"
   if (length(parameter) != 1L) .invalid("Select one prior for a single panel.")
+  # mu is the intercept at the fitted origin
+  if (.is_mean_effect(parameter)) standardized <- TRUE
   parameter <- .scale_name(a, parameter, component)
   if (startsWith(parameter, "omega[")) .invalid("Use parameter = 'omega' for the prior of the selection weights.")
   if (identical(parameter, "random") &&
@@ -175,7 +178,7 @@
     coordinate <- .component_coordinate(a$mv, parameter)
     root <- if (!coordinate %in% .scalar_catalog(a)) .component_total(a, coordinate)
     if (!is.null(root)) {
-      parts <- .scale_prior(a, "tau", standardized, conditional, root)
+      parts <- .scale_prior(a, "tau", TRUE, conditional, root)
       return(setNames(list(if (startsWith(coordinate, "tau2")) .square_sd(parts) else parts), parameter))
     }
     if (length(keys) == 1L && coordinate %in% c("tau_common", "tau2_common")) coordinate <- paste0(keys, ": ", coordinate)
@@ -191,8 +194,9 @@
     if (!is.null(target)) {
       d <- target$root$design
       if (target$term == "intercept") {
-        id <- if (isTRUE(target$logged)) "log_tau_intercept" else "tau"
-        return(setNames(list(.scale_prior(a, id, standardized, conditional, target$root)), target$key))
+        id <- if (target$logged) "log_tau_intercept" else if (target$intercept) "exp(intercept)" else "tau"
+        return(setNames(list(.scale_prior(a, id, standardized, conditional, target$root)),
+                        if (id == "exp(intercept)") paste0(target$root$label, ": ", id) else target$key))
       }
       W <- .term_matrix(a, target$term, standardized, d = d, keep_reference = !is.null(row))[, -1L, drop = FALSE]
       if (!is.null(row)) W <- W[rownames(W) == row$label, , drop = FALSE]
@@ -204,7 +208,7 @@
       if (!is.na(block)) {
         root <- a$component_scale$roots[[a$component_scale$block_root[block]]]
         if (isTRUE(root$allocated)) return(setNames(list(.allocation_prior_cases(a, label, conditional, standardized)), label))
-        total <- .total_scale_prior(a, standardized, conditional, length(root$blocks) > 1L, root)
+        total <- .scale_prior(a, "tau", TRUE, conditional, root)
         if (length(root$blocks) == 1L) return(setNames(list(total), if (.names_coefficient(a, label)) .common_sd(a) else label))
         fraction <- .path_fraction(a$mv$component_plan$paths[[block]])
         return(setNames(list(.allocated_sd(total, fraction)), label))
@@ -228,7 +232,7 @@
     return(setNames(list(.scale_prior(a, label, standardized, conditional)), label))
   }
   if (parameter == "tau2" && component == "scale" && !parameter %in% a$scale$terms) {
-    return(setNames(list(.square_sd(.scale_prior(a, "tau", standardized, conditional))), parameter))
+    return(setNames(list(.square_sd(.scale_prior(a, "tau", TRUE, conditional))), parameter))
   }
   if (component %in% c("random", "auto") &&
       (component == "random" || !parameter %in% c(a$design$terms, a$scale$terms)) &&
@@ -236,7 +240,7 @@
        !is.null(a$budget) && parameter %in% c("total_heterogeneity", "R2") || grepl(": tau2?(_common)?$", parameter))) {
     label <- sub("^(.*): (tau2?)(_common)?$", "\\2(\\1)", parameter)
     if (label != parameter && .names_coefficient(a, label)) label <- .common_sd(a, sub("\\(.*", "", label))
-    parts <- if (label == "tau") .scale_prior(a, "tau", standardized, conditional) else .random_prior(a, label, standardized, conditional)
+    parts <- if (label == "tau") .scale_prior(a, "tau", TRUE, conditional) else .random_prior(a, label, standardized, conditional)
     if (!is.null(parts)) return(setNames(list(parts), label))
   }
   row <- .printed_coefficients(a, object)[[parameter]]
@@ -244,7 +248,7 @@
     .parse_prior_level(parameter)
   } else list(name = row$term, level = row$label, raw = row$label)
   if (component == "auto") {
-    in_scale <- parsed_sel$name %in% a$scale$terms
+    in_scale <- parsed_sel$name %in% setdiff(a$scale$terms, "intercept")
     in_location <- parsed_sel$name %in% a$design$terms
     if (in_scale && in_location) .invalid("The prior belongs to both location and scale. Set component explicitly.")
     component <- if (in_location) "mods" else
@@ -273,7 +277,7 @@
     term <- if (parsed_sel$name %in% a$scale$terms) parsed_sel$name else
       if (parsed_sel$name %in% a$scale$ids) a$scale$terms[match(parsed_sel$name, a$scale$ids)] else parsed_sel$name
     if (!term %in% a$scale$terms) .invalid("Unknown scale prior term.")
-    if (term == "intercept") return(.prior_request(object, "tau", component, standardized, conditional))
+    if (term == "intercept") return(.prior_request(object, "exp(intercept)", component, standardized, conditional))
     W <- .term_matrix(list(design = a$scale, has_mods = TRUE), term, standardized,
                       keep_reference = !is.null(parsed_sel$level))
     if (!is.null(parsed_sel$level)) {
@@ -316,6 +320,7 @@
                                raw_selector = parsed_sel$raw)
     W <- W[matcher, , drop = FALSE]
   }
+  if (.is_mean_effect(parameter)) rownames(W) <- "mu"
   mapped <- .map_contributions(a, levels_of(W), term)
   .linear_prior(a, mapped$weights, term, conditional, mapped$dynamic)
 }
@@ -1404,9 +1409,14 @@
 #' with `only_priors = TRUE` supports these queries before sampling.
 #'
 #' @details For a single global scale regression, \code{"log_tau_intercept"}
-#' returns the log-SD intercept. \code{"exp(intercept)"} and \code{"tau"}
-#' select its natural scale. With \code{standardized_coefficients = FALSE} the
-#' distribution includes the shift from centering of Gaussian slopes. For
+#' returns the log-SD intercept. \code{"exp(intercept)"}
+#' selects its natural scale. With \code{standardized_coefficients = FALSE} their
+#' distribution includes the shift from centering of Gaussian slopes. `tau`, `tau2` and the
+#' standard deviations of random effects are the adjusted ones of [summary_heterogeneity()],
+#' with continuous predictors at their mean if the fitting call scaled them, for both values of
+#' `standardized_coefficients`.
+#' Likewise, `mu` is the adjusted effect, and `intercept` follows
+#' `standardized_coefficients`. For
 #' random effects, select the quantity by name, e.g. \code{"tau(x)"},
 #' \code{"tau2_prop(x)"} or \code{"rho(intercept,x)"}. Use \code{component =
 #' "random"} to disambiguate a selection. Explicit independent SD priors apply
@@ -1418,7 +1428,7 @@
 #' For independently switched random intercepts, `tau` and `tau2` are the SD and
 #' variance of the total over the included components, as are `tau_total` and
 #' `tau2_total`. With a scale regression
-#' `tau` and `tau2` are instead the SD and variance at the scale intercept, before
+#' `tau` and `tau2` are instead the adjusted SD and variance before
 #' switching. Use `tau_slab` for the SD before switching. For
 #' component-specific scale models, select the scale by its fitted name. An
 #' unqualified `tau` does not identify a component.
@@ -1507,9 +1517,14 @@ print_prior <- function(x, ...) UseMethod("print_prior")
 #' represents atoms separately.
 #'
 #' For a single global scale regression, \code{"log_tau_intercept"} returns the
-#' log-SD intercept. \code{"exp(intercept)"} and \code{"tau"} display its
-#' natural scale. With \code{standardized_coefficients = FALSE} the
-#' distribution includes the shift from centering of Gaussian slopes. For
+#' log-SD intercept. \code{"exp(intercept)"}
+#' displays its natural scale. With \code{standardized_coefficients = FALSE} their
+#' distribution includes the shift from centering of Gaussian slopes. `tau`, `tau2` and the
+#' standard deviations of random effects are the adjusted ones of [summary_heterogeneity()],
+#' with continuous predictors at their mean if the fitting call scaled them, for both values of
+#' `standardized_coefficients`.
+#' Likewise, `mu` is the adjusted effect, and `intercept` follows
+#' `standardized_coefficients`. For
 #' random effects, select the quantity by name, e.g. \code{"tau(x)"},
 #' \code{"tau2_prop(x)"} or \code{"rho(intercept,x)"}. Use \code{component =
 #' "random"} to disambiguate a selection. Explicit independent SD priors apply
@@ -1521,7 +1536,7 @@ print_prior <- function(x, ...) UseMethod("print_prior")
 #' For independently switched random intercepts, `tau` and `tau2` are the SD and
 #' variance of the total over the included components, as are `tau_total` and
 #' `tau2_total`. With a scale regression
-#' `tau` and `tau2` are instead the SD and variance at the scale intercept, before
+#' `tau` and `tau2` are instead the adjusted SD and variance before
 #' switching. Use `tau_slab` for the SD before switching. For
 #' component-specific scale models, select the scale by its fitted name. An
 #' unqualified `tau` does not identify a component. Prepare an independent plot
@@ -1760,7 +1775,7 @@ print_prior.bias_mechanism <- print_prior.bt_law
   use_std <- isTRUE(standardized_coefficients) || .report_standardized(design, FALSE)
   scale_tag <- if (!standardized_coefficients && use_std && length(design$center) > 0L) " [fitted scale]" else ""
   if (!use_std) {
-    sp <- tryCatch(.scale_prior(a, "tau", standardized = FALSE, conditional = FALSE, root = root),
+    sp <- tryCatch(.scale_prior(a, "exp(intercept)", standardized = FALSE, conditional = FALSE, root = root),
                    error = function(e) NULL)
     if (!is.null(sp)) {
       out <- c(out, paste0(indent, "exp(intercept) ~ ", fmt_parts(sp)))
@@ -2074,7 +2089,7 @@ print_prior.brma <- function(x, parameter, parameter_mods, parameter_scale, comp
                             if (!missing(parameter_scale)) parameter_scale, component)
   if (is.null(select$parameter)) {
     location <- unique(a$design$terms)
-    location[location == "intercept"] <- "mu"
+    if (!a$has_mods) location[location == "intercept"] <- "mu"
     scales <- setdiff(unique(a$scale$terms), "intercept")
     requests <- setNames(as.list(location), location)
     owner <- setNames(rep("mods", length(location)), location)

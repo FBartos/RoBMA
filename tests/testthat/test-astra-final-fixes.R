@@ -953,10 +953,10 @@ test_that("R7 P1.4: centered scale_shift prior CDF, density, and display agree a
   f_ref <- function(v) 0.5 * stats::plnorm(v, log(0.3), 0.10) + 0.5 * stats::plnorm(v, log(0.3), s_tot)
   d_ref <- function(v) 0.5 * stats::dlnorm(v, log(0.3), 0.10) + 0.5 * stats::dlnorm(v, log(0.3), s_tot)
 
-  h_sc <- hypothesis(fit_sc, "tau <= 0.03 vs 0.03 < tau <= 0.035",
+  h_sc <- hypothesis(fit_sc, "exp(intercept) <= 0.03 vs 0.03 < exp(intercept) <= 0.035",
                      conditional = FALSE, include_probabilities = TRUE)
-  h_sc_pt <- hypothesis(fit_sc, "tau = 0.03", conditional = FALSE, density_method = "KDE", include_densities = TRUE)
-  cur_sc <- prepare_plot(fit_sc, "prior", "tau", conditional = FALSE,
+  h_sc_pt <- hypothesis(fit_sc, "exp(intercept) = 0.03", conditional = FALSE, density_method = "KDE", include_densities = TRUE)
+  cur_sc <- prepare_plot(fit_sc, "prior", "exp(intercept)", conditional = FALSE,
                          standardized_coefficients = FALSE,
                          n_points = 3L, prior_range = c(0.025, 0.035))$payload$curves
   expect_equal(h_sc$prior_prob_alt, f_ref(0.03), tolerance = 1e-10)
@@ -982,7 +982,7 @@ test_that("R7 P1.4: centered scale_shift prior CDF, density, and display agree a
     stats::dnorm(s, 0, sig) * stats::pgamma(0.03 * exp(-s), 3, 6)
   }, -20, 20, rel.tol = 1e-11, abs.tol = 0)$value
   got_g <- RoBMA:::.scale_shift_law_prob(prior("gamma", list(3, 6)), 0, sig, 0.03)
-  cur_g <- prepare_plot(fit_gam, "prior", "tau", conditional = FALSE,
+  cur_g <- prepare_plot(fit_gam, "prior", "exp(intercept)", conditional = FALSE,
                         standardized_coefficients = FALSE,
                         n_points = 3L, prior_range = c(0.02, 0.04))$payload$curves
   expect_equal(unname(got_g[["density"]]), ref_g_d, tolerance = 1e-8)
@@ -1082,17 +1082,17 @@ test_that("R8 P1.1 & P1.2: unequal-pivot logical regions and transformed scalar 
     chains = 2L, sample = 500L, burnin = 150L, adapt = 150L,
     seed = 802L, silent = TRUE, convergence_checks = NULL
   )
-  h_t0 <- hypothesis(fit_sc11, "tau < 0.11", conditional = FALSE, include_probabilities = TRUE)
-  h_t10 <- hypothesis(fit_sc11, "10*tau < 1.1", conditional = FALSE, include_probabilities = TRUE)
-  h_t10_int <- hypothesis(fit_sc11, "0 < 10*tau < 1.1", conditional = FALSE, include_probabilities = TRUE)
-  h_t_logi <- hypothesis(fit_sc11, "10*tau > 0.5 & 3*tau <= 0.33", conditional = FALSE, include_probabilities = TRUE)
+  h_t0 <- hypothesis(fit_sc11, "exp(intercept) < 0.11", conditional = FALSE, include_probabilities = TRUE)
+  h_t10 <- hypothesis(fit_sc11, "10*exp(intercept) < 1.1", conditional = FALSE, include_probabilities = TRUE)
+  h_t10_int <- hypothesis(fit_sc11, "0 < 10*exp(intercept) < 1.1", conditional = FALSE, include_probabilities = TRUE)
+  h_t_logi <- hypothesis(fit_sc11, "10*exp(intercept) > 0.5 & 3*exp(intercept) <= 0.33", conditional = FALSE, include_probabilities = TRUE)
   expect_equal(h_t0$prior_prob_alt, 0.25, tolerance = 1e-12)
   expect_equal(h_t10$prior_prob_alt, 0.25, tolerance = 1e-12)
   expect_equal(h_t10_int$prior_prob_alt, 0.25, tolerance = 1e-12)
   expect_equal(h_t10$BF, h_t0$BF, tolerance = 1e-12)
   expect_true(h_t_logi$prior_prob_alt > 0.5 && h_t_logi$prior_prob_alt < 0.75)
-  expect_error(hypothesis(fit_sc11, "tau = 0.11", conditional = FALSE), class = "BayesTools_point_mass_at_null")
-  expect_error(hypothesis(fit_sc11, "10*tau = 1.1", conditional = FALSE), class = "BayesTools_point_mass_at_null")
+  expect_error(hypothesis(fit_sc11, "exp(intercept) = 0.11", conditional = FALSE), class = "BayesTools_point_mass_at_null")
+  expect_error(hypothesis(fit_sc11, "10*exp(intercept) = 1.1", conditional = FALSE), class = "BayesTools_point_mass_at_null")
 
   fit_sc10 <- BMA(
     yi = y, sei = se, scale = ~ x, data = d_sc, measure = "SMD",
@@ -1132,7 +1132,7 @@ test_that("R8 P1.3, P2.1 & P2.2: nearly centered scale_shift, singular upper bou
     y <- 0.94 * exp(-s)
     ifelse(y < 1, stats::dnorm(z) * exp(-s) * stats::dbeta(y, 0.5, 0.5), 0)
   }, log(0.94) / sig_nc, 12, rel.tol = 1e-11, abs.tol = 0)$value
-  h_nc <- hypothesis(fit_nc, "tau = 0.94", conditional = FALSE, density_method = "KDE", include_densities = TRUE)
+  h_nc <- hypothesis(fit_nc, "exp(intercept) = 0.94", conditional = FALSE, density_method = "KDE", include_densities = TRUE)
   h_nc_log <- hypothesis(fit_nc, sprintf("log_tau_intercept = %.17g", log(0.94)),
                          conditional = FALSE, density_method = "KDE", include_densities = TRUE)
   expect_equal(h_nc$prior_density, ref_nc, tolerance = 1e-7)
@@ -1160,11 +1160,11 @@ test_that("R8 P1.3, P2.1 & P2.2: nearly centered scale_shift, singular upper bou
     }, 0, 1, rel.tol = 1e-11, abs.tol = 0)$value
   }
   for (at in c(0.55, 0.60, 1.00)) {
-    hb <- hypothesis(fit_b125, sprintf("tau = %.2f", at),
+    hb <- hypothesis(fit_b125, sprintf("exp(intercept) = %.2f", at),
                      conditional = FALSE, density_method = "KDE", include_densities = TRUE)
     expect_equal(hb$prior_density, ref_b125(at), tolerance = 1e-6)
   }
-  pl_tau <- prepare_plot(fit_b125, "prior", "tau", standardized_coefficients = FALSE, n_points = 31L)
+  pl_tau <- prepare_plot(fit_b125, "prior", "exp(intercept)", standardized_coefficients = FALSE, n_points = 31L)
   pl_log <- prepare_plot(fit_b125, "prior", "log_tau_intercept", standardized_coefficients = FALSE, n_points = 31L)
   expect_true(all(is.finite(pl_tau$payload$curves$y)))
   expect_true(all(is.finite(pl_log$payload$curves$y)))
@@ -1262,10 +1262,10 @@ test_that("R9 P1.1, P2.1, P2.2 & P2.3: multi-coordinate atoms, multiway validati
     seed = 902L, silent = TRUE, convergence_checks = NULL
   )
   expect_error(
-    hypothesis(fit_39, "3*tau <= 1.17 vs 0.39 <= tau < 0.42 vs tau >= 0.42", conditional = FALSE),
+    hypothesis(fit_39, "3*exp(intercept) <= 1.17 vs 0.39 <= exp(intercept) < 0.42 vs exp(intercept) >= 0.42", conditional = FALSE),
     class = "BayesTools_hypothesis_statement"
   )
-  h_valid39 <- hypothesis(fit_39, "3*tau < 1.17 vs 0.39 <= tau < 0.42 vs tau >= 0.42",
+  h_valid39 <- hypothesis(fit_39, "3*exp(intercept) < 1.17 vs 0.39 <= exp(intercept) < 0.42 vs exp(intercept) >= 0.42",
                           conditional = FALSE, include_probabilities = TRUE)
   expect_equal(sum(h_valid39$prior_prob_alt), 1, tolerance = 1e-12)
   expect_equal(sum(h_valid39$posterior_prob_alt), 1, tolerance = 1e-12)
@@ -1278,12 +1278,12 @@ test_that("R9 P1.1, P2.1, P2.2 & P2.3: multi-coordinate atoms, multiway validati
     chains = 2L, sample = 600L, adapt = 200L, burnin = 150L,
     seed = 903L, silent = TRUE, convergence_checks = NULL
   )
-  h_valid11 <- hypothesis(fit_11, "10*tau < 1.1 vs 0.11 <= tau < 0.12 vs tau >= 0.12",
+  h_valid11 <- hypothesis(fit_11, "10*exp(intercept) < 1.1 vs 0.11 <= exp(intercept) < 0.12 vs exp(intercept) >= 0.12",
                           conditional = FALSE, include_probabilities = TRUE)
   expect_equal(sum(h_valid11$prior_prob_alt), 1, tolerance = 1e-12)
   expect_equal(sum(h_valid11$posterior_prob_alt), 1, tolerance = 1e-12)
   expect_error(
-    hypothesis(fit_11, "tau <= 0.11 vs 1.1 <= 10*tau < 1.2 vs tau >= 0.12", conditional = FALSE),
+    hypothesis(fit_11, "exp(intercept) <= 0.11 vs 1.1 <= 10*exp(intercept) < 1.2 vs exp(intercept) >= 0.12", conditional = FALSE),
     class = "BayesTools_hypothesis_statement"
   )
 
@@ -1586,16 +1586,16 @@ test_that("Deterministic scale_shift expansion, rounded draws, and distributed d
     seed = 1512L, silent = TRUE, convergence_checks = NULL
   )
   ref_sp_p <- (1 - 0.5 / 0.9)^0.1
-  h_sp_ref <- hypothesis(fit_sp, "0.5 < tau < 0.9", conditional = FALSE, include_probabilities = TRUE)
+  h_sp_ref <- hypothesis(fit_sp, "0.5 < exp(intercept) < 0.9", conditional = FALSE, include_probabilities = TRUE)
   expect_equal(h_sp_ref$prior_prob_alt, ref_sp_p, tolerance = 1e-12)
-  for (st in c("1.5 < 3*tau < 3*0.9", "-3*0.9 < -3*tau < -1.5", "2.5 < 5*tau < 5*0.9",
-               "0.5 < tau & 3*tau < 3*0.9")) {
+  for (st in c("1.5 < 3*exp(intercept) < 3*0.9", "-3*0.9 < -3*exp(intercept) < -1.5", "2.5 < 5*exp(intercept) < 5*0.9",
+               "0.5 < exp(intercept) & 3*exp(intercept) < 3*0.9")) {
     hsp <- hypothesis(fit_sp, st, conditional = FALSE, include_probabilities = TRUE)
     expect_equal(hsp$prior_prob_alt, ref_sp_p, tolerance = 1e-12)
     expect_equal(hsp$posterior_prob_alt, h_sp_ref$posterior_prob_alt, tolerance = 1e-12)
     expect_equal(hsp$BF, h_sp_ref$BF, tolerance = 1e-12)
   }
-  for (st in c("tau = 0.9", "3*tau = 3*0.9", "-3*tau = -3*0.9")) {
+  for (st in c("exp(intercept) = 0.9", "3*exp(intercept) = 3*0.9", "-3*exp(intercept) = -3*0.9")) {
     expect_error(
       hypothesis(fit_sp, st, conditional = FALSE, density_method = "normal"),
       class = "BayesTools_infinite_ordinate"
@@ -1616,7 +1616,7 @@ test_that("Deterministic scale_shift expansion, rounded draws, and distributed d
                             rel.tol = 1e-12, abs.tol = 0)$value
     0.5 * (fixed + rnd)
   }
-  h_bma_int <- hypothesis(fit_sc_bma, "0.5 < tau < 0.9", conditional = FALSE,
+  h_bma_int <- hypothesis(fit_sc_bma, "0.5 < exp(intercept) < 0.9", conditional = FALSE,
                           standardized_coefficients = FALSE, include_probabilities = TRUE)
   expect_equal(h_bma_int$prior_prob_alt, F_bma(log(0.9)) - F_bma(log(0.5)), tolerance = 1e-9)
 

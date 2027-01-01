@@ -717,7 +717,7 @@ density_diagnostics.RoBMA_density_ordinate_error <- function(object, ...) {
   if (is.null(output_measure) && is.null(transform)) return(result)
   analysis <- .analysis(object)
   measure <- analysis$measure
-  log_sd <- !marginal && grepl("^tau2?($|_|[(])", parameter) && identical(toupper(transform), "LOG")
+  log_sd <- !marginal && (grepl("^tau2?($|_|[(])", parameter) || endsWith(parameter, "exp(intercept)")) && identical(toupper(transform), "LOG")
   if (log_sd) {
     if (!is.null(output_measure)) .invalid("A heterogeneity quantity has no change of outcome measure.")
     measure <- "sd"

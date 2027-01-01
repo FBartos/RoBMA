@@ -20,7 +20,7 @@ variance, fitted share, multiplier or correlation under its defining event.
 
 ## Derivation
 
-**Step 1.** Select the root by [`.scale_prior()`](dot-scale_prior.md). For the ordinary cluster model
+**Step 1.** Select the root by [`.scale_prior()`](dot-scale_prior.md) at the fitted origin. For the ordinary cluster model
 $`P=\rho`$ between clusters and $`P=1-\rho`$ within clusters.
 Reflection maps bounds to $`[1-H,1-L]`$ with unit absolute Jacobian.
 Swap beta shapes, reflect a normal mean or reverse a point or uniform interval.
@@ -58,7 +58,8 @@ realized scales distinct. Refuse unsupported joint scale projections.
 
 ## Decisions
 
-`2026-10-26-rescaled-sd-keeps-its-exact-prior`
+* `2026-10-26-rescaled-sd-keeps-its-exact-prior`
+* `2027-01-01-adjusted-heterogeneity-at-the-mean`
 
 ## Checks
 

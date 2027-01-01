@@ -1744,6 +1744,9 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
 #' 1. Pass `plan` and block `draws` to `BayesTools::bt_covariance_at()`
 #'    for the unique entries of \eqn{G} and relative SDs. Use identity for
 #'    standardized coefficients or `BayesTools::bt_basis()` for raw units.
+#'    With `at_mean`, keep the diagonal of this basis, which is the basis with the centers
+#'    \eqn{c} set to zero. The coefficients are then those of \eqn{x-c}, so that the
+#'    intercept is at the mean of centered predictors.
 #'    For an incomplete hierarchy expand each \eqn{(x-c)/s=x/s-c/s}
 #'    in each product and retain the coefficients of declared monomials.
 #' 2. For rows \eqn{l,r} of `basis` use symmetry in `.covariance_product()`.
@@ -1768,6 +1771,7 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
 #' @section Decisions:
 #' * `2026-10-26-one-predictor-scale-per-summary`
 #' * `2026-10-26-unavailable-original-units-are-missing`
+#' * `2027-01-01-adjusted-heterogeneity-at-the-mean`
 #'
 #' @section Checks:
 #' * `tests/testthat/test-estimates.R`
@@ -1778,9 +1782,10 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
 #' @param standardized Use the fitted basis.
 #' @param all_coordinates Include derived coordinates.
 #' @param block Random block index.
+#' @param at_mean Use the units of the predictors but the origin of the fitted model.
 #' @return Named vectors of posterior quantities.
 #' @noRd
-.random_measures <- function(a, tau, standardized = FALSE, all_coordinates = FALSE, block = 1L) {
+.random_measures <- function(a, tau, standardized = FALSE, all_coordinates = FALSE, block = 1L, at_mean = FALSE) {
   plan <- .effect_plan(a, block)
   draws <- if (is.null(a$mv$components)) a$draws else .mv_block_draws(a, a$draws, block)
   law <- BayesTools::bt_covariance_at(plan, draws)
@@ -1791,6 +1796,8 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
   } else list(tau = sqrt(common), tau2 = common)
   p <- length(plan$labels)
   basis <- if (standardized || is.null(plan$design)) diag(p) else .random_basis(plan$design)
+  # The centers enter only off the diagonal
+  if (at_mean) basis <- diag(diag(basis), p)
   if (nrow(basis) > p && all_coordinates) {
     derived <- .covariance_product(law$weights, plan$pairs, basis[p + 1L, ])
     if (any(derived < 0)) .numeric_error("Negative variance of a derived random intercept.")
@@ -1919,7 +1926,7 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
 # missing in the original rows. The caller chooses its conditioning event.
 # Model and estimand in `.random_measures()`.
 .random_quantities <- function(a, standardized = FALSE, public = FALSE) {
-  tau <- .intercept_scales(a, standardized)
+  tau <- .intercept_scales(a)
   keys <- names(a$mv$blocks)
   if (public) keys <- .component_labels(a$mv, keys)
   if (!is.null(a$mv$structure)) {
@@ -1990,15 +1997,19 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
   do.call(cbind, result)
 }
 
-.scale_baseline_footnote <- function(design, target_label = NULL, standardized_fallback = FALSE) {
-  if (is.null(design)) return(character(0))
-  slopes <- setdiff(unique(design$terms), "intercept")
-  if (!length(slopes)) return(character(0))
-  tgt <- if (!is.null(target_label) && nzchar(target_label)) target_label else "Heterogeneity"
-  if (isTRUE(standardized_fallback)) {
-    return(paste0(tgt, " corresponds to the fitted-scale formula intercept. Use pooled_heterogeneity() for the sample average."))
-  }
-  paste0(tgt, " corresponds to the scale formula intercept. Use pooled_heterogeneity() for the sample average.")
+# Whether the fitting call centered a predictor of the design, so that its
+# intercept is at the mean of the predictor
+.at_predictor_mean <- function(design) {
+  any(design$center != 0) || !is.null(design$shift) || any(vapply(design$parts, .at_predictor_mean, logical(1L)))
+}
+
+.scale_baseline_footnote <- function(design, target_label = "Heterogeneity") {
+  if (is.null(design) || !length(setdiff(design$terms, "intercept"))) return(character(0))
+  paste0(target_label, " corresponds to the scale formula intercept",
+         if (length(design$numeric)) {
+           if (.at_predictor_mean(design)) " with continuous predictors at their mean" else " with continuous predictors at zero"
+         },
+         ". Use pooled_heterogeneity() for the sample average.")
 }
 
 .nested_chain_label <- function(labels) {
@@ -2013,68 +2024,20 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
   paste(longest, collapse = "/")
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them.
-# Record the decision in BayesToolsVerse (.agents/decisions/).
-#' Scale at the reported intercept
-#'
-#' Evaluates the scale baseline for heterogeneity tables and random coordinates.
-#'
-#' @section Model and estimand of baseline heterogeneity:
-#' Let \eqn{\tau(x)=t\exp(z(x)^T\alpha)} with \eqn{t\ge0}. The target
-#' is the SD at zero non-intercept columns of the reporting design.
-#'
-#' @section Derivation:
-#' 1. Set the intercept of `Z` to zero to isolate slopes. In raw units
-#'    transform these coefficients with `BayesTools::bt_basis()` on `design`.
-#'    If the induced intercept is \eqn{c}, the new log intercept is \eqn{\log t+c}.
-#' 2. Compute `sd` times \eqn{\exp(c)} directly, preserving zero. The fitted
-#'    basis has \eqn{c=0} and is also used if the converted SDs are nonfinite.
-#'    Multiply root scales by square roots of block shares where applicable.
-#'
-#' @section What must not change:
-#' This baseline depends on the reported origin. Pooling uses observed rows.
-#'
-#' @section Decisions:
-#' `2026-12-29-heterogeneity-at-the-scale-intercept`
-#'
-#' @section Checks:
-#' * `tests/testthat/test-estimates.R`
-#'
-#' @param a Prepared analysis.
-#' @param design Scale design.
-#' @param id,ids SD and slope identifiers.
-#' @param standardized Keep the fitted origin.
-#' @return Baseline column and basis flag.
-#' @noRd
-.baseline_scale_draw <- function(a, design, id, ids, standardized = FALSE) {
-  use_std <- .report_standardized(design, standardized)
-  Z <- a$draws[, c(id, ids), drop = FALSE]
-  sd <- Z[, 1L]
-  Z[, 1L] <- 0
-  if (!use_std) Z <- Z %*% t(bt_basis(design))
-  Z[sd == 0, 1L] <- 0
-  vals <- as.numeric(sd * exp(Z[, 1L]))
-  if (any(!is.finite(vals))) {
-    vals <- as.numeric(sd)
-    use_std <- TRUE
-  }
-  list(values = matrix(vals, ncol = 1L), standardized = use_std)
-}
-
-# SDs with predictors at the scale intercept, the values that
-# summary_heterogeneity() reports. The others are the fitted ones.
-# Model and estimand in `.baseline_scale_draw()`.
-.intercept_scales <- function(a, standardized = FALSE) {
+# The SDs of the random effects, those with predictors at the origin of the
+# fitted design, as in summary_heterogeneity(). It is the mean of a predictor
+# that the fitting call scaled, and zero otherwise.
+.intercept_scales <- function(a) {
   if (is.null(a$component_scale)) {
     if (!length(setdiff(a$scale$terms, "intercept"))) return(.prediction_scales(a))
-    return(.baseline_scale_draw(a, a$scale, "tau", a$scale$ids[-1L], standardized)$values)
+    return(matrix(a$draws[, "tau"], ncol = 1L))
   }
   tau <- .prediction_scales(a)
   shares <- .mv_shares(a, a$draws)
   for (j in seq_along(tau)) {
     root <- a$component_scale$roots[[a$component_scale$block_root[j]]]
     if (!length(root$ids) || length(root$axis_ids)) next
-    tau[[j]] <- .baseline_scale_draw(a, root$design, root$id, root$ids, standardized)$values * sqrt(shares[, j])
+    tau[[j]] <- matrix(a$draws[, root$id] * sqrt(shares[, j]), ncol = 1L)
   }
   tau
 }
@@ -2088,8 +2051,9 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
 #' @section Model and estimand of heterogeneity summaries:
 #' For independent sampling with variance \eqn{s_i^2} and Gaussian latent
 #' variation \eqn{v_i}, relative heterogeneity uses the typical sampling
-#' variance \eqn{v_0} of `.reference_variance()`. Use the squared baseline
-#' SD under scale regression, otherwise the relevant fitted variances.
+#' variance \eqn{v_0} of `.reference_variance()`. Under scale regression use the
+#' squared SD at the intercept of the fitted design, which is at the mean of centered
+#' predictors. Otherwise use the relevant fitted variances.
 #' At each posterior draw report
 #' \deqn{\tau^2=\bar v,\quad \tau=\sqrt{\bar v},\quad I^2=\frac{100}{K}\sum_i\frac{v_i}{v_i+v_0},\quad H^2=1+\bar v/v_0.}
 #'
@@ -2116,6 +2080,7 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
 #' * `2026-12-29-heterogeneity-at-the-scale-intercept`
 #' * `2026-10-25-pooled-heterogeneity-is-the-mean-sd`
 #' * `2026-12-31-two-totals-of-heterogeneity`
+#' * `2027-01-01-adjusted-heterogeneity-at-the-mean`
 #'
 #' @section Checks:
 #' * `tests/testthat/test-estimates.R`
@@ -2136,12 +2101,15 @@ NULL
 #' measures of heterogeneity (I^2, H^2) for a fitted brma object.
 #'
 #' @details Under location-scale models, \code{summary_heterogeneity()} reports
-#' the baseline heterogeneity matching \code{exp(intercept)} in \code{Scale}
-#' (while \code{pooled_heterogeneity()} reports the observed-sample average).
-#' The reference uses zero on the original continuous predictor scales and the
-#' fitted factor contrasts when the intercept can be recovered. A footnote
-#' identifies a fitted-scale intercept when back-transformation is unavailable
-#' or overflows. For models without scale predictors,
+#' the adjusted heterogeneity, which is the SD at the intercept of the fitted scale
+#' formula (while \code{pooled_heterogeneity()} reports the observed-sample average).
+#' Continuous predictors are at their mean, and the contrasts decide how factors enter
+#' the intercept. This is \code{exp(intercept)} of
+#' \code{summary(object, standardized_coefficients = TRUE)}. With
+#' \code{standardize_continuous_predictors = FALSE} the model is fitted to the
+#' original values of the predictors, so that continuous predictors are at zero. SDs and
+#' correlations of random intercepts next to random slopes follow the same rule, and the
+#' SDs of the slopes are in the original units. For models without scale predictors,
 #' \code{summary_heterogeneity()} reports the root mean square SD and mean
 #' variance across rows.
 #'
@@ -2229,9 +2197,8 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), compon
   .no_dots(...)
   probs <- .estimate_probs(probs, allow_repeated = TRUE)
 
-  # Q1 settled rule: summary_heterogeneity() reports model-specification-based
-  # estimates (baseline/reference exp(intercept) under location-scale models),
-  # while pooled_heterogeneity() reports sample-specific pooled averages.
+  # The adjusted estimates are at the intercept of the fitted scale formula,
+  # and pooled_heterogeneity() averages over the estimates.
   has_global_scale <- !is.null(a$scale) && length(setdiff(a$scale$terms, "intercept")) > 0L
   has_comp_scale <- !is.null(a$component_scale) && !isTRUE(a$component_scale$explicit) &&
     any(vapply(a$component_scale$roots, function(r) isTRUE(r$targeted) && length(r$ids) > 0L, logical(1L)))
@@ -2240,12 +2207,12 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), compon
     # Determine baseline per-block scales when location-scale is active
     block_keys <- names(a$mv$blocks)
     if (has_global_scale && length(block_keys) > 0L) {
-      base_sc <- .baseline_scale_draw(a, a$scale, "tau", a$scale$ids[-1L])
+      base_sd <- matrix(as.numeric(a$draws[, "tau"]), ncol = 1L)
       base_tgt <- if (length(block_keys) > 1L) "tau_total" else "tau"
-      base_fn <- .scale_baseline_footnote(a$scale, target_label = base_tgt, standardized_fallback = base_sc$standardized)
+      base_fn <- .scale_baseline_footnote(a$scale, target_label = base_tgt)
       shares <- if (length(block_keys) > 1L) .mv_shares(a, a$draws) else matrix(1, nrow(a$draws), 1L)
       base_blocks <- setNames(lapply(seq_along(block_keys), function(j) {
-        base_sc$values * sqrt(shares[, j])
+        base_sd * sqrt(shares[, j])
       }), block_keys)
       scales <- if (identical(component, "total")) {
         list(total = sqrt(Reduce("+", lapply(base_blocks, function(x) x^2))))
@@ -2262,14 +2229,10 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), compon
     } else if (has_comp_scale && length(block_keys) > 0L) {
       shares <- .mv_shares(a, a$draws)
       root_bases <- lapply(a$component_scale$roots, function(root) {
-        if (isTRUE(root$targeted) && length(root$ids) > 0L) {
-          bs <- .baseline_scale_draw(a, root$design, root$id, root$ids)
-          fn <- .scale_baseline_footnote(root$design, target_label = .scale_sd_label(a, root$id),
-                                         standardized_fallback = bs$standardized)
-          list(values = bs$values, note = fn)
-        } else {
-          list(values = matrix(as.numeric(a$draws[, root$id]), ncol = 1L), note = character(0))
-        }
+        list(values = matrix(as.numeric(a$draws[, root$id]), ncol = 1L),
+             note = if (isTRUE(root$targeted) && length(root$ids) > 0L) {
+               .scale_baseline_footnote(root$design, target_label = .scale_sd_label(a, root$id))
+             } else character(0))
       })
       base_blocks <- setNames(lapply(seq_along(block_keys), function(j) {
         rb <- root_bases[[a$component_scale$block_root[j]]]
@@ -2306,7 +2269,8 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), compon
       public <- .component_labels(a$mv, id, "id")
       extra_fn <- block_notes[[id]]
       if (id != "total" && !is.na(j) && !is.null(.effect_plan(a, j))) {
-        measures <- .random_measures(a, scales[[id]], block = j)
+        measures <- .random_measures(a, scales[[id]], block = j, at_mean = TRUE)
+        extra_fn <- c(extra_fn, .random_mean_footnote(.effect_plan(a, j)$design, names(measures)))
         return(.heterogeneity_table(measures, probs, public, extra_footnotes = extra_fn))
       }
       average <- id == "total" && !has_global_scale && !has_comp_scale && .design_changes_total(a)
@@ -2321,8 +2285,9 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), compon
       # A total for one structured block retains its identifiable
       # correlations. A sum of independent components has no single rho.
       if (id == "total" && length(block_keys) == 1L && !is.null(a$mv$structure)) {
-        block <- .random_measures(a, scales[[id]])
+        block <- .random_measures(a, scales[[id]], at_mean = TRUE)
         measures <- c(measures, block[startsWith(names(block), "rho")])
+        extra_fn <- c(extra_fn, .random_mean_footnote(.effect_plan(a, 1L)$design, names(measures)))
       }
       .heterogeneity_table(measures, probs, public, extra_footnotes = extra_fn)
     })
@@ -2354,9 +2319,8 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), compon
   }
   if (!component %in% c("tau", "total", "all")) .invalid("Unknown heterogeneity component.")
   if (has_global_scale) {
-    base_sc <- .baseline_scale_draw(a, a$scale, "tau", a$scale$ids[-1L])
-    variance <- base_sc$values^2
-    extra_fn <- .scale_baseline_footnote(a$scale, target_label = "tau", standardized_fallback = base_sc$standardized)
+    variance <- matrix(as.numeric(a$draws[, "tau"])^2, ncol = 1L)
+    extra_fn <- .scale_baseline_footnote(a$scale, target_label = "tau")
   } else {
     scales <- .sd_components(a, component)
     variance <- scales[[1L]]^2
@@ -2380,6 +2344,15 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), compon
     measures$H2 <- 1 + total / reference
   }
   .heterogeneity_table(measures, probs, "heterogeneity", extra_footnotes = extra_fn)
+}
+
+# Names the origin of the coordinates that depend on it
+.random_mean_footnote <- function(design, names) {
+  if (is.null(design) || !.at_predictor_mean(design)) return(character(0))
+  shown <- c(if ("tau(intercept)" %in% names) "tau(intercept)", grep("^rho\\(intercept,", names, value = TRUE))
+  if (!length(shown)) return(character(0))
+  paste0(paste(shown, collapse = ", "), if (length(shown) > 1L) " correspond" else " corresponds",
+         " to continuous predictors of the random effects at their mean.")
 }
 
 # Whether the predictors or known covariance matrices of the random effects give them

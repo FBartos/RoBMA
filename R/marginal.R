@@ -1,3 +1,7 @@
+# The adjusted effect, the intercept at the origin of the fitted design. The
+# name 'intercept' is the row of summary(), in the requested units.
+.is_mean_effect <- function(parameter) parameter %in% c("mu", "effect")
+
 # Reporting, marginal grids and hypothesis tests share the same linear map.
 .term <- function(a, parameter) {
   if (!is.character(parameter) || length(parameter) != 1L || is.na(parameter)) .invalid("Select a single term.")
@@ -497,10 +501,6 @@
   }
   term <- .term(a, parameter)
   scalar_tau <- term == "tau" && !(component == "mods" && "tau" %in% a$design$terms)
-  if (scalar_tau && !standardized && !is.null(a$scale) && any(.scale_origin(a$scale) != 0)) {
-    .density_stop("The original-scale SD intercept depends on varying scale slopes. Use standardized_coefficients = TRUE to test fitted tau.",
-                  kind = "method")
-  }
   if (marginal && !term %in% object$terms) .invalid("This term is absent from the marginal result.")
   if (marginal || level) {
     grid <- .grid(a, term)

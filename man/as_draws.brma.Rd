@@ -131,7 +131,9 @@ column, the layout raises \code{RoBMA_ordered_draws_conflict}. Rename the
 conflicting predictor. Use \code{include_auxiliary = TRUE} to retain the
 underlying increments and monitored coordinates. With a scale formula, the
 standard deviations, variances and variance shares of formula random effects
-are those at the scale intercept, as in \code{\link{summary_heterogeneity}}.
+are the adjusted ones of \code{\link{summary_heterogeneity}} for both values of
+\code{standardized_coefficients}. Continuous predictors are at their mean if the
+fitting call scaled them. \code{log_tau_intercept} is in the units of the coefficients.
 Use \code{\link{pooled_heterogeneity}} for the average over the sample.
 Correlation and variance-share columns for formula random effects can
 contain \code{NA} when the relevant variance is zero. Summarize them on

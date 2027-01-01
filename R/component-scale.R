@@ -507,12 +507,13 @@
       key <- if (intercept) root$id else paste0(root$prefix, term)
       display <- if (intercept) "exp(intercept)" else term
       id <- paste0("log_", root$id, "_", term)
+      # the SD itself, and not the intercept of its formula
+      sd <- if (intercept) c(key, if (owner) c(paste0(lbl_variants, ": tau"), paste0("tau(", lbl_variants, ")")))
       aliases <- c(id, key, paste0(lbl_variants, ": ", display), paste0(suffix, ":", term),
-                   paste0("(log_", root$id, ") ", term),
-                   if (intercept && owner) c(paste0(lbl_variants, ": tau"), paste0("tau(", lbl_variants, ")")))
+                   paste0("(log_", root$id, ") ", term), sd)
       if (label %in% aliases) {
         logged <- intercept && label %in% c(id, paste0("(log_", root$id, ") intercept"))
-        return(list(root = root, key = if (logged) id else key, term = term, logged = logged))
+        return(list(root = root, key = if (logged) id else key, term = term, logged = logged, intercept = intercept && !label %in% sd))
       }
     }
   }
@@ -600,7 +601,7 @@
 }
 
 # The SD of a random effect with predictors of its own is the one at the
-# intercept, as in summary_heterogeneity(). pooled_heterogeneity() averages it.
+# fitted origin, as in summary_heterogeneity(). pooled_heterogeneity() averages it.
 .intercept_sd <- function(a, label) {
   if (label %in% c("tau_total", "tau2_total") && length(a$mv$blocks) > 1L && !length(a$mv$switches) &&
       is.null(a$component_scale) && length(setdiff(a$scale$terms, "intercept")) && .total_is_root(a)) {
