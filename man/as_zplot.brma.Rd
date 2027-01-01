@@ -10,7 +10,7 @@ as_zplot(object, ...)
 \method{as_zplot}{brma}(
   object,
   significance_level = stats::qnorm(0.975),
-  max_samples = 10000,
+  max_samples = NULL,
   conditioning_depth = "marginal",
   integration_control = set_selection_likelihood_control(),
   ...
@@ -24,7 +24,10 @@ as_zplot(object, ...)
 \item{significance_level}{Positive two-sided threshold in standard-normal
 units.}
 
-\item{max_samples}{Maximum posterior draws for the summary.}
+\item{max_samples}{Maximum posterior draws for the summary. The default is 10000, or 1000 at marginal depth for
+selection models with estimates that are published together. Models with retained sampling errors can
+take several minutes. Many estimates per study, or random slopes with correlated sampling errors, can take more than an hour.
+Fewer draws are then faster.}
 
 \item{conditioning_depth}{Use \code{"marginal"} for a new literature,
 \code{"cluster"} to retain fitted clusters (models fitted with
@@ -35,7 +38,9 @@ predictive density at the requested depth.}
 
 \item{integration_control}{Numerical projection settings from
 \code{set_selection_likelihood_control()}. The stored controls apply to curves
-unless overridden.}
+unless overridden. Publication probabilities that are averaged over retained effects use four times the
+relative tolerance and an eighth of the initial points. This is faster, and the average over the draws has a
+smaller error than one draw.}
 }
 \value{
 A \code{zplot_brma} record retaining the analysis. Its \code{zplot} field holds
@@ -50,12 +55,22 @@ missing count convention where applicable.
 }
 \details{
 Each retained estimate contributes one design point with equal
-initial weight, regardless of likelihood powers or cluster size. For each
-posterior draw, the expected discovery rate is the total reference mass
-beyond the two thresholds divided by the total reference mass. Thus, for
-univariate extrapolation, the design-specific tail probabilities are
-weighted by their extrapolated masses. The reference removes the PET or
-PEESE shift. On the z scale the standard error is absorbed into the normal
+initial weight, regardless of likelihood powers or cluster size.
+
+At marginal depth, the reference of every selection model describes all conducted studies, published or not. A published estimate
+stands for one over its publication probability conducted ones. The reference interval of the weight function has
+weight one, so that an estimate in it is always published if estimates are selected separately. The expected
+discovery rate is the average power of the conducted studies without selection, and Missing N is the number of
+estimates that were never published.
+Estimates that are published together also go missing together. These are the estimates that share
+integrated variation, such as all estimates of a study under
+\code{selection_model(other_random_effects = "integrate")} or estimates with correlated sampling errors, and the
+estimates of a publication under best-result selection. The publication probability of such a group is the expected
+product of its weights, or the weight of its best result. Missing N then counts all estimates of the missing groups
+and can be large. It can be infinite, or depend on extreme random effects, if estimates far below the cutoffs have a
+weight of zero and the retained random effects vary almost as much as the integrated variation or more. This is an
+error.
+The reference removes the PET or PEESE shift. On the z scale the standard error is absorbed into the normal
 mean and standard deviation. For random coefficients each observation uses
 its marginal variance at the fitted design row. A Gaussian cluster model
 uses the fitted cluster mean and a new within-cluster deviation at cluster
@@ -73,17 +88,14 @@ displayed curve. Under the best rule, a sibling may win. Where the Gaussian
 event has a supported single-factor or nested structure, the projection
 reuses its normalizer across displayed outcomes and grid points during
 Gauss-Hermite refinement. Remaining cases use direct Gaussian conditioning
-and numerical integration. For ordinary marginal product selection, including the
-specialized cluster model, the extrapolated density omits the numerator
-weight and need not integrate to one. Conditional cluster selection at
-marginal depth averages the normalized law over a fresh Gaussian context.
-For multivariate selection, grouped best-result selection, other vector
-events, and conditional (\code{"cluster"} or \code{"estimate"}) selection
-targets, the reference is the normalized pre-selection Gaussian predictive
-law at the requested depth, and no missing count is reported. The element
-\code{target$reference} of the summary names the reference used. The expected
-discovery rate normalizes this reference. The missing-count statistic
-depends on an assumed reference-bin reporting probability and does not
+and numerical integration. The extrapolated density integrates to the number of conducted estimates per
+observed estimate, one plus Missing N divided by the number of observed estimates. The displayed curve averages the densities
+over the draws. Draws with more missing estimates weigh more in it, so that its share beyond the threshold differs
+from the mean EDR. At the conditioning depths \code{"cluster"} and \code{"estimate"} of selection models the
+reference replicates the published studies. It is the normalized Gaussian predictive
+law before selection, and no missing count is reported. The element
+\code{target$reference} of the summary names the reference used. Missing N
+depends on the assumed publication probability of one in the reference interval and does not
 identify a literal number of missing studies. Plot limits do not truncate
 these summary integrals.
 

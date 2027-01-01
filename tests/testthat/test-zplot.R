@@ -170,10 +170,12 @@ test_that("a retained cluster normalizes selection inside a fresh-context integr
     stats::pnorm(sig, shift(u), within, lower.tail = FALSE))) / avg
   expect_equal(mean(first$zplot$estimates$EDR), expected, tolerance = 1e-5)
   expect_equal(mean(first$zplot$estimates$weights), avg, tolerance = 1e-5)
-  expect_null(second$zplot$estimates$weights)
-  expect_identical(second$zplot$target$missing_count, "unavailable")
-  expect_equal(mean(second$zplot$estimates$EDR), stats::pnorm(-sig,.5,sqrt(2)) +
-                 stats::pnorm(sig,.5,sqrt(2),lower.tail=FALSE), tolerance = 1e-5)
+  # One MV intercept has all random variance between studies.
+  inverse_mv <- function(u) stats::dnorm(u) / (.3 + .7 * stats::pnorm(cut, .5 + u, 1, lower.tail = FALSE))
+  mass_mv <- integrate(inverse_mv)
+  expect_equal(mean(second$zplot$estimates$weights), mass_mv, tolerance = 1e-5)
+  expect_equal(mean(second$zplot$estimates$EDR), integrate(function(u) inverse_mv(u) *
+    (stats::pnorm(-sig, .5 + u) + stats::pnorm(sig, .5 + u, lower.tail = FALSE))) / mass_mv, tolerance = 1e-5)
   fitted <- function(x) prepare_plot(x, "zplot_lines", from = -1, to = 2, by = 1)$payload$curve
   line <- fitted(first)
   reference <- integrate(function(u) inverse(u) * stats::dnorm(0, shift(u), within))
@@ -199,18 +201,18 @@ test_that("a best-result z projection retains both members of the publication ev
                    chains = 1L, sample = 10L, adapt = 0L, burnin = 0L, seed = 41L,
                    convergence_checks = NULL, silent = TRUE)
   z <- as_zplot(fit)
-  expect_null(z$zplot$estimates$weights)
+  normalizer <- 1 - .7 * .95^2
+  expect_equal(z$zplot$estimates$weights, rep(1 / normalizer, 10L), tolerance = 1e-5)
   expect_equal(z$zplot$estimates$EDR, rep(.05, 10L))
   expect_identical(z$zplot$target$fitted, "best")
   p <- prepare_plot(z, "zplot", plot_extrapolation = TRUE, from = -2, to = 2, by.lines = .5,
                     max_samples = 2L)$payload
-  normalizer <- 1 - .7 * .95^2
   x <- p$fitted$x
   cut <- p$thresholds
   right <- x > cut | (x == cut & duplicated(x))
   expect_equal(p$fitted$y, stats::dnorm(x) * ifelse(right, 1, .05 + .3 * .95) / normalizer,
                tolerance = 1e-5)
-  expect_equal(p$extrapolated$y, stats::dnorm(p$extrapolated$x))
+  expect_equal(p$extrapolated$y, stats::dnorm(p$extrapolated$x) / normalizer, tolerance = 1e-5)
   expect_error(prepare_plot(fit, "funnel"), class = "RoBMA_unavailable")
   expect_equal(prepare_plot(fit, "funnel", sampling_bias = FALSE)$payload$refline$x, rep(0,100L),
                tolerance = 1e-5)
@@ -345,7 +347,7 @@ test_that("a selection setting for absent random effects does not change the mod
     chains = 1L, sample = 300L, burnin = 100L, adapt = 300L, seed = 3L, silent = TRUE, convergence_checks = NULL))
   z <- lapply(c("condition", "integrate"), function(role) as_zplot(fit(role, yi = d$y, sei = d$se))$zplot)
   expect_identical(z[[2L]]$estimates, z[[1L]]$estimates)
-  expect_identical(z[[2L]]$target$reference, "univariate_extrapolation")
+  expect_identical(z[[2L]]$target$reference, "conducted_studies")
   expect_false(is.null(z[[2L]]$estimates$weights))
   # An estimate-level random formula has no other effects either.
   m <- fit("integrate", bselmodel.mv, yi = d$y, V = d$se^2, random = ~1 | id)
