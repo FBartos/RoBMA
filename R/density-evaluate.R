@@ -486,7 +486,8 @@ density_diagnostics.RoBMA_density_ordinate_error <- function(object, ...) {
 #' 3. `.ordinate_result()` evaluates the continuous density there.
 #'    Omit nonpositive SD sites before log or square transforms, and
 #'    omit zero for a linear prior pole identified by
-#'    `BayesTools::bt_linear_probability()`. For \eqn{x>0},
+#'    `BayesTools::bt_linear_probability()`. With a divided total heterogeneity also omit
+#'    zero and one if the prior density there is infinite or unknown. For \eqn{x>0},
 #'    \deqn{d_{\log X}(\log x)=x d_X(x),\qquad d_{X^2}(x^2)=d_X(x)/(2x).}
 #'    These follow by dividing by the forward derivative. Map bounds
 #'    and spike locations by the same function.
