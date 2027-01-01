@@ -171,6 +171,8 @@ test_that("an extended R predicts new groups from their relatives", {
   }
   expect_warning(predict(short, new[1L, , drop = FALSE], type = "estimate", R = R), "their relatives", class = "RoBMA_marginal_groups")
   expect_no_warning(predict(short, new, type = "estimate", R = R, conditioning_depth = "declared"))
+  # also if the matrix of the fit has the group
+  expect_warning(predict(narrow, new[1L, , drop = FALSE], type = "estimate"), "their relatives", class = "RoBMA_marginal_groups")
 
   refused <- function(pattern, ..., object = fit) expect_error(at(object, ...), pattern, class = "RoBMA_input_error")
   unnamed <- K
@@ -180,6 +182,10 @@ test_that("an extended R predicts new groups from their relatives", {
   refused("no row for \"G\"", K, depth = "marginal", data = data.frame(study = "G"))
   refused("no row for the fitted group \"A\"", K[-1L, -1L])
   refused("covariances of the fit", 2 * K)
+  # also next to an unused group with a large variance
+  changed <- rbind(cbind(K, G = 0), G = c(rep(0, 6L), 2e8))
+  changed["A", "A"] <- 1.5
+  refused("covariances of the fit", changed)
   refused("names of the fit: study", list(est = K))
   refused("needs a data frame", K, data = NULL)
   expect_no_error(predict(fit, data.frame(x = 1), R = K))

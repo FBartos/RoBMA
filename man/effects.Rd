@@ -118,7 +118,7 @@ With \code{type = "estimate"} and \code{type = "response"},
 \item \code{"marginal"}, the default, predicts new studies. All effects are drawn
 anew, also if a label in \code{newdata} matches a fitted group. Rows with the
 same label share an effect. A warning says so if \code{newdata} names fitted groups or
-\code{R} is given, unless \code{quiet = TRUE}. The prediction interval of
+groups of a known \code{R}, unless \code{quiet = TRUE}. The prediction interval of
 \code{metafor::predict.rma()} is for a new study too.
 \item \code{"cluster"} keeps the effects of \code{cluster} and draws new estimates
 within the clusters.

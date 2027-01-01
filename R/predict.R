@@ -1702,8 +1702,7 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
   # The depth decides which effects can stay fitted, then the labels in `newdata` decide which rows have them.
   linked <- conditioning_depth != "marginal" && !is.null(newdata)
   if (linked) .check_linked(a, newdata, type, conditioning_depth)
-  related <- !missing(R) && !is.null(R)
-  if (related) {
+  if (!missing(R) && !is.null(R)) {
     if (!is.data.frame(newdata)) .invalid("'R' needs a data frame 'newdata'.")
     a <- .extend_groups(a, R, newdata)
   }
@@ -1713,7 +1712,9 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
     if (type %in% c("estimate", "response") && .names_fitted_groups(a, newdata)) {
       .warn_marginal(paste("Fitted groups in 'newdata' get new effects with conditioning_depth = \"marginal\".",
                            "Use \"declared\" to keep their fitted effects."))
-    } else if (type %in% c("estimate", "response") && related) {
+    } else if (type %in% c("estimate", "response") && any(vapply(a$mv$prediction_groups, function(spec) {
+      !is.null(spec$R) && all(spec$columns %in% names(newdata))
+    }, NA))) {
       .warn_marginal(paste("New groups do not depend on the fitted effects of their relatives in 'R' with conditioning_depth = \"marginal\".",
                            "Use \"declared\" to predict them from their relatives."))
     }
