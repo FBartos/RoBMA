@@ -262,7 +262,7 @@ other than the estimate-level effects, and sampling covariances shared by severa
 unavailable with a Jeffreys prior for the heterogeneity.}
 \item{scale, prior_scale, prior_scale_null}{One-sided log-SD formula or
 additive predictor table as for \code{mods},
-slope laws and optional null laws. The intercept uses the heterogeneity
+slope laws and optional null laws, by term as for \code{prior_mods}. The intercept uses the heterogeneity
 SD prior. A named \code{intercept} in \code{prior_scale} supplies that
 positive SD law directly. For a common scale, omit the global
 heterogeneity declarations when supplying the intercept this way. With
@@ -312,8 +312,8 @@ inclusion decision. Supply separate random formulas for independently
 gated blocks.}
 \item{cluster}{Group identifier shared by related estimates.}
 \item{prior_heterogeneity_allocation, prior_heterogeneity_allocation_null}{Prior and optional null law for the between-cluster variance proportion. The default is a uniform alternative without a null. Set the alternative to \code{NULL} or \code{FALSE} to use only the null. Model averaging also accepts lists of laws with relative prior weights.}
-\item{prior_effect, prior_heterogeneity, prior_mods}{Effect, heterogeneity and moderator priors. For moderators a named list can specify laws by term.
-An interaction of a factor with mean-difference or orthonormal contrasts and another factor needs a prior that does not depend on the order of the levels: a joint factor prior, or a normal prior with mean zero.
+\item{prior_effect, prior_heterogeneity, prior_mods}{Effect, heterogeneity and moderator priors. For moderators a named list can specify laws by term, such as \code{list(f = prior_factor("mnormal", list(0, 0.5)))}, not by coefficient. Interactions have the names of \code{terms()}, in which \code{f:x} can be \code{x:f}.
+The contrasts of a factor decide which priors its terms accept. Mean-difference and orthonormal contrasts need \code{prior_factor()} with an \code{"mnormal"}, \code{"mt"} or \code{"mcauchy"} distribution, treatment and independent contrasts a univariate prior. A point at zero, a flat prior and \code{prior_regularized()} are available for all contrasts. \code{prior_R2()} is as well, except for terms whose columns add up to a constant, such as the main effect of a factor with independent contrasts. \code{prior_ordered()} sets cumulative contrasts. Other priors are refused. One prior for all moderators follows the same rule. If it is a \code{prior_factor()}, the coefficient of a numeric moderator has its univariate form, and a moderator with several numeric columns such as \code{poly(x, 2)} needs a prior of its own for \code{"mt"} and \code{"mcauchy"}. An interaction of factors with both kinds of contrasts also accepts a normal prior with mean zero.
 Model-averaged scalar effects and heterogeneity accept lists of alternative
 laws with relative prior weights. The indicator records the selected law,
 while the inclusion probability sums the mass over all alternatives.

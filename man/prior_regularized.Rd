@@ -24,7 +24,9 @@ density.}
 
 \item{terms}{Optional character vector of fixed-effect term labels. Place a
 group under its own name in the formula prior list. Omitting \code{terms}
-selects the non-intercept terms without a prior of their own. Separate named
+selects the non-intercept terms without a prior of their own. A name can have
+letters, digits, spaces, dots, dashes and underscores. It must not be a variable
+of the formula or start with \code{mu_} or \code{log_tau_}. Separate named
 groups have independent scales, even if they use the same scale prior. A
 multi-column term uses its fitted coefficient basis.}
 
@@ -34,7 +36,8 @@ horseshoe. The default \code{NULL} selects the classical horseshoe.}
 \item{slab_df}{Positive degrees of freedom of the Student-t slab.}
 
 \item{contrast}{Optional factor coding, for example \code{"treatment"},
-\code{"independent"}, \code{"meandif"} or \code{"orthonormal"}.}
+\code{"independent"}, \code{"meandif"} or \code{"orthonormal"}. It applies to
+the main effects in the group and to factors without a main effect.}
 }
 \value{
 A structured BayesTools prior of class \code{bt_law}.

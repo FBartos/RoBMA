@@ -3,6 +3,7 @@
 - Refit analyses with the matching BayesTools and RoBMA releases.
 - Run chains with `parallel = TRUE` in threads instead of new R processes. The option `jags.worker_output` has no effect anymore.
 
+- State `"mnormal"`, `"mt"` or `"mcauchy"` priors with `prior_factor()` for factors with mean-difference or orthonormal contrasts. A univariate `prior()` is refused instead of converted.
 - Use `prior_jeffreys()` for the effect, the moderators and the heterogeneity of normal models if they are not tested.
 - Prepare plot data with `prepare_plot()`, render saved panels with `draw_plot()`, compose multi-trace plots with `combine_plots()`, and style ggplot2 displays with `theme_robma()` and `ggplot2::autoplot()`.
 - Request standalone prior and overlay data with as_data = TRUE.

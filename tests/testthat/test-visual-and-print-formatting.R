@@ -18,7 +18,7 @@ test_that("prior printing uses colons, readable decimal rounding, and consistent
     prior_effect = prior("normal", list(0, 25.81)),
     prior_heterogeneity = prior("normal", list(0, 12.9), list(0, Inf)),
     prior_mods = list(
-      g = prior_factor("normal", list(0, 5), contrast = "meandif"),
+      g = prior_factor("mnormal", list(0, 5), contrast = "meandif"),
       x = prior("normal", list(0, 1))
     ),
     only_priors = TRUE, silent = TRUE

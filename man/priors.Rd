@@ -33,7 +33,7 @@ wf_fixed(omega)
 wf_cumulative(alpha = NULL)
 }
 \arguments{
-\item{distribution}{Scalar law name.}
+\item{distribution}{Name of the distribution. In \code{prior_factor()}, mean-difference and orthonormal contrasts need \code{"mnormal"}, \code{"mt"}, \code{"mcauchy"}, \code{"point"} or \code{"flat"}, and treatment and independent contrasts a univariate distribution. See \code{\link[BayesTools:prior_factor]{BayesTools::prior_factor()}}.}
 \item{parameters}{Law parameters in the order used by BayesTools.}
 \item{truncation}{Named or positional lower and upper support limits.}
 \item{prior_weights}{Positive relative prior model mass.}
