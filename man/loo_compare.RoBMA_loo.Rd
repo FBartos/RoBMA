@@ -4,15 +4,15 @@
 \alias{loo_compare.RoBMA_loo}
 \title{Compare RoBMA predictive scores}
 \usage{
-\method{loo_compare}{RoBMA_loo}(x, ..., unit = "estimate")
+\method{loo_compare}{RoBMA_loo}(x, ..., unit = NULL)
 }
 \arguments{
 \item{x}{A RoBMA LOO or WAIC result.}
 
 \item{...}{Further scores of the same kind or, for LOO, fitted analyses.}
 
-\item{unit}{Deletion unit for all models. If omitted, use the unit recorded on
-\code{x}.}
+\item{unit}{Deletion unit, by default that of \code{x}. Fitted analyses use it, and saved scores must
+have the same sets.}
 }
 \value{
 The comparison table returned by \code{\link[loo:loo_compare]{loo::loo_compare()}}.
@@ -23,12 +23,12 @@ Compare PSIS-LOO results or WAIC results directly.
 \details{
 Use the same outcome family, measure, observations in the same
 order, likelihood powers and sampling covariance. For predictive comparisons
-the deletion units and retained conditioning context must agree. Cluster
-deletion additionally requires matching cluster partitions and labels.
-Estimate-level scores that integrate Gaussian effects analytically and those
-of independent Gaussian fits both condition on the remaining data. Scores
-retaining latent effects additionally require the same declared conditioning
-context. Do not mix LOO and WAIC scores. Pass fitted analyses or
+the deletion units must agree. Deletion of clusters or of the levels of a
+grouping factor requires the same groups and labels, whatever the name of the unit.
+LOO can be compared between models that average over the random effects and models
+that use some of their fitted values, see \code{\link[=loo.brma]{loo.brma()}}. WAIC
+at fitted values is a different quantity and can only be compared between models with
+the same random effects, predictors of the heterogeneity, selection model and priors of these. LOO can compare all models. Do not mix LOO and WAIC scores. Pass fitted analyses or
 \code{RoBMA_loo} objects directly to \code{loo_compare()} to enforce strict
 RoBMA target-compatibility validation. Passing a plain \code{list}
 dispatches to \pkg{loo}'s default method, which checks observation counts

@@ -369,6 +369,31 @@
   if (identical(target, "joint")) unname(res) else res
 }
 
+# Joint log density of each deleted set given the other estimates. With Y_D deleted from its dependency block B this is
+# log N(Y_B) - log N(Y_{B without D}), whose covariance drops the rows and columns of D. See `.mv_terms()`.
+.mv_group_scores <- function(a, deleted) {
+  location <- .bias_shift(a, a$draws, .location(a))
+  tau <- if (is.null(a$component_scale)) .tau_draws(a) else .component_scales(a, a$draws)
+  weights <- .mv_weights(a, a$draws)
+  storage.mode(weights) <- "double"
+  owner <- if (is.list(tau)) as.integer(.block_owner(a))
+  density <- function(rows) {
+    if (!length(rows)) return(0)
+    take <- function(x) x[, rows, drop = FALSE] + 0
+    value <- .Call(C_rm_mv_terms, as.double(a$y[rows]), take(location), a$V[rows, rows, drop = FALSE],
+                   lapply(a$mv$kernel, function(k) k[rows, rows, drop = FALSE]), weights,
+                   if (is.list(tau)) lapply(tau, take) else take(tau), owner, list(seq_along(rows)), TRUE)
+    if (is.list(value)) .invalid("The marginal covariance is singular.")
+    unname(value)
+  }
+  out <- matrix(0, nrow(a$draws), max(deleted))
+  for (block in a$mv$partition) {
+    whole <- density(block)
+    for (d in unique(deleted[block])) out[, d] <- out[, d] + whole - density(block[deleted[block] != d])
+  }
+  out
+}
+
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Joint likelihood in the fitted coordinates
@@ -557,6 +582,13 @@
   stats::dnorm(residual, sd = sqrt(var), log = TRUE) + offsets
 }
 
+# Are the scores averages over random effects without a closed form? See `.effect_scores()`.
+.averages_effects <- function(a) {
+  s <- a$selection
+  if (is.null(s)) return(a$multilevel && (a$family != "normal" || .selected(a)))
+  !s$sampling && length(s$retained) > 0L
+}
+
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Observation law for deletion diagnostics
@@ -570,8 +602,9 @@
 #'
 #' @section Derivation:
 #' 1. Use `.mv_terms()` for known covariance or `.cluster_terms()` for a
-#'    shared intercept. Otherwise use the conditional location and
-#'    \eqn{v_i^*=s_i^2+u_i^2} given any retained cluster effect.
+#'    shared intercept. `.effect_moments()` averages over the effects on which
+#'    publication is conditioned and over the cluster effects of counts. Otherwise use
+#'    the location and \eqn{v_i^*=s_i^2+u_i^2}.
 #' 2. Without selection evaluate \eqn{\varphi(z)/\sqrt{v_i^*}} and \eqn{\Phi(z)}
 #'    at \eqn{z=(y_i-m_i^*)/\sqrt{v_i^*}}.
 #' 3. For step selection, `.selection_deletion()` supplies base Gaussian
@@ -591,18 +624,20 @@
 #' `tests/testthat/test-selection-predictions.R`
 #' @noRd
 .loo_predictive_normal <- function(a) {
-  if (!is.null(a$selection)) return(.selection_deletion(a))
   if (a$family != "normal") .unsupported("Gaussian predictions for counts")
+  if (.averages_effects(a)) return(.effect_moments(a))
+  if (!is.null(a$selection)) return(.selection_deletion(a))
   loc <- .location(a)
   tau <- .tau_draws(a)
   if (!is.null(a$V) && !.selected(a)) return(.mv_terms(a,a$draws,loc,tau,"estimate"))
-  if (a$multilevel && !.selected(a)) return(.cluster_terms(a,"estimate",FALSE))
+  if (a$multilevel) return(.cluster_terms(a,"estimate",FALSE))
   center <- .observed_location(a, .cluster_location(a,a$draws,loc,tau))
   list(mean = center, variance = sweep(.within(a,a$draws,tau)^2, 2L, a$se^2, "+"))
 }
 
 .gaussian_cdf <- function(a,y) {
   y <- rep_len(y,length(a$y))
+  if (.averages_effects(a)) return(.effect_moments(a, y)$cdf)
   frame <- .loo_predictive_normal(a)
   if (isTRUE(frame$integrated)) return(if (identical(y,a$y)) frame$cdf else .selection_deletion(a,y)$cdf)
   if (.selected(a)) return(.selection_parts(a,a$draws,frame$mean,sqrt(frame$variance),y,
@@ -612,6 +647,7 @@
 
 .gaussian_density <- function(a,y) {
   y <- rep_len(y,length(a$y))
+  if (.averages_effects(a)) .unsupported("The density of a deleted estimate averaged over cluster effects")
   frame <- .loo_predictive_normal(a)
   if (isTRUE(frame$integrated)) {
     if (!identical(y,a$y)) frame <- .selection_deletion(a,y)
@@ -652,58 +688,59 @@
 #'    uses `.cluster_terms()`. Known covariance uses the conditional normal
 #'    density from `.loo_predictive_normal()` for each estimate.
 #' 2. For counts let \eqn{A_i(g)} be the weighted pair, integrated over its own
-#'    midpoint and deviation at cluster effect \eqn{g}. `.count_scores()`
-#'    gives \eqn{\log A_i(g)} at the fitted effect. `.new_cluster_scores()` gives
-#' \deqn{\log\int\varphi(g)\prod_{i\in D}A_i(g)\,dg.}
-#' 3. For selected estimates retain the random effects declared as conditioned.
-#'    With sampling conditioned, `.sampling_deletion()` integrates the deleted
+#'    midpoint and deviation at cluster effect \eqn{g}. Without clusters
+#'    `.count_scores()` gives \eqn{\log A_i}. With clusters `.effect_scores()` gives
+#' \deqn{\log\int\varphi(g)\prod_{i\in D}A_i(g)\,dg}
+#'    for a deleted cluster, and the difference of two such integrals, with and without
+#'    the estimate, for a deleted estimate.
+#' 3. `.effect_scores()` also averages over the random effects on which publication is conditioned.
+#'    `.mv_group_scores()` deletes the levels of a grouping factor without selection.
+#' 4. If publication conditions on the sampling errors, retain the random effects declared as conditioned.
+#'    `.sampling_deletion()` integrates the deleted
 #'    error given the other errors. Condition the Gaussian errors and integrated
 #'    effects separately even when the selection tilt cancels.
-#' 4. With sampling integrated, `.selection_deletion()` gives the conditional
-#'    Gaussian and remaining step weights. For best selection cap the candidate
+#' 5. Without retained effects, `.selection_deletion()` gives the conditional
+#'    Gaussian and remaining step weights of an estimate. For best selection cap the candidate
 #'    rank at the best eligible retained rank in its publication. Apply any
-#'    permitted power to the normalized factor. For a retained estimate-level effect this is one
-#'    repetition, and `.selection_repetitions()` adds the others with the effect integrated out. Simple row selection uses
-#'    `.normal_log_rows()` given fitted effects. For clusters,
-#'    `.selection_cluster_score()` preserves outside competitors.
+#'    permitted power to the normalized factor.
 #'
 #' @section What must not change:
 #' The `retained_context` and deletion partition matter for comparisons.
 #' Do not reuse full-data draws of integrated effects as deleted-data draws.
 #'
 #' @section Decisions:
-#' `2026-10-26-weighted-cluster-loo`
+#' `2027-01-01-loo-averages-over-effects`, `2026-10-26-weighted-cluster-loo`
 #'
 #' @section Checks:
-#' `tests/testthat/test-cluster.R`, `tests/testthat/test-parity-review.R`
+#' `tests/testthat/test-loo-effects.R`, `tests/testthat/test-cluster.R`, `tests/testthat/test-parity-review.R`
 #' and `tests/testthat/test-maths-sampling-graph.R`
 #' @noRd
 log_lik.brma <- function(object, unit = "estimate", ...) {
   a <- .analysis(object)
   .postfit_dots(list(...), "log_lik()", character())
-  unit <- .postfit_choice(unit, c("estimate", "cluster"), "unit")
-  if (unit == "cluster" && (!a$multilevel || !is.null(a$mv))) {
-    .unsupported("Cluster deletion without an explicit cluster argument")
-  }
-  if (.selected(a) && unit == "cluster") {
+  deleted <- .deletion_unit(a, unit)
+  unit <- if (is.null(deleted$group)) "estimate" else "cluster"
+  averaged <- .averages_effects(a)
+  selection <- a$selection
+  if (averaged || unit == "cluster" && !is.null(selection) && !selection$sampling) {
+    ll <- .effect_scores(a, deleted$group)
+  } else if (unit == "cluster" && !is.null(a$mv)) {
+    if (!is.null(selection)) .unsupported(paste0("Leaving out the levels of '", deleted$name, "' in a selection model with known_sampling_variance = 'condition'"))
+    ll <- .mv_group_scores(a, deleted$group)
+  } else if (!is.null(selection) && unit == "cluster") {
     ll <- .selection_cluster_score(a)
-  } else if (!is.null(a$selection)) {
+  } else if (!is.null(selection)) {
     frame <- .selection_deletion(a, score_only = TRUE)
     if (isTRUE(frame$integrated)) ll <- frame$log_score else {
       sd <- sqrt(frame$variance)
       ll <- matrix(stats::dnorm(rep(a$y, each=nrow(a$draws)), frame$mean, sd, log=TRUE),nrow(a$draws))
       ll <- ll + .selection_parts(a,a$draws,frame$mean,sd,conditional_weights = frame$conditional_weights)
-      if (!is.null(a$weights)) ll <- sweep(ll, 2L, .selection_power(a), "*")
-      if (length(.selection_repeated(a))) {
-        tau <- .tau_draws(a)
-        ll <- ll + .selection_repetitions(a, a$draws, .selection_frame(a, a$draws, .location(a), tau), tau)
-      }
+      if (!is.null(a$weights)) ll <- sweep(ll, 2L, a$weights, "*")
     }
-  } else if (unit == "cluster" && (a$family != "normal" || .selected(a))) {
-    ll <- .new_cluster_scores(a)
+    if (selection$sampling) attr(ll, "sampled") <- .conditioned_effects(a)
   } else if (a$family != "normal") {
     ll <- .count_scores(a)
-  } else if (a$multilevel && !.selected(a)) {
+  } else if (a$multilevel) {
     ll <- .cluster_terms(a, unit, TRUE)
   } else if (!is.null(a$V) && !.selected(a)) {
     frame <- .loo_predictive_normal(a)
@@ -712,18 +749,12 @@ log_lik.brma <- function(object, unit = "estimate", ...) {
     ll <- .normal_log_rows(a, a$draws, .location(a), .tau_draws(a))
   }
   colnames(ll) <- if (unit == "cluster") {
-    paste0("log_lik_cluster[", .cluster_labels(a), "]")
+    paste0("log_lik_", deleted$name, "[", deleted$labels, "]")
   } else sprintf("log_lik[%d]", seq_len(ncol(ll)))
-  if (a$multilevel || !is.null(a$V)) attr(ll,"retained_context") <-
-    if (unit == "cluster") "new_cluster" else if (a$multilevel && (a$family != "normal" || .selected(a))) "fitted_cluster" else "other_estimates"
-  if (.selected(a) && unit == "cluster" && (is.null(a$selection) ||
-      (!a$selection$sampling && a$selection$roles[["other"]] == "condition"))) {
-    attr(ll, "retained_context") <- "fitted_cluster"
+  if (averaged || a$multilevel || !is.null(a$V) || !is.null(selection)) {
+    attr(ll, "retained_context") <- if (unit == "cluster") "new_cluster" else "other_estimates"
   }
-  if (!is.null(a$selection) && unit == "estimate") {
-    attr(ll, "retained_context") <- if (a$selection$sampling) "sampling_conditioned" else
-      if (length(a$selection$retained)) "retained_random" else "other_estimates"
-  }
-  attr(ll, "RoBMA_target") <- .score_target(a, ll, unit)
+  attr(ll, "RoBMA_target") <- .score_target(a, ll, deleted)
+  attr(ll, "sampled") <- NULL
   ll
 }

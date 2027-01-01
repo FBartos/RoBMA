@@ -9,8 +9,8 @@
 \arguments{
 \item{object}{A fitted meta-analysis.}
 
-\item{unit}{The predictive deletion unit, \code{"estimate"} or
-\code{"cluster"}.}
+\item{unit}{The predictive deletion unit, \code{"estimate"},
+\code{"cluster"}, or a grouping factor of \code{random} such as \code{"study"}.}
 
 \item{...}{Passed to \code{\link[=log_lik]{log_lik()}}.}
 }

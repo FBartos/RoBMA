@@ -1094,9 +1094,9 @@ bridge_sampler.brma <- function(samples, ...) {
 #' `tests/testthat/test-evidence.R`
 #' @noRd
 .refresh_evidence <- function(fresh, results) {
-  for (key in intersect(c("loo", "waic", "loo_cluster", "waic_cluster"), names(results))) {
+  for (key in grep("^(loo|waic)(_|$)", names(results), value = TRUE)) {
     method <- if (startsWith(key, "loo")) add_loo else add_waic
-    unit <- if (endsWith(key, "_cluster")) "cluster" else "estimate"
+    unit <- if (key %in% c("loo", "waic")) "estimate" else sub("^(loo|waic)_", "", key)
     controls <- attr(results[[key]], "RoBMA_controls", exact = TRUE)
     fresh <- do.call(method, c(list(object = fresh, unit = unit), controls))
   }

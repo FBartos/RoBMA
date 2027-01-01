@@ -23,8 +23,8 @@
 
 \item{...}{Other fitted models or compatible PSIS-LOO results.}
 
-\item{unit}{The predictive deletion unit, \code{"estimate"} or
-\code{"cluster"}.}
+\item{unit}{The predictive deletion unit, \code{"estimate"},
+\code{"cluster"}, or a grouping factor of \code{random} such as \code{"study"}.}
 
 \item{method}{Predictive stacking or pseudo-Bayesian model averaging.}
 
@@ -51,8 +51,8 @@ PSIS-LOO scores. The fitted models may have different numbers of draws.
 }
 \details{
 Use the same outcome family, measure, observations in the same
-order, likelihood powers and sampling covariance. The partition and retained
-conditioning context must agree. Set relative efficiency and parallelism
+order, likelihood powers and sampling covariance. Deletion units other than
+single estimates must have the same groups and labels. Set relative efficiency and parallelism
 when computing the scores with \code{\link[=add_loo]{add_loo()}}. Missing scores are computed on
 demand. The optimization uses one pointwise expected log predictive density
 per unit and model, so models can have different numbers of draws. These

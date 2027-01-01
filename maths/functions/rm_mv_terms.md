@@ -8,7 +8,7 @@ Evaluates a complete observation vector or conditions each row on the rest.
 | Function | `rm_mv_terms()` in [src/mv_postfit.cpp](../../src/mv_postfit.cpp) |
 | Refers to | [`.mv_terms()`](dot-mv_terms.md), [`BlockCovChol::evaluate()`](BlockCovChol__evaluate.md), [`assemble_block_cov()`](assemble_block_cov.md) |
 | Referred to by | [`.mv_terms()`](dot-mv_terms.md), [`.selection_deletion()`](dot-selection_deletion.md) |
-| Name also occurs in | `.mv_terms()`, `.selection_conditional()`, `src/mv_postfit.cpp`, `src/paired.cpp` |
+| Name also occurs in | `.event_regression()`, `.mv_group_scores()`, `.mv_terms()`, `.selection_conditional()`, `src/mv_postfit.cpp`, `src/paired.cpp` |
 
 ## Model and estimand of the joint Gaussian score and deletion moments
 
