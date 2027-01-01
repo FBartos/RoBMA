@@ -84,7 +84,7 @@ test_that("the method recorded by marginal means and the public contrast agree",
               set_contrast_factor_predictors = "meandif",
               prior_heterogeneity = prior("point", list(0)), seed = 26L, chains = 2L,
               sample = 500L, adapt = 500L, burnin = 200L, silent = TRUE, convergence_checks = NULL)
-  m <- marginal_means(fit, density_method = "qCMDE", bf = FALSE)
+  m <- marginal_means(fit, bf = FALSE)
   h <- hypothesis(m, "f[a] = f[b]")
   expect_equal(h$BF, hypothesis(fit, "f[a] = f[b]")$BF, tolerance = 1e-5)
   expect_equal(h$BF, hypothesis(fit, "2 * f[a] = 2 * f[b]")$BF, tolerance = 1e-5)
@@ -491,8 +491,10 @@ test_that("a centered scale intercept carries both its shift and log Jacobian", 
   expect_equal(h$prior_density, c(expected, expected * .1), tolerance = 1e-5)
   expect_equal(h$BF[1], h$BF[2], tolerance = 1e-5)
   z <- as_draws_matrix(fit, standardized_coefficients = TRUE)
-  actual <- hypothesis(fit, "tau > .1", include_probabilities = TRUE)
-  expect_equal(actual$posterior_prob_alt, mean(z[, "log_tau_intercept"] - k * z[, "log_tau_x"] > log(.1)))
+  actual <- hypothesis(fit, c("exp(intercept) > .1", "tau > .1"), include_probabilities = TRUE)
+  expect_equal(actual$posterior_prob_alt[1L], mean(z[, "log_tau_intercept"] - k * z[, "log_tau_x"] > log(.1)))
+  expect_equal(actual$posterior_prob_alt[2L], mean(z[, "log_tau_intercept"] > log(.1)))
+  expect_equal(actual$prior_prob_alt[2L], 2 * stats::pnorm(.1, 0, .35, lower.tail = FALSE))
   expect_warning(q <- hypothesis(fit, natural, include_densities = TRUE, density_control = list(samples = 20L)),
                  class = "RoBMA_density_ordinate_warning")
   expect_equal(q$prior_density, expected, tolerance = 1e-5)
@@ -556,10 +558,10 @@ test_that("a complete factor localizes a non-estimable reference", {
 test_that("standalone scalar draws use an explicit prior declaration", {
   x <- stats::qnorm((seq_len(400) - .5) / 400, .3, .25)
   law <- prior("normal", list(0, .8))
-  h <- hypothesis(x, c("b = 0", "b > 0"), prior = law, parameter = "b", density_method = "normal")
+  h <- .scalar_hypothesis(x, c("b = 0", "b > 0"), prior = law, parameter = "b", density_method = "normal")
   expect_equal(h$BF[1L], stats::dnorm(0, 0, .8) / stats::dnorm(0, mean(x), stats::sd(x)))
   expect_equal(h$BF[2L], mean(x > 0) / mean(x <= 0))
-  expect_error(hypothesis(x, "b > 0", parameter = "b"), class = "RoBMA_input_error")
+  expect_error(.scalar_hypothesis(x, "b > 0", parameter = "b"), class = "RoBMA_input_error")
 })
 
 test_that("a reordered Dirichlet allocation uses the declared child and the renormalized gate population", {
@@ -638,13 +640,14 @@ test_that("a component scale slope and a shifted fixed intercept share one poste
                    class = "RoBMA_density_ordinate_warning")
     h
   }
-  shift <- test("tau_study = .3")
+  shift <- test("study: exp(intercept) = .3")
   slope <- test("log_tau_study_x = 0")
   expect_equal(slope$posterior_density, point * stats::sd(d$x), tolerance = 1e-5)
   expect_equal(shift$posterior_density, point * stats::sd(d$x) / (.3 * mean(d$x)), tolerance = 1e-5)
   expect_equal(shift$BF, slope$BF, tolerance = 1e-5)
   labels <- hypothesis_quantities(fit)
-  expect_true(labels$point_test[labels$alias == "tau_study"])
+  expect_true(labels$point_test[labels$alias == "study: exp(intercept)"])
+  expect_false(labels$point_test[labels$alias == "tau_study"])
   expect_false(labels$point_test[labels$alias == "tau_obs"])
 })
 
@@ -746,4 +749,9 @@ test_that("independent axis SDs retain their own prior and their derived share l
                  class = "RoBMA_density_ordinate_warning")
   expect_equal(q$prior_density, 2 * stats::dnorm(.1, 0, .3))
   expect_true(is.finite(q$BF))
+})
+
+test_that("tests need a fitted model", {
+  expect_error(hypothesis(c(.1, .2, .3), "x > 0", prior = prior("normal", list(0, 1)), parameter = "x"), "fitted model",
+               class = "RoBMA_input_error")
 })

@@ -40,6 +40,13 @@ Automatic LOO, WAIC and marginal likelihood evaluation is requested through
 \code{autocompute.loo}, \code{autocompute.waic} and \code{autocompute.marglik}.
 Default prior scales and concentrations can be modified through the
 \code{default_UISD}, \code{default_lograte} and \code{default_bias} settings.
+\code{default_density_method.hypothesis} is the density estimator of
+\code{\link{hypothesis}()} and of the Bayes factors of
+\code{\link{marginal_means}()}, \code{"qCMDE"} (default), \code{"KDE"},
+\code{"IWMDE"} or \code{"normal"}. \code{default_density_method.plot} is the
+estimator of posterior densities in plots, \code{"KDE"} (default),
+\code{"qCMDE"} or \code{"IWMDE"}. The argument \code{density_method} of a
+function, or in \code{hypothesis_control} of \code{marginal_means()}, takes precedence.
 The \code{default_informed_priors.mods} and \code{default_informed_priors.scale}
 settings control the moderator multiplier and scale slope SD with informed priors.
 The options below are captured in the compiled model and persist on
@@ -78,21 +85,32 @@ common SD and the variance share of clusters, the last except in averaged
 regressions. A location and bias update can translate the intercept on a
 branch switch. A joint scale move can rescale the standardized group
 innovations inversely with the SD.
+In unweighted paired binomial and Poisson models without clusters and with
+a common heterogeneity SD,
+\code{"auto"} can move the study effects jointly with the SD and coefficients
+that have untruncated normal priors and, if tested, a point null at zero.
+In a single unweighted selection model with a scalar cluster effect and no scale
+regression, joint moves can also transfer variance between the within-study
+and between-study components. These moves require at least one sampler
+group. Turning off \code{sampler.blocks} or \code{sampler.gates} can disable
+them if no group remains.
 In selection models with several sampled random effects per study, or with
 crossed or correlated groups, fixed effects, their inclusion, SDs, variance
 shares and correlations also move jointly with these effects, along
 directions that leave the likelihood unchanged. \code{"off"} disables this.
-For independent estimates, the sampler can also propose a bias model, the
-included effects and new values of all their parameters together, using
-normal approximations to the models. With \code{"auto"}, this also applies
-to a shared random intercept per study with independent sampling errors.
-The sampler then proposes the study effects conditionally on the new
-parameters, accounting for selection, and checks the full likelihood.
-This clustered jump requires the usual nine bias models with five cutoffs,
-unweighted estimates all subject to selection and at most 100 combinations
-of the bias model and inclusion indicators. The sampler fits a separate
-approximation to each combination. Correlated sampling errors, priors
-that JAGS samples through another parameter such as the inverse gamma,
+When the model allows it, the sampler also proposes a joint update of the
+publication bias model, the included effects and their parameters using
+normal approximations for each model. This applies to averages over bias
+models for independent estimates, including \code{RoBMA.mv()} when sampling
+errors, integrated random effects and publication groups leave estimates
+independent. With \code{"auto"} the sampler can also propose study
+effects conditionally on the new parameters for a shared random intercept
+and independent sampling errors. This requires a common SD, the usual nine
+bias models with five cutoffs, unweighted estimates all subject to selection
+and at most 100 combinations of the bias model and inclusion indicators.
+Each combination gets its own approximation. The sampler uses the full
+likelihood for acceptance. Correlated sampling errors, a divided total,
+priors that JAGS samples through another parameter such as the inverse gamma,
 and \code{"off"} disable these jumps.
 A gate move can transport its whole slab between the prior and working
 conditional coordinates. The map uses the current precision, likelihood
@@ -125,4 +143,5 @@ The scale estimate is a number. The contrast functions return numeric matrices.
 estimate_unit_information_sd(c(.1, .2), c(10, 25))
 contr.meandif(c("A", "B", "C"))
 RoBMA.get_option("silent")
+RoBMA.get_option("default_density_method.hypothesis")
 }

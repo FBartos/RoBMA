@@ -1,0 +1,103 @@
+<!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
+# Averaging scores over the random effects of deleted estimates
+
+[`log_lik.brma()`](log_lik.brma.md) uses these integrals for selection models without conditioned sampling errors and for counts with clusters.
+[`.cluster_terms()`](dot-cluster_terms.md) and [`.mv_terms()`](dot-mv_terms.md) have closed forms without selection.
+
+| | |
+| --- | --- |
+| Function | `.effect_scores()` in [R/cluster.R](../../R/cluster.R) |
+| Refers to | [`.cluster_terms()`](dot-cluster_terms.md), [`.mv_terms()`](dot-mv_terms.md), [`.pair_marginal()`](dot-pair_marginal.md), [`log_lik.brma()`](log_lik.brma.md) |
+| Referred to by | [`.pair_marginal()`](dot-pair_marginal.md), [`.selection_cluster_score()`](dot-selection_cluster_score.md), [`log_lik.brma()`](log_lik.brma.md) |
+| Name also occurs in | `log_lik.brma()` |
+
+## Model and estimand of scores averaged over random effects
+
+Given global parameters $`\theta`$, let $`x\sim N(0,R)`$ be the sum of the retained random effects of each estimate. A source
+$`s`$ with SDs $`r_{si}`$ and group kernels $`K_{sl}`$ with weights $`u_{sl}`$ contributes
+
+```math
+R_{ij}=\sum_s r_{si}r_{sj}\sum_l u_{sl}K_{sl,ij}.
+```
+
+All other random effects are part of the row covariance $`G`$. Publication events $`e`$ are independent given $`x`$ and
+have the likelihood
+
+```math
+L_e(x)=N(y_e;m_e+x_e,G_e)\,h_e(y_e)/E[h_e(Y_e)\mid x].
+```
+
+An event of one estimate has its weight $`w_i`$ as a power. For counts $`L_i`$ is [`.pair_marginal()`](dot-pair_marginal.md). Deleting the set $`D`$
+has the score
+
+```math
+\log p(y_D\mid y_{-D},\theta,c)=\log\int\varphi(z)\prod_e L_e\,dz-\log\int\varphi(z)\prod_e L_{e,-D}\,dz,
+```
+
+where $`L_{e,-D}=L_e/p_e(y_{D\cap e}\mid y_{e\setminus D},x)`$ is the likelihood of the other estimates of the event. The
+integral is over the effects $`x_D`$ of the deleted estimates. The context $`c`$ is the part of the other effects that is
+independent of $`x_D`$. It keeps its sampled value. It is empty if the effects of the deleted estimates determine
+all other effects that enter the score, as with one random intercept whose levels do not share a publication event. With a random
+intercept and slope the effects of two estimates with different values of the predictor do not determine each other.
+
+## Derivation
+
+**Step 1.** Write $`x_D=M_D z`$ with $`M_D`$ from a Cholesky factor of $`R_{DD}`$ without its zero pivots. For every row $`j`$,
+$`x_j=M_j z+c_j`$ with $`M_j=\mathrm{Cov}(x_j,z)`$, and $`c=x-Mz`$ is independent of $`z`$. `.effect_directions()`
+evaluates $`c`$ at the sampled effects. A single estimate needs one direction, $`M_j=R_{ji}/\sqrt{R_{ii}}`$.
+
+**Step 2.** The sampled $`c`$ has its posterior distribution given all data. For every such context Bayes' formula gives
+
+```math
+E\left[\frac{1}{p(y_D\mid y_{-D},\theta,c)}\;\Big|\;y\right]=\frac{p(y_{-D})}{p(y)},
+```
+
+so that LOO does not depend on the choice of $`c`$. WAIC does. `sampled` names the effects that enter $`c`$.
+
+**Step 3.** Only events with a row whose effect depends on $`z`$ enter both integrals. They use the same nodes, and the second integrand
+is the first divided by the conditional density of the deleted rows, from `.event_part()`. It is the normal regression of
+$`y_D`$ on the rest of the event, with the publication weights given the rest. For a best-result event the observed
+ranks of the rest cap the candidate ranks (`.cluster_event_args()`).
+
+**Step 4.** Publication given an estimate-level effect alone makes $`L_i`$ a function of this effect, and an estimate with weight
+$`w_i`$ is $`w_i`$ estimates with separate effects. This effect is integrated within the row and the power applies to
+the result, $`w_i\log E[L_i(X)]`$ (`C_rm_selected_repetitions`, $`w_i=1`$ within $`L_i`$).
+
+**Step 5.** Effects $`a`$ that are equal for all deleted rows up to their SDs, and effects $`b`$ whose groups lie within $`D`$, give a
+nested integral over at most one dimension each,
+
+```math
+\int\varphi(a)\prod_{k}\int\varphi(b_k)\prod_{e\subset D_k}L_e\,db_k\,da,
+```
+
+with independent subsets $`D_k`$. Its context $`c`$ is the part of the effects of other estimates that is independent of $`a_D`$, and
+$`b`$ has its distribution in the population. This differs from the context of step 1 if other groups share a part of $`a`$, and
+`sampled` then has the entry `nested`, so that WAIC refuses the comparison of the two. Other sets, also of crossed effects, use a joint integral over up to five dimensions. If
+$`x_D`$ has more, only $`a`$ is averaged and the other effects stay in $`c`$. This choice depends only on the sources with a
+positive variance at a draw, `.active_sources()`, and never on the other draws.
+
+**Step 6.** `BayesTools::bt_averaged_loglik()` places the nodes of each draw with the normal law of the rows, whose event covariance
+$`G_e=CC^\top`$ gives independent rows $`C^{-1}(y_e-m_e-M_ez)`$. With the deleted rows last in $`C`$, the first rows are the law of the
+others. Both integrands have their own nodes if there are several dimensions.
+
+**Step 7.** The effect given the other rows has a density proportional to $`\varphi(z)\prod_e L_{e,-D}`$. `.effect_moments()` averages the
+predictive law of one new estimate over it: the logarithms of both tails, of the positive and the negative part of the mean and
+of the second moment.
+
+## What must not change
+
+A single node applies to all rows of a deleted set. The rest $`c`$ must stay independent of $`z`$: averaging an effect and
+keeping a correlated one at its sampled value is not a score of a deletion. The normalizer of an event refers to all of its
+estimates, including the deleted ones. The weight is a power of the normalized likelihood. The predictive law of a new estimate
+has no power.
+
+## Decisions
+
+`2027-01-01-loo-averages-over-effects`, `2026-12-31-weights-repeat-estimate-effects`
+
+## Checks
+
+* `tests/testthat/test-cluster.R`
+* `tests/testthat/test-loo-effects.R`
+* `tests/testthat/test-loo-units.R`
+* `tests/testthat/test-selection-weights.R`

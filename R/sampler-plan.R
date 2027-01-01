@@ -10,6 +10,37 @@
   policy
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Coordinates of a sampler declaration
+#'
+#' Match each site to its prior and its contribution to the predictor.
+#'
+#' @section Model and estimand of coordinates of a sampler declaration:
+#' Conditional on the recorded gates and bias label, parameters have the laws in
+#' `model$sites` and `bias_graph`. A declared innovation has an independent
+#' standard normal prior. A signed slope \eqn{b} contributes \eqn{b d_i}, with
+#' `sign` included in \eqn{d_i}.
+#'
+#' @section Derivation:
+#' 1. Read the stored terms, gates and active levels. Use `bt_sampler_scale()` for
+#'    a proposal width when available.
+#' 2. For PET set \eqn{d_i=\mathrm{sign}\,s_i} and for PEESE use
+#'    \eqn{\mathrm{sign}\,s_i^2}. Set exempt entries to zero. The intercept
+#'    displacement per unit slope is the row average `shift`.
+#' 3. Identify independent normal auxiliaries from `latent$indices`. Leave sampling
+#'    contexts and physical random coefficient charts to their own samplers.
+#'
+#' @section What must not change:
+#' Widths and shifts guide proposals only. The graph supplies the likelihood and
+#' prior probabilities.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-bias-model-jumps.R`
+#' @noRd
 .sampler_sites <- function(spec) {
   model <- spec$model
   z <- list()
@@ -58,6 +89,41 @@
 # Supply the working precision and current predictor as graph parents.
 # They are used for proposing only. The final density is always the
 # one specified by the fitted model, including any selection weights.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Transport of a gated location term
+#'
+#' Pass one reversible working regression to a gate update.
+#'
+#' @section Model and estimand of transport of a gated location term:
+#' Given the other nodes, let \eqn{b\sim N(m,D)} be an unbounded slab with a zero
+#' spike. For working response `y`, design `X`, precision \eqn{P} and offset
+#' \eqn{o}, the open predictor is \eqn{o+Xb}. The target uses the fitted
+#' observation law.
+#'
+#' @section Derivation:
+#' 1. Freeze the columns of the fitted design and supply the same offset for both
+#'    gate states. For a mean-centered chart reconstruct the fixed predictor. Apply
+#'    any rotation to both `y` and `X`.
+#' 2. In the Gaussian working law, completing the square gives precision
+#'    \eqn{H=D^{-1}+X^\top P X} and mean \eqn{H^{-1}(D^{-1}m+X^\top P(y-o))}. The
+#'    working fields encode powers, variances, blocks or additional innovations.
+#' 3. Matching standardized coordinates from the prior to this normal contributes
+#'    \eqn{|H|^{-1/2}|D|^{-1/2}} to the open mass. The reverse uses the reciprocal.
+#'    The full graph corrects the working law.
+#'
+#' @section What must not change:
+#' Do not transport multiplied or aliased slopes as direct columns. The centered
+#' latent prior and selection factors stay in the target.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-bias-model-jumps.R` and
+#' `tests/testthat/test-stage-b-samplers.R`
+#' and `maths/checks/sampler-plan.py`
+#' @noRd
 .location_transport <- function(spec, sites, groups, working) {
   model <- spec$model
   if (length(model$modifiers) || length(model$aliases)) return(sites)
@@ -150,6 +216,118 @@
   sites
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Direct random effect coordinates
+#'
+#' Check the parameterization assumed by the joint effect kernel.
+#'
+#' @section Model and estimand of direct random effect coordinates:
+#' Given standard normal innovations \eqn{z}, moving a fixed coefficient by \eqn{d}
+#' requires an opposite shift of the random contribution to the linear predictor.
+#' An inverse rescaling assumes a common SD independent of the prior of the
+#' coefficients.
+#'
+#' @section Derivation:
+#' 1. Exclude physical random charts and row or component scales. The proposed
+#'    scalar variance change would not describe those loadings.
+#' 2. Reject divided totals, joint inclusion priors, modifiers and aliases. The
+#'    prior factorization or the recorded design columns used in the move would
+#'    otherwise be insufficient.
+#'
+#' @section What must not change:
+#' Centering the fitted design is valid. Use its stored columns for every
+#' direction, including factors and interactions.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-random-effect-moves.R`
+#' @noRd
+.effect_moves_supported <- function(spec) {
+  is.null(spec$random_backend) && is.null(spec$component_scale) && is.null(spec$scale) &&
+    is.null(spec$budget) && is.null(spec$model$gate_prior) &&
+    !length(spec$model$modifiers) && !length(spec$model$aliases)
+}
+
+# Each paired study has its own standardized deviation in the contrast.
+# Its loading is the gated tau, including zero when the gate is closed.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Study deviations in paired counts
+#'
+#' Identify a scalar standardized effect for every observed pair.
+#'
+#' @section Model and estimand of study deviations in paired counts:
+#' Conditional on the midpoint \eqn{M_i} and \eqn{\theta_i\sim N(0,1)}, the two log
+#' rates or log odds have predictors \eqn{M_i\pm(\eta_i+\tau\theta_i)/2}. The
+#' posterior is that of `.count_graph()` with both arms included.
+#'
+#' @section Derivation:
+#' 1. For unclustered counts with `.effect_moves_supported()`, the loading is the
+#'    gated `tau`. At positive loading a change \eqn{X_i d} is canceled by
+#'    \eqn{-X_i d/\tau} in the corresponding `theta`.
+#' 2. A nonunit weight also contributes the marginal pair density raised to
+#'    \eqn{w_i-1}. This depends on the original predictor and SD even when the
+#'    sampled contrast stays fixed. Exclude such rows from this joint update by
+#'    retaining the ordinary sampler for the entire fit.
+#' 3. Require the automatic policy, a free SD and declared deviations. With the
+#'    gate closed the loading is zero and the inverse move is skipped.
+#'
+#' @section What must not change:
+#' Do not move a midpoint or use the half contrast as the loading.
+#'
+#' @section Decisions:
+#' `2026-12-31-weights-repeat-estimate-effects`
+#'
+#' @section Checks:
+#' `tests/testthat/test-random-effect-moves.R` and
+#' `tests/testthat/test-count-weights.R`
+#' @noRd
+.paired_effect <- function(spec) {
+  spec$family %in% c("binomial", "poisson") && is.null(spec$cluster) &&
+    is.null(spec$weights) && .effect_moves_supported(spec) &&
+    spec$sampler_policy$sampler.joint == "auto" &&
+    .free_parameter(spec$model, "tau") && length(spec$latent$indices$theta) > 0L
+}
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Conditional updates of the fitted graph
+#'
+#' Assign disjoint sets of sites to the enabled joint and scalar updates.
+#'
+#' @section Model and estimand of conditional updates of the fitted graph:
+#' The target of each group is the graph conditional on all other sites. Gaussian
+#' collapse integrates active normal coefficients and declared standard normal
+#' innovations. Corrected selection updates retain the normalized reporting
+#' likelihood.
+#'
+#' @section Derivation:
+#' 1. Reserve indicator readouts before assigning other groups. Use the Gaussian
+#'    plan only for its declared columns and compatible scales.
+#' 2. Allocate locations, bias parameters and eligible innovations using `working`.
+#'    An inverse change from loading \eqn{a} to \eqn{a'} maps \eqn{z} to
+#'    \eqn{az/a'} and has absolute determinant \eqn{|a/a'|^d} in dimension \eqn{d}.
+#'    Disable that scale shortcut for dependent SD laws.
+#' 3. Group correlated retained innovations for elliptical updates. A rotation of
+#'    two independent standard normals preserves their joint prior. The slice uses
+#'    the remaining likelihood.
+#' 4. Assign remaining finite, gated and continuous sites. Use coarse proposals
+#'    only for coupled selection blocks with the full correction.
+#'
+#' @section What must not change:
+#' Each claimed site enters one primary group. A proposed change must retain every
+#' changing prior and observation factor.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-random-effect-moves.R` and
+#' `tests/testthat/test-sampler-ownership.R`
+#' @noRd
 .sampler_groups <- function(spec, sites, gaussian, working) {
   policy <- spec$sampler_policy
   if (policy$selection.sampler=="jags.default") return(list())
@@ -160,6 +338,9 @@
   terms <- vapply(sites,function(x) if (is.null(x$term)) "" else x$term,"")
   trace <- policy$sampler.probabilities
   groups <- list()
+  # The moves along constant cluster effects take priors of tau and rho that do
+  # not depend on each other.
+  if ((.jeffreys_tau(spec) || !is.null(spec$budget$unit_variance)) && !is.null(working)) working$scale_share_mode <- -1L
   assign_group <- function(method, nodes, coarse=corrected, scale_share_mode=-1L) {
     keys <- intersect(nodes,available)
     if (!length(keys)) return()
@@ -296,9 +477,9 @@
     }
   }
   if (policy$sampler.blocks) {
-    # A single selection model has one global continuous block. In a
+    # A single selection or paired model has one global continuous block. In a
     # mixture, gate and branch updates have distinct active populations.
-    if (.selected(spec) && !spec$averaged && !policy$all_sources_conditioned) {
+    if ((.selected(spec) || .paired_effect(spec)) && !spec$averaged && !policy$all_sources_conditioned) {
       global <- intersect(available,names(sites)[!roles %in% c("innovation","indicator","branch")])
       if (!is.null(spec$bias) && all(spec$bias$exempt) && is.null(spec$selection)) {
         global <- setdiff(global, names(sites)[roles == "weight"])
@@ -351,6 +532,36 @@
 # for what remains, and 0 for a share of another branch. NULL if the total or
 # a share is not one continuous parameter. Switches do not matter: a move
 # changes the variance of a component that is in the model, given the others.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Variance shares for joint moves
+#'
+#' Describe the split of one total SD into variances of the random blocks.
+#'
+#' @section Model and estimand of variance shares for joint moves:
+#' Given total SD \eqn{\tau} and fractions \eqn{h_k}, the variance assigned to
+#' block \eqn{j} before any switch is
+#' \eqn{w_j\tau^2\prod_{k:p_{jk}=1}h_k\prod_{k:p_{jk}=-1}(1-h_k)}. The fixed
+#' multiplier is `weights` and the signs are `paths`.
+#'
+#' @section Derivation:
+#' 1. Use the declared component paths, a single unsplit root, or the two
+#'    complementary expressions in `rho`.
+#' 2. At child index \eqn{i} multiply by every preceding remainder and by the
+#'    current share, if one remains. Record zero on unrelated paths.
+#' 3. Require free root and share coordinates. Keep fixed multipliers separate from
+#'    the inverse tree, which transforms the unmultiplied leaves.
+#'
+#' @section What must not change:
+#' Keep the original order of the blocks. A fixed variance multiplier rules out a
+#' trade that equates the loading squared with a raw leaf.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-random-effect-moves.R` and `maths/checks/sampler-plan.py`
+#' @noRd
 .variance_tree <- function(spec, free) {
   plan <- spec$mv$component_plan
   single <- if (is.null(spec$mv)) is.null(spec$cluster) else length(spec$mv$blocks) == 1L
@@ -382,6 +593,34 @@
 # The variance components of a normal model that integrates all random effects.
 # A total that can leave the model keeps the sampler of its gate, which draws
 # from the prior while the total is out.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Integrated variance components
+#'
+#' Identify free variance coordinates after marginalizing the Gaussian effects.
+#'
+#' @section Model and estimand of integrated variance components:
+#' For a Gaussian model with all effects integrated, the covariance is the sampling
+#' covariance plus the sum of the active kernels times their variances. The
+#' marginal sampler targets the root and shares conditional on all other
+#' parameters.
+#'
+#' @section Derivation:
+#' 1. Exclude explicit selection, retained charts, scale regression, component
+#'    scales and a gated root. Obtain the split with `.variance_tree()`.
+#' 2. Map each nonzero kernel to its variance owner. Use component updates only for
+#'    a split in which every leaf is represented.
+#'
+#' @section What must not change:
+#' A zero kernel provides no likelihood information about its owner. A gated root
+#' keeps the update of its own gate.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-random-effect-moves.R`
+#' @noRd
 .marginal_components <- function(spec) {
   if (!is.null(spec$selection) || !is.null(spec$random_backend) || !is.null(spec$component_scale) ||
       !is.null(spec$scale) || !is.null(spec$model$nulls[["tau"]])) return(NULL)
@@ -393,12 +632,44 @@
   if (length(tree$shares) && length(present) == nrow(tree$paths)) tree
 }
 
-# The sampled random effects of the graph. The variance of a block is its
-# position in the tree of shares. Cluster effects of independent estimates are
-# not among them: they already move the intercept and the scale jointly.
+# Random effects retained in the multivariate selection graph. The variance
+# of a block is its position in the tree of shares.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Retained multivariate selection effects
+#'
+#' Map the retained sources to independent innovation coordinates.
+#'
+#' @section Model and estimand of retained multivariate selection effects:
+#' For block \eqn{j}, the fitted contribution is a row of the random design times
+#' the realized group coefficients. Standard normal innovations are transformed by
+#' the given group and coefficient factors and scalar loading. The conditional
+#' selection likelihood depends on this contribution.
+#'
+#' @section Derivation:
+#' 1. Read the stored indices by group and coefficient. Supply `Z` and `contextLC`
+#'    for local slopes, or a column of ones and `retScale` for group intercepts.
+#' 2. Include covariance parameters only when free. Match the retained source to
+#'    its own leaf and optional switch.
+#' 3. For `.selection_repeated()` omit the estimate-level effect. Other repetitions
+#'    use the predictor before adding that effect, so preserving the first
+#'    predictor would not preserve them all.
+#'
+#' @section What must not change:
+#' Keep group factors and coefficient correlations. An integrated source has no
+#' innovation to declare.
+#'
+#' @section Decisions:
+#' `2026-12-31-weights-repeat-estimate-effects`
+#'
+#' @section Checks:
+#' `tests/testthat/test-random-effect-moves.R` and
+#' `tests/testthat/test-selection-weights.R`
+#' @noRd
 .sampled_effects <- function(spec, free) {
   s <- spec$selection
-  blocks <- lapply(s$retained, function(j) {
+  retained <- if (length(.selection_repeated(spec))) s$retained[s$keys[s$retained] != "estimate"] else s$retained
+  blocks <- lapply(retained, function(j) {
     member <- s$membership[[j]]
     local <- s$coef_factor[[j]]
     known <- s$group_factor[[j]]
@@ -420,6 +691,31 @@
 }
 
 # A parameter that is continuous whenever it is in the model
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Free parameters in the variance tree
+#'
+#' Identify one directly sampled continuous parameter conditional on inclusion.
+#'
+#' @section Model and estimand of free parameters in the variance tree:
+#' A coordinate may vary continuously in the active model. The total SD may have an
+#' exact zero when absent. Other coordinates of this transformation must remain
+#' present.
+#'
+#' @section Derivation:
+#' 1. Match the declared ID to a unique site with a nonpoint law.
+#' 2. Check the gate and require any null to be a point at zero.
+#'    `.random_effect_moves()` checks prior dependence separately.
+#'
+#' @section What must not change:
+#' A deterministic SD or a nonzero null does not supply these coordinates.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-random-effect-moves.R`
+#' @noRd
 .free_parameter <- function(model, id) {
   site <- Filter(function(site) identical(site$id, id) && !is.null(site$law), model$sites)
   null <- model$nulls[[id]]
@@ -430,14 +726,78 @@
 # Joint moves of fixed effects, variances and correlations with the sampled
 # random effects. Those that change the likelihood take their proposals from
 # the normal model 'working'.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Study effects and the variance allocation
+#'
+#' Declare which sampled contributions can move jointly with regression or variance
+#' parameters.
+#'
+#' @section Model and estimand of study effects and the variance allocation:
+#' For paired counts the coefficient of `theta` is the active SD in the full
+#' contrast. For scalar clustered selection the study effect is \eqn{\tau\sqrt
+#' B\,z_g} with \eqn{z_g\sim N(0,1)}. Conditional on it the Gaussian variance is
+#' \eqn{s_i^2+\tau^2 W} before selection. Here \eqn{B,W} are the between and within
+#' shares.
+#'
+#' @section Derivation:
+#' 1. Check `.effect_moves_supported()` and use `.free_parameter()` for independent
+#'    continuous priors. A conditional Jeffreys SD does not enter the tree.
+#' 2. For `.paired_effect()` use one group per pair and the sole leaf. For a single
+#'    scalar selection model use the actual membership, `working$loading` and the
+#'    between leaf, which is `mv$between` for a nested declaration.
+#' 3. The other leaf enters `prec` through the integrated variance. Its trade with
+#'    the sampled leaf uses `working` only for proposal moments. The full fitted
+#'    likelihood, including the reporting probabilities, enters the acceptance
+#'    ratio.
+#' 4. For other retained blocks use `.sampled_effects()`. Additional repetitions
+#'    disable variance changes. Allow pairwise trades only when unit multipliers
+#'    and the ownership of switches justify them. Reserve requested gate readouts.
+#'
+#' @section What must not change:
+#' Swapping the two leaves changes which SD multiplies the sampled innovation. Keep
+#' the integrated variance separate and never apply the Gaussian trade to a count
+#' likelihood.
+#'
+#' @section Decisions:
+#' `2026-12-31-weights-repeat-estimate-effects`
+#'
+#' @section Checks:
+#' `tests/testthat/test-random-effect-moves.R` and `maths/checks/sampler-plan.py`
+#' @noRd
 .random_effect_moves <- function(spec, working = NULL) {
+  if (!.effect_moves_supported(spec)) return(NULL)
   model <- spec$model
-  if (!is.null(spec$random_backend) || !is.null(spec$component_scale) || !is.null(spec$scale) ||
-      length(model$modifiers) || length(model$aliases)) return(NULL)
-  free <- function(id) .free_parameter(model, id)
+  free <- function(id) !.jeffreys_tau(spec) && .free_parameter(model, id)
+  # A scalar loading multiplies independent unit normals. In selection
+  # models keep the integrated variance separate from the retained one.
+  paired <- .paired_effect(spec)
+  cluster <- identical(working$loading, "clusterLoadingScalar") &&
+    .selected(spec) && !spec$averaged &&
+    !length(spec$mv$switches) && is.null(spec$mv$component_plan) &&
+    (is.null(spec$mv) || length(spec$mv$blocks) == 2L)
+  if (paired || cluster) {
+    tree <- .variance_tree(spec, free)
+    if (is.null(tree)) return(NULL)
+    if (paired) {
+      z <- paste0("auxiliary", spec$latent$indices$theta)
+      group <- seq_along(z)
+      leaf <- 1L
+    } else {
+      z <- working$innovations
+      group <- working$membership
+      leaf <- if (is.null(spec$mv)) 2L else spec$mv$between
+      if (length(leaf) != 1L) return(NULL)
+    }
+    block <- list(innovations = matrix(z, ncol = 1L), design = matrix(1, length(group), 1L),
+                  group = group, leaf = leaf, loading = if (paired) "tau" else working$loading)
+    return(list(scale = tree, blocks = list(block), hold = spec$sampler_policy$sampler.probabilities,
+                working = if (cluster) list(y = spec$y, mean = paste0(working$predictor, "[]"), precision = "prec[]")))
+  }
   blocks <- .sampled_effects(spec, free)
   if (!length(blocks)) return(NULL)
-  tree <- .variance_tree(spec, free)
+  # Additional repetitions depend on the variances, not only on the sampled effects.
+  tree <- if (!length(.selection_repeated(spec))) .variance_tree(spec, free)
   if (is.null(tree)) blocks <- lapply(blocks, function(block) block[names(block) != "leaf"])
   own_switches <- !is.null(tree) && all(tree$weights == 1) && !length(spec$mv$component_plan$gates)
   if (own_switches && length(spec$mv$switches)) tree$gates <- unname(spec$mv$switches)
@@ -454,18 +814,63 @@
        hold = spec$sampler_policy$sampler.probabilities)
 }
 
-# Bias weights, slopes, heterogeneity and effects change together with the
-# label. For a scalar cluster intercept, also propose the study innovations
-# conditional on the new parameters. Fit every gate pattern separately.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Independent and clustered bias models
+#'
+#' Declare the switches, continuous parameters and optional study innovations of a
+#' joint proposal.
+#'
+#' @section Model and estimand of independent and clustered bias models:
+#' Given branch `branch` and the inclusion indicators, independent Gaussian rows
+#' use their marginal variances. With scalar study effects the Gaussian mean is
+#' \eqn{m_i+a z_{g(i)}} with independent \eqn{z_j\sim N(0,1)}. Here \eqn{m_i}
+#' includes the fitted location and any signed PET or PEESE contribution. The
+#' precision includes the integrated within-study variance. A selected row
+#' contributes its observation density times its reporting weight divided by the
+#' reporting probability.
+#'
+#' @section Derivation:
+#' 1. `.sampler_sites()` supplies gates, the bias label and parameters. Require
+#'    enabled gates, a joint update, the coarse slice policy and no requested
+#'    indicator probabilities. Leave physical random charts and divided totals with
+#'    their existing samplers.
+#' 2. With no innovations, `mv$partition` connects rows through sampling covariance
+#'    and every random kernel. `selection$partition` also connects rows selected
+#'    together. Each component of both must be a singleton. The graph supplies all
+#'    powers, row scales and contributions in the fitted predictor basis.
+#' 3. Otherwise require precisely the innovations in the scalar `working`
+#'    declaration from `.compile()`. Send the actual `membership`, `obsMean`,
+#'    `prec`, signed cutoffs and weight rows. A nonconstant SD needs a direct site.
+#'    Row scales, weights, exempt observations and general selection graphs keep
+#'    their existing updates.
+#' 4. For this automatic proposal require the ordered nine branches, five cutoffs
+#'    and at most 100 cells. Each cell fixes the branch and every indicator. Draw
+#'    the globals and conditionally propose the study vector. `ModeJumps::update()`
+#'    scores the old and new study draws under their respective conditional
+#'    proposals and uses the full fitted graph in the ratio.
+#'
+#' @section What must not change:
+#' Do not infer independence from a diagonal sampling covariance alone. A study
+#' innovation belongs to the conditional proposal exactly once. Cell limits only
+#' choose a sampler.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-bias-model-jumps.R` and `maths/checks/sampler-plan.py`
+#' @noRd
 .bias_model_jumps <- function(spec, sites, working = NULL) {
   policy <- spec$sampler_policy
   roles <- vapply(sites, function(site) site$role, "")
   if (!any(roles == "branch") || all(roles %in% c("indicator", "branch", "innovation")) || spec$family != "normal" ||
       policy$selection.sampler != "slice.coarse" || policy$sampler.joint == "off" ||
-      !policy$sampler.gates || length(policy$sampler.probabilities)) return(NULL)
+      !policy$sampler.gates || length(policy$sampler.probabilities) ||
+      !is.null(spec$budget) || !is.null(spec$random_backend)) return(NULL)
   z <- names(sites)[roles == "innovation"]
   if (!length(z)) {
-    if (.correlated_estimates(spec) || any(lengths(spec$selection$partition) > 1L)) return(NULL)
+    if (any(lengths(spec$mv$partition) > 1L) || any(lengths(spec$selection$partition) > 1L)) return(NULL)
     return(names(sites))
   }
   kind <- spec$bias$kind
@@ -473,8 +878,7 @@
   # JAGS samples the reciprocal instead under an inverse-gamma prior.
   tau <- spec$model$priors[["tau"]]
   if (!is.null(tau) && tau$distribution != "point" && !any(roles == "scale")) return(NULL)
-  if (!isTRUE(attr(BayesTools::bt_sampler_program, "clustered_jumps", exact = TRUE)) ||
-      policy$sampler.joint != "auto" || !is.null(spec$selection) || !is.null(spec$weights) ||
+  if (policy$sampler.joint != "auto" || !is.null(spec$selection) || !is.null(spec$weights) ||
       any(spec$bias$exempt) || !identical(working$loading, "clusterLoadingScalar") ||
       !identical(working$predictor, "obsMean") || !identical(z, working$innovations) ||
       !identical(as.character(kind), c("none", rep("selection", 6), "PET", "PEESE")) ||
@@ -487,6 +891,37 @@
   list(nodes = names(sites)[roles != "innovation"], cluster = cluster)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Composition of posterior updates
+#'
+#' Combine a primary sweep with eligible additional transitions.
+#'
+#' @section Model and estimand of composition of posterior updates:
+#' For posterior \eqn{\pi} of `model`, each enabled update must preserve \eqn{\pi}
+#' including its inactive coordinates. The estimands and indicator events are those
+#' of the declared graph.
+#'
+#' @section Derivation:
+#' 1. Resolve requested events to gate or branch sites. Select a compatible
+#'    Gaussian plan and assign groups with `.sampler_groups()`.
+#' 2. With no groups leave the primary sampler unchanged. Otherwise bind
+#'    `.location_transport()` and attach eligible effect and bias moves outside a
+#'    Gaussian joint plan.
+#' 3. If two transitions preserve the target, \eqn{\pi K_1K_2=(\pi K_1)K_2=\pi}.
+#'    The extra kernel can be the identity for an unsupported graph.
+#'
+#' @section What must not change:
+#' An inactive parameter may be refreshed from its prior only when the likelihood
+#' is invariant to it.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-random-effect-moves.R` and
+#' `tests/testthat/test-bias-model-jumps.R`
+#' @noRd
 .declare_samplers <- function(spec, working = NULL) {
   policy <- spec$sampler_policy
   model <- spec$model

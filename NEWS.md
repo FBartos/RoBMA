@@ -2,35 +2,65 @@
 
 - Refit analyses with the matching BayesTools and RoBMA releases.
 - Run chains with `parallel = TRUE` in threads instead of new R processes. The option `jags.worker_output` has no effect anymore.
+- Update study effects jointly with model parameters in unweighted paired count models and single clustered selection models.
 
+- State `"mnormal"`, `"mt"` or `"mcauchy"` priors with `prior_factor()` for factors with mean-difference or orthonormal contrasts. A univariate `prior()` is refused instead of converted.
+- Use `prior_jeffreys()` for the effect, the moderators and the heterogeneity of normal models if they are not tested.
 - Prepare plot data with `prepare_plot()`, render saved panels with `draw_plot()`, compose multi-trace plots with `combine_plots()`, and style ggplot2 displays with `theme_robma()` and `ggplot2::autoplot()`.
 - Request standalone prior and overlay data with as_data = TRUE.
 - Inspect fitted JAGS sampler assignments, corrections and indicator probabilities with selection_sampler_info().
 - Estimate marginal likelihoods and compare models using BayesTools' built-in bridge methods, including product-space bridge sampling for gated and multi-branch models.
+- Use `conditioning_depth = "declared"`, `"cluster"` and `"estimate"` with `predict(newdata = )`. Fitted groups keep their effects, `NA` is a new group per row, and rows with another label share a new group, which a warning names. By default all groups are new, as without `newdata`.
+- `random_new_levels()` is removed.
+- Predict groups without estimates from their relatives with `predict(R = , conditioning_depth = "declared")`, where `R` is a known covariance of the fitted and the new groups.
 - Include prediction intervals (`PI_*`) in `summary()` output for `marginal_means()` on fitted `brma` models.
 - Support point hypotheses and prior overlays for random-share ordered-level contrasts.
 - Support point hypothesis tests and prior overlays for nested heterogeneity allocations with more than two shares.
+- Give each repetition of a weighted pair of arms its own estimate-level effect and midpoint in binomial and Poisson models.
+- Give each repetition of an estimate with a likelihood weight its own estimate-level effect in the random effects, residuals and predictions of normal models, and in the fit of weight functions with `estimate_random_effects = "condition"`.
 - Enable `conditioning_depth = "cluster"` and `"estimate"` z-curves for weight-function selection models, displaying the fitted selected density by default.
 - Sample the coefficients, the heterogeneity and the PET or PEESE slope of normal models jointly, also with clusters.
 - Move between models of publication bias together with their parameters and study effects in `RoBMA()` and `RoBMA.mv()`.
+- Average LOO, WAIC, `log_lik()` and `rstudent()` over the random effects of the deleted estimates in selection models and in count models with clusters.
+- Leave out the levels of a grouping factor of `random` in LOO and WAIC of the multivariate functions, such as `unit = "study"`.
 - Auxiliary posterior draws now reflect the parameters sampled by each model.
 
 - Use a shared observation selection for paired counts, sampling covariance, formulas and study labels.
 - Treat logical predictors as factors with the levels `FALSE` and `TRUE`, as `lm()` does.
 - Drop factor levels without observations from the model.
+- Refuse redundant estimates with a singular sampling covariance if the posterior is improper, and warn about them otherwise.
+- Warn about the normal approximation of a Bayes factor at a limit of the parameter.
 - Report the coefficients of reference levels that a formula such as `~ f + f:x` fixes at zero in a message.
 - Refuse priors of factor interactions that depend on the order of the levels.
 - Apply `rescale_priors` to uniform, gamma, exponential, lognormal and ordered priors.
+- Divide the prior of the total heterogeneity between the moderators and the random effects with `prior_mods = prior_R2()`. The random effects take the share of an excluded moderator, or `gate_action` gives it to the other moderators or removes it.
+- Give all levels of a factor with meandif or orthonormal contrasts the same prior under `prior_R2()`, whatever their numbers of estimates.
+- Name the average variance of the random effects over the estimates `tau2_average` in `summary_heterogeneity(component = "total")` if it differs from `tau2_total`.
+- Show how the moderators and the random effects of any meta-regression divide the heterogeneity with `summary_R2()`.
 - Accept mixture and spike-and-slab priors in `brma()` and the other single-model functions, with the inclusion of the parameter in `summary()`.
 - Average `marginal_means()` with equal weight across the levels of the other factors under every contrast.
+- Compute the Bayes factors of `marginal_means()` with qCMDE by default. Plots still use KDE.
+- Set the default density estimators of tests and plots with the options `default_density_method.hypothesis` and `default_density_method.plot`.
+- Choose the test in the summary of `marginal_means()` with `hypothesis_control = list(hypothesis = ". > 0")`. It replaces the arguments `null_hypothesis`, `normal_approximation`, `density_method`, and `density_control`.
+- Improve the precision of qCMDE Bayes factors for sums and differences of coefficients.
 - Report `log_tau_intercept` of posterior draws and hypotheses on the log scale; `tau` is the SD.
 - Restrict the conditional `tau_total` of models with several random effects to draws with heterogeneity.
 - Return summaries, hypotheses, marginal means and heterogeneity as tables with an `as.data.frame()` method.
 - Print Bayes factors with digits that suit their size, and those below one as `1/x`.
 - Print a separate scale table for each random effect with a scale formula.
-- Report heterogeneity with a scale formula at the scale intercept in plots, tests and `as_draws()`, as in `summary_heterogeneity()`.
+- Report the adjusted heterogeneity in `summary_heterogeneity()`, with continuous predictors at their mean unless `standardize_continuous_predictors = FALSE`.
+- Use the same adjusted estimates for `mu` and `tau` in `hypothesis()` and plots, and for the SDs in `as_draws()`, `coef()`, `dfbetas()` and `covratio()`. `intercept` and `exp(intercept)` are the rows of `summary()` and follow `standardized_coefficients`.
+- Refuse predictors in `mods` and `scale` with the name of an estimate, such as `mu`, `effect`, `tau`, `tau2` or `heterogeneity`, or `rho` with a correlation or a variance allocation of random effects.
+- Refuse the name `total` for a random effect, and `common` for one with its own scale formula or a single SD of its own.
+- Test and plot the `intercept` in original units that `summary()` prints for a formula without an intercept.
+- Show diagnostic plots of standardized coefficients with `standardized_coefficients = TRUE`.
 - Accept every coefficient name that `summary()` prints, such as `log(x)`, `poly(x, 2)1`, `factor(k)[6]` and `study: x`, in `hypothesis()` and plots.
 - Return `as_draws()` coefficients in the original units of the predictors, as `summary()` does. `standardized_coefficients = TRUE` returns the standardized ones, and `conditional = TRUE` sets draws without the term to `NA`.
+- Describe all conducted studies by the EDR and Missing N of `as_zplot()` in every selection model. Most multivariate models and models with other than the default `selection_model()` settings reported the EDR of the published studies and no Missing N.
+- Include the full uncertainty about the effects in the intervals of `ranef()`, `blup()` and `true_effects()`, as `metafor::blup()` does.
+- Choose what the random effects of `ranef()` condition on with `conditional = list(effect = TRUE, heterogeneity = TRUE)`. `TRUE` and `FALSE` are errors.
+- `hypothesis()` needs a fitted model or the result of `marginal_means()` and does not accept posterior draws anymore.
+- Refuse the psychology priors "van Erp" and "Oosterwijk" as subfields of medicine.
 - Average the conditional `rho` of clustered models over the draws with heterogeneity.
 - Average conditional variance shares and correlations over the models in which they vary.
 - Use the option `default_bias_weightfunction.alpha` for all default weight functions, not only those of `bselmodel()`.

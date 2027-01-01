@@ -46,7 +46,61 @@
   list(parameter = parameter, component = component)
 }
 
-.prior_request <- function(object, parameter, component, standardized, conditional) {
+# 'rows' selects some of the levels of a term.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Prior measure requested by a parameter label
+#'
+#' Selects the law for prior printing, plots and posterior overlays.
+#'
+#' @section Model and estimand of the prior of a reported parameter:
+#' Let \eqn{M} denote a model or mixture branch with prior mass \eqn{\pi_m}
+#' and declared parameter law \eqn{P_m}. For a reported quantity \eqn{g_m}
+#' and the selected event \eqn{E}, the target prior is
+#' \deqn{P(g\in A\mid E)=\frac{\sum_m\pi_m P_m(g_m\in A,E)}{\sum_m\pi_m P_m(E)}.}
+#' Use prior weights also when the object has posterior draws.
+#'
+#' @section Derivation:
+#' 1. For a standalone mixture `BayesTools::bt_components()` takes the law
+#'    and supplies component laws and weights. For a model use the requested
+#'    inclusion event. A single model averaging its own spikes keeps both states.
+#' 2. With gated random totals, `tau_slab` precedes switching and `tau_total`
+#'    and `tau2_total` report retained SD and variance. `tau` and `tau2`
+#'    are the retained totals, as in tests and summaries. With a scale
+#'    regression they are the SD and variance at the fitted origin, before switching,
+#'    for both values of `standardized`. `exp(intercept)` and its logarithm move.
+#'    A realized total or share uses `.allocation_prior_cases()`
+#'    or `.random_prior()`. Explicit axes use `.axis_prior()` and a scale
+#'    intercept uses `.scale_prior()`. A paired midpoint takes its declared law.
+#' 3. For a level or coefficient form its fitted contrast row `W` on the
+#'    requested basis. Restrict levels by `rows` where supplied. Pass the
+#'    contribution weights and any dynamic source to `.linear_prior()`.
+#' 4. For PET or PEESE set the selected slope to zero in other branches.
+#'    Conditional selection keeps only matching mechanisms. Renormalize
+#'    `masses` over `keep`. For selection weights `.prior_weights()` projects
+#'    the branch laws onto the requested bins.
+#'
+#' @section What must not change:
+#' Keep the same design, event and SD owner as the corresponding reported quantity.
+#' Separate a structural point from a continuous ordinate at the same value.
+#'
+#' @section Decisions:
+#' * `2027-01-01-adjusted-heterogeneity-at-the-mean`
+#'
+#' @section Checks:
+#' * `tests/testthat/test-prior-display.R`
+#' * `tests/testthat/test-hypothesis-allocations.R`
+#' * `tests/testthat/test-explicit-sd.R`
+#'
+#' @param object Model, marginal result, prior law or bias declaration.
+#' @param parameter,component Requested coordinate and model component.
+#' @param standardized Whether to retain fitted units.
+#' @param conditional Whether to condition on inclusion.
+#' @param rows Optional subset of contrast rows.
+#' @return Named prior components, bias branches or a weight band.
+#' @noRd
+.prior_request <- function(object, parameter, component, standardized, conditional, rows = NULL) {
+  levels_of <- function(W) if (is.null(rows)) W else W[rows, , drop = FALSE]
   if (inherits(object, "bt_law")) {
     if (inherits(object, "bt_mixture")) {
       components <- BayesTools::bt_components(list(object))
@@ -74,15 +128,17 @@
   if (.averages_spikes(a)) conditional <- FALSE
   if (is.null(parameter)) parameter <- if (component == "scale") "tau" else "mu"
   if (length(parameter) != 1L) .invalid("Select one prior for a single panel.")
+  # mu is the intercept at the fitted origin
+  at_mean <- .is_mean_effect(parameter)
+  if (at_mean) standardized <- TRUE
   parameter <- .scale_name(a, parameter, component)
   if (startsWith(parameter, "omega[")) .invalid("Use parameter = 'omega' for the prior of the selection weights.")
   if (identical(parameter, "random") &&
       (component == "random" || (component == "auto" && !"random" %in% c(a$design$terms, a$scale$terms)))) {
     .invalid("Cannot plot the full random-effect specification; select an individual random-effect quantity or use print_prior(x, parameter = 'random').")
   }
-  if (component %in% c("random", "auto") && is.null(.scale_reference(a, parameter))) {
-    parameter <- .component_coordinate(a$mv, parameter)
-  }
+  reference <- .scale_reference(a, parameter)
+  if (component %in% c("random", "auto") && is.null(reference)) parameter <- .component_coordinate(a$mv, parameter)
 
   # Intercepts on the scale predictor have a positive SD law. They are
   # distinct from the Normal laws on its log-scale slopes.
@@ -94,11 +150,11 @@
       return(setNames(list(parts), loc[[field]]$public_label))
     }
     if ((field %in% names(.allocation_axis(a)$selectors) || field %in% names(.component_fields(a))) &&
-        grepl(": ", field, fixed = TRUE)) {
+        (grepl(": ", field, fixed = TRUE) || !is.null(a$mv$roots))) {
       parts <- .allocation_prior_cases(a, field, conditional, standardized)
       return(setNames(list(parts), field))
     }
-    block <- .block_label(a, parameter)
+    block <- if (is.null(reference)) .block_label(a, parameter)
     if (!is.null(block) && !block$field %in% c("tau","tau2","tau_common","tau2_common")) {
       parts <- .block_prior(a, block, standardized, conditional)
       if (!is.null(parts)) return(setNames(list(parts), paste0(block$key, ": ", block$field)))
@@ -114,14 +170,15 @@
     return(setNames(if (own$variance) lapply(parts, .square_sd) else parts, parameter))
   }
   if (!is.null(a$component_scale) && component %in% c("scale", "random", "auto")) {
-    if (parameter %in% c("tau", "heterogeneity", "exp(intercept)", "log_tau_intercept")) {
+    if (parameter %in% c("tau", "heterogeneity", "exp(intercept)", "log_tau_intercept") ||
+        parameter == "tau2" && !(component == "auto" && parameter %in% a$design$terms)) {
       .invalid("Select a component scale by its fitted name.")
     }
     keys <- names(a$mv$blocks)
     coordinate <- .component_coordinate(a$mv, parameter)
     root <- if (!coordinate %in% .scalar_catalog(a)) .component_total(a, coordinate)
     if (!is.null(root)) {
-      parts <- .scale_prior(a, "tau", standardized, conditional, root)
+      parts <- .scale_prior(a, "tau", TRUE, conditional, root)
       return(setNames(list(if (startsWith(coordinate, "tau2")) .square_sd(parts) else parts), parameter))
     }
     if (length(keys) == 1L && coordinate %in% c("tau_common", "tau2_common")) coordinate <- paste0(keys, ": ", coordinate)
@@ -137,19 +194,21 @@
     if (!is.null(target)) {
       d <- target$root$design
       if (target$term == "intercept") {
-        id <- if (isTRUE(target$logged)) "log_tau_intercept" else "tau"
-        return(setNames(list(.scale_prior(a, id, standardized, conditional, target$root)), target$key))
+        id <- if (target$logged) "log_tau_intercept" else if (target$intercept) "exp(intercept)" else "tau"
+        return(setNames(list(.scale_prior(a, id, standardized, conditional, target$root)),
+                        if (id == "exp(intercept)") paste0(target$root$label, ": ", id) else target$key))
       }
       W <- .term_matrix(a, target$term, standardized, d = d, keep_reference = !is.null(row))[, -1L, drop = FALSE]
       if (!is.null(row)) W <- W[rownames(W) == row$label, , drop = FALSE]
       rownames(W) <- paste0(target$root$label, ": ", rownames(W))
-      return(.linear_prior(a, W, paste0(target$root$prefix, target$term), conditional))
+      return(.linear_prior(a, levels_of(W), paste0(target$root$prefix, target$term), conditional))
     }
     if (startsWith(label, "tau(")) {
       block <- match(label, paste0("tau(", names(a$mv$blocks), ")"))
       if (!is.na(block)) {
         root <- a$component_scale$roots[[a$component_scale$block_root[block]]]
-        total <- .total_scale_prior(a, standardized, conditional, length(root$blocks) > 1L, root)
+        if (isTRUE(root$allocated)) return(setNames(list(.allocation_prior_cases(a, label, conditional, standardized)), label))
+        total <- .scale_prior(a, "tau", TRUE, conditional, root)
         if (length(root$blocks) == 1L) return(setNames(list(total), if (.names_coefficient(a, label)) .common_sd(a) else label))
         fraction <- .path_fraction(a$mv$component_plan$paths[[block]])
         return(setNames(list(.allocated_sd(total, fraction)), label))
@@ -161,17 +220,27 @@
     if (!component %in% c("auto", "scale", "random")) .invalid("Heterogeneity is not a location term.")
     return(setNames(list(.coordinate_prior(a, "tau", conditional)), "tau_slab"))
   }
+  # The SD of random effects with separate gates is their total, as in summary() and hypothesis().
+  if (parameter %in% c("tau", "tau2", "heterogeneity") && .tau_is_realized(a) &&
+      component %in% c("auto", "random", "scale") && !(component == "auto" && parameter %in% a$design$terms)) {
+    label <- if (parameter == "heterogeneity") "tau" else parameter
+    return(setNames(list(.random_prior(a, paste0(label, "_total"), standardized, conditional)), label))
+  }
   if (parameter %in% c("tau", "heterogeneity", "log_tau_intercept", "exp(intercept)")) {
     if (!component %in% c("auto", "scale", "random")) .invalid("Heterogeneity is not a location term.")
     label <- if (parameter == "heterogeneity") "tau" else parameter
     return(setNames(list(.scale_prior(a, label, standardized, conditional)), label))
   }
+  if (parameter == "tau2" && component == "scale" && !parameter %in% a$scale$terms) {
+    return(setNames(list(.square_sd(.scale_prior(a, "tau", TRUE, conditional))), parameter))
+  }
   if (component %in% c("random", "auto") &&
       (component == "random" || !parameter %in% c(a$design$terms, a$scale$terms)) &&
-      (startsWith(parameter, "tau") || startsWith(parameter, "rho") || parameter == "correlation" || grepl(": tau2?(_common)?$", parameter))) {
+      (startsWith(parameter, "tau") || startsWith(parameter, "rho") || parameter == "correlation" ||
+       !is.null(a$budget) && parameter %in% c("total_heterogeneity", "R2") || grepl(": tau2?(_common)?$", parameter))) {
     label <- sub("^(.*): (tau2?)(_common)?$", "\\2(\\1)", parameter)
     if (label != parameter && .names_coefficient(a, label)) label <- .common_sd(a, sub("\\(.*", "", label))
-    parts <- if (label == "tau") .scale_prior(a, "tau", standardized, conditional) else .random_prior(a, label, standardized, conditional)
+    parts <- if (label == "tau") .scale_prior(a, "tau", TRUE, conditional) else .random_prior(a, label, standardized, conditional)
     if (!is.null(parts)) return(setNames(list(parts), label))
   }
   row <- .printed_coefficients(a, object)[[parameter]]
@@ -179,7 +248,7 @@
     .parse_prior_level(parameter)
   } else list(name = row$term, level = row$label, raw = row$label)
   if (component == "auto") {
-    in_scale <- parsed_sel$name %in% a$scale$terms
+    in_scale <- parsed_sel$name %in% setdiff(a$scale$terms, "intercept")
     in_location <- parsed_sel$name %in% a$design$terms
     if (in_scale && in_location) .invalid("The prior belongs to both location and scale. Set component explicitly.")
     component <- if (in_location) "mods" else
@@ -208,7 +277,7 @@
     term <- if (parsed_sel$name %in% a$scale$terms) parsed_sel$name else
       if (parsed_sel$name %in% a$scale$ids) a$scale$terms[match(parsed_sel$name, a$scale$ids)] else parsed_sel$name
     if (!term %in% a$scale$terms) .invalid("Unknown scale prior term.")
-    if (term == "intercept") return(.prior_request(object, "tau", component, standardized, conditional))
+    if (term == "intercept") return(.prior_request(object, "exp(intercept)", component, standardized, conditional))
     W <- .term_matrix(list(design = a$scale, has_mods = TRUE), term, standardized,
                       keep_reference = !is.null(parsed_sel$level))
     if (!is.null(parsed_sel$level)) {
@@ -219,7 +288,7 @@
       W <- W[matcher, , drop = FALSE]
     }
     W <- W[, colnames(W) != "log_tau_intercept", drop = FALSE]
-    return(.linear_prior(a, W, paste0("scale:", term), conditional))
+    return(.linear_prior(a, levels_of(W), paste0("scale:", term), conditional))
   }
   if (parameter %in% c("pi", "phi") && !is.null(a$midpoint) && component == "auto" &&
       identical(parameter, if (a$family == "binomial") "pi" else "phi")) {
@@ -251,10 +320,14 @@
                                raw_selector = parsed_sel$raw)
     W <- W[matcher, , drop = FALSE]
   }
-  mapped <- .map_contributions(a, W, term)
-  .linear_prior(a, mapped$weights, term, conditional, mapped$dynamic)
+  if (at_mean) rownames(W) <- "mu"
+  # the intercept of a formula without one has no inclusion of its own
+  own <- if (term %in% a$design$terms) term
+  mapped <- if (is.null(own)) .map_contributions(a, W) else .map_contributions(a, levels_of(W), term)
+  .linear_prior(a, mapped$weights, own, conditional, mapped$dynamic)
 }
 
+# Model and estimand in .prior_poles_of().
 .prior_bounds_of <- function(parts, convert, transform = "identity") {
   lows <- highs <- numeric(length(parts))
   for (i in seq_along(parts)) {
@@ -277,6 +350,7 @@
   c(min(lows), max(highs))
 }
 
+# Model and estimand in .prior_poles_of().
 .scale_bt_law_for_poles <- function(law, mult) {
   if (!inherits(law, "bt_law") || mult == 1) return(law)
   am <- abs(mult)
@@ -301,6 +375,7 @@
   law
 }
 
+# Model and estimand in .prior_poles_of().
 .prior_transform_poles <- function(parts, label, source = NULL, to = NULL, link = "IDENTITY", log_sd = FALSE) {
   link <- toupper(as.character(link)[1L])
   bt_tr <- NULL
@@ -355,6 +430,45 @@
   out
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Source quantiles for a continuous prior curve
+#'
+#' Prepares automatic display limits for `.prior_density_parts()`.
+#'
+#' @section Model and estimand of the grid quantiles:
+#' Not stated for the precise tail levels and treatment of atoms in these
+#' grid guides. The implementation uses the continuous components alone.
+#' For their normalized CDF \eqn{F_c}, it seeks
+#' \eqn{Q_c(p)=\inf\{x:F_c(x)\ge p\}} at
+#' \eqn{p=0.0005,0.25,0.5,0.75,0.9995}.
+#'
+#' @section Derivation:
+#' 1. For one law scale `BayesTools::bt_quantile()` at `probs` and sort.
+#'    The probabilities are symmetric, so reversing order handles a
+#'    negative multiplier.
+#' 2. For a mixture evaluate `BayesTools::bt_cdf()` for component \eqn{i}
+#'    at \eqn{x/a_i} on `x_grid`. Complement for negative \eqn{a_i}.
+#'    Average with weights \eqn{m_i/\sum_j m_j} over the smooth components.
+#' 3. Between successive CDF values \eqn{c_0,c_1} interpolate by
+#'    \eqn{x_0+(p-c_0)(x_1-x_0)/(c_1-c_0)}. Mark uncovered tails infinite
+#'    and omit the guides if the quartiles cannot be resolved.
+#'
+#' @section What must not change:
+#' The rescaling here is for locating the grid. The plotted curve keeps its mass.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-prior-display.R`
+#' * `tests/testthat/test-maths-prior-variance.R`
+#'
+#' @param parts Smooth components only.
+#' @param label Curve identifier.
+#' @param x_grid Ordered grid in source units.
+#' @return Five quantile guides by group or NULL.
+#' @noRd
 .prior_quantiles_of <- function(parts, label, x_grid = NULL) {
   probs <- c(0.0005, 0.25, 0.5, 0.75, 0.9995)
   q_src <- NULL
@@ -395,6 +509,51 @@
              q75 = q_src[4L], q_hi = q_src[5L], stringsAsFactors = FALSE)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Support and singularities on the displayed scale
+#'
+#' Supplies endpoint and pole metadata for `.prior_density_parts()`.
+#'
+#' @section Model and estimand of a transformed prior boundary:
+#' For continuous components \eqn{X_i} with supports \eqn{[L_i,H_i]},
+#' multipliers \eqn{a_i} and increasing display transformation \eqn{g},
+#' the displayed support is the union of \eqn{g(a_i[L_i,H_i])}.
+#' The outer bounds enclose this union. A pole is a one-sided divergence
+#' of the continuous density.
+#'
+#' @section Derivation:
+#' 1. Sort the two scaled ends per component, map by `.transform_bounds_pair()`
+#'    and take the minimum and maximum. Missing mapped bounds remain open.
+#' 2. For a source pole \eqn{x} from `BayesTools::bt_law_info()`, map to
+#'    \eqn{g(a_i x)} and reverse the approach side for negative `mult`.
+#'    Include declared singularities at the projected offset or upper bound.
+#' 3. The displayed ordinate at a regular point is
+#'    \eqn{f_i(x)/(|a_i|g'(a_i x))}. A vanishing derivative can introduce
+#'    a pole. For the supported families scale locations by `mult`, widths
+#'    by its absolute value and rates by its reciprocal magnitude. Pass
+#'    the scaled law and transformation to `BayesTools::bt_transform_poles()`.
+#' 4. For exponentiated odds ratios from Fisher or raw correlations,
+#'    the lower limit is zero when support reaches minus infinity or
+#'    minus one respectively. The helper flags that endpoint from the
+#'    support. Deduplicate by group, location and side.
+#'
+#' @section What must not change:
+#' Bounds do not fill gaps in a mixture. Pole flags guide the grid and carry no mass.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-prior-display.R`
+#' * `tests/testthat/test-graphics.R`
+#'
+#' @param parts Continuous prior components.
+#' @param label Curve identifier.
+#' @param convert Function returning displayed coordinates and derivatives.
+#' @param transform Display link or measure conversion.
+#' @return Distinct pole locations and sides, or NULL.
+#' @noRd
 .prior_poles_of <- function(parts, label, convert, transform = "identity") {
   rows <- list()
   for (p in parts) {
@@ -455,6 +614,55 @@
   out
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Prior curve and point probabilities
+#'
+#' Prepares the numerical layers of a scalar prior panel or overlay.
+#'
+#' @section Model and estimand of a displayed prior density:
+#' Let \eqn{X_i} have component probability \eqn{m_i} and multiplier
+#' \eqn{a_i}. The source variable is \eqn{a_i X_i} in branch \eqn{i}.
+#' For an increasing reporting map \eqn{g}, display the continuous density
+#' of \eqn{Y=g(a_i X_i)} and each atom's probability separately.
+#'
+#' @section Derivation:
+#' 1. For a point at \eqn{x_i} move its mass to \eqn{g(a_i x_i)}.
+#'    `.point_masses()` combines equal locations before transformation.
+#' 2. On the source grid `x`, component \eqn{i} has inverse \eqn{x/a_i}.
+#'    For the continuous set \eqn{C}, interval probabilities give
+#'    \deqn{f_Y(g(x))=\frac{1}{g'(x)}\sum_{i\in C}\frac{m_i}{|a_i|}f_i(x/a_i).}
+#'    Accumulate `y` with `.prior_pdf()`. Divide by `jacobian` using
+#'    \eqn{1,e^x,1-\tanh^2 x} for identity, exponential or hyperbolic
+#'    tangent, or the derivative from `.effect_transform()`.
+#' 3. A supplied `window` starts with equally spaced source points and can
+#'    miss gaps. Automatic grids use `.curve_range()` and add support and
+#'    gap points as space permits. Both omit flagged singular endpoints
+#'    and missing densities. Only automatic grids retry unavailable linear
+#'    evaluations pointwise and drop infinite densities when at least two
+#'    finite points remain. Map bounds, poles and available quantile guides
+#'    to display units.
+#'
+#' @section What must not change:
+#' The continuous integral is \eqn{\sum_{i\in C}m_i} over full support.
+#' Neither a display window nor a coordinate change renormalizes it.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-maths-prior-variance.R`
+#' * `tests/testthat/test-maths-prior-variance-identities.R`
+#' * `tests/testthat/test-prior-display.R`
+#'
+#' @param components Weighted scalar laws.
+#' @param label Curve identifier.
+#' @param n Requested grid size.
+#' @param transform Display map.
+#' @param window Optional source limits.
+#' @param cover_range Optional overlay coverage.
+#' @return Curves, atom masses and display metadata.
+#' @noRd
 .prior_density_parts <- function(components, label, n, transform, window, cover_range = NULL) {
   point <- vapply(components, function(part) part$law$distribution == "point", logical(1))
   spikes <- curves <- bounds <- range_window <- quantiles <- target_poles <- NULL
@@ -837,10 +1045,53 @@
   .plot_record(.chart_or(source, "prior"), "prior", parameter, list(panels = panels))
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Prior band for a publication bias mechanism
+#'
+#' Prepares standalone PET and PEESE bands or assembles prior layers for `.prior_record()`.
+#'
+#' @section Model and estimand of the shift at a given standard error:
+#' For a slope \eqn{B} with the declared prior and standard error \eqn{s\ge0},
+#' the standalone shift from zero is \eqn{D(s)=B s^k} with \eqn{k=1}
+#' for PET and \eqn{k=2} for PEESE. The combined model band uses fitted
+#' effect units and zero intercept. Each mechanism contributes its prior
+#' weight, with shift `fit$bias$sign` times \eqn{D(s)} for PET or PEESE
+#' and zero otherwise. Conditional bands renormalize over PET and PEESE.
+#' Display the median and central 95 percent prior interval at each standard error.
+#'
+#' @section Derivation:
+#' 1. `BayesTools::bt_quantile()` returns `qs` for the slope at probabilities
+#'    0.025, 0.5 and 0.975. As `scale_x` is nonnegative, the displayed
+#'    quantiles are \eqn{g(s^k Q_B(p))} for an increasing link \eqn{g}.
+#' 2. For the combined band `.bias_prior_curve()` partitions 10,000 midpoint
+#'    probabilities by mechanism weight, rescales within each branch for
+#'    the slope quantile and takes type-1 quantiles of the resulting shifts.
+#'    Selection bins repeat their summaries at both ends.
+#' 3. For scalar panels use `.prior_density_parts()`. To draw spikes on a
+#'    common axis, scale their heights by `ratio`, the largest curve height
+#'    divided by the largest mass when both are available, otherwise one.
+#'
+#' @section What must not change:
+#' Keep the shift separate from the intercept and selection probabilities.
+#' Only `mass` represents spike probability.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-prior-display.R`
+#'
+#' @param object Analysis or standalone law.
+#' @param parameter Requested quantity.
+#' @param options Plot settings.
+#' @param cover_range Optional overlay range.
+#' @return Prepared band or scalar prior layers.
+#' @noRd
 .prior_panel <- function(object, parameter, options, cover_range = NULL) {
   defaults <- list(conditional = FALSE, standardized_coefficients = TRUE, component = "auto",
                    n_points = 1000L, prior_range = NULL, transform = NULL, output_measure = NULL,
-                   transformation = NULL, rescale_p_values = TRUE, par_name = NULL, type = NULL)
+                   transformation = NULL, rescale_p_values = TRUE, par_name = NULL, type = NULL, rows = NULL)
   if (length(options)) {
     if (is.null(names(options)) || anyDuplicated(names(options)) ||
         !all(names(options) %in% names(defaults))) .plot_error("Unknown or duplicate prior option.")
@@ -930,7 +1181,7 @@
   }
   selected <- .prior_selector(parameter, NULL, NULL, opts$component)
   parts <- .prior_request(object, selected$parameter, selected$component,
-                          opts$standardized_coefficients, opts$conditional)
+                          opts$standardized_coefficients, opts$conditional, opts$rows)
   if (inherits(parts, "bias_prior_band")) {
     if (!identical(transform, "identity") || !is.null(limits)) .unsupported("Transforming a weightfunction")
     cuts <- parts$cuts
@@ -1154,7 +1405,220 @@
   .draw_series(payload, FALSE, gg, legend, col, main, xlab, ylab, xlim, ylim, ...)
 }
 
+#' @title Print Prior Distributions
+#'
+#' @description Inspect a declared prior or a model term. An analysis created
+#' with `only_priors = TRUE` supports these queries before sampling.
+#'
+#' @details For a single global scale regression, \code{"log_tau_intercept"}
+#' returns the log-SD intercept. \code{"exp(intercept)"}
+#' selects its natural scale. With \code{standardized_coefficients = FALSE} their
+#' distribution includes the shift from centering of Gaussian slopes. `tau`, `tau2` and the
+#' standard deviations of random effects are the adjusted ones of [summary_heterogeneity()],
+#' with continuous predictors at their mean if the fitting call scaled them, for both values of
+#' `standardized_coefficients`.
+#' Likewise, `mu` is the adjusted effect, and `intercept` follows
+#' `standardized_coefficients`. For
+#' random effects, select the quantity by name, e.g. \code{"tau(x)"},
+#' \code{"tau2_prop(x)"} or \code{"rho(intercept,x)"}. Use \code{component =
+#' "random"} to disambiguate a selection. Explicit independent SD priors apply
+#' to each coefficient axis. With several random blocks, qualify the selector,
+#' for example \code{"study: tau(intercept)"}. For identical independent
+#' half-normal SD laws, the squared root-mean-square SD has a gamma law.
+#' Variance shares and multipliers are also available without a declared
+#' allocation for these axes and for fixed SDs with a positive sum of squares.
+#' For independently switched random intercepts, `tau` and `tau2` are the SD and
+#' variance of the total over the included components, as are `tau_total` and
+#' `tau2_total`. With a scale regression
+#' `tau` and `tau2` are instead the adjusted SD and variance before
+#' switching. Use `tau_slab` for the SD before switching. For
+#' component-specific scale models of several random effects, select the scale by
+#' its fitted name. An unqualified `tau` does not identify a component.
+#'
+#' To inspect the random structure as a whole, request `parameter = "random"`.
+#' Choose a component when a term appears in both location and scale. The
+#' arguments `parameter_mods` and `parameter_scale` are alternatives to
+#' `parameter`. Supply distinct, nonempty names through only one of these
+#' arguments. A conflicting component raises `RoBMA_component_mismatch`. The
+#' default prints coefficients on the fitted predictor scale. Use
+#' `standardized_coefficients = FALSE` to match the default scale of
+#' [summary.brma()]. When the original predictor basis is unavailable, the
+#' printed label identifies the fitted scale.
+#'
+#' @param x Fitted analysis, prior-only analysis or declared prior.
+#'
+#' @param ... Use `silent = TRUE` to retrieve the result without printing. Set
+#' `digits` to an integer from 1 through 22 for significant digits in printed
+#' scalar laws.
+#'
+#' @param parameter One or more terms. Printing with no selection shows the
+#' available priors.
+#'
+#' @param parameter_mods,parameter_scale A term in the location or scale
+#' predictor, respectively.
+#'
+#' @param component Choose \code{"auto"}, \code{"mods"}, \code{"location"},
+#' \code{"scale"}, \code{"bias"} or \code{"random"} to resolve names.
+#'
+#' @param standardized_coefficients Use the fitted design coordinates. \code{FALSE}
+#' projects supported terms to the original predictor basis.
+#'
+#' @return The selected law or projected components, invisibly. A weight
+#' function projection gives cuts and marginal summaries. For an analysis,
+#' multiple terms or a request without a term give a named list.
+#'
+#' @seealso [plot_prior()], [prior_random()]
+#'
+#' @examples
+#' \dontrun{
+#' if (requireNamespace("metadat", quietly = TRUE)) {
+#'   data(dat.lehmann2018, package = "metadat")
+#'   priors <- BMA(
+#'     yi          = yi,
+#'     vi          = vi,
+#'     mods        = ~ Preregistered,
+#'     data        = dat.lehmann2018,
+#'     measure     = "SMD",
+#'     only_priors = TRUE
+#'   )
+#'
+#'   print_prior(priors)
+#'   print_prior(priors, parameter = "mu")
+#'   print_prior(priors, parameter = "tau")
+#'   print_prior(priors, parameter = "Preregistered", component = "mods")
+#' }
+#' }
+#' @order 1
+#' @rdname print_prior
 print_prior <- function(x, ...) UseMethod("print_prior")
+
+#' @title Plot Prior Distributions
+#'
+#' @description Plot a standalone scalar prior, a publication bias mechanism with
+#' parameters or a model term. Regularized, ordered and Dirichlet priors need the
+#' design of an analysis: use them in a model and select the term. An analysis created with
+#' \code{only_priors = TRUE} supports the same prior queries without any
+#' posterior draws.
+#'
+#' @details For \code{parameter = "bias"}, selection branches give the weight
+#' band and PET or PEESE branches give the effect-size shift as a function of the
+#' standard error, measured from zero. When both mechanisms are present they use
+#' separate panels. Select PET or PEESE directly for the scalar coefficient
+#' distribution. Standalone \code{prior_PET()} and \code{prior_PEESE()} objects
+#' default to the implied effect-size band over standard error (\code{type =
+#' "mechanism"}). Pass \code{type = "density"} to plot the scalar slope density
+#' instead. \code{prepare_plot(x, "prior", c("mu", "tau"))} stores both prior
+#' panels in the same detached record.
+#'
+#' Student factor contrasts use the joint radial scale, including its degrees of
+#' freedom. The displayed prior of a partial ordered level integrates over the
+#' corresponding beta sum of Dirichlet increments. The smooth portions of
+#' hierarchical shrinkage and allocated SD priors are computed by deterministic
+#' quadrature over their declared scale laws. This display approximation does not
+#' enter posterior inference. The plot omits flagged singularities at zero and
+#' represents atoms separately.
+#'
+#' For a single global scale regression, \code{"log_tau_intercept"} returns the
+#' log-SD intercept. \code{"exp(intercept)"}
+#' displays its natural scale. With \code{standardized_coefficients = FALSE} their
+#' distribution includes the shift from centering of Gaussian slopes. `tau`, `tau2` and the
+#' standard deviations of random effects are the adjusted ones of [summary_heterogeneity()],
+#' with continuous predictors at their mean if the fitting call scaled them, for both values of
+#' `standardized_coefficients`.
+#' Likewise, `mu` is the adjusted effect, and `intercept` follows
+#' `standardized_coefficients`. For
+#' random effects, select the quantity by name, e.g. \code{"tau(x)"},
+#' \code{"tau2_prop(x)"} or \code{"rho(intercept,x)"}. Use \code{component =
+#' "random"} to disambiguate a selection. Explicit independent SD priors apply
+#' to each coefficient axis. With several random blocks, qualify the selector,
+#' for example \code{"study: tau(intercept)"}. For identical independent
+#' half-normal SD laws, the squared root-mean-square SD has a gamma law.
+#' Variance shares and multipliers are also available without a declared
+#' allocation for these axes and for fixed SDs with a positive sum of squares.
+#' For independently switched random intercepts, `tau` and `tau2` are the SD and
+#' variance of the total over the included components, as are `tau_total` and
+#' `tau2_total`. With a scale regression
+#' `tau` and `tau2` are instead the adjusted SD and variance before
+#' switching. Use `tau_slab` for the SD before switching. For
+#' component-specific scale models of several random effects, select the scale by
+#' its fitted name. An unqualified `tau` does not identify a component. Prepare an independent plot
+#' record with \code{prepare_plot(x, "prior", parameter)}. The continuous curve
+#' includes its probability weight, while point masses appear separately. The
+#' location prior of a factor uses its fitted contrasts. Linear combinations of
+#' untruncated Normal and point laws use their exact mixture distribution. A
+#' cumulative weight prior uses the marginal beta law of a Dirichlet tail sum.
+#' For an ordered interaction, select a specific level combination when only
+#' its projection is needed. A partial sum along one ordered factor can have a
+#' prior even if a combination requiring partial sums along several factors is
+#' unavailable.
+#'
+#' @param x Fitted analysis, prior-only analysis or declared prior.
+#'
+#' @param ... Use `as_data = TRUE` for the numerical payload. Supply `n_points`
+#' (an integer of at least two, default 1000), `prior_range` (two increasing
+#' finite limits in source units), or display arguments to [draw_plot()]. For a
+#' standalone PET or PEESE mechanism the range is in standard errors, starting
+#' at zero or above. Use `type = "density"` for its slope instead. For
+#' selection weights use `parameter = "omega"` and omit transformations and
+#' ranges. By default p-value bins have equal width on the plot. Set
+#' `rescale_p_values = FALSE` to preserve the cutoff spacing. For model
+#' averages, `conditional = TRUE` requests the prior given inclusion of the
+#' selected component.
+#'
+#' @param plot_type Either \code{"base"} or \code{"ggplot"}.
+#'
+#' @param parameter One or more terms. The default selects the location
+#' intercept for the automatic component. With no term, the scale component
+#' selects `tau` and the bias component selects `bias`. For random effects
+#' choose one or more individual quantities. To see the full structure use
+#' `print_prior(x, parameter = "random")`.
+#'
+#' @param parameter_mods,parameter_scale A term in the location or scale
+#' predictor, respectively.
+#'
+#' @param standardized_coefficients Use the fitted design coordinates. \code{FALSE}
+#' projects supported terms to the original predictor basis.
+#'
+#' @param output_measure Optional output units for a fitted location intercept.
+#' Conversion includes the density Jacobian.
+#'
+#' @param transform Use `"identity"`, `"exp"` or `"tanh"`. The density includes
+#' the change of variables. Use `"tanh"` without `output_measure`.
+#'
+#' @param component Choose \code{"auto"}, \code{"mods"}, \code{"location"},
+#' \code{"scale"}, \code{"bias"} or \code{"random"} to resolve names.
+#'
+#' @return An invisible base result, a ggplot object, or the numerical payload
+#' with `as_data = TRUE`. A multiple-term request returns a named list for base
+#' graphics or a BayesTools plot collection for ggplot.
+#'
+#' @seealso [print_prior()], [prepare_plot()], [draw_plot()]
+#'
+#' @examples
+#' \dontrun{
+#' if (requireNamespace("metadat", quietly = TRUE)) {
+#'   data(dat.lehmann2018, package = "metadat")
+#'
+#'   priors <- BMA(
+#'     yi           = yi,
+#'     vi           = vi,
+#'     mods         = ~ Preregistered,
+#'     data         = dat.lehmann2018,
+#'     measure      = "SMD",
+#'     only_priors  = TRUE
+#'   )
+#'
+#'   plot_prior(priors, parameter = "mu")
+#'   plot_prior(priors, parameter = "tau")
+#'   plot_prior(priors, parameter = "Preregistered", component = "mods")
+#' }
+#' }
+#' law <- prior("normal", list(0, 1))
+#' print_prior(law)
+#' panel <- prepare_plot(law, "prior")
+#' draw_plot(panel)
+#' @order 1
+#' @rdname plot_prior
 plot_prior <- function(x, ...) UseMethod("plot_prior")
 
 .prior_print_options <- function(options) {
@@ -1202,7 +1666,11 @@ plot_prior <- function(x, ...) UseMethod("plot_prior")
   }
   if (!inherits(x, "bt_law") &&
       x$distribution %in% c("bt_linear", "integrated", "beta_product_scale", "scale_shift", "mapped", "product", "rotation", "direction")) {
-    return(x$label)
+    if (!identical(x$distribution, "mapped")) return(x$label)
+    offset <- if (x$offset != 0) paste0(.fmt_prior_num(x$offset, digits), if (x$multiplier < 0) " - " else " + ")
+    size <- if (is.null(offset)) x$multiplier else abs(x$multiplier)
+    factor <- if (size != 1) paste0(.fmt_prior_num(size, digits), " * ")
+    return(paste0(offset, factor, x$label))
   }
   if (inherits(x, "bt_law")) {
     return(BayesTools::bt_law_info(x, digits = as.integer(digits), show_contrast = show_contrast)$label)
@@ -1240,12 +1708,18 @@ plot_prior <- function(x, ...) UseMethod("plot_prior")
   branches
 }
 
+#' @rdname print_prior
+#' @method print_prior bt_law
+#' @order 2
 print_prior.bt_law <- function(x, ...) {
   settings <- .prior_print_options(list(...))
   if (!settings$silent) cat(.prior_label(x, settings$digits), "\n")
   invisible(x)
 }
 
+#' @rdname prior-display
+#' @method print_prior bias_mechanism
+#' @order 2
 print_prior.bias_mechanism <- print_prior.bt_law
 
 .print_measure <- function(parts, silent, digits = 2L) {
@@ -1287,6 +1761,7 @@ print_prior.bias_mechanism <- print_prior.bt_law
     !is.null(a$scale)
 }
 
+# Model and estimand in .scale_prior() and .linear_prior().
 .fmt_scale_prior_lines <- function(a, design, root_id, root_ids, indent,
                                    standardized_coefficients, digits, root = NULL) {
   fmt_parts <- function(parts) {
@@ -1302,7 +1777,7 @@ print_prior.bias_mechanism <- print_prior.bt_law
   use_std <- isTRUE(standardized_coefficients) || .report_standardized(design, FALSE)
   scale_tag <- if (!standardized_coefficients && use_std && length(design$center) > 0L) " [fitted scale]" else ""
   if (!use_std) {
-    sp <- tryCatch(.scale_prior(a, "tau", standardized = FALSE, conditional = FALSE, root = root),
+    sp <- tryCatch(.scale_prior(a, "exp(intercept)", standardized = FALSE, conditional = FALSE, root = root),
                    error = function(e) NULL)
     if (!is.null(sp)) {
       out <- c(out, paste0(indent, "exp(intercept) ~ ", fmt_parts(sp)))
@@ -1348,6 +1823,7 @@ print_prior.bias_mechanism <- print_prior.bt_law
   structure(list(lines = lines), class = "bt_scale_prior_summary")
 }
 
+# Model and estimand in .random_prior() and .allocation_cases().
 .print_prior_random <- function(a, standardized_coefficients, settings) {
   if (is.null(a$mv) || !length(a$mv$blocks)) {
     .invalid("The specified parameter 'random' is not available. The object does not contain random-effect priors.")
@@ -1411,13 +1887,83 @@ print_prior.bias_mechanism <- print_prior.bt_law
   keys <- names(a$mv$blocks)
   pub_keys <- .component_labels(a$mv, keys)
   has_gates <- length(a$mv$switches) > 0L || length(a$mv$component_plan$gates) > 0L
+  # The splits of one allocation tree, whose first axis divides the SD 'sd'.
+  tree_lines <- function(axes, sd = "tau") {
+    lines <- character()
+    skip_top <- length(axes) > 1L && length(axes[[1L]]$alpha) == 1L && !nzchar(axes[[1L]]$gates[1L])
+    start_idx <- if (skip_top) 2L else 1L
+    parent_ids <- unique(unlist(lapply(axes, function(ax) {
+      if (length(ax$prefix)) ax$prefix[[length(ax$prefix)]]$id else integer()
+    }), use.names = FALSE))
+    skip_child <- rep(FALSE, length(axes))
+    if (length(axes) > start_idx) {
+      for (idx in seq.int(start_idx + 1L, length(axes))) {
+        entry <- axes[[idx]]
+        if (length(entry$alpha) == 1L && entry$multiplier == 1 && !nzchar(entry$gates[1L]) &&
+            !idx %in% parent_ids && length(entry$prefix)) {
+          parent_step <- entry$prefix[[length(entry$prefix)]]
+          axes[[parent_step$id]]$labels[parent_step$index] <- entry$labels[1L]
+          skip_child[idx] <- TRUE
+        }
+      }
+    }
+    for (idx in seq.int(start_idx, length(axes))) {
+      if (skip_child[idx]) next
+      entry <- axes[[idx]]
+      is_root <- (idx == start_idx)
+      aname <- if (is_root && skip_top) "heterogeneity" else
+        if (!is.null(entry$name)) .component_labels(a$mv, entry$name) else if (is_root) "heterogeneity" else entry$id
+      anchor <- if (is_root && has_gates) "tau_slab" else if (entry$multiplier == 1) "tau_total" else "tau_common"
+      lines <- c(lines, paste0("  allocation: ", aname))
+      if (is_root) {
+        if (!is.null(a$scale)) {
+          lines <- c(lines, paste0("    scale: ", anchor))
+          lines <- c(lines, fmt_scale_lines(a$scale, "tau", a$scale$ids[-1L], "      ", anchor, root = NULL))
+        } else {
+          lines <- c(lines, paste0("    ", anchor, " ~ ", fmt_id(sd)))
+        }
+      } else {
+        parent_step <- entry$prefix[[length(entry$prefix)]]
+        parent_lbl <- .component_labels(a$mv, axes[[parent_step$id]]$labels[parent_step$index])
+        lines <- c(lines, paste0("    ", anchor, " = ", tau_name(parent_lbl)))
+      }
+      lines <- c(lines, paste0("    w ~ Dirichlet(", fmt_num(entry$alpha), ")"))
+      mult_str <- if (entry$multiplier != 1) paste0(.fmt_prior_num(entry$multiplier, digits), " * ") else ""
+      block_has_gate <- FALSE
+      for (k in seq_along(entry$labels)) {
+        lbl_k <- .component_labels(a$mv, entry$labels[k])
+        gate_note <- if (nzchar(entry$gates[k])) {
+          block_has_gate <- TRUE
+          paste0(" [inclusion: ", .fmt_prior_num(a$model$inclusion[[entry$gates[k]]], digits), "]")
+        } else ""
+        lines <- c(lines, paste0("    ", tau_name(lbl_k), " = ", anchor,
+                                 " * sqrt(", mult_str, "w[", k, "])", gate_note))
+      }
+      if (block_has_gate) {
+        lines <- c(lines, "    # excluded components drop to 0 without redistributing w")
+      }
+    }
+    lines
+  }
+
   lines <- "random:"
   if (!is.null(a$component_scale)) {
     for (j in seq_along(a$component_scale$roots)) {
       root <- a$component_scale$roots[[j]]
       pub_root <- .scale_root_label(a, root)
-      if (isTRUE(a$component_scale$explicit)) {
-        plan <- .effect_plan(a, j)
+      if (isTRUE(root$allocated)) {
+        axes <- .allocation_axis(a)$axes
+        top <- a$mv$component_plan$paths[[root$blocks[1L]]][[1L]]$id
+        own <- vapply(axes, function(axis) identical(axis$id, top) || length(axis$prefix) && identical(axis$prefix[[1L]]$id, top), NA)
+        lines <- c(lines, tree_lines(axes[own], root$id))
+        for (key in root$blocks) {
+          plan <- .effect_plan(a, match(key, keys))
+          if (is.null(plan)) next
+          key <- .component_labels(a$mv, key)
+          lines <- c(lines, paste0("  block: ", key, " (", plan$type, ")"), fmt_cov_lines(plan, "    ", anchor = tau_name(key)))
+        }
+      } else if (isTRUE(a$component_scale$explicit)) {
+        plan <- .effect_plan(a, match(root$blocks, keys))
         hdr <- if (!is.null(plan)) paste0("  block: ", pub_root, " (", plan$type, ")") else paste0("  block: ", pub_root)
         lines <- c(lines, hdr)
         if (length(root$axis_ids)) {
@@ -1427,8 +1973,9 @@ print_prior.bias_mechanism <- print_prior.bt_law
           }
           lines <- c(lines, fmt_cov_lines(plan, "    ", include_alloc = FALSE))
         } else {
-          lines <- c(lines, paste0("    ", tau_name(pub_root), " ~ ", fmt_id(root$id)))
-          lines <- c(lines, fmt_cov_lines(plan, "    ", include_alloc = FALSE))
+          anchor <- if (isTRUE(plan$variance_multiplier != 1)) "tau_common" else tau_name(pub_root)
+          lines <- c(lines, paste0("    ", anchor, " ~ ", fmt_id(root$id)))
+          lines <- c(lines, fmt_cov_lines(plan, "    ", anchor = anchor))
         }
       } else if (isTRUE(root$targeted) && length(root$ids) > 0L) {
         lines <- c(lines, paste0("  scale: ", tau_name(pub_root)))
@@ -1519,61 +2066,7 @@ print_prior.bias_mechanism <- print_prior.bt_law
       lines <- c(lines, "    # excluded components drop to 0 without redistributing w")
     }
   } else {
-    tree <- .allocation_axis(a)
-    axes <- tree$axes
-    skip_top <- length(axes) > 1L && length(axes[[1L]]$alpha) == 1L && !nzchar(axes[[1L]]$gates[1L])
-    start_idx <- if (skip_top) 2L else 1L
-    parent_ids <- unique(unlist(lapply(axes, function(ax) {
-      if (length(ax$prefix)) ax$prefix[[length(ax$prefix)]]$id else integer()
-    }), use.names = FALSE))
-    skip_child <- rep(FALSE, length(axes))
-    if (length(axes) > start_idx) {
-      for (idx in seq.int(start_idx + 1L, length(axes))) {
-        entry <- axes[[idx]]
-        if (length(entry$alpha) == 1L && entry$multiplier == 1 && !nzchar(entry$gates[1L]) &&
-            !idx %in% parent_ids && length(entry$prefix)) {
-          parent_step <- entry$prefix[[length(entry$prefix)]]
-          axes[[parent_step$id]]$labels[parent_step$index] <- entry$labels[1L]
-          skip_child[idx] <- TRUE
-        }
-      }
-    }
-    for (idx in seq.int(start_idx, length(axes))) {
-      if (skip_child[idx]) next
-      entry <- axes[[idx]]
-      is_root <- (idx == start_idx)
-      aname <- if (is_root && skip_top) "heterogeneity" else
-        if (!is.null(entry$name)) .component_labels(a$mv, entry$name) else if (is_root) "heterogeneity" else entry$id
-      anchor <- if (is_root && has_gates) "tau_slab" else if (entry$multiplier == 1) "tau_total" else "tau_common"
-      lines <- c(lines, paste0("  allocation: ", aname))
-      if (is_root) {
-        if (!is.null(a$scale)) {
-          lines <- c(lines, paste0("    scale: ", anchor))
-          lines <- c(lines, fmt_scale_lines(a$scale, "tau", a$scale$ids[-1L], "      ", anchor, root = NULL))
-        } else {
-          lines <- c(lines, paste0("    ", anchor, " ~ ", fmt_id("tau")))
-        }
-      } else {
-        parent_step <- entry$prefix[[length(entry$prefix)]]
-        parent_lbl <- .component_labels(a$mv, axes[[parent_step$id]]$labels[parent_step$index])
-        lines <- c(lines, paste0("    ", anchor, " = ", tau_name(parent_lbl)))
-      }
-      lines <- c(lines, paste0("    w ~ Dirichlet(", fmt_num(entry$alpha), ")"))
-      mult_str <- if (entry$multiplier != 1) paste0(.fmt_prior_num(entry$multiplier, digits), " * ") else ""
-      block_has_gate <- FALSE
-      for (k in seq_along(entry$labels)) {
-        lbl_k <- .component_labels(a$mv, entry$labels[k])
-        gate_note <- if (nzchar(entry$gates[k])) {
-          block_has_gate <- TRUE
-          paste0(" [inclusion: ", .fmt_prior_num(a$model$inclusion[[entry$gates[k]]], digits), "]")
-        } else ""
-        lines <- c(lines, paste0("    ", tau_name(lbl_k), " = ", anchor,
-                                 " * sqrt(", mult_str, "w[", k, "])", gate_note))
-      }
-      if (block_has_gate) {
-        lines <- c(lines, "    # excluded components drop to 0 without redistributing w")
-      }
-    }
+    lines <- c(lines, tree_lines(.allocation_axis(a)$axes))
     for (j in seq_along(keys)) {
       plan <- .effect_plan(a, j)
       if (!is.null(plan)) {
@@ -1586,6 +2079,9 @@ print_prior.bias_mechanism <- print_prior.bt_law
   structure(list(lines = lines, blocks = pub_keys), class = "bt_random_prior_summary")
 }
 
+#' @rdname print_prior
+#' @method print_prior brma
+#' @order 2
 print_prior.brma <- function(x, parameter, parameter_mods, parameter_scale, component = "auto",
                              ..., standardized_coefficients = TRUE) {
   a <- .analysis(x, allow_prior = TRUE)
@@ -1595,7 +2091,7 @@ print_prior.brma <- function(x, parameter, parameter_mods, parameter_scale, comp
                             if (!missing(parameter_scale)) parameter_scale, component)
   if (is.null(select$parameter)) {
     location <- unique(a$design$terms)
-    location[location == "intercept"] <- "mu"
+    if (!a$has_mods) location[location == "intercept"] <- "mu"
     scales <- setdiff(unique(a$scale$terms), "intercept")
     requests <- setNames(as.list(location), location)
     owner <- setNames(rep("mods", length(location)), location)
@@ -1622,6 +2118,10 @@ print_prior.brma <- function(x, parameter, parameter_mods, parameter_scale, comp
         requests$rho <- "rho"
         owner["rho"] <- "random"
       }
+    }
+    if (!is.null(a$budget)) {
+      requests[c("total_heterogeneity", "R2")] <- c("total_heterogeneity", "R2")
+      owner[c("total_heterogeneity", "R2")] <- "scale"
     }
     if (!is.null(a$midpoint)) {
       id <- if (a$family == "binomial") "pi" else "phi"
@@ -1653,6 +2153,14 @@ print_prior.brma <- function(x, parameter, parameter_mods, parameter_scale, comp
     }
     if (.is_random_spec_request(a, term, owner[i])) {
       return(.print_prior_random(a, standardized_coefficients, settings))
+    }
+    if (!is.null(a$budget) && term %in% c("tau", "total_heterogeneity", "R2") && owner[i] != "mods") {
+      parts <- switch(term, tau = .prior_request(x, term, "auto", standardized_coefficients, FALSE)[[1L]], total_heterogeneity = .declared_total(a), list(.prior_component(a$budget$share)))
+      # The declared share is that of all moderators. The declared total is not the one of the
+      # model if excluded moderators leave it.
+      if (term == "R2" && (any(a$budget$terms < 1) || a$budget$total_inclusion < 1)) term <- "R2 (all moderators included)"
+      if (term == "total_heterogeneity" && a$budget$remove) term <- "total_heterogeneity (before the exclusion of moderators)"
+      return(.print_measure(setNames(list(parts), term), settings$silent, settings$digits))
     }
     if (identical(term, "bias") && owner[i] %in% c("auto", "bias") && !is.null(a$bias)) {
       return(.print_prior_bias(a$bias, settings$silent, settings$digits))
@@ -1709,13 +2217,55 @@ print_prior.brma <- function(x, parameter, parameter_mods, parameter_scale, comp
   invisible(setNames(out, names(requests)))
 }
 
+#' @name prior_display
+#' @title Display prior-only analyses and publication mechanisms
+#'
+#' @description Print or plot the priors from an analysis created with
+#' `only_priors = TRUE`. Plot a standalone selection, PET or PEESE mechanism
+#' or add it as an overlay. `prior_none()` has no plot of its own.
+#'
+#' @details For \code{parameter = "bias"}, selection branches give the weight
+#' band and PET or PEESE branches give the effect-size shift as a function of the
+#' standard error, measured from zero. When both mechanisms are present they use
+#' separate panels. Select PET or PEESE directly for the scalar coefficient
+#' distribution. Standalone \code{prior_PET()} and \code{prior_PEESE()} objects
+#' default to the implied effect-size band over standard error (\code{type =
+#' "mechanism"}). Pass \code{type = "density"} to plot the scalar slope density
+#' instead. \code{prepare_plot(x, "prior", c("mu", "tau"))} stores both prior
+#' panels in the same detached record.
+#'
+#' @param x A prior-only analysis or a publication mechanism.
+#'
+#' @param plot_type Graphics backend, either \code{"base"} or \code{"ggplot"}.
+#'
+#' @param ... For printing, \code{silent = TRUE} suppresses console output.
+#' Call [print_prior()] directly to retrieve the selected law. Set
+#' \code{digits} to an integer from 1 through 22 for the number of significant
+#' digits in printed scalar laws. Both plots and overlays accept \code{as_data
+#' = TRUE} to prepare the numerical payload only. For plotting, supply
+#' \code{n_points}, \code{prior_range} in source units, or display arguments to
+#' \code{\link{draw_plot}}.
+#'
+#' @return Printing returns the input invisibly. Drawing returns a base result
+#' invisibly, a ggplot or overlay, or prepared values when requested.
+#'
+#' @seealso [plot_prior()], [print_prior()]
+#' @order 1
+#' @rdname prior-display
+#' @method print only_priors.brma
 print.only_priors.brma <- function(x, ...) {
   print_prior(x, ...)
   invisible(x)
 }
 
+#' @rdname prior-display
+#' @method plot only_priors.brma
+#' @order 2
 plot.only_priors.brma <- function(x, ...) plot_prior(x, ...)
 
+#' @rdname theme_robma
+#' @method ggplot_add RoBMA_bias_mechanism_overlay
+#' @order 2
 ggplot_add.RoBMA_bias_mechanism_overlay <- function(object, plot, ...) {
   meta <- attr(object, "robma_bias_mech_meta", exact = TRUE)
   layers <- unclass(object)
@@ -1795,9 +2345,19 @@ ggplot_add.RoBMA_bias_mechanism_overlay <- function(object, plot, ...) {
   draw_plot(data, plot_type, ...)
 }
 
+#' @rdname plot_prior
+#' @method plot_prior bt_law
+#' @order 2
 plot_prior.bt_law <- function(x, plot_type = "base", ...) .plot_prior_request(x, NULL, plot_type, ...)
+
+#' @rdname prior-display
+#' @method plot_prior bias_mechanism
+#' @order 2
 plot_prior.bias_mechanism <- plot_prior.bt_law
 
+#' @rdname plot_prior
+#' @method plot_prior brma
+#' @order 2
 plot_prior.brma <- function(x, parameter = "mu", parameter_mods, parameter_scale,
                             standardized_coefficients = TRUE, output_measure = NULL, transform = NULL,
                             plot_type = "base", component = "auto", ...) {
@@ -1814,8 +2374,19 @@ plot_prior.brma <- function(x, parameter = "mu", parameter_mods, parameter_scale
   BayesTools::bt_plot_collection(result, ids = ids)
 }
 
+#' @rdname prior-display
+#' @method plot bias_mechanism
+#' @order 2
 plot.bias_mechanism <- function(x, ...) plot_prior(x, ...)
+
+#' @rdname prior-display
+#' @method lines bias_mechanism
+#' @order 2
 lines.bias_mechanism <- function(x, ...) plot_prior(x, ..., add = TRUE)
+
+#' @rdname prior-display
+#' @method print bias_mechanism
+#' @order 2
 print.bias_mechanism <- function(x, ...) {
   print_prior(x, ...)
   invisible(x)

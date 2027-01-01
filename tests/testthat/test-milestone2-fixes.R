@@ -46,7 +46,7 @@ test_that("exact reflected two-sided selection cutoffs match between R and C++ (
   expect_equal(ll_pos, ll_neg, tolerance = 1e-10)
 })
 
-test_that("cluster + scale regression prior overlay matches the SD at the scale intercept (P1.6)", {
+test_that("cluster + scale regression prior overlay matches the SD at the mean of the predictor (P1.6)", {
   set.seed(12)
   d <- data.frame(
     y = rnorm(8, 0, 0.3),
@@ -80,13 +80,10 @@ test_that("cluster + scale regression prior overlay matches the SD at the scale 
     chains = 1L, adapt = 100L, burnin = 20L, sample = 40L, seed = 3L,
     convergence_checks = no_check, silent = TRUE
   )
-  expect_gt(nrow(prepare_plot(fit_stoch, kind = "posterior", parameter = "tau(between)")$payload$curves), 1L)
-  expect_error(
-    prepare_plot(fit_stoch, kind = "posterior", parameter = "tau(between)", prior = TRUE),
-    class = "RoBMA_unsupported_plot"
-  )
-  standardized <- prepare_plot(fit_stoch, kind = "posterior", parameter = "tau(between)", prior = TRUE, standardized_coefficients = TRUE)
-  expect_equal(range(standardized$payload$prior$curves$x), c(expected_lo, expected_hi), tolerance = 1e-4)
+  for (standardized in c(FALSE, TRUE)) {
+    panel <- prepare_plot(fit_stoch, kind = "posterior", parameter = "tau(between)", prior = TRUE, standardized_coefficients = standardized)
+    expect_equal(range(panel$payload$prior$curves$x), c(expected_lo, expected_hi), tolerance = 1e-4)
+  }
 })
 
 test_that("allocation prior density at zero is classified accurately on SD and variance scales (P2.5)", {

@@ -45,9 +45,19 @@ test_that("sampled random effects declare moves that leave the likelihood unchan
   related <- .moves_fit(list(~ 1 | study, ~ 1 | es), R = list(study = R))
   expect_length(effects(related)$blocks, 1L)
 
-  # Cluster effects of independent estimates have their own sampler.
-  expect_null(effects(.moves_fit(~ 1 | study/es)))
+  # In a nested selection model the study effects are sampled and the
+  # estimate-level variation stays in the observation variance.
+  nested <- effects(.moves_fit(~ 1 | study/es))
+  expect_length(nested$blocks, 1L)
+  expect_identical(nested$scale$leaves, 2L)
+  expect_identical(nested$working, list(y = .moves_data()$y, mean = "obsMean[]", precision = "prec[]"))
+
+  # The between-study variance can be the first leaf of the allocation.
+  reordered <- effects(.moves_fit(list(~ 1 | study, ~ 1 | es)))
+  expect_identical(reordered$blocks[[1L]]$leaf, 0L)
+  expect_identical(reordered$blocks[[1L]]$rows, rep(0:7, each = 2L))
   expect_null(effects(.moves_fit(~ us(arm | study), scale = ~ year)))
+  expect_null(effects(.moves_fit(~ 1 | study/es, mods = ~ year, prior_mods = prior_R2())))
 
   # With almost no variance in one arm, the moderator follows that arm only
   # through large changes of its effects.
@@ -56,6 +66,58 @@ test_that("sampled random effects declare moves that leave the likelihood unchan
       prior_heterogeneity = prior_random(allocation = random_variance_allocation("split", terms = "study",
         target = "sd_component", weights = c(.1, .1))))
     expect_length(effects(sparse)$blocks, 1L)
+  }
+})
+
+test_that("paired count models move study deviations at the active heterogeneity", {
+  previous <- RoBMA.options()[c("sampler.joint", "sampler.probabilities")]
+  on.exit(do.call(RoBMA.options, previous))
+  settings <- list(chains = 1L, sample = 60L, burnin = 60L, adapt = 100L, seed = 25L,
+                   silent = TRUE, convergence_checks = NULL)
+  effects <- function(fun, arms, ...) {
+    fit <- do.call(fun, c(arms, settings, list(...)))
+    fit$analysis$model$sampler_plan_spec$effects
+  }
+  counts <- list(ai = 1:4, ci = 2:5, n1i = rep(10, 4), n2i = rep(10, 4), measure = "OR")
+  rates <- list(x1i = 1:4, x2i = 4:1, t1i = rep(20, 4), t2i = rep(15, 4), measure = "IRR")
+  for (plan in list(effects(brma.glmm, counts), effects(BMA.glmm, rates))) {
+    expect_length(plan$blocks, 1L)
+    expect_identical(plan$scale$leaves, 1L)
+    expect_identical(plan$blocks[[1L]]$loading, "tau")
+    expect_identical(plan$blocks[[1L]]$rows, 0:3)
+    expect_null(plan$working)
+  }
+  expect_null(effects(brma.glmm, counts, prior_heterogeneity = prior("point", list(0))))
+  expect_null(effects(brma.glmm, counts, cluster = c(1, 1, 2, 2)))
+  # The additional repetitions still depend on the unshifted predictor and SD.
+  expect_null(effects(brma.glmm, counts, weights = c(1, 2, 1, 1)))
+  expect_null(effects(BMA.glmm, rates, weights = c(1, .5, 1, 1)))
+  d <- data.frame(x = 1:4)
+  expect_null(effects(BMA.glmm, counts, data = d, scale = ~ x, prior_heterogeneity_null = NULL))
+  expect_null(effects(BMA.glmm, counts, data = d, mods = ~ x, prior_mods = prior_R2()))
+  expect_null(effects(BMA.glmm, counts, prior_heterogeneity_null = prior("point", list(.14))))
+  scaled <- prior("normal", list(.2, .35))
+  attr(scaled, "multiply_by") <- "tau"
+  modified <- do.call(brma.glmm, c(counts, settings,
+    list(data = data.frame(x = sin(1:4)), mods = ~ x, prior_mods = scaled)))
+  expect_null(modified$analysis$model$sampler_plan_spec$effects)
+  expect_length(modified$analysis$sampler_plan, 0L)
+  spike <- effects(BMA.glmm, counts, prior_effect_null = prior("point", list(.12)))
+  expect_length(spike$blocks, 1L)
+  expect_length(spike$coefficients, 0L)
+  RoBMA.options(sampler.joint = "off")
+  expect_null(effects(BMA.glmm, rates))
+  expect_null(.moves_fit(~ 1 | study/es)$analysis$model$sampler_plan_spec$effects)
+
+  RoBMA.options(sampler.joint = "auto", sampler.probabilities = c("mu_indicator", "tau_indicator"))
+  fit <- do.call(BMA.glmm, c(counts, settings))
+  units <- fit$analysis$model$sampler_plan_spec$effects$blocks[[1L]]$units
+  expect_false(any(vapply(units, function(x) isTRUE(x$whole), TRUE)))
+  probabilities <- attr(selection_sampler_info(fit = fit), "probabilities")
+  expect_length(probabilities, 2L)
+  for (p in probabilities) {
+    expect_identical(dim(p), c(60L, 2L))
+    expect_equal(rowSums(p), rep(1, 60L), ignore_attr = TRUE)
   }
 })
 

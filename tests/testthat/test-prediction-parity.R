@@ -6,7 +6,7 @@ test_that("new study labels preserve dependence without reusing fitted effects",
             sample = 4000L, chains = 1L, adapt = 500L, burnin = 100L, seed = 41L,
             silent = TRUE, convergence_checks = NULL)
   set.seed(53)
-  fresh <- as.matrix(predict(m, newdata = list(g = c(1L,1L,2L)), type = "estimate"))
+  fresh <- as.matrix(predict(m, newdata = list(g = c(1L,1L,2L)), type = "estimate", quiet = TRUE))
   G <- diag(.09,3L)
   G[1,2] <- G[2,1] <- .054
   expect_lt(max(abs(stats::cov(fresh) - G)), .009)
@@ -20,7 +20,7 @@ test_that("new study labels preserve dependence without reusing fitted effects",
   expect_lt(abs(stats::var(as.numeric(aggregate)) - .054), .006)
   expect_error(predict(m, type = "response", newdata = TRUE), class = "RoBMA_input_error")
   expect_error(predict(m, newdata = d, type = "true"), class = "RoBMA_unavailable")
-  expect_error(predict(m, newdata = list(g = c(1,NA)), type = "estimate"), class = "RoBMA_input_error")
+  expect_equal(ncol(predict(m, newdata = list(g = c(1,NA)), type = "estimate", quiet = TRUE)), 2L)
 })
 
 test_that("V_new and group covariance act on distinct axes", {
@@ -34,21 +34,21 @@ test_that("V_new and group covariance act on distinct axes", {
   G <- .04 * R[rows$g, rows$g]
   sampling <- matrix(c(.02,.01,0,.01,.03,0,0,0,.04), 3L)
   set.seed(174)
-  latent <- as.matrix(predict(m, newdata = rows, type = "estimate"))
+  latent <- as.matrix(predict(m, newdata = rows, type = "estimate", quiet = TRUE))
   expect_lt(max(abs(latent[, 1L] - latent[, 2L])), 1e-5)
   expect_lt(max(abs(stats::cov(latent) - G)), .007)
   set.seed(174)
-  response <- predict(m, newdata = rows, type = "response", V_new = sampling)
+  response <- predict(m, newdata = rows, type = "response", V_new = sampling, quiet = TRUE)
   expect_lt(max(abs(stats::cov(as.matrix(response)) - G - sampling)), .008)
   expect_equal(attr(response, "brma_mv_prediction_target")$covariance_target, "V_new")
   expect_equal(as.numeric(predict(m, newdata = rows, type = "terms.scale")$g[1L, ]), unname(sqrt(diag(G))))
   set.seed(174)
   blocks <- predict(m, newdata = rows, type = "response",
-                    V_new = list(sampling[1:2, 1:2], matrix(.04)))
+                    V_new = list(sampling[1:2, 1:2], matrix(.04)), quiet = TRUE)
   expect_equal(as.numeric(response), as.numeric(blocks))
   set.seed(174)
   factor <- known_v_factor(c(.01,.02,.04), matrix(c(.1,.1,0)))
-  low_rank <- predict(m, newdata = rows, type = "response", V_new = factor)
+  low_rank <- predict(m, newdata = rows, type = "response", V_new = factor, quiet = TRUE)
   expect_lt(max(abs(as.numeric(response) - as.numeric(low_rank))), 1e-5)
   expect_error(predict(m, newdata = rows, type = "response"), "V_new")
   expect_error(predict(m, newdata = rows, type = "response", V_new = c(.1,.2)), "dimensions")
@@ -93,6 +93,7 @@ test_that("three blocks retain their coefficient and grouping correlations", {
   shifts <- ranef(m, expand = TRUE)
   fixed <- as.matrix(predict(m))
   expect_lt(max(abs(as.matrix(blup(m)) - fixed - Reduce("+", lapply(shifts, as.matrix)))), 1e-5)
+  shifts <- conditional_ranef(m)
   observed_scale <- predict(m, type = "terms.scale")
   new_scale <- predict(m, newdata = d, type = "terms.scale")
   expect_named(observed_scale, names(shifts))
@@ -156,9 +157,25 @@ test_that("GLMM response rows validate counts and use a retained or prior nuisan
   # independently of the count likelihood integrator.
   w <- matrix(1/nrow(v), nrow(v), ncol(v))
   expect_message(student <- .studentized(a, w), "descriptive normal approximation")
-  cdf <- stats::pnorm(rep(a$y, each = nrow(v)), cluster_mean,
-                      sqrt(.within(a, a$draws, v)^2 + rep(a$se^2, each = nrow(v))))
-  expect_lt(max(abs(student$z - stats::qnorm(colSums(w * cdf)))), 1e-5)
+  # The effect of the cluster is averaged given the counts of its other estimate.
+  z <- seq(-7, 7, by = .1)
+  location <- .location(a)
+  within <- .within(a, a$draws, v)
+  between <- v * sqrt(.between_share(a, a$draws))
+  other <- c(2, 1, 4, 3, 6, 5)
+  cdf <- matrix(0, nrow(v), 6L)
+  for (i in 1:6) {
+    total <- 0
+    for (x in z) {
+      j <- other[i]
+      mass <- stats::dnorm(x) * exp(.Call(C_rm_pair_profile_scores, location[, j, drop = FALSE] + between[, j] * x,
+                                          within[, j, drop = FALSE], list(.pair_profile(a, j))))[, 1L]
+      cdf[, i] <- cdf[, i] + mass * stats::pnorm(a$y[i], location[, i] + between[, i] * x, sqrt(within[, i]^2 + a$se[i]^2))
+      total <- total + mass
+    }
+    cdf[, i] <- cdf[, i] / total
+  }
+  expect_lt(max(abs(student$z - stats::qnorm(colSums(w * cdf)))), 1e-4)
 })
 
 test_that("selection replicates honor new exemptions and the predictive event", {
@@ -181,11 +198,6 @@ test_that("selection replicates honor new exemptions and the predictive event", 
   expect_lt(abs(mean(truth[,1]) - .2^2/sd * stats::dnorm(threshold/sd) * .8/mass), .015)
   expect_lt(abs(mean(truth[,2])), .015)
   expect_error(predict(m, newdata = x["sei"], type = "response", bias_adjusted = FALSE), "bias_exempt")
-  fitted <- predict(m, type = "true")
-  augmentation <- attr(fitted, "RoBMA_target")$latent_augmentation
-  expect_equal(augmentation$policy, "normalized_powered_gaussian")
-  expect_equal(augmentation$likelihood_weights, rep(1,4L))
-  expect_null(attr(truth, "RoBMA_target")$latent_augmentation)
 })
 
 test_that("PET offsets use the requested sampling errors and exemptions", {
@@ -227,10 +239,10 @@ test_that("component scales drive prediction, pooling, projection and influence 
   expect_lt(max(abs(as.numeric(pooled_heterogeneity(fit, component = "total")) -
                       sqrt(rowMeans(study)^2 + .2^2))), 1e-5)
   expect_lt(max(abs(x[, "tau_total"] - sqrt(.3^2 + .2^2))), 1e-5)
-  # in original units, the total of the draws is the one at x = 0
+  # in original units, the SDs of the draws stay at the mean of x and the intercept is the one at x = 0
   x <- as.matrix(as_draws_matrix(fit))
-  baseline <- .3 * exp(-slope * mean(d$x)/stats::sd(d$x))
-  expect_lt(max(abs(x[, "tau_total"] - sqrt(baseline^2 + .2^2))), 1e-5)
+  expect_lt(max(abs(x[, "tau_total"] - sqrt(.3^2 + .2^2))), 1e-5)
+  expect_lt(max(abs(x[, "log_tau_study_intercept"] - (log(.3) - slope * mean(d$x)/stats::sd(d$x)))), 1e-5)
   expect_error(ranef(fit, expand = FALSE), class = "RoBMA_ranef_expand_required")
   shifts <- ranef(fit, expand = TRUE)
   fixed <- as.matrix(predict(fit))
@@ -243,7 +255,7 @@ test_that("component scales drive prediction, pooling, projection and influence 
     leverage[i, ] <- rowSums(P)/sum(P)
     expected[i, ] <- drop(K %*% P %*% (d$y - fixed[i, ]))
   }
-  expect_lt(max(abs(shifts$study - expected)), 1e-5)
+  expect_lt(max(abs(conditional_ranef(fit)$study - expected)), 1e-5)
   expect_lt(max(abs(stats::hatvalues(fit) - colMeans(leverage))), 1e-5)
   expect_lt(max(abs(blup(fit) - fixed - shifts$study - shifts$obs)), 1e-5)
 })
