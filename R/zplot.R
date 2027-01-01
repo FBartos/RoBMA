@@ -543,7 +543,9 @@ zplot <- function(object, ...) UseMethod("zplot")
   selected <- a$bias$kind[draws[, "bias_indicator"]] == "selection"
   best <- s$best[draws[, "bias_indicator"]]
   weights <- .chart_weights(a, rows, TRUE)
-  result <- matrix(0, n, if (is.null(grid)) 2L else length(grid))
+  # Mass, tail and error variance of the mass, or the curve
+  result <- matrix(0, n, if (is.null(grid)) 3L else length(grid))
+  columns <- if (is.null(grid)) 1:2 else seq_along(grid)
   gaussian <- matrix(TRUE, n, k)
   for (rule in c(FALSE, TRUE)) {
     at <- which(selected & best == rule)
@@ -557,7 +559,7 @@ zplot <- function(object, ...) UseMethod("zplot")
                      weights$weights[at, , drop = FALSE], logical(length(single)), if (!is.null(grid)) as.double(grid), NULL,
                      if (is.null(threshold)) 0 else as.double(threshold), as.double(control$relative_tolerance))
       if (value$fail_code) .z_conducted_error(single[value$fail_study], rows[at[value$fail_draw]])
-      result[at, ] <- result[at, ] + value$values * length(single)
+      result[at, columns] <- result[at, columns] + value$values * length(single)
     }
     for (unit in units[lengths(units) > 1L]) {
       result[at, ] <- result[at, ] + .z_unit(a, draws, at, unit, .bias_shift(a, draws, mu), integrated, retained, law,
@@ -567,9 +569,11 @@ zplot <- function(object, ...) UseMethod("zplot")
   for (j in seq_len(k)) {
     at <- which(gaussian[, j])
     if (!length(at)) next
-    result[at, ] <- result[at, ] + .z_gaussian(law$center[at, j], law$total[at, j], threshold, grid)
+    result[at, columns] <- result[at, columns] + .z_gaussian(law$center[at, j], law$total[at, j], threshold, grid)
   }
-  result / k
+  # The mean of tail / mass over the errors of the mass exceeds the ratio of their means.
+  if (is.null(grid)) result[, 2L] <- result[, 2L] * (1 - result[, 3L] / result[, 1L]^2)
+  result[, columns, drop = FALSE] / k
 }
 
 # Mass and tail probability, or density, of a normal z score
@@ -942,14 +946,15 @@ zplot <- function(object, ...) UseMethod("zplot")
 #'    \eqn{\phi(u)/A} on the line to the smallest \eqn{u} that moves all \eqn{C_i} into the interval with the smallest weight,
 #'    and the weight is \eqn{2\phi(u)/\{\phi(u)+\phi(u-u^*)\}\le 2}.
 #'    The variance of the mass and tail, and of the mass of step 3, at 64 unrelated points gives the number of points of a draw,
-#'    for a relative error of random points of 20 times the tolerance. The EDR of a draw is a ratio, so that a large error of
-#'    its mass biases also the average over the draws. Without other points, draws whose points agree by chance would stop
+#'    for a relative error of random points of 20 times the tolerance. The EDR of a draw is a ratio \eqn{T/M}, so that an error of
+#'    its mass biases also the average over the draws. For the best result \eqn{T(1-\mathrm{Var}(M)/M^2)} replaces the tail,
+#'    with the variance from two halves of the points. Without other points, draws whose points agree by chance would stop
 #'    early and bias the average over the draws. Every draw uses another part of the sequence, so that
-#'    the random errors average out over the draws.
+#'    most of the errors average out over the draws.
 #' 3. If selection conditions on the sampling errors, \eqn{Z_i} given \eqn{C} can have a small SD \eqn{s_i}. For the density,
 #'    for the best result, and for the tail of products with discoveries too rare for 4096 points, use
 #'    \eqn{E_u[h_i(C)/A(C)]=f_{Z_i}(z)E[1/A(C)|Z_i=z]}. For products the proposal of step 2 is applied to
-#'    the normal distribution of \eqn{C} given \eqn{Z_i=z}. For the best result a draw of \eqn{u} given \eqn{Z_i=z} is
+#'    the normal distribution of \eqn{C} given \eqn{Z_i=z}, with four points \eqn{z} beyond each threshold. For the best result a draw of \eqn{u} given \eqn{Z_i=z} is
 #'    \eqn{u_0+L_i'(z-m_i-L_iu_0-s_ie_0)/(L_iL_i'+s_i^2)} with independent normal \eqn{u_0,e_0}. Half of the \eqn{u_0} are
 #'    shifted by the part of \eqn{u^*} orthogonal to \eqn{L_i}. The mass is then the sum of
 #'    \eqn{P(Z_i\in B)E[1/A(C)|Z_i\in B]} for \eqn{B} inside and outside of the discovery thresholds, and the tail is the
@@ -1002,7 +1007,7 @@ zplot <- function(object, ...) UseMethod("zplot")
   # Draws without some of the retained variation have fewer dimensions. Two dimensions have another method for narrow z scores.
   ranks <- rowSums(apply(root != 0, c(1L, 3L), any))
   narrow <- rowSums(law$inner < .5) > 0
-  result <- matrix(0, n, if (is.null(grid)) 2L else length(grid))
+  result <- matrix(0, n, if (is.null(grid)) 3L else length(grid))
   for (draw in split(seq_len(n), list(ranks, narrow), drop = TRUE)) {
     rank <- ranks[draw[1L]]
     result[draw, ] <- .z_unit_rank(a, draws, at[draw], unit, location, integrated, root[draw, , seq_len(rank), drop = FALSE],
@@ -1252,20 +1257,20 @@ zplot <- function(object, ...) UseMethod("zplot")
     value
   }
   total <- level_of(0L, seq_len(n))
+  error <- numeric(n)
   active <- if (rank) seq_len(n) else integer()
   if (method %in% c("shift", "product")) {
     # Other points choose the number of points. Draws that stop when their own points agree by chance would bias the average.
     variance <- level_of(0L, active, pilot = TRUE)
     if (any(!is.finite(variance))) .z_conducted_error(unit[1L], rows[at[which(!is.finite(variance))[1L]]])
-    scarce <- which(is.null(grid) & method == "product" & variance > 2^6 * base * tolerance^2 & rowSums(narrow) > 0)
+    scarce <- which(is.null(grid) & method == "product" & variance > pmin(2^6 * base * tolerance^2, 41) & rowSums(narrow) > 0)
     if (length(scarce)) {
       apart[scarce, ] <- narrow[scarce, ]
       again <- level_of(0L, scarce)
       for (name in names(total)) total[[name]][scarce] <- again[[name]]
       variance[scarce] <- level_of(0L, scarce, pilot = TRUE)
     }
-    planned <- pmax(ceiling(log2(pmax(variance, 1e-10) / tolerance^2 / base)), if (method == "product") 1 else 0)
-    active <- active[planned > 0]
+    planned <- pmax(ceiling(log2(pmax(variance, 1e-10) / tolerance^2 / base)), 1)
   }
   # The share of the new points of a level
   share <- if (method == "grid" && rank == 2L) .75 else .5
@@ -1276,6 +1281,8 @@ zplot <- function(object, ...) UseMethod("zplot")
     for (name in names(total)) {
       old <- as.matrix(total[[name]])[active, , drop = FALSE]
       average <- old + share * (new[[name]] - old)
+      # Relative variance of the mass from its two halves. Products compute mass and tail at the same points, so that their errors agree.
+      if (method == "shift" && name == "mass") error[active] <- pmin((new$mass - average[, 1L])^2 / average[, 1L]^2, .25)
       if (is.matrix(total[[name]])) total[[name]][active, ] <- average else {
         total[[name]][active] <- average
         change <- pmax(change, ifelse(average > 0, abs(1 - old / average), 0))
@@ -1291,12 +1298,14 @@ zplot <- function(object, ...) UseMethod("zplot")
     upper <- stats::pnorm(cutoff, law$center[i, j], law$total[i, j], lower.tail = FALSE)
     quantile <- discovered(law$center[i, j], law$total[i, j], lower, upper)
     part <- as.numeric(stats::pnorm(.normal_points(1L, 0, start[i])))
-    for (q in 0:7) {
-      average <- given(j, i, q * 64 + seq_len(64), start)
-      total$tail[i] <- total$tail[i] + (lower + upper) / 8 * average(function(p) quantile((q + part) / 8))
+    # The publication probability can differ a lot between both directions.
+    for (q in 0:3) for (side in 0:1) {
+      average <- given(j, i, (q + 4 * side) * 64 + seq_len(64), start)
+      size <- if (side) upper else lower
+      total$tail[i] <- total$tail[i] + size / 4 * average(function(p) quantile((side * lower + (q + part) / 4 * size) / (lower + upper)))
     }
   }
-  if (is.null(grid)) return(cbind(total$mass, total$tail, deparse.level = 0L))
+  if (is.null(grid)) return(cbind(total$mass, total$tail, error * total$mass^2, deparse.level = 0L))
   # Densities are negligible only relative to the largest inverse publication probability.
   largest <- apply(weights, 1L, min)^-(if (best) 1 else m)
   for (j in which(colSums(narrow) > 0L)) {
