@@ -92,20 +92,19 @@
   for (key in names(R)) {
     spec <- groups[[key]]
     K <- .check_group_covariance(R[[key]])
-    .check_labels(rownames(K), "R")
     fitted <- .check_group_covariance(spec$R)
-    rows <- match(BayesTools::bt_group_text(rownames(fitted)), BayesTools::bt_group_text(rownames(K)))
-    used <- .covariance_rows(a$mv$terms[[key]], rownames(fitted))
-    absent <- rownames(fitted)[used[is.na(rows[used])]]
+    # the rows of the fitted groups in both matrices
+    group <- a$mv$terms[[key]]
+    rows <- .covariance_rows(group, rownames(K))
+    used <- .covariance_rows(group, rownames(fitted))
+    absent <- levels(group)[is.na(rows)]
     if (length(absent)) .invalid(sprintf("'R' has no row for the fitted group \"%s\".", absent[1L]))
     K <- .scale_group_covariance(K, spec$scaling, fitted)
     old <- .scale_group_covariance(fitted, spec$scaling)[used, used]
-    if (any(abs(K[rows[used], rows[used]] - old) > 1e-8 * max(diag(K)))) {
+    if (any(abs(K[rows, rows] - old) > 1e-8 * max(diag(old)))) {
       .invalid("'R' must have the covariances of the fit for the fitted groups.")
     }
-    ev <- eigen(K, symmetric = TRUE, only.values = TRUE)$values
-    if (min(ev) < -max(ev) * length(ev) * 1e-12) .invalid("'R' must be positive semidefinite after the scaling 'Rscale' of the fit.")
-    if (!is.null(spec$fitted_tuples)) names(spec$fitted_tuples) <- rows[as.integer(names(spec$fitted_tuples))]
+    if (!is.null(spec$fitted_tuples)) names(spec$fitted_tuples) <- rows
     spec[c("R", "scaling")] <- list(K, "none")
     a$mv$prediction_groups[[key]] <- spec
   }
@@ -209,7 +208,7 @@
 #' rows \eqn{f} and the new rows \eqn{*} be jointly \eqn{N(0,D_jM_jD_j)}
 #' as in `.prediction_random()`. The target is the law of
 #' \eqn{u_*=\sum_j u_{j*}} given the fitted estimates \eqn{y=c+\sum_j u_{jf}+e},
-#' \eqn{e\sim N(0,V)}. A row whose group is new has no part here. With a
+#' \eqn{e\sim N(0,V)}. Without a known covariance, a row whose group is new has no part here. With a
 #' known group covariance \eqn{R} the part of a group without fitted rows is
 #' \eqn{R_{*f}R_{ff}^{-1}} times the coefficients of the fitted groups. For a
 #' singular \eqn{R_{ff}} the inverse is the pseudoinverse.

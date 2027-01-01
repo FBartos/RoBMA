@@ -17,7 +17,7 @@ At a posterior draw let the contributions of block $`j`$ at the fitted
 rows $`f`$ and the new rows $`*`$ be jointly $`N(0,D_jM_jD_j)`$
 as in [`.prediction_random()`](dot-prediction_random.md). The target is the law of
 $`u_*=\sum_j u_{j*}`$ given the fitted estimates $`y=c+\sum_j u_{jf}+e`$,
-$`e\sim N(0,V)`$. A row whose group is new has no part here. With a
+$`e\sim N(0,V)`$. Without a known covariance, a row whose group is new has no part here. With a
 known group covariance $`R`$ the part of a group without fitted rows is
 $`R_{*f}R_{ff}^{-1}`$ times the coefficients of the fitted groups. For a
 singular $`R_{ff}`$ the inverse is the pseudoinverse.

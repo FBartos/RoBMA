@@ -127,9 +127,13 @@
   if (anyNA(rows)) .invalid("Use matching row and column names for the group covariance.")
   if (anyDuplicated(rows)) .invalid("Two groups have the same row of the group covariance.")
   K <- .scale_group_covariance(K, Rscale)
+  # Groups without rows do not matter. A distant one can have a negative variance under "cov0".
+  K <- K[rows, rows, drop = FALSE]
   ev <- eigen(K,symmetric=TRUE,only.values=TRUE)$values
-  if (min(ev) < -max(ev)*length(ev)*1e-12 || any(diag(K)<=0)) .invalid("Invalid scaled random group covariance.")
-  rows <- rows[as.integer(group)]
+  if (min(ev) < -max(ev)*length(ev)*1e-12 || any(diag(K)<=0)) {
+    .invalid("The group covariance must be positive semidefinite after the scaling 'Rscale' of the fit.")
+  }
+  rows <- as.integer(group)
   unname(K[rows, rows, drop = FALSE])
 }
 
@@ -137,7 +141,7 @@
 .check_group_covariance <- function(K) {
   if (!is.matrix(K) || !is.numeric(K) || any(!is.finite(K)) || nrow(K) != ncol(K) ||
       is.null(rownames(K)) || is.null(colnames(K)) || anyDuplicated(rownames(K)) ||
-      anyDuplicated(colnames(K)) || !setequal(rownames(K), colnames(K))) .invalid("Use matching row and column names for the group covariance.")
+      anyDuplicated(colnames(K)) || anyNA(rownames(K)) || any(rownames(K) == "") || !setequal(rownames(K), colnames(K))) .invalid("Use matching row and column names for the group covariance.")
   K <- K[, rownames(K), drop = FALSE]
   if (!isSymmetric(K) || any(diag(K) <= 0)) .invalid("Supply a symmetric group covariance with positive diagonal.")
   K

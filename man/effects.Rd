@@ -63,7 +63,9 @@ hypothesis(object, ...)
 \item{new_groups}{Labels of new groups or clusters in \code{newdata} that several rows share, if \code{conditioning_depth} keeps fitted effects.}
 \item{R}{Known covariance of the groups in \code{newdata} for a model fitted with \code{R}, a matrix or a list with the
 names of \code{R}. It has the rows and columns of the fitted groups, with the covariances of the fit, and of new ones.
-\code{Rscale} applies to it as in the fit. If omitted, the matrix of the fit is used.}
+\code{Rscale} applies to it as in the fit, where \code{"cor0"} and \code{"cov0"} subtract the minimum of the fitted matrix.
+If omitted, the matrix of the fit is used. With \code{conditioning_depth = "declared"}, new groups are predicted from the
+fitted effects of their relatives. By default they have the covariances of \code{R} only between each other.}
 \item{conditioning_depth}{Fitted effects to keep: \code{"marginal"} for none, \code{"cluster"} for the effects of \code{cluster}, \code{"estimate"} for all effects or \code{"declared"} for those of all labelled groups. See Details for its use with \code{newdata}.}
 \item{parameter}{Term to evaluate or name of a standalone sample.}
 \item{hypothesis_control}{Options of the test in the summary of the marginal means, a list of any of

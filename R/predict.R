@@ -698,7 +698,7 @@
   k <- ncol(M)
   if (!is.matrix(M) || !is.numeric(M) || nrow(M) != k || !k || any(!is.finite(M)) ||
       any(diag(M) < 0)) .invalid("Supply a finite covariance matrix with nonnegative variances.")
-  if (!isSymmetric(unname(M))) .invalid("Prediction covariance must be symmetric.")
+  if (any(abs(M - t(M)) > 1e-10 * max(diag(M)))) .invalid("Prediction covariance must be symmetric.")
   M <- (M + t(M)) / 2
   root <- tryCatch(chol(M), error = function(e) NULL)
   if (!is.null(root)) return(root)
@@ -1712,7 +1712,8 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
     }
     if (!a$multilevel && !length(a$mv$blocks)) .invalid("The model has no grouping variable for 'new_groups'.")
   }
-  if (!missing(R) && !is.null(R)) {
+  related <- !missing(R) && !is.null(R)
+  if (related) {
     if (!is.data.frame(newdata)) .invalid("'R' needs a data frame 'newdata'.")
     a <- .extend_groups(a, R)
   }
@@ -1722,6 +1723,9 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
     if (type %in% c("estimate", "response") && .names_fitted_groups(a, newdata)) {
       .warn_marginal(paste("Fitted groups in 'newdata' get new effects with conditioning_depth = \"marginal\".",
                            "Use \"declared\" to keep their fitted effects."))
+    } else if (type %in% c("estimate", "response") && related) {
+      .warn_marginal(paste("New groups do not depend on the fitted effects of their relatives in 'R' with conditioning_depth = \"marginal\".",
+                           "Use \"declared\" to predict them from their relatives."))
     } else if (!is.null(new_groups)) .warn_marginal("'new_groups' is not used with conditioning_depth = \"marginal\".")
   }
   keep <- .estimate_rows(a, conditional, if (type == "scale") "tau" else "intercept")

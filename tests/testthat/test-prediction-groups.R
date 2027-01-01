@@ -146,7 +146,23 @@ test_that("an extended R predicts new groups from their relatives", {
   set.seed(1)
   expect_equal(as.matrix(at(narrow, K)), expected)
 
+  # a distant group that is not in the new data does not matter
+  distant <- rbind(cbind(R, G = 0), G = c(rep(0, 6L), 1))
+  for (scaling in c("cor0", "cov0")) {
+    short <- groups_fit(random = ~ 1 | study, R = list(study = R[fitted, fitted]), Rscale = scaling, samples = 60L)
+    set.seed(1)
+    expected <- as.matrix(at(short, R))
+    set.seed(1)
+    expect_equal(as.matrix(at(short, distant)), expected)
+    expect_error(at(short, distant, data = data.frame(study = c("A", "G"))), "positive semidefinite", class = "RoBMA_input_error")
+  }
+  expect_warning(predict(short, new[1L, , drop = FALSE], type = "estimate", R = R), "their relatives", class = "RoBMA_marginal_groups")
+  expect_no_warning(predict(short, new, type = "estimate", R = R, conditioning_depth = "declared"))
+
   refused <- function(pattern, ..., object = fit) expect_error(at(object, ...), pattern, class = "RoBMA_input_error")
+  unnamed <- K
+  dimnames(unnamed) <- rep(list(c(LETTERS[1:5], "")), 2L)
+  refused("matching row and column names", unnamed)
   refused("no row for \"G\"", K, data = data.frame(study = "G"))
   refused("no row for \"G\"", K, depth = "marginal", data = data.frame(study = "G"))
   refused("no row for the fitted group \"A\"", K[-1L, -1L])
@@ -164,6 +180,36 @@ test_that("an extended R predicts new groups from their relatives", {
   law <- groups_law(.25 * unname(R[c(1:8, 10, 9, 7), c(1:8, 10, 9, 7)]))
   set.seed(1)
   expect_law(at(nested, R[10:1, 10:1], data = new), law$mean, law$cov)
+
+  # a number in the name of a nested group has two forms
+  numbered <- transform(groups_data, est = est * 1e5)
+  name <- function(R, number) `dimnames<-`(R, rep(list(paste(c(groups_data$study, "E"), number(c(numbered$est, 1e5)), sep = ".")), 2L))
+  long <- function(x) format(x, scientific = FALSE, trim = TRUE)
+  short <- function(x) format(x, scientific = TRUE, digits = 1L)
+  R <- R[c(1:8, 10), c(1:8, 10)]
+  fit <- suppressWarnings(brma.mv(yi = y, V = diag(v), random = ~ 1 | study:est, R = name(R, long)[1:8, 1:8], data = numbered, measure = "SMD",
+    sample = 60L, chains = 1L, adapt = 50L, burnin = 10L, seed = 1L, silent = TRUE, convergence_checks = NULL))
+  draws <- lapply(list(long, short), function(number) {
+    set.seed(1)
+    as.matrix(at(fit, name(R, number), data = data.frame(study = c("E", "A"), est = 1e5)))
+  })
+  expect_equal(draws[[2L]], draws[[1L]])
+
+  # two known matrices, against a fit with all groups
+  S <- R[c(1:3, 9), c(1:3, 9)]
+  dimnames(S) <- rep(list(1:4), 2L)
+  fits <- lapply(list(4L, 3L), function(k) groups_fit(random = list(~ 1 | study, ~ 1 | est), R = list(study = K[seq_len(k + 1L), seq_len(k + 1L)], est = S[seq_len(k), seq_len(k)]),
+    prior_heterogeneity = prior("normal", list(0, .5), list(0, Inf)), samples = 60L))
+  new <- data.frame(study = c("E", "A"), est = c(4, 4), x = 1)
+  for (type in c("scale", "terms.scale", "estimate", "response")) {
+    draws <- lapply(list(NULL, list(study = K, est = S)), function(R) {
+      set.seed(1)
+      out <- predict(fits[[1L + !is.null(R)]], new, type = type, R = R, quiet = TRUE, V_new = if (type == "response") diag(.04, 2L),
+                     conditioning_depth = if (type %in% c("estimate", "response")) "declared" else "marginal")
+      if (is.list(out)) lapply(out, as.matrix) else as.matrix(out)
+    })
+    expect_equal(draws[[2L]], draws[[1L]], label = type)
+  }
 })
 
 test_that("new estimates of fitted clusters use the sampled cluster effects", {
@@ -366,6 +412,17 @@ test_that("the law of a new row does not depend on the other new rows", {
     expect_lt(abs(mean(published[, 2L] - selected_mean(.2 + .6 * (published[, 1L] - .2), .25 * .64))), .03)
     expect_lt(abs(mean(published[, 3L]) - selected_mean(.2, .25)), .03)
   }
+})
+
+test_that("the covariance of new slopes is symmetric up to rounding", {
+  K <- .3 + .7 * .6^abs(outer(1:6, 1:6, "-"))
+  K[1, 4] <- K[4, 1] <- .25
+  K <- K * tcrossprod(c(1, 1.1, 1, 1.2, 1.5, 1.2))
+  dimnames(K) <- list(LETTERS[1:6], LETTERS[1:6])
+  fit <- groups_fit(random = ~ 1 + x | study, R = list(study = K), Rscale = "cor0", fun = bselmodel.mv, effect_direction = "positive", samples = 60L,
+                    prior_bias = prior_weightfunction("one-sided", .025, wf_fixed(c(1, .3)), model = selection_model(other_random_effects = "integrate")))
+  expect_no_error(predict(fit, data.frame(study = c("E", "B", "F", "E"), x = c(0, 1, 2, 1)), type = "estimate",
+                          conditioning_depth = "estimate", bias_adjusted = FALSE, V_new = diag(.04, 4L)))
 })
 
 test_that("fitted effects are known when the sampling errors are", {
