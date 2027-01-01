@@ -3,7 +3,7 @@
 Use this guide when changing prediction, `brma.mv()`, `log_lik()`, LOO/WAIC,
 residuals, marginal covariance diagnostics, or marginal likelihood.
 
-The [maintainer decision record](decision-rationale.md) explains the powered
+The maintainer's private record `2026-10-26-weighted-cluster-loo` explains the powered
 Gaussian cluster LOO target, observation-law distinction, and recomputation policy.
 
 ## Keep Targets Distinct

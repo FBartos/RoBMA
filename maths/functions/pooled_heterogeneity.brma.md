@@ -35,7 +35,7 @@ Do not average log scales or squared SDs in place of SDs.
 
 ## Decisions
 
-None recorded
+`2026-10-25-pooled-heterogeneity-is-the-mean-sd`
 
 ## Checks
 

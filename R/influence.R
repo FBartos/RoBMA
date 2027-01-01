@@ -943,7 +943,7 @@ rstudent.brma <- function(model, unit = "estimate", conditioning_depth = "margin
 #' An empty span gives zero.
 #'
 #' @section Decisions:
-#' None recorded
+#' `2026-10-26-cooks-distance-is-not-divided-by-rank`
 #'
 #' @section Checks:
 #' * `tests/testthat/test-influence.R`
@@ -1585,7 +1585,7 @@ influence.brma <- function(model, ...) {
 #' only from summaries of that column.
 #'
 #' @section Decisions:
-#' None recorded
+#' `2026-10-26-vif-averages-over-posterior-draws`
 #'
 #' @section Checks:
 #' * `tests/testthat/test-influence.R`

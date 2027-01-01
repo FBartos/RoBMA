@@ -8,8 +8,9 @@ standardization is a separate choice.
 Use this guide for model constructors, random-effect prior completion,
 parameter metadata, summaries, selectors, and public result interfaces.
 
-See [maintainer decisions](decision-rationale.md) for the reasons behind the
-Cook's distance, posterior VIF, and pooled-heterogeneity conventions below.
+The maintainer's private records `2026-10-26-cooks-distance-is-not-divided-by-rank`,
+`2026-10-26-vif-averages-over-posterior-draws` and
+`2026-10-25-pooled-heterogeneity-is-the-mean-sd` have the reasons for these conventions.
 
 RoBMA fits and extends through `BayesTools::JAGS_fit()` and
 `BayesTools::JAGS_extend()` using the JAGS 5 backend. The `brma` object's

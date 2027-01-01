@@ -587,7 +587,7 @@
 #' Carry the sign of each entry into the covariance term. Only the row norm is unsigned.
 #'
 #' @section Decisions:
-#' None recorded
+#' `2026-10-26-rescaled-sd-keeps-its-exact-prior`
 #'
 #' @section Checks:
 #' * `tests/testthat/test-graphics.R`

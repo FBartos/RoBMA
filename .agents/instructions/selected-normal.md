@@ -8,8 +8,9 @@ penalty that simulates replicate outcomes requires a distribution with a
 sampling law. For likelihood-only nodes, verify observed deviance with
 `rjags::jags.samples(..., stat = "deviance", summary = "mean")`.
 
-See [maintainer decisions](decision-rationale.md) for why loose requests retain
-the deterministic calibration cap and why this does not certify QMC accuracy.
+The maintainer's private record `2026-10-26-loose-tolerances-keep-selection-accurate`
+explains why loose requests retain the deterministic calibration cap and why this does not
+certify QMC accuracy.
 
 ## Dense three-outcome normalizers
 

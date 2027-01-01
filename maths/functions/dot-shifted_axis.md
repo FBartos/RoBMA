@@ -43,7 +43,7 @@ Carry the sign of each entry into the covariance term. Only the row norm is unsi
 
 ## Decisions
 
-None recorded
+`2026-10-26-rescaled-sd-keeps-its-exact-prior`
 
 ## Checks
 

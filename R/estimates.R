@@ -615,7 +615,7 @@ pooled_effect.brma <- function(object, bias_adjusted = TRUE, output_measure = NU
 #' Do not average log scales or squared SDs in place of SDs.
 #'
 #' @section Decisions:
-#' None recorded
+#' `2026-10-25-pooled-heterogeneity-is-the-mean-sd`
 #'
 #' @section Checks:
 #' * `tests/testthat/test-estimates.R`
@@ -1766,7 +1766,8 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
 #' Preserve the distinction between coefficient SDs and row projections.
 #'
 #' @section Decisions:
-#' None recorded
+#' * `2026-10-26-one-predictor-scale-per-summary`
+#' * `2026-10-26-unavailable-original-units-are-missing`
 #'
 #' @section Checks:
 #' * `tests/testthat/test-estimates.R`
