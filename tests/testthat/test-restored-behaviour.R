@@ -1219,3 +1219,23 @@ test_that("a hypothesis can contain every name that the tables print", {
     expect_identical(rows(name), paste("Scale:", name))
   }
 })
+
+test_that("priors named by coefficients keep the contrasts of other factors", {
+  d <- transform(expand.grid(f = factor(c("a", "b", "c")), b = factor(c("u", "v")), k = 1:4), yi = seq(-.2, .3, length.out = 24), vi = .04)
+  coding <- c(f = "meandif", b = "treatment")
+  for (distribution in c("mnormal", "mt", "mcauchy")) for (fn in list(brma, BMA)) {
+    law <- prior_factor(distribution, c(list(0, .3), if (distribution == "mt") 4), contrast = "meandif")
+    for (argument in c("prior_mods", "prior_scale", if (identical(fn, BMA)) c("prior_mods_null", "prior_scale_null"))) {
+      location <- grepl("mods", argument)
+      setup <- function(keys) {
+        priors <- setNames(rep(list(law), length(keys)), keys)
+        args <- c(list(yi = quote(yi), vi = quote(vi), data = d, measure = "SMD", set_contrast_factor_predictors = coding, only_priors = TRUE),
+                  setNames(list(~ f + b, priors), c(if (location) "mods" else "scale", argument)))
+        suppressWarnings(.analysis(do.call(fn, args), allow_prior = TRUE)$model)
+      }
+      by_term <- setup("f")
+      by_id <- setup(paste0(if (location) "mu" else "log_tau", "_f[", 1:2, "]"))
+      for (part in c("program", "data", "priors", "nulls")) expect_equal(by_id[[part]], by_term[[part]])
+    }
+  }
+})

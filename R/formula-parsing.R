@@ -21,6 +21,26 @@
   invisible(NULL)
 }
 
+# Priors named by coefficients, such as mu_f[1], belong to their term. With
+# R parsing a shrinkage group without members takes the remaining terms.
+.term_priors <- function(input, terms, prefix, pools = FALSE) {
+  if (!is.list(input) || inherits(input, "bt_law") || is.null(names(input))) return(input)
+  owner <- match(sub("\\[[0-9]+\\]$", "", names(input)), BayesTools::bt_term_id(terms, prefix))
+  owned <- !is.na(owner) & !names(input) %in% terms
+  names(input)[owned] <- terms[owner[owned]]
+  input <- input[!duplicated(names(input))]
+  if (!pools) return(input)
+  members <- function(law) if (inherits(law, "bt_law")) law$terms
+  rest <- setdiff(terms, c(names(input), unlist(lapply(input, members))))
+  for (key in setdiff(names(input), terms)) {
+    law <- input[[key]]
+    if (inherits(law, "bt_law") && identical(law$distribution, "regularized") && is.null(law$factor_law) && is.null(law$terms)) {
+      input[[key]]$terms <- rest
+    }
+  }
+  input
+}
+
 .formula_term_prior <- function(input, term) {
   if (inherits(input, "bt_law")) {
     if (!is.null(input$terms) && !term %in% input$terms) return(NULL)
@@ -43,12 +63,14 @@
 
 .fixed_design <- function(formula, data, prefix, standardize, coding, alternative, null, parsing,
                           source, validate = TRUE) {
+  terms <- attr(stats::terms(formula, data = data), "term.labels")
+  alternative <- .term_priors(alternative, terms, prefix, parsing == "R")
+  null <- .term_priors(null, terms, prefix, parsing == "R")
   if (parsing == "declared") {
     contrast <- .resolve_contrasts(formula, data, coding, alternative, null)
     return(bt_design(formula, data, prefix = prefix, scale = standardize, contrast = contrast))
   }
   .flag(standardize, "standardize_continuous_predictors")
-  terms <- attr(stats::terms(formula, data = data), "term.labels")
   categorical <- vapply(data, function(x) .categorical(x) && !(standardize && is.logical(x)), logical(1))
   factors <- c(intersect(all.vars(formula), names(data)[categorical]), .derived_factors(formula, data))
   factors <- intersect(factors, names(BayesTools::bt_formula_axes(formula, data)))

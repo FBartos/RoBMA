@@ -633,6 +633,7 @@ NULL
 #' @section Derivation:
 #' 1. Start with a common coding or one per factor. A prior on a term with
 #'    one factor sets that axis. Check both prior lists for conflicts.
+#'    A prior named by a coefficient belongs to its term (`.term_priors()`).
 #'    A catch-all pool covers factors unnamed in its list.
 #' 2. Interactions with several factors inherit their axes. A declared
 #'    contrast must match at least one axis, and all axes for a regularized
@@ -667,7 +668,7 @@ NULL
       law <- input[[term]]
       if (!inherits(law, "bt_law") || is.null(law$contrast)) next
       keys <- if (!is.null(law$terms)) law$terms else if (!scalar && identical(law$distribution, "regularized") &&
-          !term %in% labels) setdiff(factors, names(input)) else term
+          is.null(law$factor_law) && !term %in% labels) setdiff(factors, names(input)) else term
       for (key in keys) {
         axes <- intersect(factors, strsplit(key, ":", fixed = TRUE)[[1L]])
         if (!length(axes)) next
