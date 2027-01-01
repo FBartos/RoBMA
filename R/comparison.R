@@ -153,10 +153,10 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
 }
 
 # The other estimates on which the publication of an estimate depends: events that cross the deleted sets, whether the
-# best result decides, and the estimates without selection
+# best result decides, the estimates without selection, and whether publication depends on the results in any draw
 .publication_context <- function(a, events) {
   events <- lapply(events, sort)
-  list(events = events[order(vapply(events, `[`, 1, 1L))], best = sort(unique(a$selection$best[a$bias$kind == "selection"])), exempt = which(a$bias$exempt))
+  list(active = .selection_tilt(a)$active, events = events[order(vapply(events, `[`, 1, 1L))], best = sort(unique(a$selection$best[a$bias$kind == "selection"])), exempt = which(a$bias$exempt))
 }
 
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
@@ -196,7 +196,7 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
 #'    dependence between estimates (`.publication_context()`), so that only models with the same terms agree. Some branches of a mixture can average while others condition.
 #'    The identity has this fact, but not the draws, which differ between chains.
 #'    `.compared_target()` ignores them for LOO, whose scores at sampled and at
-#'    averaged effects estimate the same quantity. Those of WAIC do not.
+#'    averaged effects and sampling errors estimate the same quantity. Those of WAIC do not.
 #'    A sampling-conditioned event crossing the boundary also retains
 #'    the other sampling errors. `sampling_events` has these events.
 #' 3. Store the partition and column identities. `.comparable_scores()`
@@ -576,15 +576,16 @@ check_loo.brma <- function(object, unit = "estimate", ...) {
 }
 
 # The parts of a predictive target that must agree in a comparison. Leave-one-out
-# scores at sampled and averaged random effects estimate the same quantity, and
-# those of WAIC do not. See `.score_target()`.
+# scores at sampled and averaged random effects or sampling errors estimate the
+# same quantity, and those of WAIC do not. See `.score_target()`.
 .compared_target <- function(target, loo) {
   # Policy metadata is descriptive. Only actual extra conditioning
-  # changes a deletion target, for example retained sampling neighbors.
+  # changes a deletion target, for example retained sampling neighbors in WAIC.
   target$sampling_deletion_policy <- NULL
   if (loo) {
     target$retained_random_context <- "none"
     target$sampling_events <- NULL
+    if (identical(target$retained_context, "remaining_data_and_remaining_sampling_errors")) target$retained_context <- "remaining_data"
     if (identical(target$unit, "estimate")) target["partition"] <- list(NULL)
   }
   target
@@ -642,7 +643,7 @@ check_loo.brma <- function(object, unit = "estimate", ...) {
 #' LOO can be compared between models that average over the random effects and models
 #' that use some of their fitted values, see [loo.brma()]. WAIC
 #' at fitted values is a different quantity and can only be compared between models with
-#' the same random effects and the same dependence of publication on other estimates. Do not mix LOO and WAIC scores. Pass fitted analyses or
+#' the same random effects, coded in the same way, and the same dependence of publication on other estimates. Do not mix LOO and WAIC scores. Pass fitted analyses or
 #' \code{RoBMA_loo} objects directly to \code{loo_compare()} to enforce strict
 #' RoBMA target-compatibility validation. Passing a plain \code{list}
 #' dispatches to \pkg{loo}'s default method, which checks observation counts
@@ -694,7 +695,7 @@ loo_compare.brma <- function(x, ..., unit = "estimate") {
 #' LOO can be compared between models that average over the random effects and models
 #' that use some of their fitted values, see [loo.brma()]. WAIC
 #' at fitted values is a different quantity and can only be compared between models with
-#' the same random effects and the same dependence of publication on other estimates. Do not mix LOO and WAIC scores. Pass fitted analyses or
+#' the same random effects, coded in the same way, and the same dependence of publication on other estimates. Do not mix LOO and WAIC scores. Pass fitted analyses or
 #' \code{RoBMA_loo} objects directly to \code{loo_compare()} to enforce strict
 #' RoBMA target-compatibility validation. Passing a plain \code{list}
 #' dispatches to \pkg{loo}'s default method, which checks observation counts

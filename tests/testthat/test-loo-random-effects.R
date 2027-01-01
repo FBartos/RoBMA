@@ -507,3 +507,25 @@ test_that("WAIC comparisons need the same random terms and the same dependence o
     expect_error(compare(waic(exempt(0), unit = unit), waic(exempt(3), unit = unit)), "retained context")
   }
 })
+
+test_that("WAIC separates models in which publication does not depend on other sampling errors", {
+  # equal weights, or no variance besides the sampling errors
+  model <- function(heterogeneity = .1, omega = .25, rule = "best") {
+    point <- function(x) prior("point", list(x))
+    bselmodel(yi = y, sei = se, data = cbind(.cluster_data, pub = c(1, 2, 1, 2, 3, 4, 3, 4)), measure = "SMD", effect_direction = "positive",
+              prior_effect = point(.1), prior_heterogeneity = point(heterogeneity),
+              prior_bias = prior_weightfunction("one-sided", .05, wf_fixed(c(1, omega)),
+                                                model = selection_model(weight_rule = rule, group = "pub", known_sampling_variance = "condition")),
+              chains = 1L, sample = 10L, burnin = 20L, adapt = 100L, seed = 1L, silent = TRUE, convergence_checks = NULL)
+  }
+  compare <- function(...) suppressWarnings(loo_compare(...))
+  active <- model()
+  for (other in list(model(0), model(omega = 1), model(rule = "product"))) {
+    expect_error(compare(waic(active), waic(other)), "retained context")
+    expect_equal(nrow(compare(loo(active), loo(other))), 2L)
+  }
+  expect_equal(nrow(compare(waic(active), waic(model(.2, .5)))), 2L)
+  flat <- .cluster_fit(.65, pub = rep(1:2, 4), known_sampling_variance = "condition")
+  whole <- .cluster_fit(1, pub = rep(1:2, 4), known_sampling_variance = "condition")
+  for (unit in c("estimate", "cluster")) expect_error(compare(waic(flat, unit = unit), waic(whole, unit = unit)), "retained context")
+})

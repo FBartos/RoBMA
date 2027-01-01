@@ -407,11 +407,8 @@
   out <- matrix(0, nrow(a$draws), length(clusters))
   # With no variable publication tilt the ordinary Gaussian deletion
   # law integrates every random source and sampling error.
-  weights <- a$draws[, sprintf("omega[%d]", seq_len(ncol(s$ranks))), drop = FALSE]
-  selection <- a$bias$kind[a$draws[, "bias_indicator"]] == "selection"
-  still <- vapply(seq_len(nrow(a$draws)), function(i) all(diag(frame$G[[i]])[!a$bias$exempt] == 0), logical(1))
-  flat <- apply(weights, 1L, function(w) all(w == w[1L])) | still
-  ordinary <- !selection | flat
+  tilt <- .selection_tilt(a, frame)
+  ordinary <- !tilt$draws
   if (any(ordinary)) out[ordinary, ] <- .cluster_terms(a, "cluster", TRUE, a$draws[ordinary, , drop = FALSE])
   for (event in s$partition) for (g in unique(a$cluster[event])) {
     rows <- intersect(event, clusters[[g]])
@@ -421,11 +418,23 @@
       out[i, g] <- out[i, g] + score
     }
   }
-  if (any(a$bias$kind == "selection") && !all(still) && !(any(selection) && all(flat[selection]))) {
+  if (tilt$active) {
     attr(out, "sources") <- .conditioned_effects(a, frame)
     attr(out, "averaged_branches") <- any(a$bias$kind != "selection")
   }
   out
+}
+
+# The draws in which publication depends on the results, and whether the model has such draws. It does not with equal weights
+# or, if it is conditioned on sampling errors, without variance that is integrated.
+.selection_tilt <- function(a, frame = .selection_frame(a, a$draws, .location(a), .tau_draws(a))) {
+  selection <- a$bias$kind[a$draws[, "bias_indicator"]] == "selection"
+  weights <- a$draws[, sprintf("omega[%d]", seq_len(ncol(a$selection$ranks))), drop = FALSE]
+  flat <- apply(weights, 1L, function(w) all(w == w[1L]))
+  still <- if (!a$selection$sampling) logical(nrow(a$draws)) else
+    vapply(seq_len(nrow(a$draws)), function(i) all(diag(frame$G[[i]])[!a$bias$exempt] == 0), logical(1))
+  # without draws of a selection model its weights are unknown
+  list(draws = selection & !flat & !still, active = any(a$bias$kind == "selection") && !all(still) && !(any(selection) && all((flat | still)[selection])))
 }
 
 # The random effects with a positive variance on which selection is conditioned, for `.score_target()`

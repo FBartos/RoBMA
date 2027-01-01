@@ -47,7 +47,7 @@ Keep this constant in the score and use $`v_i`$ for a fresh observation.
    dependence between estimates (`.publication_context()`), so that only models with the same terms agree. Some branches of a mixture can average while others condition.
    The identity has this fact, but not the draws, which differ between chains.
    `.compared_target()` ignores them for LOO, whose scores at sampled and at
-   averaged effects estimate the same quantity. Those of WAIC do not.
+   averaged effects and sampling errors estimate the same quantity. Those of WAIC do not.
    A sampling-conditioned event crossing the boundary also retains
    the other sampling errors. `sampling_events` has these events.
 3. Store the partition and column identities. `.comparable_scores()`
