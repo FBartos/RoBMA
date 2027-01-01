@@ -171,11 +171,11 @@ decides first which levels can keep fitted effects. At marginal depth, matching
 labels preserve joint new-draw dependence and never reuse fitted effects. At cluster
 and estimate depth, the labels in `newdata` then decide per row (`"declared"` selects the
 deepest depth with labels, or marginal without any): a fitted group keeps
-its effect, `NA` or a missing column is a new group, rows with a label from
-`new_groups` share a new group, and other labels are an error. The original data as
+its effect, `NA` or a missing column is a new group, rows with the same
+unknown label share a new group, which a `BayesTools_new_groups` warning names. The original data as
 `newdata` have the law of `newdata = NULL` at every depth. Reject a depth whose
 effects have no labels, such as estimate depth in models without a random formula.
-Decisions: 2026-12-31-conditioning-depth-before-labels, 2026-12-31-groups-in-new-data.
+Decisions: 2026-12-31-conditioning-depth-before-labels, 2026-12-31-groups-in-new-data, 2027-01-01-unknown-labels-are-new-groups.
 Response prediction preserves full `V`/`V_new` and joint `ZGZ'` dependence.
 `blup()` and `ranef()` return joint draws of the fitted effects from
 `.effect_draws()`, including their conditional uncertainty. Posterior means of

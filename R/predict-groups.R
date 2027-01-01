@@ -1,5 +1,5 @@
 # Groups of new rows in `predict(newdata = )` at cluster or estimate depth. A fitted
-# group keeps its effect. NA, a missing column and the labels in `new_groups` are new groups.
+# group keeps its effect. NA, a missing column and unknown labels are new groups.
 
 # The deepest level whose effects have labels in the data: all blocks of a random
 # formula, the clusters, or none.
@@ -58,9 +58,8 @@
   })
 }
 
-.match_groups <- function(data, columns, fitted, new_groups) {
-  tryCatch(BayesTools::bt_match_groups(data, columns, fitted, new_groups),
-           BayesTools_unknown_group = function(e) .invalid(conditionMessage(e)),
+.match_groups <- function(data, columns, fitted) {
+  tryCatch(BayesTools::bt_match_groups(data, columns, fitted),
            BayesTools_invalid_group = function(e) .invalid(conditionMessage(e)))
 }
 
@@ -122,7 +121,7 @@
 # group covariance split into `kernel`, the part that the fitted groups explain at the
 # new rows, and `fresh`, the covariance that is left.
 # Model and estimand in `.linked_effects()`.
-.joint_groups <- function(a, spec, data, new_groups) {
+.joint_groups <- function(a, spec, data) {
   fitted <- a$raw_data
   if (!all(spec$columns %in% names(fitted))) .unsupported("Fitted grouping labels")
   n <- nrow(fitted)
@@ -131,7 +130,7 @@
   if (is.null(spec$R)) {
     keys <- BayesTools::bt_group_key(fitted, spec$columns)
     levels <- unique(keys)
-    group <- c(match(keys, levels), .match_groups(data, spec$columns, levels, new_groups))
+    group <- c(match(keys, levels), .match_groups(data, spec$columns, levels))
     kernel <- outer(group, group, "==") * 1
     known <- group[new] <= length(levels)
     fresh <- kernel[new, new, drop = FALSE] * outer(!known, !known)
@@ -145,11 +144,6 @@
     kernel <- .group_kernel(group, spec$R, spec$scaling)
     group <- as.integer(group)
     known <- group[new] %in% group[old]
-    if (length(new_groups)) for (name in names(joint)) {
-      declared <- .fitted_labels(new_groups, fitted[[name]], name)
-      wrong <- new[known & BayesTools::bt_group_text(joint[[name]][new]) %in% BayesTools::bt_group_text(declared)]
-      if (length(wrong)) .invalid(sprintf("The group \"%s\" is in 'new_groups' and in the fitted data.", joint[[name]][wrong[1L]]))
-    }
     first <- which(!duplicated(group[old]))
     cross <- kernel[first, new, drop = FALSE]
     fresh <- kernel[new, new, drop = FALSE] - crossprod(cross, .pseudoinverse(kernel[first, first, drop = FALSE]) %*% cross)
@@ -172,7 +166,7 @@
 # has the kernels of the fitted rows and of the part of the new rows that they
 # explain, `fresh` the kernels of the rest.
 # Model and estimand in `.linked_effects()`.
-.linked_geometry <- function(a, data, new_groups) {
+.linked_geometry <- function(a, data) {
   n <- length(a$y)
   keys <- names(a$mv$blocks)
   joint <- fresh <- groups <- blocks <- list()
@@ -180,7 +174,7 @@
   for (j in seq_along(keys)) {
     spec <- a$mv$prediction_groups[[keys[j]]]
     if (is.null(spec)) .invalid("A fitted grouping declaration is unavailable.")
-    group <- .joint_groups(a, spec, data, new_groups)
+    group <- .joint_groups(a, spec, data)
     linked[, j] <- group$linked
     plan <- .effect_plan(a, j)
     old <- if (!is.null(plan)) .prediction_design(plan, spec, a$raw_data)
@@ -244,7 +238,8 @@
 #' at the fitted rows, also on those without a new row.
 #'
 #' @section Decisions:
-#' 2026-12-31-groups-in-new-data, 2027-01-01-extended-group-covariance
+#' 2026-12-31-groups-in-new-data, 2027-01-01-extended-group-covariance,
+#' 2027-01-01-unknown-labels-are-new-groups
 #'
 #' @section Checks:
 #' * `tests/testthat/test-prediction-groups.R`
@@ -416,7 +411,7 @@
 
 # The clusters of new rows in models with `cluster`. Fitted clusters come first.
 # Model and estimand in `predict.brma()`.
-.matched_clusters <- function(a, data, new_groups, quiet = FALSE) {
+.matched_clusters <- function(a, data, quiet = FALSE) {
   levels <- a$cluster_key[match(seq_len(max(a$cluster)), a$cluster)]
   name <- if (is.null(a$cluster_variable)) "cluster" else a$cluster_variable
   frame <- function(x) stats::setNames(data.frame(x), name)
@@ -425,5 +420,5 @@
     message("All rows are new clusters. The fitted clusters are no column of the data, so add their labels as the column 'cluster'.")
   }
   fitted <- BayesTools::bt_group_key(frame(levels), name)
-  .match_groups(frame(if (is.null(ids)) rep(NA, nrow(data)) else ids), name, fitted, new_groups)
+  .match_groups(frame(if (is.null(ids)) rep(NA, nrow(data)) else ids), name, fitted)
 }

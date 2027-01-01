@@ -44,7 +44,7 @@ test_that("new rows keep the effects of fitted groups and draw those of new grou
   joint <- tau2 * (shares[!nested] * outer(study, study, "==") + shares[nested] * outer(cell, cell, "=="))
   law <- groups_law(joint, a$V)
   set.seed(1)
-  geometry <- .linked_geometry(a, new, "Z")
+  geometry <- suppressWarnings(.linked_geometry(a, new))
   expect_equal(geometry$joint$kernel[[1L]][1:8, 1:8], a$mv$kernel[[1L]] * 1, ignore_attr = TRUE)
   expect_identical(geometry$linked[, !nested], c(TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE))
   expect_identical(geometry$linked[, nested], c(TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE))
@@ -52,8 +52,9 @@ test_that("new rows keep the effects of fitted groups and draw those of new grou
   expect_law(.2 + .linked_effects(a, geometry, tau) + .prediction_random(a, geometry$fresh, tau), law$mean, law$cov)
 
   # the public interface, whose variance shares vary over draws
-  expect_error(predict(fit, new, type = "estimate", conditioning_depth = "estimate"), "Use NA for a new group", class = "RoBMA_input_error")
-  expect_error(predict(fit, new_groups = "Z", type = "estimate"), "newdata", class = "RoBMA_input_error")
+  expect_identical(testthat::capture_warnings(predict(fit, new, type = "estimate", conditioning_depth = "estimate")),
+                   "The fitted data have no group study = \"Z\". Its effect is a new draw.")
+  expect_silent(predict(fit, new, type = "estimate", conditioning_depth = "estimate", quiet = TRUE))
   set.seed(1)
   fitted <- as.matrix(predict(fit, type = "estimate", conditioning_depth = "estimate"))
   set.seed(2)
@@ -83,7 +84,7 @@ test_that("coefficients, scales and relatives of fitted groups enter new rows", 
   study <- c(groups_data$study, "A", "D", "D", "n")
   law <- groups_law(.25 * Z %*% G %*% t(Z) * outer(study, study, "=="))
   tau <- .prediction_scales(a, new)
-  geometry <- .linked_geometry(a, new, NULL)
+  geometry <- .linked_geometry(a, new)
   set.seed(1)
   expect_law(.2 + .linked_effects(a, geometry, tau) + .prediction_random(a, geometry$fresh, tau), law$mean, law$cov)
 
@@ -96,8 +97,8 @@ test_that("coefficients, scales and relatives of fitted groups enter new rows", 
   expect_law(predict(related, data.frame(study = c("B", "E", "E")), type = "estimate", conditioning_depth = "estimate"), law$mean, law$cov)
   expect_error(predict(related, data.frame(study = "F"), type = "estimate", conditioning_depth = "estimate"), "no row for", class = "RoBMA_input_error")
   expect_error(predict(related, data.frame(study = NA), type = "estimate", conditioning_depth = "estimate"), "Known R", class = "RoBMA_input_error")
-  expect_error(predict(related, data.frame(study = "A"), type = "estimate", conditioning_depth = "estimate", new_groups = "A"), "in the fitted data", class = "RoBMA_input_error")
-  expect_no_error(predict(related, data.frame(study = "E"), type = "estimate", conditioning_depth = "estimate", new_groups = "E"))
+  # the matrix has the group, so that its effect is no independent draw
+  expect_silent(predict(related, data.frame(study = "E"), type = "estimate", conditioning_depth = "estimate"))
 
   # Elapsed times are compared in the units of the fitted groups.
   timed <- groups_data
@@ -106,9 +107,7 @@ test_that("coefficients, scales and relatives of fitted groups enter new rows", 
   fit <- suppressWarnings(brma.mv(yi = y, V = diag(v), random = ~ 1 | study, R = list(study = R), data = timed, measure = "SMD", sample = 60L,
                                   chains = 1L, adapt = 50L, burnin = 10L, seed = 1L, silent = TRUE, convergence_checks = NULL))
   new <- data.frame(study = as.difftime(c(60, 1), units = "mins"))
-  expect_no_error(predict(fit, new, type = "estimate", conditioning_depth = "estimate", new_groups = new$study[2L]))
-  expect_error(predict(fit, new, type = "estimate", conditioning_depth = "estimate", new_groups = new$study[1L]), "in the fitted data", class = "RoBMA_input_error")
-  expect_no_error(predict(fit, new, type = "estimate", conditioning_depth = "estimate", new_groups = new$study[0L]))
+  expect_silent(predict(fit, new, type = "estimate", conditioning_depth = "estimate"))
 })
 
 test_that("an extended R predicts new groups from their relatives", {
@@ -223,8 +222,8 @@ test_that("new estimates of fitted clusters use the sampled cluster effects", {
   cluster <- fit()
   set.seed(1)
   # the chain has fewer effective draws than independent ones
-  expect_law(predict(cluster, new, type = "estimate", conditioning_depth = "cluster", new_groups = "Z"), law$mean, law$cov, z = 7)
-  expect_error(predict(cluster, new, type = "estimate", conditioning_depth = "cluster"), "Use NA for a new group", class = "RoBMA_input_error")
+  expect_warning(draws <- predict(cluster, new, type = "estimate", conditioning_depth = "cluster"), "no group study = \"Z\"", class = "BayesTools_new_groups")
+  expect_law(draws, law$mean, law$cov, z = 7)
 
   # publication does not change the law of a fitted cluster given its estimates when it is integrated
   selected <- lapply(c("integrate", "condition"), function(role) {
@@ -232,11 +231,11 @@ test_that("new estimates of fitted clusters use the sampled cluster effects", {
         model = selection_model(other_random_effects = role)))
   })
   set.seed(1)
-  expect_law(predict(selected[[1L]], new, type = "estimate", conditioning_depth = "cluster", new_groups = "Z"), law$mean, law$cov)
+  expect_law(predict(selected[[1L]], new, type = "estimate", conditioning_depth = "cluster", quiet = TRUE), law$mean, law$cov)
   for (one in selected) {
     set.seed(1)
-    adjusted <- as.matrix(predict(one, new, type = "estimate", conditioning_depth = "cluster", new_groups = "Z"))
-    published <- as.matrix(predict(one, new, type = "estimate", conditioning_depth = "cluster", new_groups = "Z", bias_adjusted = FALSE))
+    adjusted <- as.matrix(predict(one, new, type = "estimate", conditioning_depth = "cluster", quiet = TRUE))
+    published <- as.matrix(predict(one, new, type = "estimate", conditioning_depth = "cluster", quiet = TRUE, bias_adjusted = FALSE))
     expect_true(all(colMeans(published) > colMeans(adjusted)))
     # the cluster of the first two rows is that of the fitted study
     expect_lt(abs(mean(adjusted[, 1L]) - mean(as.matrix(predict(one, type = "cluster"))[, 1L])), .02)
@@ -282,9 +281,9 @@ test_that("the depth decides before the labels of new rows", {
       if (!is.null(new)) expect_warning(draw("marginal"), 'Use "declared"', class = "RoBMA_marginal_groups")
       expect_silent(draw("marginal", quiet = TRUE))
     }
-    expect_error(predict(fit, data.frame(study = "Z", est = 1), type = "estimate", conditioning_depth = "declared"), "Use NA for a new group",
-                 class = "RoBMA_input_error")
-    shared <- as.matrix(predict(fit, data.frame(study = c("Z", "Z"), est = "Z"), type = "estimate", conditioning_depth = "declared", new_groups = "Z"))
+    expect_warning(shared <- predict(fit, data.frame(study = c("Z", "Z"), est = "Z"), type = "estimate", conditioning_depth = "declared"),
+                   "no group study = \"Z\"", class = "BayesTools_new_groups")
+    shared <- as.matrix(shared)
     expect_gt(stats::cor(shared)[1L, 2L], .5)
     expect_error(predict(fit, conditioning_depth = "declared"), "marginal predictors", class = "RoBMA_input_error")
     expect_error(predict(fit, type = "blup", conditioning_depth = "declared"), "fixes conditioning_depth", class = "RoBMA_input_error")
@@ -292,18 +291,7 @@ test_that("the depth decides before the labels of new rows", {
     expect_silent(predict(fit, rows))
     # an unknown label is a new group at marginal depth
     new <- data.frame(study = c("Z", "Z", NA), est = 1)
-    set.seed(1)
-    expect_silent(plain <- predict(fit, new, type = "estimate"))
-    set.seed(1)
-    expect_warning(listed <- predict(fit, new, type = "estimate", new_groups = "Z"), "'new_groups' is not used", class = "RoBMA_marginal_groups")
-    expect_identical(listed, plain)
-    expect_silent(predict(fit, new, type = "estimate", new_groups = "Z", quiet = TRUE))
-    expect_length(testthat::capture_warnings(predict(fit, rows, type = "estimate", new_groups = "Z")), 1L)
-    for (type in c("terms", "scale")) {
-      expect_identical(testthat::capture_warnings(predict(fit, rows, type = type, new_groups = "Z")),
-                       '\'new_groups\' is not used with conditioning_depth = "marginal".')
-      expect_silent(predict(fit, rows, type = type, new_groups = "Z", quiet = TRUE))
-    }
+    expect_silent(predict(fit, new, type = "estimate"))
     expect_error(predict(fit, rows, type = "blup"), 'conditioning_depth = "declared"', class = "RoBMA_unavailable")
     expect_error(predict(fit, TRUE, type = "estimate", conditioning_depth = depth), "newdata = TRUE", class = "RoBMA_input_error")
   }
@@ -325,7 +313,6 @@ test_that("the depth decides before the labels of new rows", {
     expect_identical(predict(simple, new, type = "estimate", conditioning_depth = "declared"), default)
   }
   expect_error(predict(simple, conditioning_depth = "declared"), "marginal predictors", class = "RoBMA_input_error")
-  expect_error(predict(simple, rows, type = "estimate", new_groups = "Z"), "no grouping variable", class = "RoBMA_input_error")
   expect_error(predict(simple, rows, type = "estimate", conditioning_depth = "estimate"), "omit 'newdata'", class = "RoBMA_unavailable")
 })
 
@@ -340,7 +327,7 @@ test_that("the fitted rows as new data reproduce the fitted effects in selection
                fit(list(~ cs(arm | study), ~ 1 | est)), fit(~ 1 + x | study), fit(~ 1 | study/est, known_sampling_variance = "condition"))
   for (one in fits) {
     a <- .analysis(one)
-    geometry <- .linked_geometry(a, data, NULL)
+    geometry <- .linked_geometry(a, data)
     expect_true(all(geometry$linked))
     set.seed(1)
     effect <- .2 + .linked_effects(a, geometry, .prediction_scales(a, data))
@@ -449,12 +436,12 @@ test_that("new rows find the fitted groups by any form of their labels", {
   fit <- function(cluster, data = groups_data) eval(bquote(suppressWarnings(brma(yi = y, vi = v, data = data, cluster = .(cluster), measure = "SMD",
     prior_effect = prior("point", list(.2)), prior_heterogeneity = prior("point", list(.5)), sample = 100L, chains = 1L,
     adapt = 50L, burnin = 50L, seed = 1L, silent = TRUE, convergence_checks = NULL))))
-  match <- function(fit, new, new_groups = NULL) .matched_clusters(.analysis(fit), new, new_groups)
+  match <- function(fit, new) .matched_clusters(.analysis(fit), new)
   id <- c(1L, 1L, 2L, 2L, 2L, 3L, 3L, 4L)
   for (cluster in expression(study, data$study, data[["study"]], data[, "study"])) {
     one <- fit(cluster)
     expect_identical(match(one, groups_data), id)
-    expect_error(predict(one, data.frame(study = "typo", sei = .2), type = "estimate", conditioning_depth = "cluster"), "Use NA for a new group", class = "RoBMA_input_error")
+    expect_warning(predict(one, data.frame(study = "typo", sei = .2), type = "estimate", conditioning_depth = "cluster"), "typo", class = "BayesTools_new_groups")
   }
   computed <- fit(quote(as.integer(factor(data$study))))
   expect_message(expect_identical(match(computed, groups_data), 5:12), "column 'cluster'")
@@ -467,7 +454,8 @@ test_that("new rows find the fitted groups by any form of their labels", {
     data <- transform(groups_data, study = label)
     one <- with_digits(fit(quote(study), data))
     expect_identical(match(one, data), id)
-    expect_identical(match(one, rbind(data["study"], data.frame(study = label[1L] + 1000)), label[1L] + 1000), c(id, 5L))
+    expect_warning(index <- match(one, rbind(data["study"], data.frame(study = label[1L] + 1000))), class = "BayesTools_new_groups")
+    expect_identical(index, c(id, 5L))
   }
   # known relatives and labels of numbers
   data <- transform(groups_data, study = id * 1e5)
@@ -485,7 +473,7 @@ test_that("new rows find the fitted groups by any form of their labels", {
     dimnames(R) <- rep(list(as.character(form[[1L]])), 2L)
     related <- suppressWarnings(brma.mv(yi = y, V = diag(v), random = ~ 1 | study, R = list(study = R), data = data, measure = "SMD",
       sample = 50L, chains = 1L, adapt = 50L, burnin = 50L, seed = 1L, silent = TRUE, convergence_checks = NULL))
-    kernel <- .linked_geometry(.analysis(related), data.frame(study = form[[2L]]), NULL)$joint$kernel[[1L]]
+    kernel <- .linked_geometry(.analysis(related), data.frame(study = form[[2L]]))$joint$kernel[[1L]]
     expect_identical(kernel[9L, 1:8], as.numeric(id == 1L))
   }
   same <- transform(groups_data, study = c("100", "1e+02")[c(1, 1, 2, 2, 1, 1, 2, 2)])
@@ -507,14 +495,14 @@ test_that("group scales and count models keep fitted effects of new rows", {
   obs <- c(1:8, 1, 9:13)
   law <- groups_law(tcrossprod(.3 * exp(.2 * c(data$x, new$x))) * outer(study, study, "==") + .04 * outer(obs, obs, "=="), V)
   set.seed(1)
-  expect_law(predict(fit, new, type = "estimate", conditioning_depth = "declared", new_groups = "Z"), law$mean, law$cov)
+  expect_law(predict(fit, new, type = "estimate", conditioning_depth = "declared", quiet = TRUE), law$mean, law$cov)
 
   # without variation within clusters, the effect of a new row is that of its cluster
   counts <- data.frame(study = groups_data$study, w = rep(c(.5, 2), 4L), ai = c(2, 3, 5, 4, 2, 2, 1, 2), ci = c(3, 2, 4, 1, 2, 1, 2, 3), n1i = 6, n2i = 8)
   fit <- suppressWarnings(brma.glmm(ai = ai, ci = ci, n1i = n1i, n2i = n2i, cluster = study, weights = w, data = counts, measure = "OR",
     prior_effect = point(.2), prior_heterogeneity = point(.45), prior_heterogeneity_allocation = point(1), chains = 1L, sample = 250L,
     adapt = 100L, burnin = 50L, seed = 1L, silent = TRUE, convergence_checks = NULL))
-  draws <- as.matrix(predict(fit, data.frame(study = c("A", "Z", "Z", NA)), type = "estimate", conditioning_depth = "declared", new_groups = "Z"))
+  draws <- as.matrix(predict(fit, data.frame(study = c("A", "Z", "Z", NA)), type = "estimate", conditioning_depth = "declared", quiet = TRUE))
   expect_equal(draws[, 1L], as.matrix(predict(fit, type = "cluster"))[, 1L], ignore_attr = TRUE)
   expect_equal(draws[, 2L], draws[, 3L], ignore_attr = TRUE)
   expect_lt(abs(stats::cor(draws[, 2L], draws[, 4L])), .3)
@@ -583,10 +571,6 @@ test_that("the grouping columns are read in the same way at every depth", {
   R <- diag(4L)
   dimnames(R) <- rep(list(LETTERS[1:4]), 2L)
   fit <- related(groups_data, ~ 1 | study, list(study = R))
-  for (new_groups in list(NA, list("Z"), matrix("Z"))) {
-    expect_error(predict(fit, data.frame(study = "A"), type = "estimate", conditioning_depth = "estimate", new_groups = new_groups), "vector of labels",
-                 class = "RoBMA_input_error")
-  }
   for (depth in c("marginal", "estimate")) for (quiet in c(TRUE, FALSE)) {
     for (labels in list(matrix("A", 2L, 2L), list("A", "B"))) {
       expect_error(predict(fit, data.frame(study = I(labels)), type = "estimate", conditioning_depth = depth, quiet = quiet), class = "RoBMA_input_error")
@@ -597,7 +581,7 @@ test_that("the grouping columns are read in the same way at every depth", {
   data <- transform(groups_data, cluster = est)
   fit <- suppressWarnings(brma(yi = y, vi = v, cluster = study, data = data, measure = "SMD", sample = 50L, chains = 1L, adapt = 50L, burnin = 50L,
                                seed = 1L, silent = TRUE, convergence_checks = NULL))
-  expect_identical(.matched_clusters(.analysis(fit), data, NULL), id)
+  expect_identical(.matched_clusters(.analysis(fit), data), id)
   expect_identical(.prediction_cluster(.analysis(fit), data[c(8, 1, 8), ]), c(1L, 2L, 1L))
   # the depth keeps its position among the arguments
   expect_no_error(predict(fit, NULL, "estimate", TRUE, NULL, NULL, .5, TRUE, TRUE, FALSE, NULL, "cluster"))
@@ -619,7 +603,7 @@ test_that("a response of a selection model selects on the effects of fitted and 
   fit <- groups_fit(random = ~ 1 | study, fun = bselmodel.mv, effect_direction = "positive",
                     prior_bias = prior_weightfunction("one-sided", .025, wf_fixed(c(1, .3)), model = selection_model(other_random_effects = "integrate")))
   set.seed(1)
-  draws <- predict(fit, data.frame(study = c("A", "Z")), type = "response", conditioning_depth = "declared", new_groups = "Z",
+  draws <- predict(fit, data.frame(study = c("A", "Z")), type = "response", conditioning_depth = "declared", quiet = TRUE,
                    V_new = c(.04, .04), bias_adjusted = FALSE)
   expect_match(attr(draws, "title"), "Observations Posterior Prediction", fixed = TRUE)
   draws <- as.matrix(draws)

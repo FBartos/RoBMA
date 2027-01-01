@@ -64,7 +64,8 @@ at the fitted rows, also on those without a new row.
 
 ## Decisions
 
-2026-12-31-groups-in-new-data, 2027-01-01-extended-group-covariance
+2026-12-31-groups-in-new-data, 2027-01-01-extended-group-covariance,
+2027-01-01-unknown-labels-are-new-groups
 
 ## Checks
 

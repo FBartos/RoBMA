@@ -1055,7 +1055,7 @@
 }
 
 # Model and estimand in `predict.brma()`.
-.prediction_context <- function(a, data, type, adjusted, V_new, new_groups = NULL, fresh = TRUE, quiet = FALSE) {
+.prediction_context <- function(a, data, type, adjusted, V_new, fresh = TRUE, quiet = FALSE) {
   explicit <- is.data.frame(data)
   gaussian <- a$family == "normal"
   response <- gaussian && type == "response"
@@ -1097,7 +1097,7 @@
   if (explicit && selected && all(bias$exempt)) selected <- FALSE
   joint <- selected && (!is.null(a$selection) || (explicit && !is.null(a$V)))
   list(data = data, bias = bias, se = se, V = V, selected = selected, joint = joint, shift = shift,
-       new_groups = new_groups, fresh = fresh, quiet = quiet)
+       fresh = fresh, quiet = quiet)
 }
 
 # Model and estimand in `predict.brma()`.
@@ -1495,6 +1495,7 @@
 #'
 #' @section Decisions:
 #' * `2026-12-31-groups-in-new-data`
+#' * `2027-01-01-unknown-labels-are-new-groups`
 #'
 #' @section Checks:
 #' * `tests/testthat/test-selection-predictions.R`
@@ -1511,11 +1512,11 @@
   if (depth != "marginal") return(.selection_replication(a, depth, response))
   geometry <- NULL
   if (!context$fresh && length(a$mv$blocks)) {
-    geometry <- .linked_geometry(a, context$data, context$new_groups)
+    geometry <- .linked_geometry(a, context$data)
     mu <- mu + .linked_effects(a, geometry, tau)
     geometry <- geometry$fresh
   } else if (!context$fresh && a$multilevel) {
-    cluster <- .matched_clusters(a, context$data, context$new_groups, context$quiet)
+    cluster <- .matched_clusters(a, context$data, context$quiet)
     geometry <- list(cluster = cluster, linked = cluster <= max(a$cluster))
     effect <- cbind(.fitted_cluster_effects(a), 0)[, pmin(cluster, max(a$cluster) + 1L), drop = FALSE]
     mu <- mu + sqrt(.between_share(a, a$draws)) * tau * effect
@@ -1543,14 +1544,14 @@
   } else if (isTRUE(data)) {
     value <- mu + .pooled_scale(a) * stats::rnorm(S)
   } else if (length(a$mv$blocks) && !context$selected) {
-    geometry <- if (!context$fresh) .linked_geometry(a, data, context$new_groups)
+    geometry <- if (!context$fresh) .linked_geometry(a, data)
     fresh <- if (is.null(geometry)) .prediction_geometry(a, data) else geometry$fresh
     value <- mu + .prediction_random(a, fresh, tau)
     if (!is.null(geometry)) value <- value + .linked_effects(a, geometry, tau)
   } else {
     center <- mu
     if (a$multilevel) {
-      group <- if (context$fresh) .prediction_cluster(a, data) else .matched_clusters(a, data, context$new_groups, context$quiet)
+      group <- if (context$fresh) .prediction_cluster(a, data) else .matched_clusters(a, data, context$quiet)
       effect <- if (depth == "cluster") {
         a$draws[, .auxiliary_names(a, "gamma"), drop = FALSE]
       } else matrix(stats::rnorm(S * max(group)), S)
@@ -1610,7 +1611,7 @@
 #'    labels, from `.declared_depth()`. In `newdata` the labels then decide: a
 #'    fitted group keeps its effect, drawn by `.linked_effects()` or from the
 #'    fitted clusters. `NA` or a missing grouping column gives an independent
-#'    new group per row and a label in `new_groups` one new group for its rows.
+#'    new group per row and any other label one new group for its rows, named in a warning.
 #'    For a cluster model the contribution is
 #'    \deqn{u_i=\tau_i[\sqrt{\rho}\gamma_{g_i}+\sqrt{1-\rho}\epsilon_i],}
 #'    with independent standard normals. Cluster depth keeps the fitted
@@ -1632,7 +1633,8 @@
 #' Preserve full sampling dependence and original response variance.
 #'
 #' @section Decisions:
-#' 2026-12-31-groups-in-new-data, 2026-12-31-conditioning-depth-before-labels
+#' 2026-12-31-groups-in-new-data, 2026-12-31-conditioning-depth-before-labels,
+#' 2027-01-01-unknown-labels-are-new-groups
 #'
 #' @section Checks:
 #' * `tests/testthat/test-prediction-groups.R`
@@ -1650,7 +1652,6 @@
 #' @param conditional Restrict to inclusion.
 #' @param V_new New sampling covariance.
 #' @param conditioning_depth Retained fitted sources.
-#' @param new_groups Labels of new groups shared by rows.
 #' @param R Known covariance of the fitted and the new groups.
 #' @param ... Extra arguments.
 #' @return Posterior samples or component samples.
@@ -1658,7 +1659,7 @@
 predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TRUE,
                          output_measure = NULL, transform = NULL, probs = c(.025, .5, .975),
                          bias_adjusted = TRUE, quiet = FALSE, conditional = FALSE, V_new = NULL,
-                         conditioning_depth = "marginal", new_groups = NULL, R, ...) {
+                         conditioning_depth = "marginal", R, ...) {
   specified <- !missing(conditioning_depth)
   a <- .analysis(object)
   if (...length()) {
@@ -1705,19 +1706,12 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
   # The depth decides which effects can stay fitted, then the labels in `newdata` decide which rows have them.
   linked <- conditioning_depth != "marginal" && !is.null(newdata)
   if (linked) .check_linked(a, newdata, type, conditioning_depth)
-  if (!is.null(new_groups)) {
-    if (!is.data.frame(newdata)) .invalid("'new_groups' needs a data frame 'newdata'.")
-    if (!is.atomic(new_groups) || !is.null(dim(new_groups)) || anyNA(new_groups)) {
-      .invalid("'new_groups' is a vector of labels. Use NA in 'newdata' for a new group per row.")
-    }
-    if (!a$multilevel && !length(a$mv$blocks)) .invalid("The model has no grouping variable for 'new_groups'.")
-  }
   related <- !missing(R) && !is.null(R)
   if (related) {
     if (!is.data.frame(newdata)) .invalid("'R' needs a data frame 'newdata'.")
     a <- .extend_groups(a, R)
   }
-  context <- .prediction_context(a, newdata, type, bias_adjusted, V_new, new_groups, fresh = !linked, quiet = quiet)
+  context <- .prediction_context(a, newdata, type, bias_adjusted, V_new, fresh = !linked, quiet = quiet)
   newdata <- context$data
   if (!linked && !quiet && is.data.frame(newdata)) {
     if (type %in% c("estimate", "response") && .names_fitted_groups(a, newdata)) {
@@ -1726,7 +1720,7 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
     } else if (type %in% c("estimate", "response") && related) {
       .warn_marginal(paste("New groups do not depend on the fitted effects of their relatives in 'R' with conditioning_depth = \"marginal\".",
                            "Use \"declared\" to predict them from their relatives."))
-    } else if (!is.null(new_groups)) .warn_marginal("'new_groups' is not used with conditioning_depth = \"marginal\".")
+    }
   }
   keep <- .estimate_rows(a, conditional, if (type == "scale") "tau" else "intercept")
   if (!quiet && conditional) message("Conditional predictions are returned as one chain.")
@@ -1757,8 +1751,8 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
     } else if (type %in% c("terms", "location")) value <- mu
     else {
       # Only fitted rows have a depth here. New rows take their fitted effects from `context`.
-      value <- .prediction_draws(a, context, mu, .prediction_scales(a, newdata), if (linked) "marginal" else conditioning_depth,
-                                 type == "response", bias_adjusted, as_measure)
+      value <- BayesTools::bt_collect_new_groups(.prediction_draws(a, context, mu, .prediction_scales(a, newdata),
+        if (linked) "marginal" else conditioning_depth, type == "response", bias_adjusted, as_measure), quiet)
     }
     if (as_measure) value <- .effect_transform(value, a$measure, output_measure, transform)
   }
