@@ -21,35 +21,53 @@
   invisible(NULL)
 }
 
-# Priors named by coefficients, such as mu_f[1], belong to their term. With
-# R parsing a shrinkage group without members takes the remaining terms.
-.term_priors <- function(input, terms, prefix, pools = FALSE) {
-  if (!is.list(input) || inherits(input, "bt_law") || is.null(names(input))) return(input)
-  owner <- match(sub("\\[[0-9]+\\]$", "", names(input)), BayesTools::bt_term_id(terms, prefix))
-  owned <- !is.na(owner) & !names(input) %in% terms
-  names(input)[owned] <- terms[owner[owned]]
-  input <- input[!duplicated(names(input))]
-  if (!pools) return(input)
-  members <- function(law) if (inherits(law, "bt_law")) law$terms
-  rest <- setdiff(terms, c(names(input), unlist(lapply(input, members))))
-  for (key in setdiff(names(input), terms)) {
-    law <- input[[key]]
-    if (inherits(law, "bt_law") && identical(law$distribution, "regularized") && is.null(law$factor_law) && is.null(law$terms)) {
-      input[[key]]$terms <- rest
-    }
-  }
-  input
+# A prior of several terms with one shrinkage scale
+.shrinkage_group <- function(law) {
+  inherits(law, "bt_law") && identical(law$distribution, "regularized") && is.null(law$factor_law)
 }
 
-.formula_term_prior <- function(input, term) {
+# The contrasts that a shrinkage group states for a named interaction are those
+# of the fitted factors.
+.check_pooled_contrast <- function(stated, fitted) {
+  if (any(fitted != stated)) {
+    stop(errorCondition("A pooled interaction must preserve its fitted factor contrasts.",
+      class = c("BayesTools_formula_transform_unavailable", "RoBMA_input_error"),
+      reason = "regularized_contrast_conflict", call = NULL))
+  }
+}
+
+# Priors are stated for terms or groups of terms. The name of a coefficient
+# would otherwise be that of a group of all remaining terms.
+.check_prior_names <- function(input, terms, prefix, argument) {
+  if (!is.list(input) || inherits(input, "bt_law")) return(invisible(NULL))
+  keys <- setdiff(names(input), terms)
+  owner <- terms[match(sub("\\[[0-9]+\\]$", "", keys), BayesTools::bt_term_id(terms, prefix))]
+  if (any(!is.na(owner))) {
+    key <- which(!is.na(owner))[1L]
+    .invalid(sprintf("'%s' in '%s' is the name of a coefficient. State one prior of the whole term under its name, '%s'.",
+                     keys[key], argument, owner[key]))
+  }
+  invisible(NULL)
+}
+
+# The terms of a shrinkage group. Without 'terms' these are all that no other
+# prior or group has.
+.group_members <- function(input, key, terms) {
+  if (!is.null(input[[key]]$terms)) return(input[[key]]$terms)
+  setdiff(terms, c(names(input), unlist(lapply(input, function(law) if (inherits(law, "bt_law")) law$terms))))
+}
+
+.formula_term_prior <- function(input, term, terms) {
   if (inherits(input, "bt_law")) {
     if (!is.null(input$terms) && !term %in% input$terms) return(NULL)
     return(input)
   }
   if (!is.list(input)) return(NULL)
   if (term %in% names(input)) return(input[[term]])
-  for (law in input) {
+  for (key in names(input)) {
+    law <- input[[key]]
     if (inherits(law, "structured_law") && term %in% law$terms) return(law)
+    if (.shrinkage_group(law) && !key %in% terms && term %in% .group_members(input, key, terms)) return(law)
   }
   NULL
 }
@@ -64,8 +82,9 @@
 .fixed_design <- function(formula, data, prefix, standardize, coding, alternative, null, parsing,
                           source, validate = TRUE) {
   terms <- attr(stats::terms(formula, data = data), "term.labels")
-  alternative <- .term_priors(alternative, terms, prefix, parsing == "R")
-  null <- .term_priors(null, terms, prefix, parsing == "R")
+  argument <- if (prefix == "mu") "prior_mods" else "prior_scale"
+  .check_prior_names(alternative, terms, prefix, argument)
+  .check_prior_names(null, terms, prefix, paste0(argument, "_null"))
   if (parsing == "declared") {
     contrast <- .resolve_contrasts(formula, data, coding, alternative, null)
     return(bt_design(formula, data, prefix = prefix, scale = standardize, contrast = contrast))
@@ -85,12 +104,12 @@
   if (!all(factors %in% names(coding))) .invalid("Name each categorical predictor's coding.")
   declared <- coding[factors]
   overrides <- character()
-  argument <- if (prefix == "mu") "prior_mods" else "prior_scale"
+  pooled <- list()
   for (term in terms) {
     axes <- intersect(factors, strsplit(term, ":", fixed = TRUE)[[1L]])
     if (!length(axes)) next
-    on <- .formula_term_prior(alternative, term)
-    off <- .formula_term_prior(null, term)
+    on <- .formula_term_prior(alternative, term, terms)
+    off <- .formula_term_prior(null, term, terms)
     selected <- if (inherits(on, "bt_law")) on$contrast
     absent <- if (inherits(off, "bt_law")) off$contrast
     if (!is.null(selected) && !is.null(absent) && !identical(selected, absent)) {
@@ -98,6 +117,13 @@
                           class = c("RoBMA_prior_contrast_conflict", "RoBMA_prior_error"), call = NULL))
     }
     value <- if (!is.null(selected)) selected else absent
+    # An interaction in a shrinkage group has the coding of the main effects.
+    main <- intersect(axes, terms)
+    if (!is.null(value) && !term %in% factors && length(main) && .shrinkage_group(if (!is.null(selected)) on else off)) {
+      declared[setdiff(axes, main)] <- value
+      if (term %in% c(on$terms, off$terms)) pooled[[length(pooled) + 1L]] <- list(axes = main, contrast = value)
+      next
+    }
     # An ordered prior of an interaction does not order its other factors.
     ordered <- any(vapply(list(on, off), function(law) inherits(law, "structured_law") && identical(law$distribution, "ordered"), NA))
     if (!is.null(value) && !(ordered && length(axes) > 1L)) {
@@ -105,6 +131,7 @@
       overrides[term] <- value
     }
   }
+  for (entry in pooled) .check_pooled_contrast(entry$contrast, declared[entry$axes])
   design <- tryCatch(bt_design(formula, data, prefix = prefix, scale = standardize, contrast = declared,
                                 formula_parsing = "R", term_contrasts = if (length(overrides)) overrides),
     BayesTools_formula_logical_indicator = function(e) {
@@ -128,8 +155,8 @@
         .formula_prior_error(term, axes, bad[[1L]], key, source)
       }
     }
-    on <- .formula_term_prior(alternative, term)
-    off <- .formula_term_prior(null, term)
+    on <- .formula_term_prior(alternative, term, terms)
+    off <- .formula_term_prior(null, term, terms)
     fallback <- if (term %in% names(overrides)) overrides[[term]] else declared[axes]
     if (!(is.list(alternative) && term %in% names(alternative) && is.null(on))) check(on, argument, fallback)
     if (!is.null(off)) check(off, paste0(argument, "_null"), fallback)

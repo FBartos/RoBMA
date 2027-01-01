@@ -328,12 +328,6 @@ NULL
   expanded <- BayesTools::bt_expand_priors(design, declared)
   if (!all(names(expanded) %in% design$ids)) .invalid("Unknown formula prior or shrinkage group.")
   assigned <- unique(design$terms[design$ids %in% names(expanded)])
-  # A term stated by the names of its coefficients follows the same rule.
-  if (any(names(declared) %in% setdiff(design$ids, terms))) {
-    stated <- setNames(rep(list(prior("point", list(0))), length(terms)), terms)
-    stated[assigned] <- expanded[match(assigned, design$terms[match(names(expanded), design$ids)])]
-    BayesTools::bt_expand_priors(design, stated)
-  }
   setNames(lapply(assigned, function(term) {
     if (term %in% names(input)[omitted]) return(NULL)
     coordinates <- design$ids[design$terms == term]
@@ -635,8 +629,9 @@ NULL
 #' @section Derivation:
 #' 1. Start with a common coding or one per factor. A prior on a term with
 #'    one factor sets that axis. Check both prior lists for conflicts.
-#'    A prior named by a coefficient belongs to its term (`.term_priors()`).
-#'    A catch-all pool covers factors unnamed in its list.
+#'    A shrinkage group sets the axes of its main effects, and those that
+#'    have no main effect (`.group_members()`). Names of coefficients are
+#'    refused (`.check_prior_names()`).
 #' 2. Interactions with several factors inherit their axes. A declared
 #'    contrast must match at least one axis, and all axes for a regularized
 #'    pool without a factor law.
@@ -669,8 +664,14 @@ NULL
     for (term in names(input)) {
       law <- input[[term]]
       if (!inherits(law, "bt_law") || is.null(law$contrast)) next
-      keys <- if (!is.null(law$terms)) law$terms else if (!scalar && identical(law$distribution, "regularized") &&
-          is.null(law$factor_law) && !term %in% labels) setdiff(factors, names(input)) else term
+      keys <- if (!is.null(law$terms)) law$terms else term
+      if (.shrinkage_group(law) && (!is.null(law$terms) || !scalar && !term %in% labels)) {
+        members <- .group_members(input, term, labels)
+        axes <- strsplit(members, ":", fixed = TRUE)
+        own <- vapply(factors, function(axis) if (axis %in% labels) axis %in% members else any(vapply(axes, function(x) axis %in% x, NA)), NA)
+        # Named members with several factors need the fitted coding.
+        keys <- c(factors[own], law$terms[vapply(strsplit(as.character(law$terms), ":", fixed = TRUE), function(x) sum(x %in% factors) > 1L, NA)])
+      }
       for (key in keys) {
         axes <- intersect(factors, strsplit(key, ":", fixed = TRUE)[[1L]])
         if (!length(axes)) next
@@ -690,12 +691,7 @@ NULL
   for (entry in interactions) {
     law <- entry$law
     fitted <- coding[entry$axes]
-    if (identical(law$distribution, "regularized") && is.null(law$factor_law) &&
-        any(fitted != law$contrast)) {
-      stop(errorCondition("A pooled interaction must preserve its fitted factor contrasts.",
-        class = c("BayesTools_formula_transform_unavailable", "RoBMA_input_error"),
-        reason = "regularized_contrast_conflict", call = NULL))
-    }
+    if (.shrinkage_group(law)) .check_pooled_contrast(law$contrast, fitted)
     if (!law$contrast %in% fitted) .invalid("The interaction prior conflicts with both fitted axes.")
   }
   if (!all(factors %in% names(coding))) .invalid("Name each categorical predictor's coding.")

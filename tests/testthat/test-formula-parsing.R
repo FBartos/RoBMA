@@ -57,16 +57,10 @@ test_that("level-coded terms require a compatible prior declaration", {
     expect_identical(.analysis(h, allow_prior = TRUE)$design$term_contrast[["g:x"]], c(g = "independent"))
   }
   expect_error(specification(mods = ~g+g:x, prior_mods = list("g:x" = prior_factor("mnormal", list(0, .5)))), class = "RoBMA_formula_parsing_prior")
-  # Names of the coefficients and a shrinkage group of the remaining terms state the same priors.
-  law <- prior("t", list(0, .5, 4))
-  priors <- function(...) .analysis(specification(fn = brma, ...), allow_prior = TRUE)
-  for (mods in list(~0+g, ~g+g:x, ~g:x)) {
-    term <- tail(attr(terms(mods), "term.labels"), 1L)
-    named <- priors(mods = mods, prior_mods = setNames(list(law), term))
-    ids <- named$design$ids[named$design$terms == term]
-    expect_identical(priors(mods = mods, prior_mods = setNames(rep(list(law), length(ids)), ids))$model$program, named$model$program)
-    expect_identical(priors(mods = mods, prior_mods = list(pool = prior_regularized("lasso", 1)))$model$program,
-                     priors(mods = mods, prior_mods = prior_regularized("lasso", 1))$model$program)
+  # A shrinkage group of the remaining terms is the same as one for all terms.
+  for (contrast in c("treatment", "meandif")) for (mods in list(~0+g, ~g+g:x, ~g:x)) {
+    program <- function(prior) .analysis(specification(fn = brma, mods = mods, prior_mods = prior, set_contrast_factor_predictors = contrast), allow_prior = TRUE)$model$program
+    expect_identical(program(list(pool = prior_regularized("lasso", 1))), program(prior_regularized("lasso", 1)))
   }
   expect_error(specification(mods = structure(~g, coding = "declared")), class = "RoBMA_formula_coding")
   expect_warning(specification(fn = brma, mods = ~g:h), class = "RoBMA_formula_parsing_overspecified")

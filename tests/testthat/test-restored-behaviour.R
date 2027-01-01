@@ -129,16 +129,14 @@ test_that("the contrasts of a factor decide between univariate and multivariate 
     model <- .analysis(specify("meandif", mods = ~ x + f, prior_mods = law), allow_prior = TRUE)$model
     expect_equal(unlist(model$modifiers[c("mu_x", "mu_f[1]", "mu_f[2]")], use.names = FALSE), rep(7, 3))
   }
-  # priors under the names of the coefficients, in location, scale and null models
-  each <- function(law, prefix) stats::setNames(rep(list(law), 2L), paste0(prefix, "_f[", 1:2, "]"))
-  for (law in univariate) {
-    expect_error(specify("meandif", mods = ~ f, prior_mods = each(law, "mu")), "multivariate prior", class = bad)
-    expect_error(specify("meandif", mods = ~ h, prior_mods = list(mu_h = law)), "multivariate prior", class = bad)
-    expect_error(specify("meandif", scale = ~ f, prior_scale = each(law, "log_tau")), "multivariate prior", class = bad)
-    expect_error(BMA(yi = yi, vi = vi, data = d, measure = "SMD", mods = ~ f, prior_mods_null = each(law, "mu"), only_priors = TRUE), "multivariate prior", class = bad)
+  # priors are stated by term, not by coefficient
+  for (key in c("mu_f[1]", "mu_f[3]", "mu_f")) for (law in list(univariate[[1L]], prior_regularized("lasso", 1))) {
+    priors <- stats::setNames(list(law), key)
+    expect_error(specify("meandif", mods = ~ x + f, prior_mods = priors), "under its name, 'f'", class = "RoBMA_input_error")
+    expect_error(BMA(yi = yi, vi = vi, data = d, measure = "SMD", mods = ~ x + f, prior_mods_null = priors, only_priors = TRUE), "'prior_mods_null'", class = "RoBMA_input_error")
+    names(priors) <- sub("mu", "log_tau", key)
+    expect_error(specify("meandif", scale = ~ x + f, prior_scale = priors), "under its name, 'f'", class = "RoBMA_input_error")
   }
-  expect_s3_class(specify("meandif", mods = ~ f, prior_mods = each(multivariate[[1L]], "mu")), "only_priors.brma")
-  expect_s3_class(specify("treatment", mods = ~ f, prior_mods = each(univariate[[1L]], "mu")), "only_priors.brma")
 })
 
 test_that("one factor prior of all terms sets the contrasts of a factor without a main effect", {
@@ -252,7 +250,7 @@ test_that("a spike belongs to the terms of its prior", {
   # an excluded prior belongs to the same terms, whatever names them
   for (p in c(0, .25, 1)) {
     single <- function(...) BayesTools::bt_gate(ridge(...), p)
-    for (prior in list(single(terms = "x"), list(pool = single(terms = "x")), list(mu_z = prior("normal", list(0, 1)), pool = single()))) {
+    for (prior in list(single(terms = "x"), list(pool = single(terms = "x")), list(z = prior("normal", list(0, 1)), pool = single()))) {
       stated <- inclusion(~ x + z, prior)
       expect_equal(unlist(stated[c("x", "z")]), c(x = if (p == 0) 1 else p, z = 1), info = p)
     }
@@ -260,7 +258,7 @@ test_that("a spike belongs to the terms of its prior", {
   # a term whose name is also a coefficient of another term
   spike <- gate(prior("normal", list(0, .25)))
   wide <- prior("normal", list(0, .35))
-  for (prior in list(list(x = spike, mu_x = wide), list(mu_x = spike, mu_mu_x = wide))) {
+  for (prior in list(list(x = spike, mu_x = wide), list(mu_x = wide, x = spike))) {
     expect_equal(unlist(inclusion(~ x + mu_x, prior)[c("x", "mu_x")]), c(x = .25, mu_x = 1))
   }
   expect_error(inclusion(~ x + z, gate(ridge())), "shared by several terms", class = "RoBMA_unavailable")
@@ -1220,22 +1218,35 @@ test_that("a hypothesis can contain every name that the tables print", {
   }
 })
 
-test_that("priors named by coefficients keep the contrasts of other factors", {
-  d <- transform(expand.grid(f = factor(c("a", "b", "c")), b = factor(c("u", "v")), k = 1:4), yi = seq(-.2, .3, length.out = 24), vi = .04)
-  coding <- c(f = "meandif", b = "treatment")
-  for (distribution in c("mnormal", "mt", "mcauchy")) for (fn in list(brma, BMA)) {
-    law <- prior_factor(distribution, c(list(0, .3), if (distribution == "mt") 4), contrast = "meandif")
-    for (argument in c("prior_mods", "prior_scale", if (identical(fn, BMA)) c("prior_mods_null", "prior_scale_null"))) {
-      location <- grepl("mods", argument)
-      setup <- function(keys) {
-        priors <- setNames(rep(list(law), length(keys)), keys)
-        args <- c(list(yi = quote(yi), vi = quote(vi), data = d, measure = "SMD", set_contrast_factor_predictors = coding, only_priors = TRUE),
-                  setNames(list(~ f + b, priors), c(if (location) "mods" else "scale", argument)))
-        suppressWarnings(.analysis(do.call(fn, args), allow_prior = TRUE)$model)
-      }
-      by_term <- setup("f")
-      by_id <- setup(paste0(if (location) "mu" else "log_tau", "_f[", 1:2, "]"))
-      for (part in c("program", "data", "priors", "nulls")) expect_equal(by_id[[part]], by_term[[part]])
-    }
+test_that("a shrinkage group sets the contrasts of its own factors only", {
+  d <- transform(expand.grid(f = factor(c("a", "b", "c")), b = factor(c("u", "v")), k = 1:4), yi = seq(-.2, .3, length.out = 24), vi = .04, x = sin(1:24))
+  group <- function(...) prior_regularized("lasso", 1, ...)
+  coding <- function(formula, priors, contrast, parsing, scale = FALSE) {
+    args <- list(yi = quote(yi), vi = quote(vi), data = d, measure = "SMD", set_contrast_factor_predictors = contrast, formula_parsing = parsing, only_priors = TRUE)
+    args[if (scale) c("scale", "prior_scale") else c("mods", "prior_mods")] <- list(formula, priors)
+    model <- .analysis(do.call(brma, args), allow_prior = TRUE)
+    lapply(Filter(length, (if (scale) model$scale else model$design)$term_contrast), unname)
   }
+  for (parsing in c("declared", "R")) for (scale in c(FALSE, TRUE)) {
+    check <- function(formula, priors, contrast) {
+      coded <- coding(formula, priors, contrast, parsing, scale)
+      expect_identical(coding(formula, rev(priors), contrast, parsing, scale), coded)
+      coded
+    }
+    mixed <- c(f = "treatment", b = "meandif")
+    pool <- group(contrast = "meandif")
+    expect_identical(check(~ f + b + x, list(one = group(terms = "f"), pool = pool), mixed), list(f = "treatment", b = "meandif"))
+    expect_identical(check(~ f + b + x, list(one = group(terms = "f", contrast = "orthonormal"), pool = pool), "treatment"), list(f = "orthonormal", b = "meandif"))
+    expect_identical(check(~ f + b + x, list(f = prior_factor("mt", list(0, .3, 4)), pool = group(contrast = "treatment")), "orthonormal"), list(f = "meandif", b = "treatment"))
+    expect_identical(check(~ f + b + x, list(x = prior("normal", list(0, 1)), pool = pool), "treatment"), list(f = "meandif", b = "meandif"))
+    # an interaction has the coding of the main effects
+    both <- check(~ f * b, list(f = prior_factor("mt", list(0, .3, 4)), pool = group(contrast = "treatment")), "treatment")
+    expect_identical(both, list(f = "meandif", b = "treatment", "f:b" = c("meandif", "treatment")))
+    expect_error(check(~ f * b, list(f = prior_factor("mt", list(0, .3, 4)), pool = group(terms = c("b", "f:b"), contrast = "treatment")), "treatment"),
+                 "must preserve its fitted factor contrasts", class = "RoBMA_input_error")
+  }
+  # a group and its terms stated one by one are the same model
+  program <- function(...) .analysis(brma(yi = yi, vi = vi, data = d, measure = "SMD", mods = ~ f + b + x, prior_mods = list(...), only_priors = TRUE), allow_prior = TRUE)$model$program
+  f <- prior_factor("mt", list(0, .3, 4))
+  expect_identical(program(f = f, pool = group()), program(f = f, pool = group(terms = c("b", "x"))))
 })
