@@ -1,6 +1,101 @@
 # Exact 2D (U, V) or 3D (T, U, V) joint Rao-Blackwellized zero chart for mixed-sign 3+
 # component contrasts Y = T * U * ((s_pos + s_neg) * V - s_neg) = 0 with A1 = A_pos + A_neg > 1
 # and r_ord > 1 (integrating T jointly whenever 1 < r_ord <= 2.5 so 1/|T| is never averaged over draws).
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Ordered density with three groups of increments
+#'
+#' `.ordinate_plan()` integrates mixed-sign contrasts at zero or an interior
+#' point and three-weight contrasts at a nonzero support extreme.
+#'
+#' @section Model and estimand of the nested share integral:
+#' The signed total \eqn{T} and shares \eqn{P\sim\mathrm{Dirichlet}(\alpha)}
+#' are independent under the active prior. The target is the continuous
+#' posterior density of \eqn{D+T c^\top P} at \eqn{D+y}. Hold the offset
+#' \eqn{D}, other parameters and within-group proportions fixed in a posterior
+#' row. Use \eqn{dG(t)=f_T(t)dt} when integrating the total and unit mass
+#' at the sampled total when conditioning on it. Average the resulting
+#' conditional densities over the remaining posterior draws.
+#'
+#' @section Derivation:
+#' 1. Sum the concentrations for positive, negative and zero weights to get
+#'    \eqn{a,b,c_0} (`A_pos`, `A_neg`, `A0`). Independent Gamma group sums
+#'    give the combined nonzero share \eqn{U\sim\mathrm{Beta}(a+b,c_0)}
+#'    and the positive fraction within it \eqn{V\sim\mathrm{Beta}(a,b)},
+#'    independently. If there are no zeros, set \eqn{U=1}. Using padded
+#'    within-group proportions from `norm_sub_row` gives
+#'    \deqn{P(u,v)=w_0+u(w_--w_0)+uv(w_+-w_-).}
+#'    Set \eqn{p=c^\top w_+, n=-c^\top w_-, h=p+n} (`s_pos`, `s_neg`, `s_tot`).
+#'    Then \eqn{Y=T c^\top P=TU(hV-n)}.
+#' 2. Let \eqn{L(t,u,v)} be the data likelihood replacing the allocation
+#'    in every shared unit. With normalized beta densities \eqn{b_U,b_V},
+#'    the joint posterior measure is \eqn{L\,dG\,b_Udu\,b_Vdv/Z}, where
+#'    \deqn{Z=\int\int_0^1\int_0^1 L(t,u,v)b_V(v)b_U(u)\,dv\,du\,dG(t).}
+#'    Substitute \eqn{v_y=(n+y/(tu))/h}. The density is \eqn{N(y)/Z} with
+#'    \deqn{N(y)=\int\int_{0<v_y<1} L(t,u,v_y)b_V(v_y)b_U(u)\frac{du\,dG(t)}{|t|uh}.}
+#'    Unit mass at one replaces \eqn{b_U(u)du} throughout when `has_zero` is false.
+#' 3. At zero, `v0` is \eqn{n/h}. For random \eqn{U}, `log_inv_u` uses
+#'    \deqn{b_U(u)/u=\frac{a+b+c_0-1}{a+b-1}b_{a+b-1,c_0}(u).}
+#'    This requires \eqn{a+b>1}. The total needs finite inverse absolute
+#'    moment. For zero order \eqn{1<r\le 2.5}, `.ordered_inv_t_nodes()`
+#'    integrates both signs in the numerator and `.ordered_prior_t_nodes()`
+#'    supplies the denominator. For higher orders divide by the sampled
+#'    \eqn{|t|} inside the row density.
+#' 4. For a nonzero target hold `tk` fixed and set \eqn{z=y/t}. With no
+#'    zero weights use \eqn{u=1,v_y=(n+z)/h}. Outside \eqn{0<v_y<1} the
+#'    contribution is zero. Inside, divide \eqn{b_V(v_y)L(t,1,v_y)/(|t|h)}
+#'    by \eqn{\mathrm{E}_V[L(t,1,V)]}.
+#' 5. For \eqn{c_0>0,z>0}, let \eqn{m=z/p} (`u_min`) and
+#'    \eqn{u=m+(1-m)x}. The row contributes
+#'    zero for \eqn{m\ge1}. Otherwise \eqn{uv_y=(nu+z)/h} and
+#'    \eqn{u(1-v_y)=p(1-m)x/h}. Cancelling the powers of \eqn{u}
+#'    gives the numerator measure `exp(lw_n)` before quadrature,
+#'    \deqn{\frac{\mathrm{B}(b,c_0)(1-m)^{b+c_0-1}}{|t|h\,\mathrm{B}(a+b,c_0)\mathrm{B}(a,b)}\left(\frac{p}{h}\right)^{b-1}\left(\frac{nu+z}{h}\right)^{a-1} b_{b,c_0}(x)\,dx.}
+#'    For negative \eqn{z} interchange \eqn{p,n} and \eqn{a,b} and use
+#'    \eqn{-z} in this measure. Evaluate the original likelihood at `v_n`.
+#' 6. For an endpoint regroup low, middle and high weights as zero, negative
+#'    and positive groups respectively. Integrate the full prior for `log_Z`.
+#'    For `log_N` sum each matching `.ordered_3val_endpoint_corners()` density
+#'    times the likelihood at its total and \eqn{(u,v)=(0,0)} or \eqn{(1,1)}.
+#' 7. Replacing the increments expands the predictor and log SD in
+#'    \eqn{q=(u,uv,t,tu,tuv)^\top}, folding in `tk` when fixed.
+#'    `BayesTools::bt_contributions()` can isolate unaffected location terms
+#'    from the model and draws. With no scale unit on this allocation and a
+#'    row accepted by `.row_pure_gaussian_info()`, the slope matrix `S_mat`,
+#'    residual \eqn{r} and weighted precision \eqn{H} give
+#'    \deqn{\log L=\ell_0+q^\top S^\top Hr-q^\top S^\top HSq/2.}
+#'    `quad_in_t` collects the constant, linear and quadratic terms.
+#'    Other rows use `.conditional_loglik()` at the updated location and
+#'    common log SD. Component-specific scales on this allocation are unsupported.
+#' 8. `BayesTools::bt_beta_quad_nodes()` takes the indicated shapes and
+#'    extra knots from draws. Check the density and integrated masses
+#'    across quadrature orders.
+#'
+#' @section What must not change:
+#' Keep the full denominator even when the target restricts the numerator.
+#' The endpoint groups are ordered by value irrespective of sign.
+#' Build a plan per residual or matched endpoint. The inverse uses that
+#' stored target and ignores `t_vec`.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `maths/checks/ordered-density.wl` and `tests/testthat/test-maths-ordered-tests.R`.
+#'
+#' @param a Prepared analysis with posterior draws and fitted designs.
+#' @param unit Ordered term with its total and allocation identifiers.
+#' @param c_vec Contrast weights on increments.
+#' @param alpha Dirichlet concentrations in increment order.
+#' @param offset_vec Remaining contribution in each selected row.
+#' @param rows Selected posterior row indices.
+#' @param method Requested density method. Both use the direct conditional density here.
+#' @param mode Which point to evaluate.
+#' @param end_corners Matching extreme points and their prior densities.
+#' @param y_target Residual after removing the offset.
+#' @param law_T Active law of the total.
+#' @return A direct plan returning conditional log densities and a quadrature diagnostic.
+#' @noRd
 .ordered_joint_uv_zero_plan <- function(a, unit, c_vec, alpha, offset_vec, rows, method,
                                         mode = c("zero", "endpoint", "target"), end_corners = NULL,
                                         y_target = 0, law_T = unit$law$total) {
@@ -85,7 +180,7 @@
   tau_all <- .tau_draws(a)[rows, , drop = FALSE]
   X_loc <- a$design$matrix
   X_sc <- if (!is.null(a$scale)) a$scale$matrix else NULL
-  can_dedup <- integrate_t && identical(a$family, "normal") && is.null(a$V) && is.null(a$bias) && is.null(a$mv) && is.null(a$selection) && is.null(a$cluster)
+  can_dedup <- integrate_t && identical(a$family, "normal") && is.null(a$V) && is.null(a$bias) && is.null(a$mv) && is.null(a$selection) && is.null(a$cluster) && is.null(a$budget)
 
   norm_sub_row <- function(dr, idx) {
     if (!length(idx)) return(numeric(0))
@@ -205,7 +300,7 @@
           eta_q <- sweep(d_e, 2L, eta_b, "+")
           tau_q <- matrix(tau_b, m_p, length(tau_b), byrow = TRUE)
           if (any_sc_split) tau_q <- tau_q * exp(outer(u_v, sc_u) + outer(u_v * v_v, sc_uv))
-          .conditional_loglik(a, rep(r, m_p), eta_q, tau_q)
+          .share_loglik(a, rep(r, m_p), eta_q, tau_q)
         }
 
         eval_res <- function(fine) {
@@ -458,7 +553,7 @@
             tv <- t_vec[ti]
             eta_q <- eta_uv0 + tv * eta_uv1
             tau_q <- if (any_sc_split) tau_base_m * exp(sc_uv0 + tv * sc_uv1) else tau_base_m
-            ll <- .conditional_loglik(a, rep(r, m_uv), eta_q, tau_q)
+            ll <- .share_loglik(a, rep(r, m_uv), eta_q, tau_q)
             lt[ti] <- lw_t[ti] + .logsumexp_w(lw_uv + ll)
           }
           .logsumexp_w(lt)

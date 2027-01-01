@@ -1,6 +1,50 @@
 # Shared theme, BayesTools plot-spec adapter (enabling combine_plots()),
 # and ggplot2::autoplot() methods for RoBMA objects.
 
+#' @title RoBMA themes, plot composition and automatic plotting
+#'
+#' @description Use `theme_robma()` for a ggplot2 theme and `ggplot2::autoplot()`
+#' to draw an analysis, marginal means or a prepared plot. BayesTools provides
+#' [BayesTools::combine_plots()] to combine traces,
+#' [BayesTools::bt_pretty_axes()] for ticks enclosing a range and
+#' [BayesTools::bt_plot_collection()] for multiple panels.
+#'
+#' @details The BayesTools preparation and drawing methods delegate to
+#' [prepare_plot()] and [draw_plot()]. Coercion to a plot specification supports
+#' posterior, marginal, single prior, diagnostic and bias panels. Use the ggplot2
+#' addition operator for spike and bias overlays.
+#'
+#' @param base_size Base font size in points.
+#'
+#' @param base_family Base font family.
+#'
+#' @param legend_position Legend placement (\code{"bottom"}, \code{"right"},
+#' \code{"top"}, \code{"left"}, or \code{"none"}).
+#'
+#' @param ... Theme options or arguments to the corresponding plot, preparation
+#' or drawing function. Extra arguments are unused for coercion and overlay
+#' dispatch.
+#'
+#' @param object A fitted analysis or marginal means. Automatic plotting also
+#' accepts prepared data. Addition methods take an overlay.
+#'
+#' @param parameter Parameter to plot. Marginal means default to the first term.
+#'
+#' @param data A prepared `RoBMA_plot_data` record.
+#'
+#' @param plot_type Graphics backend, `"base"` or `"ggplot"`.
+#'
+#' @param x Prepared plot data.
+#'
+#' @param plot The ggplot receiving the overlay.
+#'
+#' @return A theme, a prepared `RoBMA_plot_data` record, a BayesTools plot
+#' specification, or a rendered plot or collection. Overlay methods return the
+#' updated ggplot.
+#'
+#' @aliases combine_plots bt_pretty_axes bt_plot_collection
+#' @order 1
+#' @rdname theme_robma
 theme_robma <- function(base_size = 11, base_family = "",
                         legend_position = "bottom", ...) {
   BayesTools::theme_bayestools(
@@ -247,6 +291,9 @@ theme_robma <- function(base_size = 11, base_family = "",
   )
 }
 
+#' @rdname theme_robma
+#' @method as_bt_plot_spec RoBMA_plot_data
+#' @order 2
 as_bt_plot_spec.RoBMA_plot_data <- function(x, ...) {
   .validate_panel(x)
   p <- x$payload
@@ -395,15 +442,24 @@ as_bt_plot_spec.RoBMA_plot_data <- function(x, ...) {
 }
 
 # Thin ggplot2::autoplot S3 methods (registered on ggplot2::autoplot, never RoBMA-owned)
+#' @rdname theme_robma
+#' @method autoplot brma
+#' @order 2
 autoplot.brma <- function(object, parameter = NULL, ...) {
   plot(object, parameter = parameter, plot_type = "ggplot", ...)
 }
 
+#' @rdname theme_robma
+#' @method autoplot marginal_means.brma
+#' @order 2
 autoplot.marginal_means.brma <- function(object, parameter, ...) {
   if (missing(parameter)) parameter <- object$terms[1L]
   plot(object, parameter = parameter, plot_type = "ggplot", ...)
 }
 
+#' @rdname theme_robma
+#' @method autoplot RoBMA_plot_data
+#' @order 2
 autoplot.RoBMA_plot_data <- function(object, ...) {
   draw_plot(object, plot_type = "ggplot", ...)
 }

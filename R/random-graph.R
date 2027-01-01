@@ -11,15 +11,13 @@
       .invalid("Choose auto, noncentered, centered, or mean_centered random sampling.")
     }
     monitor <- inherit("monitor")
-    levels <- inherit("new_levels")
-    if (!inherits(monitor, "bt_monitor") || !inherits(levels, "bt_new_levels")) {
-      .invalid("Use random_monitor and random_new_levels for random block policies.")
-    }
-    list(mode = mode, monitor = monitor, levels = levels)
+    if (!inherits(monitor, "bt_monitor")) .invalid("Use random_monitor() for the monitors of a random block.")
+    list(mode = mode, monitor = monitor)
   })
   setNames(controls, keys)
 }
 
+# See `.random_graph()` for equivalent block representations.
 .random_backend <- function(spec) {
   mv <- spec$mv
   if (!length(mv$blocks)) return(NULL)
@@ -69,6 +67,7 @@
 # In a centered chart the latent density at its mean grows as the
 # scale approaches zero. Start a directly sampled SD in the interior
 # of its prior before the first latent update. Extensions use saved state.
+# See `.random_graph()` for centered SD initialization.
 .centered_starts <- function(spec) {
   starts <- list()
   add_start <- function(id) {
@@ -90,12 +89,14 @@
   starts
 }
 
+# See `.random_graph()` for the child to parent map.
 .random_group_nesting <- function(child_group, n_child, parent_group) {
   parent_of <- lapply(split(parent_group, factor(child_group, levels = seq_len(n_child))), unique)
   if (any(lengths(parent_of) != 1L)) return(NULL)
   as.integer(unlist(parent_of, use.names = FALSE))
 }
 
+# See `.random_graph()` for the fixed design decomposition.
 .random_mean_constant_map <- function(Z, X) {
   A <- qr.coef(qr(Z), X)
   A[is.na(A)] <- 0
@@ -107,6 +108,7 @@
   list(map = A, residual = residual, in_span = apply(abs(residual), 2L, max) <= 1e-9 * scale)
 }
 
+# See `.random_graph()` for group-constant terms.
 .random_mean_group_values <- function(X, group, n_groups) {
   rows <- split(seq_len(nrow(X)), factor(group, levels = seq_len(n_groups)))
   if (any(lengths(rows) == 0L)) return(NULL)
@@ -119,6 +121,7 @@
   X[vapply(rows, `[[`, integer(1), 1L), , drop = FALSE]
 }
 
+# See `.random_graph()` for linear combinations in the latent mean.
 .random_weighted_sum <- function(weights, expressions) {
   parts <- character()
   for (j in seq_along(weights)) {
@@ -141,6 +144,7 @@
   out
 }
 
+# See `.random_graph()` for prior multipliers in the fixed predictor.
 .random_fixed_contributions <- function(a) {
   ids <- a$design$ids
   nodes <- paste0("coefficient", seq_along(ids))
@@ -157,6 +161,77 @@
   contrib
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Gaussian random blocks in the observation graph
+#'
+#' Generates conditional and partly marginalized likelihoods for multivariate
+#' fits with explicit sampling or monitoring requests.
+#'
+#' @section Model and estimand of random coefficients and their contribution:
+#' Given global parameters, stack each block's coefficients by group,
+#' then by column. Independent blocks have \eqn{U_j\sim N(0,K_j\otimes C_j)},
+#' where `K` is group covariance and `C` includes the coefficient shape
+#' and any variance share. Write \eqn{g_j(i)} for group membership,
+#' \eqn{Z_{ji}} for a design row and \eqn{d_{ji}} for its root SD predictor.
+#' Conditional on these coefficients, \eqn{Y\sim N(m,V)} with
+#' \deqn{m_i=X_i c+o_i+\sum_j d_{ji}Z_{ji} U_{j,g_j(i)}.}
+#' Here \eqn{c} includes prior multipliers and \eqn{o_i} is the signed eligible
+#' PET or PEESE shift. The marginal covariance adds, for each block,
+#' \deqn{M^{(j)}_{il}=d_{ji}d_{jl}K_{j,g_j(i),g_j(l)} Z_{ji} C_j Z_{jl}^\top.}
+#' Monitored coefficients are deviations at the root intercept \eqn{t_j}.
+#'
+#' @section Derivation:
+#' 1. `.random_backend()` can integrate unmonitored one-to-one diagonal
+#'    intercepts. For these `marg_blocks`, add \eqn{M^{(j)}} to `V`.
+#'    Use reciprocal variances for independent outcomes, or the Cholesky
+#'    factor of each dependency block. For residual \eqn{r} in a block of
+#'    length \eqn{n} and covariance \eqn{LL^\top}, the log contribution is
+#'    \deqn{-\tfrac12[n\log(2\pi)+2\sum_i\log L_{ii}+\|L^{-1}r\|^2].}
+#' 2. In noncentered blocks `Raw` is standard normal. `Unit` is its
+#'    image under a factor of \eqn{K\otimes C}. With diagonal `K` this
+#'    factors by group, multiplying the coefficient factor by \eqn{\sqrt{K_{gg}}}.
+#'    This construction also represents zero variance.
+#' 3. For centered blocks sample `B` with mean `Mean` \eqn{a} and covariance
+#'    \eqn{t^2(K\otimes C)} using the inverse as precision. Then
+#'    `Unit` is \eqn{(B-a)/t}. For \eqn{q} coordinates the density of `B` is
+#'    \eqn{t^{-q}p_U((B-a)/t)}, already normalized by the Gaussian node.
+#'    This requires positive scale and nonsingular covariance. For independent
+#'    SDs `.random_backend()` checks only the first, so a later zero can
+#'    cause the covariance inversion to fail in JAGS.
+#'    `.centered_starts()` requests `BayesTools::bt_quantile()` at
+#'    probability \eqn{1/2} for directly sampled ungated SD laws.
+#' 4. Ordinary centering uses \eqn{a=0}. Mean centering can move a fixed
+#'    term into the mean by solving \eqn{X_T=ZA+E} with QR. Repeating
+#'    \eqn{a=A c_T} across groups gives, for constant spread \eqn{t},
+#'    \deqn{X_T c_T+t ZU=E c_T+ZB.}
+#'    `residual_X` keeps \eqn{E}. A group-constant term can instead enter
+#'    the intercept at its group value. A nested child can absorb the
+#'    corresponding parent's `B` through the same design map. Resolve
+#'    parents first and omit directly absorbed contributions once.
+#' 5. Where direct absorption is unavailable, including varying SDs,
+#'    keep the original predictor and use `spread` times `Unit`,
+#'    subtracting the translated mean before scaling. `sampledMean`
+#'    adds the bias shift once. Coefficient monitors return \eqn{tU} in
+#'    either chart. Latent monitors return `B` for centered blocks and
+#'    `Raw` for noncentered blocks.
+#'
+#' @section What must not change:
+#' The group covariance and coefficient covariance act on different axes.
+#' Keep the fitted predictor invariant under translation. The marginal
+#' bridge integrates these random effects even when the graph samples them.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-random-backend.R`
+#' * `tests/testthat/test-milestone3-compat.R`
+#' * `tests/testthat/test-phase-ab-regressions.R`
+#'
+#' @param a Prepared model with resolved random blocks.
+#' @return Graph code, constants, monitor bindings and working likelihood.
+#' @noRd
 .random_graph <- function(a) {
   mv <- a$mv
   data <- list()
@@ -635,6 +710,7 @@
 # Integrated sources have no latent coordinate to translate. For a retained
 # membership intercept, translate the sampled Gaussian, then recover the
 # standard-normal innovation consumed by every existing likelihood path.
+# See `.selection_coordinates()` for admissible retained intercepts.
 .selection_backend <- function(a, controls) {
   s <- a$selection
   if (is.null(s)) .invalid("A retained random sampling request needs an explicit selection plan.")
@@ -686,6 +762,41 @@
   controls
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Coordinates of retained selection intercepts
+#'
+#' Builds the chart and monitor bindings for the selection graph.
+#'
+#' @section Model and estimand of the retained context:
+#' For a retained membership source \eqn{j}, the selection likelihood
+#' conditions on one innovation \eqn{Z_g\sim N(0,1)} per group. With root
+#' SD \eqn{t} and kernel weight \eqn{q}, the monitored intercept deviation is
+#' \eqn{sZ_g} where `contextSD` is \eqn{s=t\sqrt q}. At row \eqn{i} the
+#' contribution is \eqn{d_i\sqrt q Z_g} for root SD predictor \eqn{d_i}.
+#'
+#' @section Derivation:
+#' 1. `.selection_backend()` chooses a translation \eqn{a} of zero or the
+#'    matched location intercept node. A centered chart samples
+#'    `contextB` \eqn{B_g=a+sZ_g} with density \eqn{\varphi((B_g-a)/s)/s}.
+#' 2. `charts` passes node, mean and SD for the inverse map
+#'    \eqn{Z_g=(B_g-a)/s}. The selection law still uses that innovation.
+#'    `contextEffect` multiplies it by \eqn{s} for coefficient monitoring.
+#'
+#' @section What must not change:
+#' Only retained sources have coordinates. Require positive SD for an
+#' inverse map and keep the original normalization event.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-retained-centering.R`
+#' * `tests/testthat/test-gaussian-joint.R`
+#'
+#' @param a Prepared selection analysis.
+#' @return Code, monitor names and centered coordinate maps.
+#' @noRd
 .selection_coordinates <- function(a) {
   code <- character()
   monitor <- character()

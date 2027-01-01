@@ -2,6 +2,84 @@
 # one shared simplex with common zero-allocation coordinates I0 and A = sum(alpha[I1]) > 1.
 # Integrates BOTH W = sum_k s_tilde_k T_k and U = sum_{I1} pi_j jointly given (D, rel_shares, eta)
 # so neither 1/U nor 1/Z(U) is ever averaged over MCMC draws.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Zero density for ordered effects sharing an allocation
+#'
+#' `.ordinate_plan()` uses this integral when all contrasts vanish on a
+#' common group of increments.
+#'
+#' @section Model and estimand of the shared zero density:
+#' Given the gates and mixture choices, let moving totals \eqn{T_j} have
+#' independent densities \eqn{f_j} and let \eqn{P\sim\mathrm{Dirichlet}(\alpha)}
+#' be their common independent allocation. Other totals stay fixed.
+#' The target at the offset is the continuous posterior density at zero of
+#' \eqn{Y=\sum_j T_j c_j^\top P}. Condition on the remaining parameters,
+#' relative shares and complementary total coordinates. The marginal density
+#' averages these normalized conditionals over their posterior law.
+#'
+#' @section Derivation:
+#' 1. Group the increments used by any contrast into `I1` and the others
+#'    into `I0`. Dirichlet aggregation gives independent relative shares
+#'    \eqn{w_1,w_0} (padded by zeros) and \eqn{U\sim\mathrm{Beta}(A,B)}.
+#'    Then \eqn{P=w_0+U(w_1-w_0)} and `s_tilde` has entries
+#'    \eqn{s_j=c_j^\top w_1}, so \eqn{Y=UW} with \eqn{W=s^\top T}.
+#' 2. On the moving indices `mv_idx` set \eqn{d_j=s_j/\sum_{k\in M}s_k^2}
+#'    and elsewhere set \eqn{d_j=0}. Thus \eqn{s^\top d=1}. Hold
+#'    `T_zero` equal to \eqn{T-dW} fixed. The line \eqn{T(w)=T_0+dw}
+#'    has constant volume factor which cancels in the conditional density.
+#'    Intersect the prior intervals along this line to obtain `w_lo`, `w_hi`.
+#'    `BayesTools::bt_log_density()` evaluates each active law at its new total.
+#' 3. Write \eqn{F(w)=\prod_{j\in M} f_j(T_{0j}+d_j w)}. In the fitted data
+#'    likelihood \eqn{L(w,u)}, replace all shared increments by
+#'    \eqn{T_j(w)P(u)}. Expanding yields `eta_00` plus
+#'    \eqn{u\eta_{01}+w(s_{w0}+u s_{w1})} and analogous shifts on log SD.
+#'    With \eqn{b_{A,B}} the normalized beta density, the joint posterior is
+#'    \deqn{p(w,u\mid\cdot)=F(w)b_{A,B}(u)L(w,u)/Z,\quad Z=\int_0^1 b_{A,B}(u)\int_{w_{\rm lo}}^{w_{\rm hi}} F(w)L(w,u)\,dw\,du.}
+#' 4. Substitute \eqn{w=y/u}. At zero the Jacobian is \eqn{1/u}.
+#'    Dividing the beta density by \eqn{u} lowers its first shape by one.
+#'    The beta function ratio is `exp(log_inv_u_const)`, giving
+#'    \deqn{p_Y(0\mid\cdot)=\frac{F(0)}{Z}\frac{A+B-1}{A-1}\int_0^1 b_{A-1,B}(u)L(0,u)\,du,\qquad A>1.}
+#'    Replace this average by a single evaluation only when the location
+#'    and log SD slopes in \eqn{u} both vanish at \eqn{w=0}.
+#' 5. Component-specific scales on this allocation are unsupported. A shared
+#'    log SD requires the full likelihood at the updated scale. The closed
+#'    line integral requires no scale unit on this allocation, a row accepted by
+#'    `.row_pure_gaussian_info()` and untruncated Normal priors on all
+#'    moving totals. At fixed \eqn{u} write
+#'    \eqn{r} for residuals at zero, \eqn{H} for their weighted precision and
+#'    \eqn{x=s_{w0}+u s_{w1}}. Expanding the log kernel in \eqn{w} gives
+#'    \deqn{a=\sum_{j\in M}d_j^2/\sigma_j^2+x^\top Hx,\quad b=\sum_{j\in M}d_j(\mu_j-T_{0j})/\sigma_j^2+x^\top Hr.}
+#'    Completing the square gives `exp(log_Zw)` equal to
+#'    \eqn{F(0)L(0,u)\sqrt{2\pi/a}\exp(b^2/(2a))}, with `prec` and `rhs` equal to \eqn{a,b}.
+#' 6. Otherwise a single moving total uses `.ordered_prior_t_nodes()` and
+#'    \eqn{dw=|s_j|\,dt} in absolute measure. Several use `BayesTools::bt_gl_rule()`
+#'    on panels of width \eqn{\Delta} with weight multiplier \eqn{\Delta},
+#'    and tails \eqn{w=c\pm h(1-x)/x} with multiplier \eqn{h/x^2}.
+#'    `BayesTools::bt_beta_quad_nodes()` uses the two shape pairs above with
+#'    extra share quantiles. Compare densities and integrated masses across
+#'    quadrature orders. The reported maximum skips infinite row errors
+#'    for both new and cached evaluations.
+#'
+#' @section What must not change:
+#' Use one common share even for nonproportional contrasts. Fixed totals
+#' contribute to `W_cur`. Only the numerator uses the shifted beta law.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `maths/checks/ordered-density.wl`, `maths/checks/ordered-density-branches.wl`,
+#' `tests/testthat/test-maths-ordered-tests.R` and `tests/testthat/test-maths-ordered-tests-branches.R`.
+#'
+#' @param a Prepared analysis.
+#' @param row_ids Posterior rows.
+#' @param entries Ordered units and their contrast weights.
+#' @param alpha Allocation concentrations.
+#' @param I1,I0 Used and unused increment indices.
+#' @param A,B Sums of concentrations in these two groups.
+#' @return Row log densities and a quadrature error diagnostic.
+#' @noRd
 .ordered_joint_wu_zero_eval <- function(a, row_ids, entries, alpha, I1, I0, A, B) {
   model <- a$fit$model
   unit0 <- entries[[1L]]$unit
@@ -59,7 +137,7 @@
 
   ld_out <- rep(-Inf, n)
   max_qerr <- 0
-  can_dedup <- identical(a$family, "normal") && is.null(a$V) && is.null(a$bias) && is.null(a$mv) && is.null(a$selection) && is.null(a$cluster)
+  can_dedup <- identical(a$family, "normal") && is.null(a$V) && is.null(a$bias) && is.null(a$mv) && is.null(a$selection) && is.null(a$cluster) && is.null(a$budget)
   dedup_cache <- if (can_dedup) new.env(hash = TRUE, parent = emptyenv()) else NULL
 
   for (k in seq_len(n)) {
@@ -188,7 +266,7 @@
       # 1. Numerator
       if (u_const_at_w0) {
         ll0_val <- if (!is.null(ginfo)) ginfo$ll0 else {
-          .conditional_loglik(a, r, matrix(eta_00, 1L), matrix(tau_00, 1L))
+          .share_loglik(a, r, matrix(eta_00, 1L), matrix(tau_00, 1L))
         }
         log_N <- lp_0 + log_inv_u_const + ll0_val
       } else {
@@ -199,7 +277,7 @@
           eta_n <- matrix(eta_00, length(u_n), length(eta_00), byrow = TRUE) + outer(u_n, eta_01)
           tau_n <- matrix(tau_00, length(u_n), length(tau_00), byrow = TRUE)
           if (any_sc_split) tau_n <- tau_n * exp(outer(u_n, sc_01))
-          ll_n <- .conditional_loglik(a, rep(r, length(u_n)), eta_n, tau_n)
+          ll_n <- .share_loglik(a, rep(r, length(u_n)), eta_n, tau_n)
         }
         log_N <- lp_0 + log_inv_u_const + .logsumexp_w(log(n_num$w) + ll_n)
       }
@@ -286,7 +364,7 @@
               tau_w <- tau_w * exp(matrix(uj * sc_01, length(w_grid), length(sc_01), byrow = TRUE) +
                                      outer(w_grid, sc_w0 + uj * sc_w1))
             }
-            ll_w <- .conditional_loglik(a, rep(r, length(w_grid)), eta_w, tau_w)
+            ll_w <- .share_loglik(a, rep(r, length(w_grid)), eta_w, tau_w)
             log_Zw[ui] <- .logsumexp_w(lw_tot + ll_w)
           }
         }

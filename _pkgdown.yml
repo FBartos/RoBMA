@@ -121,6 +121,7 @@ reference:
   - prior_factor
   - prior_regularized
   - prior_ordered
+  - prior_jeffreys
   - prior_informed
   - prior_PET
   - prior_PEESE
@@ -136,6 +137,7 @@ reference:
   - summary.brma
   - interpret
   - summary_models
+  - summary_R2
   - summary_heterogeneity
   - summary_heterogeneity.brma
   - pooled_effect

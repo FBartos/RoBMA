@@ -158,10 +158,16 @@ test_that("conditional selection separates retained and integrated random source
       if (length(a$mv$blocks) == 1L) 1 else a$draws[, "rho"]
     mean <- .1 + .2 * sqrt(share) * a$draws[, "gamma[1]"]
     sd <- sqrt(.04 + .04 * (1 - share))
-    norm <- .3 + .7 * pnorm(mean - qnorm(.95) * .2, sd = sd)
-    expected <- dnorm(d$y[1], mean, sd, log = TRUE) + log(.3 / norm)
-    expect_equal(as.numeric(log_lik(f)[,1]), expected, tolerance = 1e-5)
-    expect_equal(as.numeric(blup(f)[,1]), mean + (d$y[1] - mean) * (1 - .04 / sd^2), tolerance = 1e-5)
+    # Scores average over the effect of the study given the other estimate. Both estimates are nonsignificant.
+    z <- seq(-8, 8, by = .02)
+    expected <- vapply(1:5, function(s) {
+      at <- .1 + .2 * sqrt(rep_len(share, 100L)[s]) * z
+      sd <- rep_len(sd, 100L)[s]
+      density <- lapply(1:2, function(j) dnorm(d$y[j], at, sd) * .3 / (.3 + .7 * pnorm(at - qnorm(.95) * .2, sd = sd)))
+      log(sum(dnorm(z) * density[[1L]] * density[[2L]]) / sum(dnorm(z) * density[[2L]]))
+    }, 0)
+    expect_lt(max(abs(log_lik(f)[1:5, 1L] - expected)), 2e-5)
+    expect_equal(as.numeric(conditional_blup(f)[,1]), mean + (d$y[1] - mean) * (1 - .04 / sd^2), tolerance = 1e-5)
     expect_equal(diag(.latent_cov(a, 1L)), rep(.2^2, 6L))
   }
 })
@@ -367,4 +373,56 @@ test_that("a control or label update never starts a sampler", {
   again <- update(changed,autofit_control=list(max_extend=1L))
   expect_equal(.analysis(again)$autofit_control$min_ESS,1e6)
   expect_identical(as_draws_matrix(again),as_draws_matrix(f))
+})
+
+test_that("factors made by a function have a coding next to other factors", {
+  data <- data.frame(y = seq(-.5, .6, .1), se = .2, x = 1:12, f = factor(rep(c("a", "b", "c"), 4)), g = rep(c("u", "v"), 6))
+  coding <- function(formula, contrast = "meandif", part = "mods", ...) {
+    arguments <- list(yi = data$y, sei = data$se, data = data, measure = "SMD", set_contrast_factor_predictors = contrast, only_priors = TRUE, ...)
+    arguments[[part]] <- formula
+    do.call(brma, arguments)$analysis[[c(mods = "design", scale = "scale")[[part]]]]$contrast
+  }
+  for (part in c("mods", "scale")) {
+    expect_identical(coding(~ factor(g) + x, part = part), c("factor(g)" = "meandif"))
+    expect_identical(coding(~ f + cut(x, c(0, 5, 13)), part = part), c(f = "meandif", "cut(x, c(0, 5, 13))" = "meandif"))
+  }
+  expect_identical(coding(~ factor(g) + x, "independent", formula_parsing = "R"), c("factor(g)" = "independent"))
+  expect_identical(coding(~ factor(g) + f, c("factor(g)" = "treatment", f = "meandif")), c("factor(g)" = "treatment", f = "meandif"))
+  # The contrast of a prior
+  expect_identical(coding(~ factor(g) + f, prior_mods = list("factor(g)" = prior_factor("normal", list(0, 1), contrast = "independent"))),
+                   c("factor(g)" = "independent", f = "meandif"))
+})
+
+test_that("psychology priors are not subfields of medicine", {
+  for (subfield in c("van Erp", "Oosterwijk")) {
+    expect_error(brma(yi = c(.1, .2, .3), sei = c(.1, .1, .1), measure = "SMD", prior_informed_field = "medicine",
+                      prior_informed_subfield = subfield, only_priors = TRUE), "subfield of medicine", class = "RoBMA_input_error")
+  }
+})
+
+test_that("standardized group effects follow their conditional distribution with latent sampling errors", {
+  # Two groups of two estimates with fixed mu = 0, tau = .2 and se = .2
+  d <- data.frame(y = c(.3, .3, -.2, .1), g = factor(c(1, 1, 2, 2)), se = .2)
+  draws <- function(how) {
+    fit <- brma.mv(yi = y, V = diag(se^2), random = ~ 1 | g, data = d, measure = "SMD", known_v_parameterization = how,
+                   prior_effect = prior("point", list(0)), prior_heterogeneity = prior("point", list(.2)),
+                   chains = 2L, sample = 4000L, burnin = 200L, adapt = 200L, seed = 1L, silent = TRUE, convergence_checks = NULL)
+    x <- as.matrix(as_draws_matrix(fit, include_auxiliary = TRUE))
+    x[, grep("xRE_Zx", colnames(x)), drop = FALSE]
+  }
+  # The precision is 1 + 2 * .2^2 / .2^2 and the mean the score over it.
+  exact <- c(.6, -.1) * .2 / .2^2 / 3
+  for (how in c("latent", "auto")) {
+    x <- draws(how)
+    expect_identical(ncol(x), 2L)
+    expect_lt(max(abs(colMeans(x) - exact)), .05)
+    expect_lt(max(abs(apply(x, 2, stats::var) - 1 / 3)), .04)
+  }
+})
+
+test_that("psychology priors are not subfields of medicine", {
+  for (subfield in c("van Erp", "Oosterwijk")) {
+    expect_error(brma(yi = c(.1, .2, .3), sei = c(.1, .1, .1), measure = "SMD", prior_informed_field = "medicine",
+                      prior_informed_subfield = subfield, only_priors = TRUE), "subfield of medicine", class = "RoBMA_input_error")
+  }
 })

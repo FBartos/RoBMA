@@ -1,5 +1,9 @@
+#' @rdname interpret
+#' @method interpret default
+#' @order 2
 interpret.default <- function(object, ...) .invalid("Supply a fitted brma analysis.")
 
+# See `.interpret_effect()` for interval levels and evidence orientation.
 .interpret_record <- function(section, item, kind, source = NA_character_, row = NA_character_,
                               label = NA_character_, text = NA_character_, parameter = NA_character_,
                               units = NA_character_, conditioning = NA_character_,
@@ -19,6 +23,7 @@ interpret.default <- function(object, ...) .invalid("Supply a fitted brma analys
     BF_target = NA_character_, BF_complement = NA_character_, stringsAsFactors = FALSE)
 }
 
+# See `.interpret_effect()` for reciprocal evidence and bounds.
 .interpret_text <- function(records, digits = NULL, averaged, scientific = TRUE) {
   d_est <- if (is.null(digits)) 3L else digits
   format_value <- function(x) formatC(x, format = "f", digits = d_est)
@@ -50,6 +55,47 @@ interpret.default <- function(object, ...) .invalid("Supply a fitted brma analys
   }, "")
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Posterior summaries in interpretation records
+#'
+#' `interpret.brma()` summarizes transformed pooled draws and coefficient blocks.
+#'
+#' @section Model and estimand of the reported center:
+#' Let \eqn{x_s} be draws of the displayed quantity, restricted to the
+#' corresponding inclusion event when requested. Report their posterior
+#' mean or median and quantiles at `probs`. By default an exponentiated
+#' pooled effect uses a kernel mode on the transformed scale.
+#'
+#' @section Derivation:
+#' 1. Average \eqn{x_s} or take their sample median. An empty sample gives
+#'    a missing center. The mode of a constant sample is its common value.
+#' 2. Otherwise `stats::density()` approximates
+#'    \eqn{\hat f(x)=(Sh)^{-1}\sum_s\varphi((x-x_s)/h)} on its default grid
+#'    with bandwidth \eqn{h}. Return the first grid point attaining the maximum.
+#' 3. `.interpret_record()` stores the sample quantiles with interval level
+#'    \eqn{p_{\mathrm{upper}}-p_{\mathrm{lower}}} and the inclusion Bayes
+#'    factor \eqn{B} (posterior odds divided by prior odds). `interpret.brma()`
+#'    matches bounds by row ID using `BayesTools::bt_table_rows()` and
+#'    `BayesTools::bt_table_cells()`.
+#' 4. For evidence against inclusion, `.interpret_text()` displays \eqn{1/B}
+#'    and reverses the inequality. Moderate and strong evidence require
+#'    \eqn{|\log B|} strictly above \eqn{\log 3} and \eqn{\log 10}, respectively.
+#'
+#' @section What must not change:
+#' Use the intended draw population before taking nonlinear summaries.
+#' Keep full precision and the inclusion direction in the records.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-introspection.R`
+#'
+#' @param x Display-scale draws.
+#' @param central Requested center.
+#' @return A scalar estimate.
+#' @noRd
 .interpret_effect <- function(x, central) {
   if (!length(x)) return(NA_real_)
   if (central == "mean") return(mean(x))
@@ -59,6 +105,68 @@ interpret.default <- function(object, ...) .invalid("Supply a fitted brma analys
   d$x[which.max(d$y)]
 }
 
+# See `.interpret_effect()` for centers and intervals.
+#' @name interpret
+#' @title Interpret a fitted meta-analysis
+#'
+#' @description Creates a concise textual interpretation of fitted RoBMA
+#' \code{brma} objects.
+#'
+#' @details Select the sections to report with `scope`. Inclusion evidence is
+#' stored in the inclusion direction even when the text reports the reciprocal.
+#' Use the print method to change precision without recomputing estimates. The
+#' effect is [pooled_effect()] with bias adjustment and equal weight per
+#' retained row. Output conversion and transformation apply only to this
+#' effect. Heterogeneity is [pooled_heterogeneity()] on the fitted scale,
+#' reported separately for each fitted scale group. Moderator and scale
+#' estimates use the same coefficient basis as the default summary. Check
+#' `summary(object)$metadata$original_scale_unavailable` before interpreting
+#' the units of interactions with omitted lower-order terms.
+#'
+#' @param object A fitted meta-analysis.
+#'
+#' @param output_measure Effect measure for the returned locations. The default
+#' retains the fitted measure. See [predict.brma()] for conversions.
+#'
+#' @param transform Transformation for the pooled effect, as in
+#' [pooled_effect()].
+#'
+#' @param conditional For a model-averaged fit, summarize each estimate given
+#' inclusion of its own component. The pooled effect uses the location event
+#' and each pooled SD uses its heterogeneity event. Inclusion Bayes factors
+#' still use all draws.
+#'
+#' @param scope Use \code{"core"} for component evidence and pooled estimates,
+#' \code{"all"} for all sections, or a vector of \code{"components"},
+#' \code{"estimates"}, \code{"moderators"}, \code{"scale"} and \code{"bias"}.
+#'
+#' @param probs Two distinct probabilities defining the credible interval.
+#'
+#' @param central Choose \code{"mean"} or \code{"median"}. The default reports
+#' the posterior mean, or the kernel mode for an exponentiated pooled effect.
+#'
+#' @param priors Include the fitted prior declarations after the interpretation.
+#'
+#' @param digits Number of decimal places to print. By default, three, and Bayes
+#' factors use adaptive precision. The records retain unrounded values.
+#'
+#' @param scientific Use \code{1.234 x 10^6} notation for large or very small
+#' Bayes factors.
+#'
+#' @param ... The deprecated `output_scale` alias for `output_measure` is
+#' accepted with a warning. Leave empty when printing.
+#'
+#' @param x An interpretation result.
+#'
+#' @return A printable `interpret.brma` character vector. The `records` attribute
+#' contains unrounded estimates, interval limits and evidence. The `scope`,
+#' `conditional` and optional `priors` attributes record the request. Printing
+#' returns the object invisibly.
+#'
+#' @seealso [summary.brma()], [pooled_effect()]
+#' @order 1
+#' @rdname interpret
+#' @method interpret brma
 interpret.brma <- function(object, output_measure = NULL, transform = NULL, conditional = FALSE,
                            scope = "core", probs = c(.025, .975), central = NULL,
                            priors = FALSE, digits = NULL, scientific = TRUE, ...) {
@@ -213,6 +321,9 @@ interpret.brma <- function(object, output_measure = NULL, transform = NULL, cond
             averaged = a$averaged, digits = digits, scientific = scientific)
 }
 
+#' @rdname interpret
+#' @method print interpret.brma
+#' @order 2
 print.interpret.brma <- function(x, digits = NULL, scientific = NULL, ...) {
   .no_dots(...)
   if (is.null(digits) && is.null(scientific)) {
@@ -247,6 +358,32 @@ print.interpret.brma <- function(x, digits = NULL, scientific = NULL, ...) {
   .option_state$budget
 }
 
+#' @title Inspect the selection likelihood cache
+#'
+#' @description Inspect or clear the bounded selection-normalizer cache in the
+#' current R process.
+#'
+#' @details Exact likelihoods and coarse proposals use distinct keys in one
+#' bounded process-local cache. The components share the byte limit. The
+#' automatic limit is the smaller of one quarter of available memory and 4 GiB.
+#' Set \code{selection.cache_max_bytes} to zero to disable caching. With
+#' \code{selection.cache_retain = TRUE}, the fitted object stores the cache.
+#' Saved entries increase memory use and file size. Compatible entries are
+#' restored when extending a fit, within the current byte limit. Removing the
+#' saved cache preserves the posterior and sampler reports.
+#'
+#' @param clear Clear the selected process cache before reporting.
+#'
+#' @param component Use `"all"` for totals and both components, `"exact"` for
+#' likelihoods, or `"coarse"` for proposals.
+#'
+#' @return A data frame with a `component` column and the counters
+#' `capacity_bytes`, `allocated_bytes`, `peak_bytes`, `entries`, `hits`,
+#' `misses`, `evictions`, `resets` and `allocation_failures`. With `component =
+#' "all"`, the rows are `total`, `exact` and `coarse`. The `available`
+#' attribute is `TRUE`.
+#'
+#' @seealso [remove_selection_cache()], [RoBMA.options()]
 selection_cache_info <- function(clear = FALSE, component = c("all", "exact", "coarse")) {
   .flag(clear, "clear")
   component <- match.arg(component)
@@ -285,6 +422,39 @@ selection_cache_info <- function(clear = FALSE, component = c("all", "exact", "c
   list(format=1L, endian=.Platform$endian, entries=.Call(C_rm_selection_snapshot,NULL))
 }
 
+#' @title Remove a saved selection cache
+#'
+#' @description Removes retained selection-normalizer cache entries from a fitted
+#' object without changing its draws, inference, or ability to obtain more draws.
+#'
+#' @details Exact likelihoods and coarse proposals use distinct keys in one
+#' bounded process-local cache. The components share the byte limit. The
+#' automatic limit is the smaller of one quarter of available memory and 4 GiB.
+#' Set \code{selection.cache_max_bytes} to zero to disable caching. With
+#' \code{selection.cache_retain = TRUE}, the fitted object stores the cache.
+#' Saved entries increase memory use and file size. Compatible entries are
+#' restored when extending a fit, within the current byte limit. Removing the
+#' saved cache preserves the posterior and sampler reports.
+#'
+#' @param object A fitted meta-analysis.
+#'
+#' @return The fitted object with its retained selection cache removed.
+#'
+#' @seealso [selection_cache_info()]
+#'
+#' @examples
+#' \dontrun{
+#' old <- RoBMA.get_option("selection.cache_retain")
+#' RoBMA.options(selection.cache_retain = TRUE)
+#' dat <- data.frame(yi = c(.1, .2, -.2, .25, .3, .2), study = rep(1:3, each = 2), esid = 1:6)
+#' V <- diag(.04, 6)
+#' fit <- bselmodel.mv(yi, V = V, random = ~ 1 | study / esid, data = dat, measure = "SMD")
+#' path <- tempfile(fileext = ".rds")
+#' saveRDS(fit, path)
+#' fit <- update(readRDS(path), sample_extend = 1000)
+#' fit <- remove_selection_cache(fit)
+#' RoBMA.options(selection.cache_retain = old)
+#' }
 remove_selection_cache <- function(object) {
   a <- .analysis(object)
   if (!any(lengths(a$fit$execution$module_state))) return(object)
@@ -315,6 +485,64 @@ remove_selection_cache <- function(object) {
 
 # Normalize the context weights around their empirical mean. The delta
 # method for both statistics includes uncertainty in this normalizer.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Sensitivity to conditioning on reporting context
+#'
+#' `.sensitivity()` compares the retained and integrated reporting laws
+#' at fixed posterior draws for each connected block of a selection fit.
+#'
+#' @section Model and estimand of context reweighting:
+#' Let \eqn{C\sim P} collect the retained Gaussian sources before selection.
+#' Conditional on \eqn{C=c}, let \eqn{Z_e(c)} be the expectation of the publication
+#' weight under the pre-selection outcome law for event \eqn{e}. Integrating
+#' context before normalizing tilts its distribution to
+#' \eqn{dQ/dP=W/E_P W} with \eqn{W(c)=\prod_e Z_e(c)}. Report the effective
+#' sample fraction, total variation and interquartile range of \eqn{\log W}.
+#'
+#' @section Derivation:
+#' 1. `.context_groups()` joins dependent rows and complete publication
+#'    events. `.grouped_context()` and `.context_draws()` pass the model
+#'    and draws to `BayesTools::bt_contributions()` and multiply the
+#'    resulting coefficients by the transposed design. Redraw retained
+#'    sources jointly. On the simple path use shares \eqn{b,h} from
+#'    `.between_share()` and `.within_share()`. A shared \eqn{C_g\sim N(0,1)}
+#'    adds \eqn{\tau_i\sqrt b C_g} to the mean, leaving variance
+#'    \eqn{se_i^2+h\tau_i^2}. The shares are \eqn{(\rho,1-\rho)} for a
+#'    cluster and \eqn{(1,0)} for a sole retained multivariate intercept.
+#' 2. Sum each event log normalizer once without fitting powers. The
+#'    conditional reporting law divides by \eqn{W(c)}, the integrated law
+#'    by \eqn{E_P W}, giving the ratio above. Subtract the maximum, exponentiate
+#'    and divide by the sample mean to get `w`. With bars for context averages,
+#'    \deqn{E=\overline W^2/\overline{W^2}=1/\overline{w^2},\qquad T=\tfrac12\overline{|w-1|}.}
+#' 3. For Monte Carlo errors, perturb the empirical distribution toward
+#'    one draw. Differentiating the first ratio in both moments gives
+#'    \eqn{2Ew-E^2 w^2} up to an additive constant. For the second, the
+#'    normalizer contributes \eqn{-w\overline{w\,\mathrm{sign}(w-1)}/2}
+#'    to \eqn{|w-1|/2} up to a constant. `se` divides each sample SD by
+#'    \eqn{\sqrt n} for \eqn{n} contexts. These are first-order approximations
+#'    with sign zero at a tie.
+#' 4. `.sensitivity()` uses evenly spaced posterior rows and type 8 quantiles
+#'    at \eqn{0.05,0.5,0.95}. Report median and maximum simulation errors.
+#'    Constant weights give \eqn{E=1,T=0} and zero log spread.
+#' 5. For the largest block median \eqn{T_*}, `.sensitivity_notify()` warns
+#'    at \eqn{T_*\ge 0.10} and issues a message for \eqn{0.05<T_*<0.10}.
+#'
+#' @section What must not change:
+#' Keep the fitted event rule, even for joint selection. Nonselection
+#' draws contribute the constant case. Separate context simulation error
+#' from error in numerically evaluating the event probabilities.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-introspection.R`
+#' * `tests/testthat/test-maths-likelihood.R`
+#'
+#' @param log_mass Log reporting weights over fresh contexts.
+#' @return Effective fraction, total variation, log IQR and two Monte Carlo errors.
+#' @noRd
 .context_distances <- function(log_mass) {
   w <- exp(log_mass - max(log_mass))
   w <- w / mean(w)
@@ -329,6 +557,7 @@ remove_selection_cache <- function(object) {
 
 # An event cannot be split across diagnostics. Join its rows with the
 # full dependency blocks, including shared effects that were conditioned on.
+# See `.context_distances()` for the connected block definition.
 .context_groups <- function(a) {
   groups <- if (a$multilevel) unname(split(seq_along(a$y), a$cluster)) else as.list(seq_along(a$y))
   plan <- a$selection
@@ -348,6 +577,7 @@ remove_selection_cache <- function(object) {
   any(a$selection$source_roles == "condition") || a$selection$roles[["sampling"]] == "condition"
 }
 
+# See `.context_distances()` for joint context weights.
 .grouped_context <- function(a, rows, groups, settings, distances) {
   plan <- a$selection
   if (!is.null(settings$integration_control)) {
@@ -388,6 +618,7 @@ remove_selection_cache <- function(object) {
   distances
 }
 
+# See `.context_distances()` for the pre-selection sampling law.
 .context_draws <- function(a, rows, groups, settings) {
   n <- settings$latent_samples
   blank <- c(ess_fraction = 1, total_variation = 0, log_weight_iqr = 0,
@@ -435,6 +666,7 @@ remove_selection_cache <- function(object) {
   distances
 }
 
+# See `.context_distances()` for summaries across posterior draws.
 .sensitivity <- function(a, settings) {
   if (!.selected(a) || a$family != "normal") .invalid("A fitted Gaussian selection model is required.")
   if (is.null(a$selection) && !is.null(a$V) && any(a$V[row(a$V) != col(a$V)] != 0)) {
@@ -491,6 +723,7 @@ remove_selection_cache <- function(object) {
             settings = settings, target = target)
 }
 
+# See `.context_distances()` for notification thresholds.
 .sensitivity_notify <- function(result) {
   if (inherits(result, "error")) stop(result)
   value <- max(result$total_variation_median)
@@ -502,6 +735,80 @@ remove_selection_cache <- function(object) {
   result
 }
 
+#' @title Assess sensitivity to selection conditioning
+#'
+#' @description For a fitted Gaussian selection model, quantify how integrating
+#' retained Gaussian sources before normalization would reweight their
+#' pre-selection distribution.
+#'
+#' @details The sensitivity calculation draws fresh values from the
+#' pre-selection distribution of each retained Gaussian source. Connected
+#' groups share the same source draws. Each normalization event contributes
+#' once to its connected block, preserving its fitted publication rule. The
+#' resulting weights \eqn{W} give the ratio of reporting laws up to
+#' normalization. The reported effective sample fraction is
+#' \eqn{E(W)^2/E(W^2)}. Total variation is half the mean absolute deviation of
+#' the normalized weights from one. The effective sample fraction describes the
+#' simulated contexts at a given posterior draw. It is distinct from the MCMC
+#' effective sample size. The diagnostic also reports the interquartile range
+#' of log weights and conditional Monte Carlo uncertainty. Non-selection draws
+#' contribute a fraction of one and zero distance and spread. With no retained
+#' context, reweighting is constant and the comparison is marked inapplicable.
+#' The comparison holds the reporting rule fixed. It cannot identify the
+#' correct rule or explore parameter regions absent from the fitted posterior.
+#' Increasing the simulation budgets reduces Monte Carlo uncertainty separately
+#' from the numerical integration of each event probability.
+#'
+#' The largest block median of total variation gives a message above 0.05 and
+#' below 0.10. At 0.10 or above it signals
+#' `RoBMA_selection_sensitivity_warning`. A nonfinite log normalizer raises
+#' `RoBMA_selection_sensitivity_normalizer_unavailable`. A stored comparison is
+#' reused on request and recalculated after extension with its saved settings.
+#'
+#' Calls without simulation settings reuse a stored comparison. With explicit
+#' settings, a different request computes a fresh result. Use
+#' `add_selection_sensitivity_diagnostics()` to store it. An extension with
+#' `recompute = "all"` refreshes the comparison. If that computation fails, the
+#' stored error is raised on retrieval. With `recompute = "drop"` the comparison
+#' is discarded.
+#'
+#' @param object A fitted Gaussian selection model.
+#'
+#' @param max_posterior_samples Maximum number of evenly spaced posterior rows.
+#' Use an integer of at least ten, or \code{Inf} to use every row.
+#'
+#' @param latent_samples Number of fresh pre-selection contexts per evaluated
+#' posterior row. Supply an integer of at least two.
+#'
+#' @param seed Nonnegative integer simulation seed. The caller's RNG state is
+#' restored.
+#'
+#' @param integration_control Optional settings from
+#' [set_selection_likelihood_control()]. Independent Gaussian event probabilities
+#' use analytic normal CDFs. Joint evaluations use the fitted controls unless
+#' overridden.
+#'
+#' @param ... Simulation and integration settings for the diagnostic.
+#'
+#' @return A `selection_sensitivity_diagnostics` data frame with one row per
+#' connected block. The columns `block`, `rows` (comma-separated indices) and
+#' `n_estimates` identify it. The suffixes `_q05`, `_median` and `_q95` give
+#' type 8 quantiles of `ess_fraction`, `total_variation` and `log_weight_iqr`
+#' over the evaluated posterior draws. The first two statistics also have
+#' `_mcse_median` and `_mcse_max` columns. `integration_relative_mcse_max` and
+#' `integration_relative_quadrature_error_max` are missing for active
+#' comparisons using the joint evaluator and zero otherwise. Neither bounds the
+#' error of the product. The counts `posterior_samples`,
+#' `total_posterior_samples` and `latent_samples` distinguish evaluated rows,
+#' available rows and contexts per evaluated row. The `settings` attribute
+#' records the request. The `target` attribute records the fitted and fully
+#' integrated reference specifications, applicability, source roles,
+#' publication groups, row blocks and integration settings. The add function
+#' returns the analysis with the comparison attached.
+#'
+#' @seealso [selection_model()], [set_selection_likelihood_control()]
+#' @order 1
+#' @rdname selection_sensitivity_diagnostics
 selection_sensitivity_diagnostics <- function(object, max_posterior_samples = 256L,
                                               latent_samples = 512L, seed = 1L, integration_control = NULL) {
   a <- .analysis(object)
@@ -513,6 +820,8 @@ selection_sensitivity_diagnostics <- function(object, max_posterior_samples = 25
   .sensitivity_notify(stored)
 }
 
+#' @rdname selection_sensitivity_diagnostics
+#' @order 2
 add_selection_sensitivity_diagnostics <- function(object, ...) {
   a <- .analysis(object)
   result <- .sensitivity(a, .sensitivity_settings(...))

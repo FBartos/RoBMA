@@ -6,7 +6,7 @@
 \title{23 experimental studies from
 \insertCite{anderson2010violent;textual}{RoBMA} that meet the best practice criteria}
 \format{
-A data.frame with 3 columns and 23 observations:
+A data.frame with 3 columns and 23 observations.
 \describe{
 \item{\code{r}}{Correlation coefficient.}
 \item{\code{n}}{Sample size.}

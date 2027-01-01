@@ -25,12 +25,12 @@ test_that("random-share ordered level hypotheses, marginal means, and prior disp
                class = "BayesTools_infinite_ordinate")
   expect_true(is.finite(hypothesis(fit_flat, "g[mid] > 0")$BF))
 
-  mm_g <- marginal_means(fit_flat, parameter = "g", bf = TRUE, density_method = "qCMDE",
-                         density_control = list(samples = Inf))
+  mm_g <- marginal_means(fit_flat, parameter = "g", bf = TRUE,
+                         hypothesis_control = list(density_method = "qCMDE", density_control = list(samples = Inf)))
   smm <- suppressWarnings(summary(mm_g))
   expect_true(all(is.finite(smm$BF10)))
-  mm_int <- marginal_means(fit_flat, parameter = "intercept", bf = TRUE, density_method = "qCMDE",
-                           density_control = list(samples = Inf))
+  mm_int <- marginal_means(fit_flat, parameter = "intercept", bf = TRUE,
+                           hypothesis_control = list(density_method = "qCMDE", density_control = list(samples = Inf)))
   expect_true(is.finite(suppressWarnings(summary(mm_int))$BF10))
 
   pp_mid <- plot_prior(fit_flat, "g[mid]", as_data = TRUE)
@@ -178,7 +178,7 @@ test_that("ordered posterior ordinates handle gated point offsets, two-sided Reg
     expect_equal(hf$prior_density, 2, tolerance = 1e-10)
     expect_true(is.finite(hf$posterior_density) && hf$posterior_density > 0)
     mm_fix <- suppressWarnings(summary(marginal_means(fit_fix, parameter = "g", bf = TRUE,
-                                                      density_method = meth)))
+                                                      hypothesis_control = list(density_method = meth))))
     expect_true(length(mm_fix$BF10) == 3L && all(is.finite(mm_fix$BF10)))
   }
 
@@ -231,11 +231,11 @@ test_that("ordered posterior ordinates handle gated point offsets, two-sided Reg
                    seed = 12, chains = 1, sample = 400, adapt = 400, burnin = 100,
                    silent = TRUE, convergence_checks = NULL))
   mm_bf_q <- suppressWarnings(summary(marginal_means(fit_bma_fix, parameter = "g", levels = "b",
-                                                     null_hypothesis = 0.25, bf = TRUE,
-                                                     density_method = "qCMDE")))
+                                                     bf = TRUE,
+                                                     hypothesis_control = list(hypothesis = ". = 0.25", density_method = "qCMDE"))))
   mm_bf_i <- suppressWarnings(summary(marginal_means(fit_bma_fix, parameter = "g", levels = "b",
-                                                     null_hypothesis = 0.25, bf = TRUE,
-                                                     density_method = "IWMDE")))
+                                                     bf = TRUE,
+                                                     hypothesis_control = list(hypothesis = ". = 0.25", density_method = "IWMDE"))))
   expect_true(length(mm_bf_q$BF10) == 1L && is.finite(mm_bf_q$BF10) &&
               length(mm_bf_i$BF10) == 1L && is.finite(mm_bf_i$BF10))
   expect_equal(log(mm_bf_q$BF10), log(mm_bf_i$BF10), tolerance = 0.15)
@@ -352,8 +352,10 @@ test_that("ordered posterior ordinates handle gated point offsets, two-sided Reg
   expect_equal(d_all$evaluated_rows, d_all$eligible_rows)
   expect_true(isTRUE(d_all$all_rows_used))
   expect_equal(d_all$active_mass_relative_mcse, 0)
-  expect_equal(d_50$evaluated_rows, 50L)
-  expect_equal(d_50$finite_terms, 50L)
+  # draws with and without the gated offset, 50 of each
+  expect_equal(d_50$evaluated_rows, 100L)
+  expect_equal(d_50$finite_terms, 100L)
+  expect_equal(d_50$sampling_uncertainty_type, "finite_population_stratified")
 
   # 14. Bounded Beta-product endpoint posterior for qCMDE and IWMDE (P2.4)
   fit_ep <- suppressWarnings(brma(yi = y, sei = se, mods = ~ g, data = d, measure = "SMD",
@@ -679,19 +681,21 @@ test_that("ordered posterior ordinates satisfy Round 5 sign, offset-scale, affin
     expect_true(density_diagnostics(hpr)$bf_grade_met)
   }
 
-  # P2.4: Inverse-total quadrature warps singular upper endpoint of Beta(2, 0.14)
+  # P2.4: Inverse-total quadrature warps singular upper endpoint of Beta(2, 0.5). The
+  # sampler can reach the endpoint and stop there if the prior has much more mass next to it.
+  # The posterior density is a numerical integral over the total and the shares.
   d_ib <- data.frame(g = ordered(rep(letters[1:4], 4L)), y = rep(c(0, 0.5, 0.5, 1), 4L), se = 0.6)
   fit_ib <- suppressWarnings(brma(yi = y, sei = se, mods = ~ g, data = d_ib, measure = "SMD",
                 set_contrast_factor_predictors = "cumulative",
-                prior_mods = list(g = BayesTools::prior_ordered(prior("beta", list(2, 0.14)), list(alpha = c(1, 1, 1)))),
+                prior_mods = list(g = BayesTools::prior_ordered(prior("beta", list(2, 0.5)), list(alpha = c(1, 1, 1)))),
                 prior_effect = prior("point", list(0)), prior_heterogeneity = prior("point", list(0)),
                 seed = 12, chains = 2, sample = 300, adapt = 500, burnin = 200,
                 silent = TRUE, convergence_checks = NULL))
   for (meth in c("qCMDE", "IWMDE")) {
     hib <- suppressWarnings(hypothesis(fit_ib, "g[d] - g[c] - g[b] = 0", density_method = meth,
                                        density_control = list(samples = Inf), include_densities = TRUE))
-    expect_equal(hib$prior_density, 1.14, tolerance = 1e-10)
-    expect_equal(hib$posterior_density, 1.15880837, tolerance = 1e-4)
+    expect_equal(hib$prior_density, 1.5, tolerance = 1e-10)
+    expect_equal(hib$posterior_density, 1.22238154, tolerance = 1e-7)
     expect_true(density_diagnostics(hib)$bf_grade_met)
   }
 
