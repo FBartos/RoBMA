@@ -39,7 +39,7 @@ Repeated labels share an effect. Scaling precedes expansion to rows.
 
 ## Decisions
 
-None recorded
+2027-01-01-extended-group-covariance
 
 ## Checks
 

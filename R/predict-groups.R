@@ -76,10 +76,21 @@
   factor(label, levels = unique(c(known[known %in% label], label[!is.na(label)])))
 }
 
+# The groups of new rows under a known covariance, with the labels of the fitted rows.
+# Model and estimand in `.prediction_geometry()`.
+.related_group <- function(a, spec, data) {
+  for (name in Reduce(intersect, list(spec$columns, names(data), names(a$raw_data)))) {
+    data[[name]] <- .fitted_labels(data[[name]], a$raw_data[[name]], name)
+  }
+  .prediction_group(spec, data)
+}
+
 # The analysis whose new rows take the covariance of their groups from `R`, which has
-# the fitted groups and new ones. As in the fit, it is a matrix or a list by block.
+# the fitted groups and new ones. As in the fit, it is a matrix or a list by block. Only
+# the groups of the fit and of the new rows matter: a distant one can have a
+# negative variance under "cov0".
 # Model and estimand in `.linked_effects()`.
-.extend_groups <- function(a, R) {
+.extend_groups <- function(a, R, data) {
   groups <- a$mv$prediction_groups
   keys <- names(groups)[!vapply(groups, function(spec) is.null(spec$R), NA)]
   if (!length(keys)) .invalid("'R' extends the known covariance 'R' of the fit, which this model does not have.")
@@ -98,13 +109,20 @@
     used <- .covariance_rows(group, rownames(fitted))
     absent <- levels(group)[is.na(rows)]
     if (length(absent)) .invalid(sprintf("'R' has no row for the fitted group \"%s\".", absent[1L]))
+    if (!is.null(spec$fitted_tuples)) names(spec$fitted_tuples) <- rows
+    spec$R <- K
+    complete <- all(spec$columns %in% names(data)) && !anyNA(data[spec$columns])
+    new <- if (complete) .covariance_rows(.related_group(a, spec, data), rownames(K))
     K <- .scale_group_covariance(K, spec$scaling, fitted)
-    old <- .scale_group_covariance(fitted, spec$scaling)[used, used]
-    if (any(abs(K[rows, rows] - old) > 1e-8 * max(diag(old)))) {
+    old <- .scale_group_covariance(fitted, spec$scaling)[used, used, drop = FALSE]
+    if (any(abs(K[rows, rows, drop = FALSE] - old) > 1e-8 * max(diag(old)))) {
       .invalid("'R' must have the covariances of the fit for the fitted groups.")
     }
-    if (!is.null(spec$fitted_tuples)) names(spec$fitted_tuples) <- rows
-    spec[c("R", "scaling")] <- list(K, "none")
+    keep <- unique(c(rows, new[!is.na(new)]))
+    K <- K[keep, keep, drop = FALSE]
+    .check_semidefinite(K)
+    if (!is.null(spec$fitted_tuples)) names(spec$fitted_tuples) <- match(rows, keep)
+    spec[c("R", "scaling")] <- list(K, "scaled")
     a$mv$prediction_groups[[key]] <- spec
   }
   a

@@ -156,11 +156,7 @@
     key <- names(mv$blocks)[j]
     spec <- mv$prediction_groups[[key]]
     if (is.null(spec)) .invalid("A fitted grouping declaration is unavailable.")
-    rows <- newdata
-    if (!is.null(spec$R)) for (name in Reduce(intersect, list(spec$columns, names(rows), names(a$raw_data)))) {
-      rows[[name]] <- .fitted_labels(rows[[name]], a$raw_data[[name]], name)
-    }
-    group <- .prediction_group(spec, rows)
+    group <- if (is.null(spec$R)) .prediction_group(spec, newdata) else .related_group(a, spec, newdata)
     groups[[key]] <- group
     if (!is.null(spec$R)) .check_group_rows(group, spec$R)
     R <- .group_kernel(group, spec$R, spec$scaling)
@@ -1709,7 +1705,7 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
   related <- !missing(R) && !is.null(R)
   if (related) {
     if (!is.data.frame(newdata)) .invalid("'R' needs a data frame 'newdata'.")
-    a <- .extend_groups(a, R)
+    a <- .extend_groups(a, R, newdata)
   }
   context <- .prediction_context(a, newdata, type, bias_adjusted, V_new, fresh = !linked, quiet = quiet)
   newdata <- context$data

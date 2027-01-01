@@ -154,6 +154,20 @@ test_that("an extended R predicts new groups from their relatives", {
     set.seed(1)
     expect_equal(as.matrix(at(short, distant)), expected)
     expect_error(at(short, distant, data = data.frame(study = c("A", "G"))), "positive semidefinite", class = "RoBMA_input_error")
+    # the fitted groups count also where their effects are not used
+    for (type in c("estimate", "scale")) {
+      expect_error(predict(short, data.frame(study = "G"), type = type, R = distant, quiet = TRUE), "positive semidefinite", class = "RoBMA_input_error")
+    }
+  }
+  # unused rows with a variance below the smallest covariance, and a group without variation
+  low <- distant
+  low["G", "G"] <- lower / 2
+  set.seed(1)
+  expect_equal(as.matrix(at(short, low)), expected)
+  low["G", ] <- low[, "G"] <- lower
+  for (depth in c("marginal", "estimate")) {
+    draws <- as.matrix(at(short, low, depth, data = data.frame(study = "G")))
+    expect_lt(max(abs(draws - .2)), 1e-8)
   }
   expect_warning(predict(short, new[1L, , drop = FALSE], type = "estimate", R = R), "their relatives", class = "RoBMA_marginal_groups")
   expect_no_warning(predict(short, new, type = "estimate", R = R, conditioning_depth = "declared"))
@@ -168,6 +182,14 @@ test_that("an extended R predicts new groups from their relatives", {
   refused("covariances of the fit", 2 * K)
   refused("names of the fit: study", list(est = K))
   refused("needs a data frame", K, data = NULL)
+  expect_no_error(predict(fit, data.frame(x = 1), R = K))
+
+  # a fit with one group
+  single <- suppressWarnings(brma.mv(yi = y, V = diag(v), random = ~ 1 | study, R = list(study = K["A", "A", drop = FALSE] / 2), Rscale = "none",
+    data = transform(groups_data, study = "A"), measure = "SMD", sample = 60L, chains = 1L, adapt = 50L, burnin = 10L, seed = 1L,
+    silent = TRUE, convergence_checks = NULL))
+  expect_no_error(at(single, K / 2))
+  refused("covariances of the fit", K, object = single)
   refused("does not have", K, object = groups_fit(random = ~ 1 | study, samples = 60L))
 
   # nested groups are named by all their labels, in any order of the rows
@@ -193,6 +215,19 @@ test_that("an extended R predicts new groups from their relatives", {
     as.matrix(at(fit, name(R, number), data = data.frame(study = c("E", "A"), est = 1e5)))
   })
   expect_equal(draws[[2L]], draws[[1L]])
+
+  # estimates within the studies of a known matrix, against a fit with all studies
+  fits <- lapply(list(LETTERS[1:5], fitted), function(k) groups_fit(random = ~ 1 | study / est, R = list(study = K[k, k]), samples = 60L))
+  new <- data.frame(study = c("E", "E", "E", "A"), est = c(1, 1, 2, 9))
+  draws <- lapply(1:2, function(i) {
+    set.seed(1)
+    expect_warning(draws <- predict(fits[[i]], new, type = "estimate", conditioning_depth = "declared", R = if (i == 2L) K),
+                   "study = \"E\", est = \"1\"; .*est = \"2\"; .*est = \"9\"", class = "BayesTools_new_groups")
+    as.matrix(draws)
+  })
+  expect_equal(draws[[2L]], draws[[1L]])
+  expect_equal(draws[[2L]][, 1L], draws[[2L]][, 2L], tolerance = 1e-6, ignore_attr = TRUE)
+  expect_gt(stats::sd(draws[[2L]][, 1L] - draws[[2L]][, 3L]), .01)
 
   # two known matrices, against a fit with all groups
   S <- R[c(1:3, 9), c(1:3, 9)]

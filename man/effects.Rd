@@ -62,7 +62,8 @@ hypothesis(object, ...)
 \item{V_new}{Sampling covariance for new Gaussian responses and unadjusted selection predictions.}
 \item{R}{Known covariance of the groups in \code{newdata} for a model fitted with \code{R}, a matrix or a list with the
 names of \code{R}. It has the rows and columns of the fitted groups, with the covariances of the fit, and of new ones.
-\code{Rscale} applies to it as in the fit, where \code{"cor0"} and \code{"cov0"} subtract the minimum of the fitted matrix.
+\code{Rscale} applies to it as in the fit, where \code{"cor0"} subtracts the smallest
+fitted correlation and \code{"cov0"} the smallest fitted covariance.
 If omitted, the matrix of the fit is used. With \code{conditioning_depth = "declared"}, new groups are predicted from the
 fitted effects of their relatives. By default they have the covariances of \code{R} only between each other.}
 \item{conditioning_depth}{Fitted effects to keep: \code{"marginal"} for none, \code{"cluster"} for the effects of \code{cluster}, \code{"estimate"} for all effects or \code{"declared"} for those of all labelled groups. See Details for its use with \code{newdata}.}
@@ -116,7 +117,8 @@ With \code{type = "estimate"} and \code{type = "response"},
 \itemize{
 \item \code{"marginal"}, the default, predicts new studies. All effects are drawn
 anew, also if a label in \code{newdata} matches a fitted group. Rows with the
-same label share an effect. A warning says so if \code{newdata} names fitted groups, unless \code{quiet = TRUE}. The prediction interval of
+same label share an effect. A warning says so if \code{newdata} names fitted groups or
+\code{R} is given, unless \code{quiet = TRUE}. The prediction interval of
 \code{metafor::predict.rma()} is for a new study too.
 \item \code{"cluster"} keeps the effects of \code{cluster} and draws new estimates
 within the clusters.

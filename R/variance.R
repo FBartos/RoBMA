@@ -112,7 +112,7 @@
 #' Repeated labels share an effect. Scaling precedes expansion to rows.
 #'
 #' @section Decisions:
-#' None recorded
+#' 2027-01-01-extended-group-covariance
 #'
 #' @section Checks:
 #' `tests/testthat/test-maths-declared-priors.R`.
@@ -122,18 +122,18 @@
   if (isTRUE(attr(group, "ambiguous_dot_labels", exact = TRUE))) {
     .invalid("Distinct nested grouping combinations collide under '.' labels for the group covariance.")
   }
-  K <- .check_group_covariance(K)
+  # .extend_groups() has checked and scaled its matrix.
+  scaled <- identical(Rscale, "scaled")
+  if (!scaled) K <- .check_group_covariance(K)
   rows <- .covariance_rows(group, rownames(K))
   if (anyNA(rows)) .invalid("Use matching row and column names for the group covariance.")
   if (anyDuplicated(rows)) .invalid("Two groups have the same row of the group covariance.")
-  K <- .scale_group_covariance(K, Rscale)
-  # Groups without rows do not matter. A distant one can have a negative variance under "cov0".
-  K <- K[rows, rows, drop = FALSE]
-  ev <- eigen(K,symmetric=TRUE,only.values=TRUE)$values
-  if (min(ev) < -max(ev)*length(ev)*1e-12 || any(diag(K)<=0)) {
-    .invalid("The group covariance must be positive semidefinite after the scaling 'Rscale' of the fit.")
+  if (!scaled) {
+    K <- .scale_group_covariance(K, Rscale)
+    if (any(diag(K) <= 0)) .invalid("The group covariance needs positive variances after the scaling 'Rscale'.")
+    .check_semidefinite(K)
   }
-  rows <- as.integer(group)
+  rows <- rows[as.integer(group)]
   unname(K[rows, rows, drop = FALSE])
 }
 
@@ -145,6 +145,12 @@
   K <- K[, rownames(K), drop = FALSE]
   if (!isSymmetric(K) || any(diag(K) <= 0)) .invalid("Supply a symmetric group covariance with positive diagonal.")
   K
+}
+
+# Model and estimand in `.group_kernel()`.
+.check_semidefinite <- function(K) {
+  ev <- eigen(K, symmetric = TRUE, only.values = TRUE)$values
+  if (min(ev) < -max(ev) * length(ev) * 1e-12) .invalid("The group covariance must be positive semidefinite after the scaling 'Rscale' of the fit.")
 }
 
 # `reference` is the matrix of the fit, whose minimum an extended matrix keeps.
