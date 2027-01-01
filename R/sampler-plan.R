@@ -427,25 +427,6 @@
     (is.null(null) || (null$distribution == "point" && null$lower == 0))
 }
 
-# The finest sampled intercept and the integrated row effect can explain
-# similar variation. Give their variance trade a turn in every sweep if
-# they share a switch with a strictly coarser level of the same nesting.
-.nested_trade <- function(selection, gates) {
-  integrated <- selection$integrated
-  if (length(integrated) != 1L || !length(gates)) return(NULL)
-  retained <- selection$retained
-  same <- retained[gates[retained] == gates[integrated]]
-  groups <- selection$membership[same]
-  if (length(groups) < 2L || any(!lengths(groups))) return(NULL)
-  counts <- vapply(groups, max, 0)
-  finest <- which.max(counts)
-  if (any(counts[-finest] == counts[finest])) return(NULL)
-  child <- groups[[finest]]
-  first <- match(child, child)
-  nested <- vapply(groups[-finest], function(parent) all(parent == parent[first]), TRUE)
-  if (all(nested)) as.integer(c(same[finest], integrated))
-}
-
 # Joint moves of fixed effects, variances and correlations with the sampled
 # random effects. Those that change the likelihood take their proposals from
 # the normal model 'working'.
@@ -466,12 +447,10 @@
     single <- which(vapply(blocks, function(block) is.null(block$factor), TRUE))
     if (length(single) > 1L) utils::combn(single, 2L, simplify = FALSE)
   }
-  proposal <- if (own_switches && identical(working[["prec"]], "prec[]") && identical(working$predictor, "selectedMean")) {
-    out <- list(y = spec$y, mean = "selectedMean[]", precision = "prec[]")
-    out$frequent <- .nested_trade(spec$selection, tree$gates)
-    out
-  }
-  list(scale = tree, blocks = blocks, pairs = pairs, working = proposal,
+  list(scale = tree, blocks = blocks, pairs = pairs,
+       working = if (own_switches && identical(working[["prec"]], "prec[]") && identical(working$predictor, "selectedMean")) {
+         list(y = spec$y, mean = "selectedMean[]", precision = "prec[]")
+       },
        hold = spec$sampler_policy$sampler.probabilities)
 }
 
