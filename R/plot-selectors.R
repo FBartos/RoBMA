@@ -265,7 +265,7 @@
 # one resolver. Publication gates, variance gates and derived coefficients
 # remain separate coordinates even if their realized paths agree.
 .plot_random_name <- function(a, label) {
-  label <- .component_coordinate(a$mv, label)
+  label <- .component_coordinate(a$mv, .random_name(a, label))
   key <- .label_strip_mu(label)
   loc <- .component_scale_local_map(a)
   if (key %in% names(loc)) return(loc[[key]]$public_label)
@@ -839,17 +839,13 @@
       atom <- zero
     } else if (varying_share) {
       atom <- zero
-      if (!standardized && !is.null(plan$design)) {
-        j <- .sd_column(plan, match(key, .sd_labels(plan)))
-        if (!is.na(j) && .constant_rotation(plan, .random_basis(plan$design)[j, ])) {
-          atom <- fixed
-        }
-      }
+      j <- match(key, .sd_labels(plan))
+      if (!is.na(j) && .constant_rotation(plan, .sd_row(plan, j, standardized))) atom <- fixed
     } else if (!standardized && !is.null(plan$design) && !is.null(plan$cor_id)) {
       basis <- .random_basis(plan$design)
-      j <- .sd_column(plan, match(key, .sd_labels(plan)))
-      if (is.na(j) && key == "intercept" && nrow(basis) > length(plan$labels)) j <- nrow(basis)
-      if (!is.na(j) && sum(basis[j, ] != 0) > 1L) atom <- zero | (fixed & !is.na(.point_state(a, plan$cor_id)))
+      j <- match(key, .sd_labels(plan))
+      row <- if (!is.na(j)) .sd_row(plan, j) else if (key == "intercept" && nrow(basis) > length(plan$labels)) basis[nrow(basis), ] else 0
+      if (.mixes(row)) atom <- zero | (fixed & !is.na(.point_state(a, plan$cor_id)))
     }
   }
   list(values = value, labels = parameter, atom = matrix(atom, ncol = 1L),

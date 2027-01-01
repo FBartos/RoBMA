@@ -357,29 +357,13 @@
     d <- bt_design(f, data, scale = standardize, contrast = coding,
                    formula_parsing = if (is.null(block$parsing)) "declared" else block$parsing, random = TRUE)
     Z <- d$matrix
-    labels <- d$terms
-    for (tm in unique(d$terms)) {
-      if (identical(tm, "intercept")) next
-      idx_tm <- which(d$terms == tm)
-      axes_tm <- strsplit(tm, ":", fixed = TRUE)[[1L]]
-      if (length(intersect(axes_tm, names(d$levels)))) {
-        tc <- BayesTools::bt_term_cells(d, tm, keep_reference = FALSE)
-        if (length(tc$labels) == length(idx_tm)) {
-          labels[idx_tm] <- tc$labels
-          next
-        }
-      }
-      if (d$coding == "R" && grepl(":", tm, fixed = TRUE)) {
-        labels[idx_tm] <- d$raw_column_names[idx_tm]
-      }
-    }
-    labels <- make.unique(labels)
+    labels <- BayesTools::bt_coefficients(d, "raw")$labels
   }
   allocation <- defaults$allocation
   if (!is.null(allocation) && (!inherits(allocation,"bt_allocation") ||
       allocation$target!="sd_component" || !is.null(allocation$parent) || !is.null(allocation$inclusion) ||
       !is.null(allocation$sd_source))) .unsupported("This random allocation")
-  units <- .factor_units(d, block$kind)
+  units <- if (!is.null(d) && block$kind %in% c("diag", "us")) BayesTools::bt_random_units(d) else list()
   leaves <- labels
   for (unit in units) leaves[unit$columns] <- unit$label
   weights <- if (!is.null(allocation$weights)) .allocation_alpha(allocation$weights,unique(leaves))

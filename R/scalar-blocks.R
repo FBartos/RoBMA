@@ -91,15 +91,7 @@
   rows <- rep(TRUE, nrow(a$draws))
   if (key %in% c("tau", "tau2")) {
     law <- a$priors[[id]]
-    scale <- 1
-    if (!standardized && !is.null(plan$design)) {
-      basis <- .random_basis(plan$design)
-      axis <- .sd_column(plan, index)
-      if (any(basis[axis, -axis] != 0)) {
-        .density_stop("The coefficient SD mixes random axes. Use standardized_coefficients = TRUE.", kind = "method")
-      }
-      scale <- abs(basis[axis, axis])
-    }
+    scale <- .sd_multiple(plan, index, standardized)
     choice <- .mixture_choice(a, id)
     branches <- if (!inherits(law, "bt_mixture")) list(.scalar_case(id, law, rows, 1, slope = scale)) else {
       if (!length(choice)) .invalid("Missing component membership.")
@@ -264,15 +256,7 @@
                 condition_text = cond_text))
   }
   sd <- key %in% c("tau", "tau2")
-  multiplier <- 1
-  if (sd && !standardized && !is.null(plan$design)) {
-    basis <- .random_basis(plan$design)
-    column <- .sd_column(plan, pos)
-    if (any(basis[column, -column] != 0)) {
-      .density_stop("The coefficient SD mixes random axes. Use standardized_coefficients = TRUE.", kind = "method")
-    }
-    multiplier <- abs(basis[column, column])
-  }
+  multiplier <- if (sd) .sd_multiple(plan, pos, standardized) else 1
   local <- NULL
   if (.mean_variance_anchor(a, block$index)) {
     p <- length(.sd_labels(plan))
@@ -431,7 +415,7 @@
       labels <- c(labels, root$id, paste0("log_", root$id, "_intercept"))
     }
     cs_loc <- c(names(tree$selectors), unique(vapply(.component_scale_local_map(a), `[[`, "", "public_label")))
-    return(unique(c(labels, cs_loc, .axis_fields(a, plan), c(names(.cpc_labels(plan)), .exchangeable_labels(plan)), .rotation_labels(a),
+    return(unique(c(labels, cs_loc, .axis_fields(a, plan), c(names(.cpc_labels(plan)), .projected_labels(plan)), .rotation_labels(a),
                     .block_catalog(a), intersect(c("PET","PEESE"), a$bias$kind))))
   }
   labels <- c("tau2", if (!is.null(a$budget)) c("total_heterogeneity", "R2"))

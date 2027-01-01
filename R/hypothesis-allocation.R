@@ -1594,7 +1594,7 @@
 # local primitive IDs to fitted draw columns. Equal labels in two blocks
 # never imply equal random effects.
 .correlation_aliases <- function(plan) {
-  if (length(plan$units)) return(.exchangeable_labels(plan))
+  if (length(plan$units)) return(.projected_labels(plan))
   if (!is.null(plan$cor_id)) {
     labels <- c(plan$cor_label, "rho")
     if (plan$type %in% c("cs", "hcs")) {
@@ -1615,9 +1615,9 @@
 #' @section Model and estimand of a block correlation:
 #' For Gaussian coefficients with covariance \eqn{\Sigma} on the requested
 #' basis, a pair has correlation \eqn{\Sigma_{ij}/\sqrt{\Sigma_{ii}\Sigma_{jj}}}
-#' when both variances are positive. For exchangeable units, `rho` correlates
+#' when both variances are positive. For a centered factor, `rho` correlates
 #' signed level contrasts and `rho_total` measures the multiple correlation
-#' with the unit's orthogonal directions. `.unit_target()` keeps finite projections.
+#' with the unit's orthogonal directions. `.projected_target()` keeps finite projections.
 #' Other selectors require open block gates and a positive root SD or, for
 #' explicit SDs, both selected axes positive in an unstructured block and
 #' at least one positive axis in other structures.
@@ -1626,7 +1626,7 @@
 #' 1. With identity correlation among \eqn{k} directions, the squared
 #'    projection is \eqn{\rho_{\rm total}^2=\sum_{j=1}^k r_j^2} for pair
 #'    correlations \eqn{r_j}. One direction gives \eqn{|r_1|}. In the
-#'    identity-leading LKJ vine on \eqn{p} axes, `.unit_law()` gives the
+#'    identity-leading LKJ vine on \eqn{p} axes, `.projected_law()` gives the
 #'    square a \eqn{\mathrm{Beta}(k/2,\eta+(p-k-1)/2)} law for shape \eqn{\eta}.
 #' 2. Otherwise intersect the path gates with `.root_positive_event()` or
 #'    `.axis_correlation_event()`. A common positive scale cancels. Map the
@@ -1641,7 +1641,7 @@
 #'
 #' @section Checks:
 #' * `tests/testthat/test-hypothesis-allocations.R`
-#' * `tests/testthat/test-exchangeable.R`
+#' * `tests/testthat/test-coefficient-coding.R`
 #'
 #' @param a Prepared analysis.
 #' @param block Qualified correlation selector.
@@ -1653,7 +1653,7 @@
   if (!block$field %in% .correlation_aliases(plan)) .invalid("No such correlation in the named random block.")
   ids <- a$mv$component_plan$ids[[block$index]]
   name <- paste0(block$key, ": ", block$field)
-  if (length(plan$units)) return(.unit_target(a,plan,block$field,name,standardized,block$index))
+  if (length(plan$units)) return(.projected_target(a, plan, block$field, name, standardized, block$index))
   rows <- if (!is.null(a$draws)) {
     root <- if (is.null(a$component_scale)) "tau" else {
       a$component_scale$roots[[a$component_scale$block_root[block$index]]]$id

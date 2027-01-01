@@ -288,11 +288,11 @@ test_that("a prior overlay needs the priors of the selected levels only", {
   fit <- do.call(brma, c(list(quote(y), sei = quote(se), mods = ~ a * b, data = d, prior_mods = list(a = ordered, b = ordered, "a:b" = ordered)), utils::modifyList(settings, list(adapt = 1000L))))
   # The last cell is the total of the interaction, whose prior does not depend on the shares.
   overlay <- function(...) prepare_plot(fit, "posterior", ..., prior = TRUE)$payload
-  for (panel in list(overlay(parameter = "a:b[3,r]"), overlay(parameter = "a:b", level = "3,r"))) {
+  for (panel in list(overlay(parameter = "a[3]:b[r]"), overlay(parameter = "a:b", level = "3,r"))) {
     expect_identical(panel$prior$labels, panel$labels)
     expect_equal(max(panel$prior$curves$y), stats::dnorm(0, 0, .5), tolerance = .01)
   }
-  expect_error(overlay(parameter = "a:b[2,q]"), "several ordered factors", class = "bt_error")
+  expect_error(overlay(parameter = "a[2]:b[q]"), "several ordered factors", class = "bt_error")
   expect_no_error(overlay(parameter = "a", level = c("2", "3")))
 })
 
@@ -386,20 +386,20 @@ test_that("interactions of ordered factors have one total and shares of each fac
   priors <- list(a = ordered(), b = ordered(), "a:b" = ordered(list(a = list(alpha = c(2, 1)))))
   declared <- fit(mods = ~ a * b, prior_mods = priors, set_contrast_factor_predictors = coding)
   parsed <- fit(mods = ~ a * b, prior_mods = priors, set_contrast_factor_predictors = coding, formula_parsing = "R")
-  draws <- as.matrix(posterior::as_draws_matrix(declared))
-  expect_identical(draws, as.matrix(posterior::as_draws_matrix(parsed)))
-  at <- paste0("mu_a__xXx__b_ordered_", c("total", "allocation_a[2]", "allocation_b[q]"))
+  draws <- as.matrix(posterior::as_draws_matrix(declared, coefficient_coding = "raw"))
+  expect_identical(draws, as.matrix(posterior::as_draws_matrix(parsed, coefficient_coding = "raw")))
+  at <- c("mu_a{total}:b{total}", "mu_a[share: 2]:b", "mu_a:b[share: q]")
   expect_true(all(at %in% colnames(draws)))
   a <- .analysis(declared)
   first <- a$design$ids[a$design$terms == "a:b"][1L]
   expect_equal(unname(a$draws[, first]), unname(apply(draws[, at], 1L, prod)))
 
   # The level of a at the last level of b takes a share of a only.
-  expect_true(is.finite(suppressWarnings(hypothesis(declared, "a:b[3,r] = 0", density_method = "qCMDE"))$BF))
-  expect_error(hypothesis(declared, "a:b[2,r] = .1", density_method = "qCMDE"), "Use KDE or test its total",
+  expect_true(is.finite(suppressWarnings(hypothesis(declared, "a[3]:b[r] = 0", density_method = "qCMDE"))$BF))
+  expect_error(hypothesis(declared, "a[2]:b[r] = .1", density_method = "qCMDE"), "Use KDE or test its total",
                class = "RoBMA_density_ordinate_error")
-  expect_true(is.finite(hypothesis(declared, "a:b[2,r] = .1", density_method = "KDE")$BF))
-  expect_error(hypothesis(declared, "a:b[2,q] = .1", density_method = "KDE"), "several ordered factors",
+  expect_true(is.finite(hypothesis(declared, "a[2]:b[r] = .1", density_method = "KDE")$BF))
+  expect_error(hypothesis(declared, "a[2]:b[q] = .1", density_method = "KDE"), "several ordered factors",
                class = "BayesTools_linear_target_unavailable")
 
   # An ordered prior of a mixed interaction leaves the other factor alone.

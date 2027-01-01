@@ -1,29 +1,29 @@
-.level_selector <- function(name, level, labels, aliases = NULL, cells = NULL, raw_selector = NULL) {
-  if (!is.null(raw_selector) && raw_selector %in% labels) return(raw_selector)
-  if (!is.null(cells) && is.data.frame(cells) && nrow(cells)) {
-    cand <- if (!is.null(raw_selector) && nzchar(raw_selector)) raw_selector else paste0(name, "[", level, "]")
-    idx <- tryCatch(
-      BayesTools::bt_resolve_cell(cand, cells, aliases = TRUE),
-      BayesTools_cell_error = function(e) .invalid(conditionMessage(e))
-    )
-    if (!is.na(idx) && idx >= 1L && idx <= length(labels)) return(labels[idx])
-    .invalid(paste("Unknown or ambiguous level", cand))
+# The term of a coefficient name with factor levels, such as f[dif: b]:x or
+# mu_f[b], with the axes in any order. NULL if the name has no level.
+.parse_cell <- function(label, terms) {
+  if (!grepl("[", label, fixed = TRUE)) return(NULL)
+  body <- sub("^scale:", "", label)
+  parsed <- tryCatch(BayesTools::bt_parse_cell(body), BayesTools_cell_error = function(e) NULL)
+  if (is.null(parsed) || !any(vapply(parsed$axes, `[[`, NA, "has_value"))) return(NULL)
+  axes <- vapply(parsed$axes, `[[`, "", "predictor")
+  known <- strsplit(terms, ":", fixed = TRUE)
+  for (prefix in if (body == label) c("", "log_tau_", "mu_") else "") {
+    if (!startsWith(axes[1L], prefix)) next
+    own <- c(substring(axes[1L], nchar(prefix) + 1L), axes[-1L])
+    hit <- terms[vapply(known, function(term) length(term) == length(own) && setequal(term, own), NA)]
+    if (length(hit) == 1L) {
+      return(list(term = hit, name = paste0(if (body != label) "scale:" else prefix, hit), cell = substring(body, nchar(prefix) + 1L)))
+    }
   }
-  parts <- trimws(strsplit(level, ",", fixed = TRUE)[[1L]])
-  if (length(parts) > 1L && all(grepl("=", parts, fixed = TRUE))) {
-    keys <- trimws(sub("=.*$", "", parts))
-    axes <- strsplit(name, ":", fixed = TRUE)[[1L]]
-    if (anyDuplicated(keys) || !all(keys %in% axes)) .invalid("Use one selector for each requested factor.")
-    values <- trimws(sub("^[^=]*=", "", parts))
-    level <- paste(values[match(intersect(axes, keys), keys)], collapse = ",")
-  }
-  selected <- paste0(name, "[", level, "]")
-  hit <- which(labels == selected)
-  if (!length(hit) && length(aliases) == length(labels)) {
-    hit <- which(aliases == selected)
-  }
-  if (length(hit) != 1L) .invalid(paste("Unknown or ambiguous level", if (!is.null(raw_selector)) raw_selector else selected))
-  labels[hit]
+  term <- paste(axes, collapse = ":")
+  list(term = term, name = paste0(if (body != label) "scale:", term), cell = body)
+}
+
+# The row of `labels` with the name of a cell
+.level_selector <- function(cell, labels, cells) {
+  if (cell %in% labels) return(cell)
+  if (is.null(cells)) .invalid(paste("Unknown or ambiguous level", cell))
+  labels[tryCatch(BayesTools::bt_resolve_cell(cell, cells), BayesTools_cell_error = function(e) .invalid(conditionMessage(e)))]
 }
 
 .split_component_scale_prefix <- function(a, label) {
@@ -178,6 +178,7 @@
     component <- "scale"
   }
   if (!inherits(object, "marginal_means.brma")) {
+    if (component %in% c("auto", "random") && !label %in% a$design$terms) label <- .random_name(a, label)
     label <- .scale_name(a, label, component)
     if (grepl("^(omega|bias)($|\\[)", label) && !label %in% c(a$design$terms, a$scale$terms)) {
       .invalid("Selection weights and the type of publication bias cannot be tested. See summary() for their estimates and inclusion.")
@@ -229,100 +230,17 @@
     }
     return(.printed_target(object, rows[[1L]]$term, rows[[1L]]$label, standardized, component))
   }
-  level <- FALSE
-  level_name <- NULL
-  raw_sel <- NULL
-  name <- label
-  if (grepl("[", label, fixed = TRUE)) {
-    cs_split <- if (!inherits(object, "marginal_means.brma") && component %in% c("auto", "scale", "random")) {
-      .split_component_scale_prefix(a, label)
-    } else NULL
-    if (!is.null(cs_split)) {
-      root <- cs_split$root
-      body_lbl <- cs_split$rest
-      parsed_cell <- tryCatch(BayesTools::bt_parse_cell(body_lbl), BayesTools_cell_error = function(e) NULL)
-      if (!is.null(parsed_cell) && any(vapply(parsed_cell$axes, `[[`, logical(1L), "has_value"))) {
-        clean_axes <- vapply(parsed_cell$axes, `[[`, character(1L), "predictor")
-        all_terms <- unique(root$design$terms)
-        term_cand <- paste(clean_axes, collapse = ":")
-        if (!term_cand %in% all_terms && length(clean_axes) > 1L) {
-          hits_t <- all_terms[vapply(strsplit(all_terms, ":", fixed = TRUE),
-                                     function(ax) length(ax) == length(clean_axes) && setequal(ax, clean_axes),
-                                     logical(1L))]
-          if (length(hits_t) == 1L) term_cand <- hits_t
-        }
-        name <- paste0(root$prefix, term_cand)
-        raw_sel <- body_lbl
-        level <- TRUE
-        if (!is.null(parsed_cell$legacy)) {
-          level_name <- parsed_cell$legacy$raw_inner
-        } else {
-          has_sel <- vapply(parsed_cell$axes, `[[`, logical(1L), "has_value")
-          sel_vals <- vapply(parsed_cell$axes[has_sel], function(ax) as.character(ax$value), character(1L))
-          sel_axes <- clean_axes[has_sel]
-          level_name <- if (length(sel_axes) > 1L) paste(paste0(sel_axes, "=", sel_vals), collapse = ",") else sel_vals
-        }
-      }
-    } else {
-      has_sc_pref <- startsWith(label, "scale:")
-      body_lbl <- if (has_sc_pref) substring(label, 7L) else label
-      parsed_cell <- tryCatch(BayesTools::bt_parse_cell(body_lbl), BayesTools_cell_error = function(e) NULL)
-      if (!is.null(parsed_cell) && any(vapply(parsed_cell$axes, `[[`, logical(1L), "has_value"))) {
-        axes <- vapply(parsed_cell$axes, `[[`, character(1L), "predictor")
-        clean_axes <- axes
-        pref_mod <- ""
-        all_terms <- unique(c(a$design$terms, if (!is.null(a$scale)) a$scale$terms))
-        matches_any_term <- function(cand_ax) {
-          tc <- paste(cand_ax, collapse = ":")
-          if (tc %in% all_terms) return(TRUE)
-          if (length(cand_ax) > 1L) {
-            return(any(vapply(strsplit(all_terms, ":", fixed = TRUE),
-                              function(ax) length(ax) == length(cand_ax) && setequal(ax, cand_ax),
-                              logical(1L))))
-          }
-          FALSE
-        }
-        if (!has_sc_pref && !matches_any_term(axes)) {
-          if (startsWith(axes[1L], "log_tau_")) {
-            cand1 <- c(substring(axes[1L], 9L), axes[-1L])
-            if (matches_any_term(cand1)) {
-              pref_mod <- "log_tau_"
-              clean_axes <- cand1
-            }
-          } else if (startsWith(axes[1L], "mu_")) {
-            cand1 <- c(substring(axes[1L], 4L), axes[-1L])
-            if (matches_any_term(cand1)) {
-              pref_mod <- "mu_"
-              clean_axes <- cand1
-            }
-          }
-        }
-        term_cand <- paste(clean_axes, collapse = ":")
-        if (!term_cand %in% all_terms && length(clean_axes) > 1L) {
-          hits_t <- all_terms[vapply(strsplit(all_terms, ":", fixed = TRUE),
-                                     function(ax) length(ax) == length(clean_axes) && setequal(ax, clean_axes),
-                                     logical(1L))]
-          if (length(hits_t) == 1L) term_cand <- hits_t
-        }
-        name <- paste0(if (has_sc_pref) "scale:" else pref_mod, term_cand)
-        raw_sel <- if (nzchar(pref_mod)) substring(body_lbl, nchar(pref_mod) + 1L) else body_lbl
-        level <- TRUE
-        if (!is.null(parsed_cell$legacy)) {
-          level_name <- parsed_cell$legacy$raw_inner
-        } else {
-          has_sel <- vapply(parsed_cell$axes, `[[`, logical(1L), "has_value")
-          sel_vals <- vapply(parsed_cell$axes[has_sel], function(ax) as.character(ax$value), character(1L))
-          sel_axes <- clean_axes[has_sel]
-          level_name <- if (length(sel_axes) > 1L) paste(paste0(sel_axes, "=", sel_vals), collapse = ",") else sel_vals
-        }
-      }
-    }
+  owner <- if (!inherits(object, "marginal_means.brma") && component %in% c("auto", "scale", "random")) {
+    .split_component_scale_prefix(a, label)
   }
+  cell <- if (is.null(owner)) .parse_cell(label, unique(c(a$design$terms, a$scale$terms))) else
+    .parse_cell(owner$rest, unique(owner$root$design$terms))
+  level <- !is.null(cell)
+  name <- if (level) paste0(owner$root$prefix, cell$name) else label
   target <- .target(object, name, standardized, component = component, keep_reference = level)
   map <- target$weights
   if (level) {
-    matcher <- .level_selector(target$term, level_name, rownames(map), target$aliases,
-                               cells = target$cells, raw_selector = raw_sel)
+    matcher <- .level_selector(cell$cell, rownames(map), target$cells)
     target$weights <- .contrast_row(map, matcher)
   } else {
     if (nrow(map) != 1L) .invalid("Use a named factor level.")
@@ -479,7 +397,10 @@
   }
   text <- trimws(text)
   context <- .inference_context(object)
-  if (!inherits(object, c("scalar_posterior", "marginal_means.brma"))) text <- .scale_name(context, text, component)
+  if (!inherits(object, c("scalar_posterior", "marginal_means.brma"))) {
+    if (component %in% c("auto", "random")) text <- .random_name(context, text)
+    text <- .scale_name(context, text, component)
+  }
   if (!is.null(context$component_scale) && !is.null(.scale_reference(context, text))) return(label(text))
   text_canon <- .component_coordinate(context$mv, text)
   text_stripped <- .label_strip_mu(text_canon)
@@ -1358,7 +1279,7 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
     nested_nonbeta <- any(vapply(t$cases, function(s) {
       length(s$additional) > 0L && is.null(.extract_beta_shapes(c(list(s$split, s$secondary), s$additional)))
     }, logical(1)))
-    if (any(vapply(t$cases, function(s) !is.null(s$exchange), logical(1)))) {
+    if (any(vapply(t$cases, function(s) !is.null(s$projected), logical(1)))) {
       methods <- c("KDE","normal")
     }
     cont <- cont && !improper

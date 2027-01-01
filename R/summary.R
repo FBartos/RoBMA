@@ -287,16 +287,19 @@
 
 # Select compact D2a summary quantities for one structured random-effect block.
 # Model and estimand in `.summary_blocks()`.
-.compact_plan_columns <- function(a, plan, labels, prefix = "", include_anchor = TRUE) {
+# `omitted` are the quantities without one value in original units.
+.compact_plan_columns <- function(a, plan, labels, prefix = "", include_anchor = TRUE, coding = "effects", omitted = character()) {
   pref <- function(x) if (nzchar(prefix)) paste0(prefix, x) else x
   owners <- .random_owners(a)
   sd_lbls <- .sd_labels(plan)
   # Single non-intercept coefficient (e.g. us(0 + g | study) with 2-level treatment):
-  # report tau(c) only, without duplicating tau.
+  # report tau(c) only, without duplicating tau. The overall SD accompanies an SD
+  # that differs between the levels.
   if (length(sd_lbls) == 1L && !identical(sd_lbls[1L], "intercept")) {
-    cand <- pref(paste0("tau(", sd_lbls[1L], ")"))
-    # an SD without a common unit is left out, and the overall SD stands for it
-    return(if (include_anchor) utils::head(intersect(c(cand, pref(c("tau", "tau_common"))), labels), 1L) else character(0))
+    if (!include_anchor) return(character(0))
+    sds <- pref(.sd_names(plan, coding))
+    total <- if (!all(sds %in% setdiff(labels, omitted))) utils::head(intersect(pref(c("tau", "tau_common")), labels), 1L)
+    return(c(total, intersect(sds, labels)))
   }
   heterogeneous <- length(sd_lbls) > 1L && plan$type %in% c("us", "diag", "hcs", "har")
   # Homogeneous structures (cs, ar, car, id)
@@ -305,12 +308,7 @@
     if (include_anchor) {
       if (pref("tau") %in% labels) out <- c(out, pref("tau"))
     }
-    if (length(plan$units)) {
-      out <- c(out, intersect(pref(.exchangeable_labels(plan)), labels))
-    } else {
-      out <- c(out, .owned_labels(labels, prefix, "^rho($|[(])", owners))
-    }
-    return(unique(out))
+    return(unique(c(out, .owned_labels(labels, prefix, "^rho($|_total[(]|[(])", owners))))
   }
   # Heterogeneous structures (us, diag, hcs, har)
   out <- character(0)
@@ -320,22 +318,7 @@
   }
   is_cells <- .is_independent_cell_plan(plan)
   out <- c(out, .owned_labels(labels, prefix, if (is_cells) "^tau2_mult[(]" else "^tau2_prop[(]", owners))
-  if (length(plan$units)) {
-    out <- c(out, intersect(pref(.exchangeable_labels(plan)), labels))
-  } else {
-    out <- c(out, .owned_labels(labels, prefix, "^rho($|[(])", owners))
-  }
-  unique(out)
-}
-
-# Build structured axes metadata for a linear-model block (location or scale).
-.block_axes_meta <- function(design, term, row_offset = 0L) {
-  if (is.null(design) || !term %in% design$terms) return(NULL)
-  tc <- .term_cells(design, term, keep_reference = FALSE)
-  if (is.null(tc) || is.null(tc$cells) || !nrow(tc$cells)) return(NULL)
-  ax <- tc$cells
-  ax$row <- ax$row + row_offset
-  ax
+  unique(c(out, .owned_labels(labels, prefix, "^rho($|_total[(]|[(])", owners)))
 }
 
 # The draws that include the intercept that centered predictors define in a
@@ -364,7 +347,8 @@
 #' are the coordinates of `.random_measures()`.
 #'
 #' @section Derivation:
-#' 1. Resolve location contrasts in the reporting basis. All levels of
+#' 1. Resolve location contrasts in the reporting basis with `.reported_terms()`,
+#'    as effects of levels or design columns. All levels of
 #'    a factor use its term gate. If recentering induces an intercept,
 #'    pass its basis row and fit to `BayesTools::bt_project()` for the
 #'    event, and the model and draws to `BayesTools::bt_basis_inputs()`
@@ -396,11 +380,13 @@
 #' @param a Prepared analysis.
 #' @param standardized Use fitted basis.
 #' @param compact Collapse repeated coordinates.
+#' @param coding Report the effects of levels or the design columns.
 #' @return Named value matrices with events and reporting metadata.
 #' @noRd
-.summary_blocks <- function(object, a, standardized, compact = TRUE) {
+.summary_blocks <- function(object, a, standardized, compact = TRUE, coding = "effects") {
   blocks <- list()
   owners <- .random_owners(a)
+  omitted <- if (!standardized && length(a$mv$blocks)) .omitted_quantities(a, coding)
   location_basis <- .report_standardized(a$design, standardized)
   scale_basis <- .report_standardized(a$scale, standardized)
   if (!location_basis && !"intercept" %in% a$design$terms) {
@@ -411,13 +397,10 @@
                                event = event, section = "location", role = "coefficient")
     }
   }
-  for (term in unique(a$design$terms)) {
-    display <- .display(object, term, standardized = location_basis)
-    section <- if (a$has_mods) "location" else "common"
-    blocks[[term]] <- list(values = display$values, labels = display$labels,
-                           event = a$events[, term], section = section,
-                           term = term, role = "coefficient",
-                           axes = .block_axes_meta(a$design, term))
+  terms <- .reported_terms(a, a$design, location_basis, coding)
+  for (term in names(terms)) {
+    blocks[[term]] <- c(terms[[term]], list(event = a$events[, term], term = term,
+                                            section = if (a$has_mods) "location" else "common"))
   }
 
   fallback <- c(if (location_basis) "mods", if (scale_basis) "scale")
@@ -425,7 +408,7 @@
 
   # Scale regression blocks (univariate or total-scale .mv)
   if (!is.null(a$scale)) {
-    sc_blocks <- .scale_display(a, scale_basis)
+    sc_blocks <- .scale_display(a, scale_basis, coding)
     sc_target <- if (length(a$mv$blocks) > 1L) "tau_total" else NULL
     for (nm in names(sc_blocks)) {
       sc_blocks[[nm]]$scale_target <- sc_target
@@ -449,7 +432,7 @@
   } else if (!is.null(a$component_scale)) {
     if (isTRUE(a$component_scale$explicit)) {
       # Independent explicit SD priors: tau(block)... + correlations, no fabricated total
-      coordinates <- .random_quantities(a, standardized, public = TRUE)
+      coordinates <- .random_quantities(a, standardized, public = TRUE, coding = coding)
       all_lbls <- colnames(coordinates)
       keys <- names(a$mv$blocks)
       divided <- function(root) isTRUE(root$allocated) && length(root$blocks) > 1L
@@ -481,18 +464,14 @@
           sel <- intersect(sel, all_lbls)
         } else if (length(plan$axis_ids)) {
           # Independent axis SDs: show each axis tau(c) + correlations
-          sd_lbls <- paste0(pref, "tau(", .sd_labels(plan), ")")
-          cor_lbls <- .owned_labels(all_lbls, pref, "^rho($|[(])", owners)
-          # SDs and correlations without a common unit are left out, and the overall ones stand for them.
-          total <- if (!all(sd_lbls %in% all_lbls)) utils::head(intersect(paste0(pref, c("tau", "tau_common")), all_lbls), 1L)
-          if (length(plan$units)) {
-            unit_lbls <- paste0(pref, .exchangeable_labels(plan))
-            if (!all(unit_lbls %in% all_lbls)) cor_lbls <- unit_lbls
-          }
+          sd_lbls <- paste0(pref, .sd_names(plan, coding))
+          cor_lbls <- .owned_labels(all_lbls, pref, "^rho($|_total[(]|[(])", owners)
+          # The overall SD accompanies an SD that differs between the levels.
+          total <- if (any(sd_lbls %in% omitted)) utils::head(intersect(paste0(pref, c("tau", "tau_common")), all_lbls), 1L)
           sel <- intersect(c(total, sd_lbls, cor_lbls), all_lbls)
         } else {
           anchor <- !part || length(.sd_labels(plan)) > 1L && plan$type %in% c("us", "diag", "hcs", "har")
-          sel <- .compact_plan_columns(a, plan, all_lbls, prefix = pref, include_anchor = anchor)
+          sel <- .compact_plan_columns(a, plan, all_lbls, prefix = pref, include_anchor = anchor, coding = coding, omitted = omitted)
           if (!length(sel) && anchor) sel <- intersect(paste0("tau(", pub, ")"), all_lbls)
         }
         if (length(sel)) {
@@ -505,9 +484,9 @@
     } else {
       # Component-scale regression: unscaled components go ONCE into Common Estimates;
       # scaled components go into their own Scale (tau(<target>)) table with clean rows.
-      comp_disp <- .component_scale_display(a, standardized)
+      comp_disp <- .component_scale_display(a, standardized, coding)
       fallback <- c(fallback, attr(comp_disp, "standardized", exact = TRUE))
-      coordinates <- .random_quantities(a, standardized, public = TRUE)
+      coordinates <- .random_quantities(a, standardized, public = TRUE, coding = coding)
       all_lbls <- colnames(coordinates)
       for (root in a$component_scale$roots) {
         pub_lbl <- .scale_root_label(a, root)
@@ -526,7 +505,7 @@
                                         section = "common", variance = TRUE, role = "sd")
             } else {
               pref <- if (length(a$mv$blocks) > 1L) paste0(pub_bk, ": ") else ""
-              sel <- .compact_plan_columns(a, plan, all_lbls, prefix = pref, include_anchor = TRUE)
+              sel <- .compact_plan_columns(a, plan, all_lbls, prefix = pref, include_anchor = TRUE, coding = coding, omitted = omitted)
               if (length(sel)) {
                 is_ratio <- vapply(sel, function(lbl) .infer_param_role(lbl, "sd", owners) %in% c("share", "correlation"), logical(1L))
                 if (any(!is_ratio)) {
@@ -580,7 +559,6 @@
             blk$labels <- if (compact) blk$clean_labels else blk$labels
             blk$scale_target <- paste0("tau(", pub_lbl, ")")
             blk$scale_id <- paste0("scale/", pub_lbl)
-            blk$axes <- if (!identical(blk$term, "intercept")) .block_axes_meta(root$design, blk$term) else NULL
             blocks[[rk]] <- blk
           }
           if (length(root$blocks) > 1L) {
@@ -608,7 +586,7 @@
             if (is.null(plan)) next
             pub_bk <- .component_labels(a$mv, bk)
             pref <- if (length(a$mv$blocks) > 1L) paste0(pub_bk, ": ") else ""
-            sel <- .compact_plan_columns(a, plan, all_lbls, prefix = pref, include_anchor = FALSE)
+            sel <- .compact_plan_columns(a, plan, all_lbls, prefix = pref, include_anchor = FALSE, coding = coding, omitted = omitted)
             if (length(sel)) {
               is_ratio <- vapply(sel, function(lbl) .infer_param_role(lbl, "sd", owners) %in% c("share", "correlation"), logical(1L))
               if (any(!is_ratio)) {
@@ -644,7 +622,7 @@
     }
   } else {
     # Shared root SD (single-block .mv, multi-block nested/separate/gated/mixed, total-scale .mv)
-    coordinates <- .random_quantities(a, standardized, public = TRUE)
+    coordinates <- .random_quantities(a, standardized, public = TRUE, coding = coding)
     all_lbls <- colnames(coordinates)
     keys <- names(a$mv$blocks)
     pub_keys <- .component_labels(a$mv, keys)
@@ -659,7 +637,7 @@
                              event = a$events[, "tau"], section = "common", role = "sd")
         }
       } else {
-        sel <- .compact_plan_columns(a, plan, all_lbls, prefix = "", include_anchor = is.null(a$scale))
+        sel <- .compact_plan_columns(a, plan, all_lbls, prefix = "", include_anchor = is.null(a$scale), coding = coding, omitted = omitted)
         if (length(sel)) {
           blk_key <- if (is.null(a$scale)) "tau" else "random_structure"
           is_ratio <- vapply(sel, function(lbl) .infer_param_role(lbl, "sd", owners) %in% c("share", "correlation"), logical(1L))
@@ -732,7 +710,7 @@
         pub <- pub_keys[j]
         pref <- paste0(pub, ": ")
         heterogeneous <- length(.sd_labels(plan)) > 1L && plan$type %in% c("us", "diag", "hcs", "har")
-        sel <- .compact_plan_columns(a, plan, all_lbls, prefix = pref, include_anchor = heterogeneous)
+        sel <- .compact_plan_columns(a, plan, all_lbls, prefix = pref, include_anchor = heterogeneous, coding = coding, omitted = omitted)
         if (length(sel)) {
           is_ratio <- vapply(sel, function(lbl) .infer_param_role(lbl, "sd", owners) %in% c("share", "correlation"), logical(1L))
           blk_ev <- .block_active(a, keys[j])
@@ -793,7 +771,7 @@
         heterogeneous <- length(.sd_labels(plan)) > 1L && plan$type %in% c("us", "diag", "hcs", "har")
         # For mixed cs/ar/car + intercept, tau(block) is already summarized by tau_total + tau2_prop(block);
         # report only study: rho. For mixed us/diag/hcs/har + intercept, report study: tau_common + split + rho.
-        sel <- .compact_plan_columns(a, plan, all_lbls, prefix = pref, include_anchor = heterogeneous)
+        sel <- .compact_plan_columns(a, plan, all_lbls, prefix = pref, include_anchor = heterogeneous, coding = coding, omitted = omitted)
         if (length(sel)) {
           is_ratio <- vapply(sel, function(lbl) .infer_param_role(lbl, "sd", owners) %in% c("share", "correlation"), logical(1L))
           blk_ev <- .block_active(a, keys[j])
@@ -834,6 +812,7 @@
 
   result <- c(blocks, .bias_blocks(a))
   if (!standardized && length(fallback)) attr(result, "standardized") <- fallback
+  attr(result, "omitted") <- omitted
   result
 }
 
@@ -874,6 +853,7 @@
 #'
 #' @section Derivation:
 #' 1. Obtain uncompressed original-basis columns from `.summary_blocks()`.
+#'    `coefficient_coding` selects effects of levels or design columns.
 #'    Use `colMeans`, omitting undefined variance coordinates. Empty
 #'    defined populations give missing means.
 #' 2. Average each requested indicator over all draws. Count alternative
@@ -905,6 +885,9 @@ NULL
 #'
 #' @param object A fitted analysis.
 #'
+#' @param coefficient_coding Report the effects of factor levels (`"effects"`) or
+#' the coefficients of the design columns (`"raw"`). See [summary.brma()].
+#'
 #' @param ... Unused.
 #'
 #' @return A named numeric vector including inclusion probabilities for
@@ -912,10 +895,11 @@ NULL
 #'
 #' @seealso [summary.brma()]
 #' @method coef brma
-coef.brma <- function(object, ...) {
+coef.brma <- function(object, coefficient_coding = "effects", ...) {
   .no_dots(...)
+  .check_coding(coefficient_coding)
   a <- .analysis(object)
-  blocks <- .summary_blocks(object, a, FALSE, compact = FALSE)
+  blocks <- .summary_blocks(object, a, FALSE, compact = FALSE, coding = coefficient_coding)
   result <- numeric()
   bias_added <- FALSE
   for (key in names(a$mv$gate_labels)) {
@@ -1000,7 +984,7 @@ coef.brma <- function(object, ...) {
 #' @return A posterior table or NULL.
 #' @noRd
 .estimate_bt_table <- function(blocks, probs, chain, condition, diagnostics, title,
-                               id, component, footnotes = character(0), owners = character()) {
+                               id, component, footnotes = character(0), owners = character(), omitted = character()) {
   if (!length(blocks)) return(NULL)
   labels <- unlist(lapply(blocks, function(b) b$labels), use.names = FALSE)
   if (anyDuplicated(labels)) .invalid("Several reported coefficients have the same display label.")
@@ -1027,6 +1011,7 @@ coef.brma <- function(object, ...) {
       decl_role <- if (is.null(block$role)) "estimate" else block$role
       use_infer <- identical(block$section, "common") || identical(block$section, "bias") ||
         isTRUE(block$variance) || (identical(block$section, "scale") && identical(block$term, "intercept"))
+      decl_role <- decl_role[if (length(decl_role) > 1L) i else 1L]
       roles <- c(roles, if (use_infer) .infer_param_role(block$labels[i], decl_role, owners) else decl_role)
       terms_v <- c(terms_v, if (is.null(block$term)) NA_character_ else as.character(block$term))
     }
@@ -1050,7 +1035,7 @@ coef.brma <- function(object, ...) {
     }
     if (isTRUE(block$variance)) {
       counts <- colSums(!is.na(values))
-      partial <- counts < nrow(values)
+      partial <- counts < nrow(values) & !block$labels %in% omitted
       if (any(partial)) {
         for (k in which(partial)) {
           lbl_k <- block$labels[k]
@@ -1072,10 +1057,11 @@ coef.brma <- function(object, ...) {
 
   columns <- c("Mean", "SD", prob_chr, if (!condition && diagnostics) c("MCMC_error", "MCMC_SD_error", "ESS", "R_hat"))
   df <- do.call(rbind, lapply(row_list, stats::setNames, columns))
-  if (anyNA(df$Mean)) {
+  if (any(labels %in% omitted)) warn_list[[length(warn_list) + 1L]] <- .omitted_note(intersect(labels, omitted))
+  empty <- is.na(df$Mean) & !labels %in% omitted
+  if (any(empty)) {
     warn_list[[length(warn_list) + 1L]] <- paste(
-      "No draws satisfy the inclusion event for",
-      paste(labels[is.na(df$Mean)], collapse = ", ")
+      "No draws satisfy the inclusion event for", paste(labels[empty], collapse = ", ")
     )
   }
 
@@ -1428,6 +1414,36 @@ NULL
 #' that cannot be assessed are reported as \code{NA}. Convergence warnings follow
 #' the checks supplied when fitting or updating the analysis.
 #'
+#' `coefficient_coding` selects how factors are reported. It changes the output only.
+#' The contrasts, the priors and the fitted model stay the same.
+#'
+#' * `"effects"` (the default) reports the effects of the levels. With
+#'   mean-difference or orthonormal contrasts these are the deviations of all
+#'   levels from their mean, `f[dif: a]`. With treatment contrasts they are the
+#'   differences of the levels from the reference level, `f[b]`, and with
+#'   independent contrasts the effects of all levels, `f[a]`. An ordered factor
+#'   has the differences from its first level, `o[b]`.
+#' * `"raw"` reports the coefficients of the design columns. Those of
+#'   mean-difference and orthonormal contrasts are numbered, as `f{1}`, and have
+#'   no interpretation of their own. An ordered factor has the difference between
+#'   its last and its first level, `o{total}`, and the shares of the steps,
+#'   `o[share: b]`.
+#'
+#' Interactions join these names, as in `f[dif: a]:x`.
+#'
+#' Random effects have the same names. With mean-difference or orthonormal
+#' contrasts, `tau(f)` is the SD between the groups of the deviation of a level
+#' from the mean of the levels, which is the same for every level,
+#' `rho(intercept,f[dif: a])` its correlation with the intercept, and
+#' `rho_total(intercept,f)` the multiple correlation of the intercept with all
+#' deviations, between zero and one. The correlation between the deviations of two
+#' of \eqn{K} levels is \eqn{-1/(K-1)} by the contrast and is not listed.
+#' Priors, the common SD `tau_common` and the variance shares `tau2_prop(f)` describe the contrast
+#' columns, `tau(f{1})` of the raw coding. For mean-difference contrasts this is the same
+#' SD, for orthonormal ones the SD of a level is \eqn{\sqrt{(K-1)/K}} times as
+#' large. For the SDs of the levels themselves and the correlations between
+#' them fit `random = ~ 0 + f | study` with `formula_parsing = "R"`.
+#'
 #' When a formula cannot be represented in the original predictor units, inspect
 #' the warnings and the `original_scale_unavailable` entry in the metadata. Use
 #' `standardized_coefficients = TRUE` to request the fitted scale. Use
@@ -1458,6 +1474,9 @@ NULL
 #'
 #' @param standardized_coefficients Report the fitted predictor scale. The
 #' default returns coefficients on the original predictor scale.
+#'
+#' @param coefficient_coding Report the effects of factor levels (`"effects"`) or
+#' the coefficients of the design columns (`"raw"`). See Details.
 #'
 #' @param conditional Include additional estimates given each term's inclusion.
 #' Available for model-averaged analyses.
@@ -1523,12 +1542,13 @@ NULL
 #' @rdname summary.brma
 #' @method summary brma
 summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diagnostics = TRUE,
-                         standardized_coefficients = FALSE, conditional = FALSE,
+                         standardized_coefficients = FALSE, coefficient_coding = "effects", conditional = FALSE,
                          logBF = FALSE, BF01 = FALSE, ...) {
   .no_dots(...)
   a <- .analysis(object)
   diagnostics <- .flag(include_mcmc_diagnostics, "include_mcmc_diagnostics")
   .flag(standardized_coefficients, "standardized_coefficients")
+  .check_coding(coefficient_coding)
   .flag(logBF, "logBF")
   .flag(BF01, "BF01")
   if (.flag(conditional, "conditional") && !a$averaged) {
@@ -1596,7 +1616,7 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
     }
   }
 
-  blocks <- .summary_blocks(object, a, standardized_coefficients, compact = TRUE)
+  blocks <- .summary_blocks(object, a, standardized_coefficients, coding = coefficient_coding)
   common_title <- if (a$has_mods || has_scale) "Common Estimates" else "Estimates"
   loc_title <- if (has_scale) "Location" else "Meta-Regression"
   loc_inc_title <- if (has_scale) "Location Inclusion" else "Meta-Regression Inclusion"
@@ -1607,7 +1627,8 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
   build_section <- function(section, title, id, comp, given = FALSE, footnotes = character(0)) {
     if (given && !conditional) return(NULL)
     keep <- vapply(blocks, function(b) identical(b$section, section), logical(1L))
-    .estimate_bt_table(blocks[keep], probs, a$chain, given, diagnostics, title, id, comp, footnotes = footnotes, owners = .random_owners(a))
+    .estimate_bt_table(blocks[keep], probs, a$chain, given, diagnostics, title, id, comp, footnotes = footnotes, owners = .random_owners(a),
+                       omitted = attr(blocks, "omitted"))
   }
 
   build_scale_tables <- function(given = FALSE) {
@@ -2355,25 +2376,15 @@ print.brma <- function(x, digits = NULL, scientific = TRUE, ...) {
   Z
 }
 
-# Model and estimand in `.scale_coordinates()`.
-.scale_display <- function(a, standardized) {
-  design <- a$scale
+# Model and estimand in `.scale_coordinates()` and `.reported_terms()`.
+.scale_display <- function(a, standardized, coding = "effects") {
   Z <- .scale_coordinates(a, standardized)
-  blocks <- list()
-  for (term in unique(design$terms)) {
-    idx <- which(design$terms == term)
-    key <- if (term == "intercept") "tau" else paste0("scale:",term)
-    if (term == "intercept") {
-      vals <- Z[, idx, drop = FALSE]
-      labels <- "exp(intercept)"
-    } else {
-      map <- .term_matrix(a, term, standardized = TRUE, d = design)
-      vals <- Z %*% t(map)
-      labels <- rownames(map)
-    }
-    blocks[[key]] <- list(values = vals, labels = labels, event = a$events[, key],
-                          section = "scale", term = term, role = if (term == "intercept") "sd" else "coefficient",
-                          axes = if (term != "intercept") .block_axes_meta(design, term) else NULL)
+  blocks <- list(tau = list(values = Z[, 1L, drop = FALSE], labels = "exp(intercept)", role = "sd",
+                            event = a$events[, "tau"], section = "scale", term = "intercept"))
+  terms <- .reported_terms(a, a$scale, standardized, coding)
+  for (term in names(terms)) {
+    key <- paste0("scale:", term)
+    blocks[[key]] <- c(terms[[term]], list(event = a$events[, key], section = "scale", term = term))
   }
   blocks
 }

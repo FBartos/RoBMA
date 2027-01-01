@@ -256,7 +256,7 @@
 #' 1. `.allocation_cases()`, `.block_target()` and `.axis_target()`
 #'    supply structured branches. `.scale_target()` and
 #'    `.scale_total_target()` distinguish original and fitted origins.
-#'    Use `.unit_target()`, `.rotated_correlation()` or `.cpc_target()`
+#'    Use `.projected_target()`, `.rotated_correlation()` or `.cpc_target()`
 #'    for their respective covariance maps. Direct correlations retain
 #'    only defined rows.
 #' 2. With two separate gates of prior probabilities \eqn{\pi_k},
@@ -379,9 +379,9 @@
     moved <- !label %in% c("tau", "log_tau_intercept", "exp(intercept)") &&
       field$key %in% c("tau", "tau2", "tau_common", "tau2_common", "tau_total", "tau2_total")
   }
-  if (label %in% .exchangeable_labels(a$mv$structure)) {
+  if (!is.null(a$mv$structure) && label %in% .projected_labels(a$mv$structure)) {
     if (!component %in% c("auto", "random")) .invalid("Use the random component for a correlation.")
-    return(.unit_target(a,a$mv$structure,label,label,standardized))
+    return(.projected_target(a, a$mv$structure, label, label, standardized))
   }
   if (label %in% .rotation_labels(a)) {
     if (!component %in% c("auto", "random")) .invalid("Use the random component for a correlation.")
@@ -471,14 +471,7 @@
     }
   } else {
     if (!is.na(j) && !is.null(plan)) {
-      if (!standardized && !is.null(plan$design) && !share && !endsWith(key, "_mult")) {
-        basis <- .random_basis(plan$design)
-        column <- .sd_column(plan, j)
-        if (any(basis[column, -column] != 0)) {
-          .density_stop("This random SD mixes coefficient axes. Use standardized_coefficients = TRUE.", kind = "method")
-        }
-        multiplier <- abs(basis[column, column])
-      }
+      if (!share && !endsWith(key, "_mult")) multiplier <- .sd_multiple(plan, j, standardized)
       if (.mean_variance_anchor(a)) {
         ids <- paste0("share", seq_len(length(labels) - 1L))
         alpha <- vapply(a$priors[ids], function(law) law$parameters$alpha, 0)
@@ -1019,7 +1012,7 @@
 #'    threshold, slope and shift for affine coordinates. `.split_law()`
 #'    uses slope and shift \eqn{(-1,1)} for complements. Pairwise
 #'    correlations use the marginal law from `.cpc_target()` with
-#'    \eqn{(2,-1)}. `.unit_probability()`, `.rotation_probability()`
+#'    \eqn{(2,-1)}. `.projected_probability()`, `.rotation_probability()`
 #'    and `.scale_probability()` handle their distinct joint maps.
 #' 2. For fixed \eqn{T=k>0} and positive \eqn{x}, compare the share
 #'    to \eqn{(x/k)^2} and multiply its density by \eqn{2x/k^2}.
@@ -1047,7 +1040,7 @@
 .scalar_probability <- function(state, at, need = "all") {
   state <- .normalize_scalar_branch(state)
   switch(state$kind,
-    exchange = return(.unit_probability(state$exchange$info, at)),
+    projected = return(.projected_probability(state$projected$info, at)),
     rotation = return(.rotation_probability(state, at)),
     correlation = return(BayesTools::bt_law_probability(state$correlation$marginal, at, 2, -1)),
     scale_shift = return(.scale_probability(state, at, need = need)),
@@ -1245,8 +1238,8 @@
     keep[rows] <- TRUE
     index[rows] <- j
     atom[rows] <- s$fixed
-    if (!is.null(s$exchange)) {
-      y[rows] <- s$exchange$values[rows]
+    if (!is.null(s$projected)) {
+      y[rows] <- s$projected$values[rows]
       next
     }
     value <- if (s$slope == 0) s$shift else if (!is.null(s$allocation)) {
@@ -1311,7 +1304,7 @@
   bounds <- lapply(projected$branches, function(s) {
     s <- .normalize_scalar_branch(s)
     switch(s$kind,
-      exchange = if (s$exchange$info$total) c(0, 1) else c(-1, 1),
+      projected = s$projected$info$limits,
       correlation = ,
       rotation = c(-1, 1),
       scale_shift = c(0, Inf),

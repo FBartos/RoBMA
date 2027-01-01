@@ -677,13 +677,9 @@
     path <- c(path, list(list(alpha = share$parameters$alpha, beta = share$parameters$beta, multiplier = size)))
   }
   multiplier <- sqrt(prod(vapply(path, function(step) step$multiplier, 0)))
-  mixed <- FALSE
-  if (!standardized && !is.null(plan$design)) {
-    column <- .sd_column(plan, pos)
-    basis <- .random_basis(plan$design)[column, ]
-    mixed <- any(basis[-column] != 0)
-    if (!mixed) multiplier <- multiplier * abs(basis[column])
-  }
+  row <- .sd_row(plan, pos, standardized)
+  mixed <- .mixes(row)
+  if (!mixed) multiplier <- multiplier * sum(abs(row))
   if (!mixed && (is.null(a$component_scale) || .is_allocated(a, j)) && !is.null(.allocation_axis(a))) {
     return(.allocation_prior_cases(a, paste0(block$key, ": ", field), conditional, standardized))
   }
@@ -691,7 +687,7 @@
     root <- a$component_scale$roots[[a$component_scale$block_root[j]]]
     total <- .total_scale_prior(a, standardized, conditional, root = root)
   } else total <- .total_scale_prior(a, standardized, conditional)
-  parts <- if (mixed) .shifted_axis(plan, basis, total, a$mv$component_plan$paths[[j]]) else
+  parts <- if (mixed) .shifted_axis(plan, row, total, a$mv$component_plan$paths[[j]]) else
     .allocated_sd(total, .path_fraction(path), multiplier)
   if (variance) parts <- .square_sd(parts)
   if (!conditional && length(a$mv$switches)) {
@@ -717,8 +713,8 @@
 # Model and estimand in .random_prior().
 .correlation_prior <- function(plan, label, standardized) {
   if (length(plan$units)) {
-    if (!label %in% .exchangeable_labels(plan)) return(NULL)
-    return(list(.prior_component(.unit_prior(plan,label,standardized))))
+    if (!label %in% .projected_labels(plan)) return(NULL)
+    return(list(.prior_component(.projected_prior(plan, label, standardized))))
   }
   # Use a block-local prior specification. Global parameter names can
   # coincide across multiple random slopes.
@@ -793,7 +789,7 @@
 #'    SD takes the absolute basis coefficient. Mixed rows use `.shifted_axis()`.
 #' 3. For a direct correlation use its declared law. For an LKJ pair use
 #'    `.cpc_target()`'s marginal map. Use `.rotation_probability()` for
-#'    shifted pairs and `.unit_prior()` for exchangeable units.
+#'    shifted pairs and `.projected_prior()` for a centered factor.
 #' 4. For two separately switched intercepts without a tree let
 #'    \eqn{W=(1-\rho,\rho)} and independent gates \eqn{G_j} have probabilities
 #'    \eqn{\pi_j}. The retained total and share are
@@ -867,14 +863,6 @@
       return(.correlation_prior(plan, label, standardized))
     }
     if (label == "tau_common" && .mean_variance_anchor(a)) return(.total_scale_prior(a, standardized, conditional, FALSE))
-    if (plan$type == "id" && length(unique(plan$design$terms)) == 1L && label == paste0("tau(", unique(plan$design$terms), ")")) {
-      total <- .total_scale_prior(a, standardized, conditional, FALSE)
-      if (standardized) return(total)
-      # all coefficients of the term have one SD, for slopes in the units of their predictor
-      basis <- .random_basis(plan$design)[seq_along(plan$labels), , drop = FALSE]
-      multiple <- unique(signif(abs(diag(basis)), 12))
-      if (length(multiple) == 1L) return(.allocated_sd(total, prior("point", list(1)), multiple))
-    }
     for (j in seq_len(p)) {
       target <- paste0("(", .sd_labels(plan)[j], ")")
       if (!label %in% paste0(c("tau", "tau2_prop", "tau2_mult", "tau_mult"), target)) next
@@ -892,14 +880,9 @@
         return(list(.prior_component(.mapped_prior(share, "sqrt", sqrt(dimension)))))
       }
       total <- .total_scale_prior(a, standardized, conditional, shared = heterogeneous)
-      factor <- 1
-      if (!standardized && !is.null(plan$design)) {
-        column <- .sd_column(plan, j)
-        row <- .random_basis(plan$design)[column, ]
-        if (sum(row != 0) != 1L) return(.shifted_axis(plan, row, total))
-        factor <- abs(row[column])
-      }
-      return(.allocated_sd(total, share, factor * sqrt(dimension)))
+      row <- .sd_row(plan, j, standardized)
+      if (.mixes(row)) return(.shifted_axis(plan, row, total))
+      return(.allocated_sd(total, share, sum(abs(row)) * sqrt(dimension)))
     }
   }
   if (length(keys) == 1L && label == paste0("tau(", keys, ")")) return(.total_scale_prior(a, standardized, conditional, FALSE))
@@ -972,7 +955,7 @@
 # Dirichlet-share summaries from the automatic allocation do not apply.
 .axis_prior_labels <- function(plan, prefix) {
   parameters <- paste0("tau(", .sd_labels(plan), ")")
-  if (length(plan$units)) return(paste0(prefix,c(parameters,.exchangeable_labels(plan))))
+  if (length(plan$units)) return(paste0(prefix, c(parameters, .projected_labels(plan))))
   if (!is.null(plan$cor_id)) {
     parameters <- c(parameters, plan$cor_label)
   } else if (plan$type == "us" && length(plan$labels) > 1L) {
@@ -1037,7 +1020,7 @@
 #'    \eqn{\operatorname{Beta}(1/2,1/2)} direction and gamma sum. Multiply
 #'    direction nodes by \eqn{\|w\|^2} before mixing the sum.
 #' 4. Use the same share in `.rotated_correlation()` for a shifted pair.
-#'    Unmixed correlations retain their direct, exchangeable or LKJ marginal law.
+#'    Unmixed correlations retain their direct, projected or LKJ marginal law.
 #'
 #' @section What must not change:
 #' The derived gamma sum and beta fraction require a common half-normal
@@ -1102,17 +1085,11 @@
     }
     position <- match(key, paste0("tau(", .sd_labels(plan), ")"))
     if (!is.na(position)) {
-      law <- laws[[position]]
-      factor <- 1
-      if (!standardized && !is.null(plan$design)) {
-        column <- .sd_column(plan, position)
-        row <- .random_basis(plan$design)[column, ]
-        if (sum(row != 0) != 1L) return(answer(.independent_rotation(plan, row, laws, iid_half_normal, variance)))
-        factor <- abs(row[column])
-      }
-      return(answer(law, factor, square = variance))
+      row <- .sd_row(plan, position, standardized)
+      if (.mixes(row)) return(answer(.independent_rotation(plan, row, laws, iid_half_normal, variance)))
+      return(answer(laws[[position]], sum(abs(row)), square = variance))
     }
-    if (label %in% .exchangeable_labels(plan)) return(answer(.unit_prior(plan,label,standardized)))
+    if (label %in% .projected_labels(plan)) return(answer(.projected_prior(plan, label, standardized)))
     if (!startsWith(label, "rho(") && !label %in% c("rho", "correlation")) next
     if (!standardized && plan$type == "us" && !is.null(plan$design) &&
         any(rowSums(.random_basis(plan$design) != 0) > 1L)) {

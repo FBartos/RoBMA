@@ -279,7 +279,7 @@
 #'
 #' @section Checks:
 #' * `tests/testthat/test-explicit-sd.R`
-#' * `tests/testthat/test-exchangeable.R`
+#' * `tests/testthat/test-coefficient-coding.R`
 #'
 #' @param mv Multivariate specification.
 #' @param data Retained predictors.
@@ -652,7 +652,7 @@
 #' @param standardized Requested design basis.
 #' @return Display blocks with draw columns, term labels and inclusion events.
 #' @noRd
-.component_scale_display <- function(a, standardized) {
+.component_scale_display <- function(a, standardized, coding = "effects") {
   if (isTRUE(a$component_scale$explicit)) return(list())
   result <- list()
   for (root in a$component_scale$roots) {
@@ -669,13 +669,13 @@
     Z[sd == 0, 1L] <- 0
     Z[, 1L] <- sd * exp(Z[, 1L])
     if (any(!is.finite(Z))) .intercept_sd_range()
-    for (term in unique(d$terms)) {
+    terms <- c(list(intercept = list(values = Z[, 1L, drop = FALSE], labels = "exp(intercept)", role = "sd")),
+               .reported_terms(a, d, use_fitted, coding))
+    for (term in names(terms)) {
       key <- if (term == "intercept") root$id else paste0(root$prefix, term)
-      W <- .term_matrix(a, term, standardized = TRUE, d = d)
-      values <- Z %*% t(W)
-      label <- if (term == "intercept") "exp(intercept)" else rownames(W)
-      labels <- paste0(pub_lbl, ": ", label)
-      result[[key]] <- list(values = values, labels = labels, clean_labels = label,
+      own <- terms[[term]]
+      result[[key]] <- list(values = own$values, labels = paste0(pub_lbl, ": ", own$labels), clean_labels = own$labels,
+                            role = own$role, axes = own$axes,
                             event = a$events[, key], section = "scale",
                             root_id = root$id, root_label = pub_lbl,
                             root_targeted = isTRUE(root$targeted) && length(root$ids) > 0L,

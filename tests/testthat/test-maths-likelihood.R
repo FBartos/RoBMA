@@ -39,13 +39,12 @@ test_that("adaptive pair scores integrate the original binomial masses of a weig
 
 test_that("a two-axis projection has the radial law of a uniform disk", {
   # Three axes, LKJ shape one, and the leading two axes uncorrelated.
-  plan <- list(type = "us", labels = c("b", "u", "v"), sd_index = c(1L, 2L, 2L),
-               sd_labels = c("b", "f"), lkj_eta = 1,
-               units = list(list(columns = 2:3, label = "f", cells = c("a", "c"),
-                                 weights = diag(2))))
-  info <- .unit_law(plan, "rho_total(b,f)", TRUE)
+  fit <- brma.mv(yi = 1:12 / 10, V = diag(.04, 12), random = ~ 1 + f | study, mods = ~ f, measure = "SMD", only_priors = TRUE,
+                 data = data.frame(f = factor(rep(letters[1:3], 4)), study = rep(1:4, each = 3)),
+                 set_contrast_factor_predictors = "orthonormal", silent = TRUE)
+  info <- .projected_law(.analysis(fit, allow_prior = TRUE)$mv$structure, "rho_total(intercept,f)", TRUE)
   at <- .4
-  p <- .unit_probability(info, at)
+  p <- .projected_probability(info, at)
   expect_equal(p$below, pi * at^2 / pi, tolerance = 1e-12)
   expect_equal(p$density, 2 * pi * at / pi, tolerance = 1e-12)
 })

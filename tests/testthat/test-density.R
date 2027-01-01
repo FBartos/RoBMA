@@ -261,7 +261,7 @@ test_that("a replacement ordered total keeps the shared allocation in each inter
   x <- rep(1, nrow(z)) %o% d$x
   design <- list(g, x, g * x)
   ids <- c("ordered_total[1]", "mu_x", "ordered_total[3]")
-  hypotheses <- c("g[high] = 0", "x = 0", "g:x[high] = 0")
+  hypotheses <- c("g[high] = 0", "x = 0", "g[high]:x = 0")
   expected_sd <- c(.25, .5, .25)
   for (j in seq_along(ids)) {
     offset <- z[, "mu_intercept"]
@@ -505,7 +505,7 @@ test_that("interaction levels and coordinate selectors refer to fitted contrasts
               set_contrast_factor_predictors = "meandif",
               chains = 2L, sample = 300L, burnin = 150L, adapt = 1200L,
               silent = TRUE, seed = 12L, convergence_checks = NULL)
-  cell <- hypothesis(fit, c("g:f[f=v, g=a] > 0", "g:f[a,v] > 0"), include_probabilities = TRUE)
+  cell <- hypothesis(fit, c("f[v]:g[a] > 0", "g[dif: a]:f[dif: v] > 0"), include_probabilities = TRUE)
   expect_equal(cell$BF[1], cell$BF[2], tolerance = 1e-5)
   direct <- hypothesis(fit, "g{1} > 0", include_probabilities = TRUE)
   expect_equal(direct$posterior_prob_alt, mean(fit$analysis$draws[, "mu_g[1]"] > 0))

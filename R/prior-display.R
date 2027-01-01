@@ -1,25 +1,3 @@
-.parse_prior_level <- function(label) {
-  if (grepl("[", label, fixed = TRUE)) {
-    has_sc_pref <- startsWith(label, "scale:")
-    body_lbl <- if (has_sc_pref) substring(label, 7L) else label
-    parsed <- tryCatch(BayesTools::bt_parse_cell(body_lbl), BayesTools_cell_error = function(e) NULL)
-    if (!is.null(parsed) && any(vapply(parsed$axes, `[[`, logical(1L), "has_value"))) {
-      axes <- vapply(parsed$axes, `[[`, character(1L), "predictor")
-      lvl <- if (!is.null(parsed$legacy)) {
-        parsed$legacy$raw_inner
-      } else {
-        has_sel <- vapply(parsed$axes, `[[`, logical(1L), "has_value")
-        sel_vals <- vapply(parsed$axes[has_sel], function(ax) as.character(ax$value), character(1L))
-        sel_axes <- sub("^(mu_|scale:|log_tau_)", "", axes[has_sel])
-        if (length(sel_axes) > 1L) paste(paste0(sel_axes, "=", sel_vals), collapse = ",") else sel_vals
-      }
-      return(list(name = paste0(if (has_sc_pref) "scale:" else "", paste(axes, collapse = ":")),
-                  level = lvl, raw = body_lbl))
-    }
-  }
-  list(name = label, level = NULL, raw = label)
-}
-
 # Resolve public selectors before preparing plot data or printed laws.
 .prior_selector <- function(parameter, parameter_mods, parameter_scale, component) {
   if (!is.character(component) || length(component) != 1L ||
@@ -127,6 +105,7 @@
   if (.averages_spikes(a)) conditional <- FALSE
   if (is.null(parameter)) parameter <- if (component == "scale") "tau" else "mu"
   if (length(parameter) != 1L) .invalid("Select one prior for a single panel.")
+  if (component %in% c("auto", "random") && !parameter %in% c(a$design$terms, a$scale$terms)) parameter <- .random_name(a, parameter)
   parameter <- .scale_name(a, parameter, component)
   if (startsWith(parameter, "omega[")) .invalid("Use parameter = 'omega' for the prior of the selection weights.")
   if (identical(parameter, "random") &&
@@ -241,8 +220,9 @@
   }
   row <- .printed_coefficients(a, object)[[parameter]]
   parsed_sel <- if (is.null(row) || !grepl("(", parameter, fixed = TRUE) && !inherits(object, "marginal_means.brma") || parameter %in% c(a$design$terms, a$scale$terms)) {
-    .parse_prior_level(parameter)
-  } else list(name = row$term, level = row$label, raw = row$label)
+    cell <- .parse_cell(parameter, unique(c(a$design$terms, a$scale$terms)))
+    if (is.null(cell)) list(name = parameter) else list(name = cell$name, level = cell$cell)
+  } else list(name = row$term, level = row$label)
   if (component == "auto") {
     in_scale <- parsed_sel$name %in% a$scale$terms
     in_location <- parsed_sel$name %in% a$design$terms
@@ -278,9 +258,7 @@
                       keep_reference = !is.null(parsed_sel$level))
     if (!is.null(parsed_sel$level)) {
       tc_s <- .term_cells(a$scale, term, keep_reference = TRUE)
-      matcher <- .level_selector(term, parsed_sel$level, rownames(W),
-                                 cells = if (!is.null(tc_s)) tc_s$cells else NULL,
-                                 raw_selector = parsed_sel$raw)
+      matcher <- .level_selector(parsed_sel$level, rownames(W), tc_s$cells)
       W <- W[matcher, , drop = FALSE]
     }
     W <- W[, colnames(W) != "log_tau_intercept", drop = FALSE]
@@ -301,8 +279,7 @@
     target <- .target(object, parsed_sel$name, standardized)
     W <- target$weights
     if (!is.null(row)) W <- W[row$label, , drop = FALSE] else if (!is.null(parsed_sel$level)) {
-      matcher <- .level_selector(target$term, parsed_sel$level, rownames(W), target$aliases,
-                                 cells = target$cells, raw_selector = parsed_sel$raw)
+      matcher <- .level_selector(parsed_sel$level, rownames(W), target$cells)
       W <- W[matcher, , drop = FALSE]
     }
     return(.linear_prior(a, W, target$gate, conditional, target$dynamic))
@@ -311,9 +288,7 @@
   W <- .term_matrix(a, term, standardized, keep_reference = !is.null(parsed_sel$level))
   if (!is.null(parsed_sel$level)) {
     tc_l <- .term_cells(a$design, term, keep_reference = TRUE)
-    matcher <- .level_selector(term, parsed_sel$level, rownames(W),
-                               cells = if (!is.null(tc_l)) tc_l$cells else NULL,
-                               raw_selector = parsed_sel$raw)
+    matcher <- .level_selector(parsed_sel$level, rownames(W), tc_l$cells)
     W <- W[matcher, , drop = FALSE]
   }
   mapped <- .map_contributions(a, levels_of(W), term)
@@ -1823,6 +1798,12 @@ print_prior.bias_mechanism <- print_prior.bt_law
   fmt_id <- function(id) fmt_parts(.coordinate_prior(a, id))
   fmt_num <- function(v) paste(.fmt_prior_num(v, digits), collapse = ", ")
   tau_name <- function(lbl) paste0("tau(", lbl, ")")
+  # The SD of a level's deviation is a multiple of the SD of orthonormal columns.
+  sd_factors <- function(plan) {
+    if (is.null(plan$design)) return(rep("", length(.sd_labels(plan))))
+    size <- vapply(seq_along(.sd_labels(plan)), function(k) sum(abs(.sd_row(plan, k, TRUE))), 0)
+    ifelse(abs(size - 1) < 1e-8, "", paste0(vapply(size, .fmt_prior_num, "", digits), " * "))
+  }
 
   fmt_scale_lines <- function(design, root_id, root_ids, indent, target_lbl, root = NULL) {
     .fmt_scale_prior_lines(a, design, root_id, root_ids, indent,
@@ -1846,8 +1827,12 @@ print_prior.bias_mechanism <- print_prior.bt_law
       out <- c(out, paste0(indent, "w ~ Dirichlet(", fmt_num(alpha), ")", fitted_note))
       lbls <- .sd_labels(plan)
       for (k in seq_len(q)) {
-        out <- c(out, paste0(indent, tau_name(lbls[k]), " = ", anchor, " * sqrt(", mult_str, "w[", k, "])"))
+        out <- c(out, paste0(indent, tau_name(lbls[k]), " = ", sd_factors(plan)[k], anchor, " * sqrt(", mult_str, "w[", k, "])"))
       }
+    } else if (include_alloc && is.null(plan$axis_ids)) {
+      factors <- sd_factors(plan)
+      used <- nzchar(factors)
+      if (any(used)) out <- c(out, paste0(indent, tau_name(.sd_labels(plan)[used]), " = ", factors[used], anchor))
     }
     if (!is.null(plan$cor_id)) {
       out <- c(out, paste0(indent, "rho ~ ", .prior_label(plan$laws[[plan$cor_id]], digits), fitted_note))
@@ -1952,7 +1937,7 @@ print_prior.bias_mechanism <- print_prior.bt_law
         if (length(root$axis_ids)) {
           lbls <- .sd_labels(plan)
           for (k in seq_along(root$axis_ids)) {
-            lines <- c(lines, paste0("    ", tau_name(lbls[k]), " ~ ", fmt_id(root$axis_ids[k])))
+            lines <- c(lines, paste0("    ", tau_name(lbls[k]), " ~ ", sd_factors(plan)[k], fmt_id(root$axis_ids[k])))
           }
           lines <- c(lines, fmt_cov_lines(plan, "    ", include_alloc = FALSE))
         } else {
@@ -2017,7 +2002,7 @@ print_prior.bias_mechanism <- print_prior.bt_law
       lines <- c(lines, fmt_cov_lines(plan, "      ", anchor = anchor))
     } else {
       lines <- c(lines, paste0("    tau ~ ", fmt_id("tau")))
-      lines <- c(lines, fmt_cov_lines(plan, "    ", include_alloc = FALSE))
+      lines <- c(lines, fmt_cov_lines(plan, "    ", anchor = "tau"))
     }
   } else if (length(keys) == 2L && is.null(a$mv$component_plan)) {
     root_anchor <- if (length(a$mv$switches) > 0L) "tau_slab" else "tau_total"

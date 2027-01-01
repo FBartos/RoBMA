@@ -1764,39 +1764,12 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
   output
 }
 
-# Ordered increments are derived. Export each fitted total and the
-# declared shares, including draws in which an inclusion gate was closed.
-.ordered_layout <- function(design, units, term) {
-  slices <- Filter(function(unit) unit$term == term, units)
-  suffix <- slices[[1L]]$label
-  if (is.null(suffix)) suffix <- sub("^scale:", "", term)
-  prefix <- paste0(BayesTools::bt_term_id(suffix, design$prefix), "_ordered_")
-  # Terms can share the coordinates of their allocation.
-  entry <- function(name, key) list(name = name, key = key, gate = FALSE, term = term)
-  totals <- allocations <- list()
-  for (j in seq_along(slices)) {
-    unit <- slices[[j]]
-    index <- if (length(slices) > 1L) paste0("[", j, "]") else ""
-    totals[[j]] <- entry(paste0(prefix, "total", index), unit$total)
-    for (own in unit$factors) {
-      if (is.null(own$shares)) next
-      # Slices share the allocation of a factor with an ID.
-      if (own$shared && j > 1L) next
-      levels <- design$levels[[own$axis]]
-      levels <- levels[length(levels) - length(own$shares) + seq_along(own$shares)]
-      name <- paste0(prefix, "allocation", if (length(unit$factors) > 1L) paste0("_", own$axis), if (!own$shared) index)
-      allocations <- c(allocations, Map(entry, paste0(name, "[", levels, "]"), own$shares))
-    }
-  }
-  c(totals, allocations)
-}
-
+# The sampled coordinates. The reported rows of terms with factors or several
+# columns take the place of their coefficients in `.public_draws()`.
 .draw_layout <- function(spec, model) {
   layout <- list()
   keys <- unname(model$groups)
   ids <- names(model$groups)
-  units <- Filter(function(unit) unit$law$distribution == "ordered", model$structured$units)
-  ordered <- unique(vapply(units, function(unit) unit$term, ""))
   roots <- spec$component_scale$roots
   root_ids <- vapply(roots, function(root) root$id, "")
   for (j in seq_along(ids)) {
@@ -1829,20 +1802,13 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
       name <- paste0(sub("\\[[0-9]+\\]$", "", label), "_indicator")
       layout[[length(layout) + 1L]] <- list(name = name, key = keys[j], gate = TRUE)
     }
-    increment <- keys[j] %in% ordered
-    if (increment && !duplicated(keys)[j]) {
-      member <- units[[which(vapply(units, function(u) u$term == keys[j], logical(1L)))[1L]]]
-      design <- if (length(member$component)) roots[[member$component]]$design else
-        if (ids[j] %in% model$scale$ids) model$scale else model$design
-      layout <- c(layout, .ordered_layout(design, units, keys[j]))
-    }
-    # For exchangeable factors only the invariant unit quantities
+    # For centered factors only the quantities of their levels
     # belong to the public view. Preserve primitives for auxiliary output.
     plan <- spec$mv$structure
     raw <- if (length(plan$units)) c("tau", names(plan$laws)) else setdiff(names(plan$laws), plan$cor_id)
     primitive <- ids[j] %in% c(raw, names(spec$mv$component_plan$laws)) || label == "tau_slab"
     layout[[length(layout) + 1L]] <- list(name = label, key = ids[j], gate = FALSE,
-                                          auxiliary = increment || primitive, log_sd = log_sd)
+                                          auxiliary = primitive, log_sd = log_sd)
   }
   for (id in setdiff(names(model$bindings), c(ids,names(spec$random_monitors)))) {
     layout[[length(layout) + 1L]] <- list(name = id, key = id, gate = FALSE,
@@ -1850,11 +1816,7 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
   }
   labels <- vapply(layout, function(row) row$name, "")
   if (anyDuplicated(labels)) {
-    label <- labels[anyDuplicated(labels)]
-    if (length(ordered)) stop(errorCondition(paste0("Ordered sampled parameter '", label,
-      "' conflicts with existing fitted draws. Rename the conflicting predictor."),
-      class = c("RoBMA_ordered_draws_conflict", "RoBMA_ordered_draws_unavailable", "RoBMA_input_error")))
-    .invalid(paste("Rename the moderator that collides with", label))
+    .invalid(paste("Rename the moderator that collides with", labels[anyDuplicated(labels)]))
   }
   # Public parameter order follows the declared terms, independent of how
   # the compiler groups stochastic and derived monitors.
@@ -1873,8 +1835,7 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
 
 # The fitted draws with the coefficients on the requested scale of the
 # predictors. The SD of a scale formula is the one at its intercept, also
-# returned as its logarithm. The sampled shares of ordered terms and auxiliary
-# coordinates stay as fitted.
+# returned as its logarithm. Auxiliary coordinates stay as fitted.
 # Model and estimand in `.public_draws()`.
 .scaled_draws <- function(a, standardized) {
   draws <- a$draws
@@ -1883,14 +1844,7 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
   if (standardized) return(list(draws = draws, logs = logs, fallback = fallback))
   intercept <- NULL
   replace <- function(values) {
-    changed <- colnames(values)[!vapply(colnames(values), function(id) identical(values[, id], draws[, id]), NA)]
     draws[, colnames(values)] <<- values
-    # The total of an ordered term is the sum of its increments.
-    for (unit in a$fit$model$structured$units) {
-      if (unit$law$distribution == "ordered" && any(unit$ids %in% changed)) {
-        draws[, unit$total] <<- rowSums(draws[, unit$ids, drop = FALSE])
-      }
-    }
   }
   original <- if (!.report_standardized(a$design, FALSE)) {
     tryCatch(BayesTools::bt_basis_inputs(a$fit$model, a$draws), BayesTools_design_basis_unavailable = function(e) NULL)
@@ -1923,6 +1877,26 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
   list(draws = draws, logs = logs, intercept = intercept, fallback = fallback)
 }
 
+# The reported rows of the terms with factors or with several columns, by their
+# first coefficient. `hidden` are the other coefficients of these terms.
+# Model and estimand in `.reported_terms()`.
+.coded_draws <- function(a, standardized, coding) {
+  rows <- list()
+  hidden <- character()
+  designs <- c(list(a$design), if (!is.null(a$scale)) list(a$scale), lapply(a$component_scale$roots, `[[`, "design"))
+  for (d in designs) {
+    coded <- Filter(function(term) term != "intercept" && !is.null(.term_cells(d, term)), unique(d$terms))
+    if (!length(coded)) next
+    terms <- .reported_terms(a, d, .report_standardized(d, standardized), coding)[coded]
+    for (term in coded) {
+      ids <- d$ids[d$terms == term]
+      rows[[ids[1L]]] <- `colnames<-`(terms[[term]]$values, paste0(d$prefix, "_", terms[[term]]$labels))
+      hidden <- c(hidden, ids[-1L])
+    }
+  }
+  list(rows = rows, hidden = hidden)
+}
+
 # The event that defines each reported quantity of the conditional summary, by
 # the coordinate of the draws. Other coordinates are not conditioned.
 # Model and estimand in `.public_draws()`.
@@ -1948,9 +1922,9 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
 # quantity that the table leaves out those of its plot and test. A variance has
 # the event of its SD, and a multiplier, as in the table, that of its block.
 # Model and estimand in `.public_draws()`.
-.random_draw_events <- function(object, a, labels, standardized) {
+.random_draw_events <- function(object, a, labels, standardized, coding) {
   known <- list()
-  for (block in .summary_blocks(object, a, standardized)) {
+  for (block in .summary_blocks(object, a, standardized, coding = coding)) {
     if (isTRUE(block$variance) || block$section == "common") known[block$labels] <- list(block$event)
   }
   shared <- list()
@@ -2019,12 +1993,14 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
 #' @param conditional Mask outside inclusion.
 #' @return Joint draw matrix.
 #' @noRd
-.public_draws <- function(object, a, include_auxiliary = FALSE, standardized = FALSE, conditional = FALSE) {
-  layout <- a$layout
+.public_draws <- function(object, a, include_auxiliary = FALSE, standardized = FALSE, conditional = FALSE, coding = "effects") {
+  coded <- .coded_draws(a, standardized, coding)
+  layout <- Filter(function(row) !row$key %in% coded$hidden, a$layout)
   scaled <- .scaled_draws(a, standardized)
   events <- if (conditional) .draw_events(a)
   given <- function(x, event) {
-    if (!is.null(event)) x[!event] <- NA_real_
+    if (is.null(event)) return(x)
+    if (is.matrix(x)) x[!event, ] <- NA_real_ else x[!event] <- NA_real_
     x
   }
   if (!include_auxiliary) {
@@ -2037,10 +2013,11 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
       if (row$key %in% names(a$mv$gate_labels)) return(as.numeric(a$events[, row$key]))
       return(states[, row$key])
     }
+    if (row$key %in% names(coded$rows)) return(given(coded$rows[[row$key]], events[[row$key]]))
     logs <- if (isTRUE(row$log_sd)) scaled$logs[[row$key]]
     x <- if (is.null(logs)) scaled$draws[, row$key] else logs
     if (conditional && !isTRUE(row$auxiliary)) {
-      x <- given(x, if (is.null(row$term)) events[[row$key]] else a$events[, row$term])
+      x <- given(x, events[[row$key]])
     }
     defined <- .correlation_defined(a, row$key)
     if (!is.null(defined)) x[!defined] <- NA_real_
@@ -2069,11 +2046,11 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
     draws <- cbind(draws, if (conditional) .conditional_total_draws(a) else .total_draws(a))
   }
   if (length(a$mv$blocks)) {
-    measures <- .public_random_draws(a, include_auxiliary, standardized)
+    measures <- .public_random_draws(a, include_auxiliary, standardized, coding)
     columns <- setdiff(colnames(measures), colnames(draws))
     measures <- measures[, columns, drop = FALSE]
     if (conditional) {
-      events <- .random_draw_events(object, a, columns, standardized)
+      events <- .random_draw_events(object, a, columns, standardized, coding)
       for (id in columns) measures[, id] <- given(measures[, id], events[[id]])
     }
     draws <- cbind(draws, measures)

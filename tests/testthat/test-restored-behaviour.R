@@ -1049,7 +1049,7 @@ test_that("tests and plots of a name select the quantity that the tables give it
   }
   expect_identical(curves(mv(random = ~ id(0 + u | study), scale = ~ x), "prior", "tau(u)", standardized_coefficients = FALSE), "tau(u)")
   crossed <- mv(random = ~ id(0 + f:g | study), data = transform(d, g = rep(c("a", "b"), each = 4, length.out = 48)))
-  expect_equal(prepare_plot(crossed, "prior", "tau(f:g)")$payload$curves$y, prepare_plot(crossed, "prior", "tau")$payload$curves$y)
+  expect_equal(prepare_plot(crossed, "prior", "tau(f[b]:g[b])")$payload$curves$y, prepare_plot(crossed, "prior", "tau")$payload$curves$y)
   common <- mv(mods = ~ f, random = ~ id(0 + u:f | study), prior_heterogeneity = prior("point", list(.3)), set_contrast_factor_predictors = "meandif")
   shown <- as.data.frame(summary_heterogeneity(common))
   expected <- .3 / stats::sd(d$u)
@@ -1063,19 +1063,18 @@ test_that("tests and plots of a name select the quantity that the tables give it
   week <- transform(d, week = rep(c(0, 6, 12), 16))
   slopes <- mv(mods = ~ f, random = ~ id(0 + poly(x, 2):week:f | study), data = week, prior_heterogeneity = prior("point", list(.3)),
                set_contrast_factor_predictors = "meandif")
-  expect_equal(unname(unclass(as_draws_matrix(slopes))[1L, "tau(poly(x, 2):week:f)"]),
-               .3 / stats::sd(stats::poly(d$x, 2)[, 1L]) / stats::sd(week$week))
-  name <- "tau(poly(x, 2, raw = TRUE):f)"
-  for (random in list(~ id(0 + poly(x, 2, raw = TRUE):f | study), ~ diag(0 + poly(x, 2, raw = TRUE):f | study))) {
-    slopes <- mv(mods = ~ f, random = random, prior_heterogeneity = prior("point", list(.3)), set_contrast_factor_predictors = "meandif")
-    expect_equal(as.data.frame(summary_heterogeneity(slopes))$Mean, c(.3, .3^2))
-    expect_true("tau" %in% as.data.frame(summary(slopes))$parameter)
-    expect_false(name %in% colnames(as_draws_matrix(slopes)))
-    expect_error(hypothesis(slopes, paste0("`", name, "` > 0.1")), class = "RoBMA_unavailable")
-    for (type in c("prior", "posterior")) {
-      expect_error(prepare_plot(slopes, type, name, standardized_coefficients = FALSE), class = "RoBMA_unavailable")
-      expect_equal(unique(prepare_plot(slopes, type, name, standardized_coefficients = TRUE)$payload$spikes$x), .3)
-    }
+  expect_equal(unname(unclass(as_draws_matrix(slopes))[1L, paste0("tau(poly(x, 2)", 1:2, ":week:f)")]),
+               rep(.3 / stats::sd(stats::poly(d$x, 2)[, 1L]) / stats::sd(week$week), 2L))
+  # each column of a polynomial has its own SD in original units
+  names <- paste0("tau(poly(x, 2, raw = TRUE)", 1:2, ":f)")
+  slopes <- mv(mods = ~ f, random = ~ id(0 + poly(x, 2, raw = TRUE):f | study), prior_heterogeneity = prior("point", list(.3)), set_contrast_factor_predictors = "meandif")
+  expect_equal(as.data.frame(summary_heterogeneity(slopes))$Mean, c(.3, .3^2))
+  expect_true("tau" %in% as.data.frame(summary(slopes))$parameter)
+  expected <- .3 / c(stats::sd(d$x), stats::sd(d$x^2))
+  expect_equal(unname(unclass(as_draws_matrix(slopes))[1L, names]), expected)
+  for (type in c("prior", "posterior")) for (i in 1:2) {
+    expect_equal(unique(prepare_plot(slopes, type, names[i], standardized_coefficients = FALSE)$payload$spikes$x), expected[i])
+    expect_equal(unique(prepare_plot(slopes, type, names[i], standardized_coefficients = TRUE)$payload$spikes$x), .3)
   }
   slopes <- mv(mods = ~ f, random = ~ us(1 + poly(x, 2, raw = TRUE):f | study), set_contrast_factor_predictors = "meandif")
   names <- colnames(as_draws_matrix(slopes))

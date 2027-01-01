@@ -532,7 +532,7 @@ density_diagnostics.RoBMA_density_ordinate_error <- function(object, ...) {
       hit <- match(lv, labels)
       if (!is.na(hit)) return(hit)
       if (grepl("[", lv, fixed = TRUE)) {
-        res <- tryCatch(BayesTools::bt_resolve_cell(lv, tc$cells, aliases = TRUE),
+        res <- tryCatch(BayesTools::bt_resolve_cell(lv, tc$cells),
                         BayesTools_cell_error = function(e) .invalid(conditionMessage(e)))
         return(as.integer(res))
       }
@@ -543,7 +543,7 @@ density_diagnostics.RoBMA_density_ordinate_error <- function(object, ...) {
                         "'. Use a canonical label such as: ",
                         paste(labels[hits], collapse = ", "), "."))
       }
-      res <- tryCatch(BayesTools::bt_resolve_cell(paste0(target$term, "[", lv, "]"), tc$cells, aliases = TRUE),
+      res <- tryCatch(BayesTools::bt_resolve_cell(paste0(target$term, "[", lv, "]"), tc$cells),
                       BayesTools_cell_error = function(e) NA_integer_)
       as.integer(res)
     }, integer(1L))

@@ -28,7 +28,7 @@ test_that("structured scale and location declarations bind distinct owners", {
   z <- as.matrix(as_draws_matrix(f, standardized_coefficients = TRUE))
   prediction <- as.matrix(predict(f, type = "terms.scale"))
   X <- stats::model.matrix(~x+g, transform(d, x = as.numeric(scale(x))))
-  eta <- z[, c("log_tau_intercept", "log_tau_x", "log_tau_g[1]", "log_tau_g[2]")] %*% t(X)
+  eta <- z[, c("log_tau_intercept", "log_tau_x", "log_tau_g[b]", "log_tau_g[c]")] %*% t(X)
   expect_lt(max(abs(prediction - exp(eta))), 1e-5)
   expect_warning(repaired <- brma(yi = y, sei = se, data = d, scale = ~0 + x,
                                   measure = "SMD", only_priors = TRUE), "Intercept cannot be omitted")

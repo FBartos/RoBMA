@@ -289,27 +289,27 @@ test_that("Astra Round-2 regressions stay fixed across BFs, selectors, uniform/e
   expect_identical(prepare_plot(e_full, "prior")$payload$display$family, "Exponential")
   expect_false(isTRUE(prepare_plot(e_full, "prior")$payload$display$truncated))
 
-  # P2-5: Pure-spike structural cell overlays match unit probability scale in both base and ggplot
+  # P2-5: Pure-spike overlays of a fixed coefficient match unit probability scale in both base and ggplot
   fit_int <- brma(
     yi = y, sei = se, data = d, measure = "SMD", mods = ~ g * h,
     prior_mods = list(g = prior_factor("mnormal", list(0, 0.5), contrast = "orthonormal"),
                       h = prior_factor("normal", list(0, 0.5), contrast = "treatment"),
-                      "g:h" = prior_factor("mnormal", list(0, 0.5), contrast = "orthonormal")),
+                      "g:h" = prior("point", list(0))),
     chains = 1L, sample = 200L, adapt = 300L, burnin = 100L,
     seed = 93L, silent = TRUE, convergence_checks = NULL
   )
-  g_cell <- plot(fit_int, "g:h", level = "alpha,a", plot_type = "ggplot")
-  e_post <- lines(fit_int, "g:h", level = "alpha,a", plot_type = "ggplot")
-  e_prior <- lines(fit_int, "g:h", level = "alpha,a", prior = TRUE, plot_type = "ggplot")
+  g_cell <- plot(fit_int, "g:h", level = "alpha,b", plot_type = "ggplot")
+  e_post <- lines(fit_int, "g:h", level = "alpha,b", plot_type = "ggplot")
+  e_prior <- lines(fit_int, "g:h", level = "alpha,b", prior = TRUE, plot_type = "ggplot")
   b_all <- ggplot2::ggplot_build(g_cell + e_post + e_prior)$data
   expect_equal(b_all[[1L]]$yend, 1)
   expect_equal(b_all[[2L]]$yend, 1)
   expect_equal(b_all[[3L]]$yend, 1)
   grDevices::pdf(NULL)
   on.exit(grDevices::dev.off(), add = TRUE)
-  expect_invisible(plot(fit_int, "g:h", level = "alpha,a"))
-  expect_invisible(graphics::lines(fit_int, "g:h", level = "alpha,a"))
-  expect_invisible(graphics::lines(fit_int, "g:h", level = "alpha,a", prior = TRUE))
+  expect_invisible(plot(fit_int, "g:h", level = "alpha,b"))
+  expect_invisible(graphics::lines(fit_int, "g:h", level = "alpha,b"))
+  expect_invisible(graphics::lines(fit_int, "g:h", level = "alpha,b", prior = TRUE))
 
   # P2-6 & P2-7: Omega bin selection, multi-bin overlay error, and explicit dual-axis limits on pure-spike bin
   fit_sel <- bselmodel(
@@ -377,12 +377,18 @@ test_that("Astra Round-2 regressions stay fixed across BFs, selectors, uniform/e
   expect_true(any(grepl("error%\\(Exclusion BF\\)", excl_txt)))
   expect_false(any(grepl("error%\\(Inclusion BF\\)", excl_txt)))
 
-  # Round-3 regression 1: mixed-panel multi-level plot keeps prior & posterior spikes on the same scale
-  g_mix_int <- plot(fit_int, "g:h", level = c("alpha,a", "alpha,b"), prior = TRUE,
+  # Round-3 regression 1: a mixed panel keeps prior & posterior spikes on the same scale
+  fit_mix <- BMA(
+    yi = y, sei = se, data = d, measure = "SMD", mods = ~ h,
+    chains = 1L, sample = 200L, adapt = 300L, burnin = 100L,
+    seed = 93L, silent = TRUE, convergence_checks = NULL
+  )
+  excluded <- mean(as_draws_matrix(fit_mix)[, "mu_h_indicator"] == 1)
+  g_mix_int <- plot(fit_mix, "h[b]", prior = TRUE,
                     ylim = c(0, 4), ylim2 = c(0, 1), plot_type = "ggplot")
   mix_built <- ggplot2::ggplot_build(g_mix_int)$data
   mix_yends <- unlist(lapply(mix_built, function(df) if ("yend" %in% names(df)) df$yend))
-  expect_true(length(mix_yends) >= 2L && all(abs(mix_yends - 4) < 1e-8))
+  expect_equal(sort(mix_yends), sort(4 * c(excluded, .5)))
 
   # Round-3 regression 2: pure-spike overlays respect receiving panel scale with repeated ylim/ylim2
   g_om_exp <- plot(fit_sel, "omega[0,0.025]", ylim = c(0, 4), ylim2 = c(0, 1), plot_type = "ggplot") +
@@ -390,10 +396,10 @@ test_that("Astra Round-2 regressions stay fixed across BFs, selectors, uniform/e
     lines(fit_sel, "omega[0,0.025]", prior = TRUE, ylim = c(0, 4), ylim2 = c(0, 1), plot_type = "ggplot")
   om_yends <- unlist(lapply(ggplot2::ggplot_build(g_om_exp)$data, function(df) if ("yend" %in% names(df)) df$yend))
   expect_equal(om_yends, c(1, 1, 1))
-  g_mix_add <- plot(fit_int, "g:h", level = c("alpha,a", "alpha,b"), ylim = c(0, 4), ylim2 = c(0, 1), plot_type = "ggplot") +
-    lines(fit_int, "g:h", level = "alpha,a", ylim = c(0, 4), ylim2 = c(0, 1), plot_type = "ggplot")
+  g_mix_add <- plot(fit_mix, "h[b]", ylim = c(0, 4), ylim2 = c(0, 1), plot_type = "ggplot") +
+    lines(fit_int, "g:h", level = "alpha,b", ylim = c(0, 4), ylim2 = c(0, 1), plot_type = "ggplot")
   mix_add_yends <- unlist(lapply(ggplot2::ggplot_build(g_mix_add)$data, function(df) if ("yend" %in% names(df)) df$yend))
-  expect_true(all(abs(mix_add_yends - 4) < 1e-8))
+  expect_equal(mix_add_yends, 4 * c(excluded, 1))
 
   # Round-3 regression 3 & 4: moderator named 'sep' / 'collapse' and factor-valued level selectors
   d_sep <- d

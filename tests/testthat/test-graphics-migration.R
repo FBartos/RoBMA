@@ -243,7 +243,7 @@ test_that("residual funnel metadata distinguish deletion from conditioning", {
   }
 })
 
-test_that("a mixed-contrast interaction retains its structural cells on each scale", {
+test_that("a mixed-contrast interaction has the cells of its estimated coefficients on each scale", {
   d <- expand.grid(x=1:3, f=factor(c("A","B")), h=factor(c("p","q")))
   d$y <- seq(-.2,.2,length.out=nrow(d))
   orth <- prior_factor("mnormal", list(0, .35), contrast="orthonormal")
@@ -255,21 +255,16 @@ test_that("a mixed-contrast interaction retains its structural cells on each sca
     chains=1L,sample=300L,burnin=100L,adapt=500L,silent=TRUE,seed=51L,convergence_checks=NULL)
   for (std in c(TRUE,FALSE)) {
     p <- prepare_plot(fit,"posterior","x:f:h",prior=TRUE,standardized_coefficients=std)
-    expect_length(p$payload$labels,4L)
-    for (layer in list(p$payload,p$payload$prior)) {
-      expect_equal(layer$spikes$mass,c(1,1))
-      expect_equal(layer$spikes$x,c(0,0))
-      expect_equal(layer$spikes$group,p$payload$labels[1:2])
-    }
+    expect_identical(p$payload$labels,c("x:f[dif: A]:h[q]","x:f[dif: B]:h[q]"))
+    expect_null(p$payload$spikes)
+    expect_null(p$payload$prior$spikes)
     curve <- p$payload$prior$curves
     sd <- .35 / sqrt(2) / if (std) 1 else stats::sd(d$x)
     expect_equal(curve$y, stats::dnorm(curve$x,sd=sd),tolerance=1e-5)
-    point <- prepare_plot(fit, "posterior", "x:f:h[A,p]", prior=TRUE, standardized_coefficients=std)
-    expect_null(point$payload$curves)
-    expect_equal(point$payload$prior$spikes$mass,1)
-    expect_equal(point$payload$spikes$mass,1)
+    expect_error(prepare_plot(fit, "posterior", "x:f[A]:h[p]", prior=TRUE, standardized_coefficients=std),
+                 "Valid canonical labels: x:f[dif: A]:h[q]", fixed=TRUE, class="RoBMA_plot_data_error")
     level <- prepare_plot(fit, "posterior","x:f:h",level="B,q",prior=TRUE,standardized_coefficients=std)
-    expect_equal(level$payload$labels,p$payload$labels[4L])
+    expect_equal(level$payload$labels,p$payload$labels[2L])
     expect_null(level$payload$spikes)
     expect_s3_class(draw_plot(level,"ggplot"),"ggplot")
   }
@@ -291,7 +286,7 @@ test_that("a level selector takes precedence over a collapsed term view", {
   expect_s3_class(BayesTools::bt_draw_plot(one,"ggplot"),"ggplot")
 })
 
-test_that("exchangeable SD axes and level correlations are distinct plot targets", {
+test_that("SDs of centered factors and level correlations are distinct plot targets", {
   d <- data.frame(y=seq(-.2,.5,length.out=12L),group=factor(rep(letters[1:3],4L)),
                   study=factor(rep(1:4,each=3)))
   fit <- brma.mv(yi=y,V=diag(.04,12),mods=~group,random=~us(1+group|study),data=d,

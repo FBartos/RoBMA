@@ -1780,7 +1780,7 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
 #' @param block Random block index.
 #' @return Named vectors of posterior quantities.
 #' @noRd
-.random_measures <- function(a, tau, standardized = FALSE, all_coordinates = FALSE, block = 1L) {
+.random_measures <- function(a, tau, standardized = FALSE, all_coordinates = FALSE, block = 1L, coding = "effects") {
   plan <- .effect_plan(a, block)
   draws <- if (is.null(a$mv$components)) a$draws else .mv_block_draws(a, a$draws, block)
   law <- BayesTools::bt_covariance_at(plan, draws)
@@ -1790,86 +1790,56 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
     list(tau_common = sqrt(common), tau2_common = common)
   } else list(tau = sqrt(common), tau2 = common)
   p <- length(plan$labels)
-  basis <- if (standardized || is.null(plan$design)) diag(p) else .random_basis(plan$design)
-  if (nrow(basis) > p && all_coordinates) {
-    derived <- .covariance_product(law$weights, plan$pairs, basis[p + 1L, ])
+  quantities <- .plan_quantities(plan, standardized, coding)
+  covariance <- function(x, y) .covariance_product(law$weights, plan$pairs, x, y)
+  missing <- rep(NA_real_, nrow(tau))
+  basis <- if (!standardized && !is.null(plan$design)) .random_basis(plan$design)
+  if (NROW(basis) > p && all_coordinates) {
+    derived <- covariance(basis[p + 1L, ], basis[p + 1L, ])
     if (any(derived < 0)) .numeric_error("Negative variance of a derived random intercept.")
     result[["tau(intercept)"]] <- sqrt(common * derived)
     result[["tau2(intercept)"]] <- common * derived
   }
   indicator <- .is_independent_cell_plan(plan)
   label <- function(name, j) paste0(name, "(", .sd_labels(plan)[j], ")")
-  marginal <- matrix(0, nrow(tau), p)
-  for (j in seq_len(p)) {
-    variance <- .covariance_product(law$weights, plan$pairs, basis[j, ])
-    if (any(variance < 0)) .numeric_error("Negative random coefficient variance on the original scale.")
-    marginal[, j] <- sqrt(variance)
-  }
-  # Slopes are in the units of their predictor. Columns with different
-  # units, as in poly(x, 2, raw = TRUE), have no common SD.
-  common_units <- function(columns) {
-    values <- marginal[, columns, drop = FALSE]
-    all(abs(values - values[, 1L]) <= 1e-8 * values[, 1L])
-  }
-  key <- unique(plan$design$terms)
-  if (plan$type == "id" && length(key) == 1L && any(plan$design$contrast %in% c("meandif", "orthonormal"))) {
-    same <- common_units(seq_len(p))
-    if (same) {
-      result[[paste0("tau(", key, ")")]] <- sqrt(common) * marginal[, 1L]
-      result[[paste0("tau2(", key, ")")]] <- common * marginal[, 1L]^2
-    }
-    # with formula_parsing = "R" the columns are levels and have their own SDs
-    if (same || .one_sd_term(plan)) return(result)
-  }
-  # Project the coefficient covariance onto one reported SD per
-  # exchangeable unit. A change of continuous predictor units must
-  # preserve that common scale across the whole subspace.
   columns <- .sd_columns(plan)
-  reported <- which(vapply(columns, function(j) common_units(.sd_group(plan, j)), logical(1)))
-  if (heterogeneous || all_coordinates || length(plan$units)) {
-    variances <- lapply(columns, function(j) {
-      if (ncol(tau) == 1L) {
-        return(as.numeric(tau[, 1L])^2 * marginal[, j]^2)
-      }
-      rows <- if (indicator) which(plan$Z[, j] == 1) else seq_len(ncol(tau))
+  sds <- Filter(function(quantity) quantity$type == "sd", quantities)
+  # a factor has one SD for its levels, which the SDs of its contrasts scale
+  factors <- length(plan$units) || plan$type == "id" && any(vapply(sds, function(quantity) length(quantity$own[[1L]]) > 1L, NA))
+  if (heterogeneous || all_coordinates || factors) {
+    variances <- lapply(sds, function(quantity) {
+      relative <- BayesTools::bt_random_values(quantity, covariance)^2
+      if (ncol(tau) == 1L) return(as.numeric(tau[, 1L])^2 * relative)
+      rows <- if (indicator) which(plan$Z[, quantity$own[[1L]][1L]] == 1) else seq_len(ncol(tau))
       # A level without rows keeps its SD, averaged over the scales of all rows.
       if (!length(rows)) rows <- seq_len(ncol(tau))
-      rowMeans(tau[, rows, drop = FALSE]^2) * marginal[, j]^2
+      rowMeans(tau[, rows, drop = FALSE]^2) * relative
     })
-    for (j in reported) result[[label("tau", j)]] <- sqrt(variances[[j]])
-    for (j in reported) result[[label("tau2", j)]] <- variances[[j]]
+    # The levels of a factor can have different SDs in original units.
+    omitted <- grep("^tau", attr(quantities, "omitted"), value = TRUE)
+    if (length(omitted)) {
+      variances[omitted] <- list(missing)
+      variances <- variances[paste0("tau(", .sd_labels(plan), ")")]
+    }
+    if (all_coordinates || heterogeneous || length(.sd_labels(plan)) < 2L) {
+      result[names(variances)] <- lapply(variances, sqrt)
+      result[sub("^tau", "tau2", names(variances))] <- variances
+    }
   }
   defined <- if (is.null(plan$cor_id) || !is.null(a$mv$components) || !is.null(a$component_scale)) {
     common > 0
   } else .correlation_defined(a, plan$cor_id)
-  if (length(plan$units)) {
-    correlations <- .exchangeable_pairs(plan)
-    for (field in names(correlations)) {
-      if (.pair_units_differ(basis, correlations[[field]])) next
-      rho <- .unit_correlation(plan, law$weights, basis, correlations[[field]])
-      rho[!defined] <- NA_real_
-      result[[field]] <- rho
-    }
-  } else if (!is.null(plan$cor_id) && plan$type != "us") {
+  if (!is.null(plan$cor_id) && plan$type != "us") {
     rho <- draws[, plan$cor_id]
     rho[!defined] <- NA_real_
     result[[plan$cor_label]] <- rho
-  } else if (plan$type == "us" && p > 1L) {
-    for (i in 2:p) for (j in seq_len(i - 1L)) {
-      covariance <- .covariance_product(law$weights, plan$pairs, basis[i, ], basis[j, ])
-      rho <- covariance / (marginal[, i] * marginal[, j])
-      rho[!defined | marginal[, i] == 0 | marginal[, j] == 0] <- NA_real_
-      result[[paste0("rho(", plan$labels[j], ",", plan$labels[i], ")")]] <- rho
+  } else {
+    for (quantity in names(quantities)[vapply(quantities, function(quantity) quantity$type != "sd", NA)]) {
+      rho <- BayesTools::bt_random_values(quantities[[quantity]], covariance)
+      rho[!defined] <- NA_real_
+      result[[quantity]] <- rho
     }
-  }
-  if (!all_coordinates && length(plan$units)) {
-    if (length(plan$axis_ids)) {
-      # Independent SDs define no allocation. Report the RMS for this
-      # block and only its invariant correlations in this summary.
-      result <- c(list(tau=sqrt(common), tau2=common), result[intersect(.exchangeable_labels(plan), names(result))])
-      return(result)
-    }
-    if (!heterogeneous) return(result[c("tau","tau2")])
+    for (quantity in grep("^rho", attr(quantities, "omitted"), value = TRUE)) result[[quantity]] <- missing
   }
   if (heterogeneous && (indicator || all_coordinates)) {
     for (j in seq_along(columns)) result[[label("tau_mult", j)]] <- law$sd[,columns[j]]
@@ -1882,6 +1852,7 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
       result[[label("tau2_prop", j)]] <- share
     }
   }
+  attr(result, "omitted") <- attr(quantities, "omitted")
   result
 }
 
@@ -1918,12 +1889,12 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
 # plotting and posterior views. Undefined shares and correlations remain
 # missing in the original rows. The caller chooses its conditioning event.
 # Model and estimand in `.random_measures()`.
-.random_quantities <- function(a, standardized = FALSE, public = FALSE) {
+.random_quantities <- function(a, standardized = FALSE, public = FALSE, coding = "effects") {
   tau <- .intercept_scales(a, standardized)
   keys <- names(a$mv$blocks)
   if (public) keys <- .component_labels(a$mv, keys)
   if (!is.null(a$mv$structure)) {
-    result <- .random_measures(a, .block_sd(tau, 1L), standardized, all_coordinates = TRUE)
+    result <- .random_measures(a, .block_sd(tau, 1L), standardized, all_coordinates = TRUE, coding = coding)
   } else if (length(keys) > 1L) {
     variances <- .block_variances(a, tau)
     result <- .allocation_measures(a, variances, keys)
@@ -1934,7 +1905,7 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
       result[[paste0("tau2(", keys[j], ")")]] <- variance
       if (!is.null(.effect_plan(a, j))) {
         sd <- if (is.list(tau)) tau[[j]] else tau * sqrt(shares[, j])
-        block <- .random_measures(a, sd, standardized, all_coordinates = TRUE, block = j)
+        block <- .random_measures(a, sd, standardized, all_coordinates = TRUE, block = j, coding = coding)
         names(block) <- paste0(keys[j], ": ", names(block))
         result <- c(result, block)
       }
@@ -2430,6 +2401,9 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), compon
 
   fn <- character(0)
   undefined <- vapply(measures, function(x) sum(is.na(x)), integer(1L))
+  different <- intersect(param_names, attr(measures, "omitted"))
+  undefined[different] <- 0L
+  if (length(different)) fn <- .omitted_note(different)
   if (any(undefined > 0L)) {
     ids <- names(undefined)[undefined > 0L]
     reason <- ifelse(grepl("^[IH]2", ids), "of models with as many coefficients as estimates.", paste0(omitted, "."))

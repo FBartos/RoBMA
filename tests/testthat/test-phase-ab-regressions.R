@@ -153,7 +153,7 @@ test_that("scalar branch kind tagging assigns explicit tags and rejects conflict
   expect_identical(b_dir$kind, "direct")
 
   b_bad <- b_dir
-  b_bad$exchange <- list(info = list(total = TRUE))
+  b_bad$projected <- list(info = list(total = TRUE))
   b_bad$scale_shift <- list(prior = data.frame(mean = 0, sd = 1, probability = 1))
   expect_error(RoBMA:::.normalize_scalar_branch(b_bad), "Conflicting scalar branch modifiers")
 

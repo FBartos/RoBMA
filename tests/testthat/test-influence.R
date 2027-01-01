@@ -329,7 +329,7 @@ test_that("scale deletion diagnostics use every SD with its own prior", {
   volume <- function(p) det(stats::cov.wt(sds, p, method = "ML")$cov)
   expect_equal(as.numeric(covratio(f, type = "scale")), unname(apply(w, 2L, volume)) / volume(rep(.01, 100)), tolerance = 1e-8)
   expect_identical(colnames(dfbetas(f, type = "scale")), c("tau(intercept)", "tau(x)"))
-  expect_identical(dim(dfbetas(f, type = "scale", transform_factors = FALSE)), c(6L, 2L))
+  expect_identical(dim(dfbetas(f, type = "scale", coefficient_coding = "raw")), c(6L, 2L))
 
   # Nested effects, and an SD fixed by its prior
   law <- prior("gamma", list(2, 4))

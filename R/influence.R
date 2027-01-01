@@ -1060,13 +1060,13 @@ dffits.brma <- function(model, ...) {
 }
 
 # See `.coefficient_block()` for the population of random-effect draws.
-.influence_random <- function(a, parameter, standardized) {
-  X <- .random_quantities(a, standardized)
+.influence_random <- function(a, parameter, standardized, coding) {
+  X <- .random_quantities(a, standardized, coding = coding)
   if (!is.null(parameter)) {
     if (!is.character(parameter) || length(parameter) != 1L || is.na(parameter)) {
       .invalid("Select a single random-effect quantity.")
     }
-    parameter <- sub("^[(]mu[)] ", "", parameter)
+    parameter <- .random_name(a, sub("^[(]mu[)] ", "", parameter))
     if (parameter == "rho" && !is.null(a$mv$structure$cor_id)) parameter <- a$mv$structure$cor_label
     if (!parameter %in% colnames(X)) .invalid("Unknown random-effect quantity.")
     X <- X[, parameter, drop = FALSE]
@@ -1075,7 +1075,7 @@ dffits.brma <- function(model, ...) {
   share <- startsWith(colnames(X), "tau2_prop(")
   colnames(X) <- labels
   n <- colSums(is.finite(X))
-  omit <- n < nrow(X) & share & is.null(parameter)
+  omit <- n < nrow(X) & (share | n == 0L) & is.null(parameter)
   incomplete <- n < nrow(X) & !omit
   describe <- function(i) paste0("'", labels[i], "' (", n[i], " of ", nrow(X), " posterior draws defined)")
   if (any(incomplete)) {
@@ -1086,7 +1086,7 @@ dffits.brma <- function(model, ...) {
   }
   if (any(omit)) {
     X <- X[, !omit, drop = FALSE]
-    attr(X, "note") <- paste("Undefined variance shares omitted:", paste(describe(omit), collapse = ", "))
+    attr(X, "note") <- paste("Undefined quantities omitted:", paste(describe(omit), collapse = ", "))
   }
   X
 }
@@ -1133,7 +1133,7 @@ dffits.brma <- function(model, ...) {
 #'    returns each of these SDs once.
 #' 3. For random effects take `.random_quantities()` in the requested basis.
 #'    Require a defined column for every draw. Unrequested incomplete shares
-#'    can be omitted from the collection with a note.
+#'    and quantities without a value in original units are omitted with a note.
 #'
 #' @section What must not change:
 #' Transform before averaging. A missing variance share does not represent zero.
@@ -1144,15 +1144,16 @@ dffits.brma <- function(model, ...) {
 #' @section Checks:
 #' * `tests/testthat/test-influence.R`
 #'
-#' @param model,a Fit and analysis.
+#' @param a Prepared analysis.
 #' @param type Requested block.
 #' @param standardized Whether to keep the standardized predictor basis.
-#' @param transform_factors Whether to expand factor effects.
+#' @param coding Reported effects of levels or design columns. `NULL` keeps the
+#'   linearly independent fitted coordinates.
 #' @param parameter Optional random quantity.
 #' @return Draw by quantity matrix.
 #' @noRd
-.coefficient_block <- function(model, a, type, standardized, transform_factors, parameter = NULL) {
-  if (type == "random") return(.influence_random(a, parameter, standardized))
+.coefficient_block <- function(a, type, standardized, coding = NULL, parameter = NULL) {
+  if (type == "random") return(.influence_random(a, parameter, standardized, if (is.null(coding)) "effects" else coding))
   if (!is.null(parameter)) .invalid("Use parameter only with the random component.")
   if (type == "bias") {
     if (is.null(a$bias)) .invalid("No publication-bias coefficients were fitted.")
@@ -1161,7 +1162,7 @@ dffits.brma <- function(model, ...) {
   if (type == "scale") {
     if (isTRUE(a$component_scale$explicit)) return(.explicit_sds(a, standardized))
     if (!is.null(a$component_scale)) {
-      if (transform_factors) return(.named_coefficient_matrix(.component_scale_display(a, standardized)))
+      if (!is.null(coding)) return(.named_coefficient_matrix(.component_scale_display(a, standardized, coding)))
       pieces <- lapply(a$component_scale$roots, function(root) {
         values <- a$draws[, c(root$id, root$ids), drop = FALSE]
         if (standardized) return(values)
@@ -1177,13 +1178,13 @@ dffits.brma <- function(model, ...) {
       return(do.call(cbind, unname(pieces)))
     }
     if (is.null(a$scale)) return(a$draws[, "tau", drop = FALSE])
-    if (transform_factors) return(.named_coefficient_matrix(.scale_display(a, standardized)))
+    if (!is.null(coding)) return(.named_coefficient_matrix(.scale_display(a, standardized, coding)))
     out <- .scale_coordinates(a, standardized)
     colnames(out)[1L] <- "exp(intercept)"
     return(out)
   }
   if (!type %in% c("mods", "location")) .invalid("Select a location, scale, bias or random component.")
-  if (!transform_factors) {
+  if (is.null(coding)) {
     out <- a$draws[, a$design$ids, drop = FALSE]
     if (!standardized) {
       original <- BayesTools::bt_basis_inputs(a$fit$model, a$draws)
@@ -1191,9 +1192,7 @@ dffits.brma <- function(model, ...) {
     }
     return(out)
   }
-  .named_coefficient_matrix(lapply(unique(a$design$terms), function(key) {
-    .display(model, key, standardized = standardized)
-  }))
+  .named_coefficient_matrix(.reported_terms(a, a$design, standardized, coding))
 }
 
 # See `.deletion_moments()` for DFBETAS and deleted means.
@@ -1240,8 +1239,8 @@ dffits.brma <- function(model, ...) {
 #' lower-order term makes the original location coefficients unavailable
 #' (`BayesTools_design_basis_unavailable`).
 #'
-#' @param transform_factors Use displayed factor effects for location and scale
-#' terms. With `FALSE`, use the unexpanded coefficient basis.
+#' @param coefficient_coding Report the effects of factor levels (`"effects"`) or
+#' the coefficients of the design columns (`"raw"`). See [summary.brma()].
 #'
 #' @param return_loo_estimates Return the deleted estimates instead of their
 #' standardized change.
@@ -1276,14 +1275,14 @@ dffits.brma <- function(model, ...) {
 #' }
 #' @method dfbetas brma
 dfbetas.brma <- function(model, type = "mods", standardized_coefficients = FALSE,
-                         transform_factors = TRUE, return_loo_estimates = FALSE,
+                         coefficient_coding = "effects", return_loo_estimates = FALSE,
                          component = NULL, parameter = NULL, ...) {
   a <- .analysis(model)
   .no_dots(...)
   if (!is.null(component) && !missing(type)) .invalid("Choose either type or component.")
   if (!is.null(component)) type <- component
-  X <- .coefficient_block(model, a, type, .flag(standardized_coefficients, "standardized_coefficients"),
-                          .flag(transform_factors, "transform_factors"), parameter)
+  X <- .coefficient_block(a, type, .flag(standardized_coefficients, "standardized_coefficients"),
+                          .check_coding(coefficient_coding), parameter)
   out <- .dfbetas_table(X, .deletion_weights(model, a), .study_names(a),
                         .flag(return_loo_estimates, "return_loo_estimates"))
   notes <- c(attr(X, "note"), attr(out, "note"))
@@ -1401,7 +1400,7 @@ covratio.brma <- function(model, type = "mods", component = NULL, parameter = NU
   if (!is.null(component)) type <- component
   if (type == "bias") .unsupported("Covariance ratios for bias components")
   if (type == "random" && is.null(parameter)) .invalid("Select one random effect for COVRATIO.")
-  X <- .coefficient_block(model, a, type, type != "random", FALSE, parameter)
+  X <- .coefficient_block(a, type, type != "random", parameter = parameter)
   .covratio_values(X, .deletion_weights(model, a), .study_names(a))
 }
 
@@ -1504,7 +1503,7 @@ influence.brma <- function(model, ...) {
     table$dffits <- .dffits_value(m, studies)
     table$cook.d <- .cook_value(m, studies)
   }
-  ratio <- .covratio_values(.coefficient_block(model, a, "mods", TRUE, FALSE), w, studies)
+  ratio <- .covratio_values(.coefficient_block(a, "mods", TRUE), w, studies)
   table$cov.r <- as.numeric(ratio)
   if (is.null(a$V)) {
     tau <- .tau_draws(a)
@@ -1515,7 +1514,7 @@ influence.brma <- function(model, ...) {
     }, numeric(1L))
   }
   if (.estimate_family(a) && !.selected(a)) table$hat <- stats::hatvalues(model)
-  shifts <- .dfbetas_table(.coefficient_block(model, a, "mods", FALSE, TRUE), w, studies)
+  shifts <- .dfbetas_table(.coefficient_block(a, "mods", FALSE, "effects"), w, studies)
   notes <- c(attr(ratio, "note"), attr(shifts, "note"))
   structure(list(inf = table, dfbs = shifts), class = "infl.brma",
             note = if (length(notes)) paste(notes, collapse = " "))
@@ -1730,7 +1729,7 @@ vif.brma <- function(object, posterior_correlation = TRUE, max_samples = Inf, ..
   for (p in probs) table[[paste0("CI_", p)]] <- reduce(gvif, function(x) stats::quantile(x, p, names = FALSE))
   correlation <- NULL
   if (posterior_correlation) {
-    X <- .coefficient_block(object, a, "mods", FALSE, TRUE)
+    X <- .coefficient_block(a, "mods", FALSE, "effects")
     if (ncol(X) > 1L) correlation <- stats::cor(X)
   }
   out <- list(vif = table, posterior_correlation = correlation)

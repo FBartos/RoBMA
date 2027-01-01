@@ -45,76 +45,18 @@
       return(list(term = .plot_selector(a, "omega", component = component),
                   level = substring(label, 7L, nchar(label) - 1L)))
     }
-    cs_split <- if (component %in% c("auto", "scale", "random")) .split_component_scale_prefix(a, label) else NULL
-    if (!is.null(cs_split)) {
-      root <- cs_split$root
-      body_lbl <- cs_split$rest
-      parsed <- tryCatch(BayesTools::bt_parse_cell(body_lbl), BayesTools_cell_error = function(e) NULL)
-      if (!is.null(parsed) && any(vapply(parsed$axes, `[[`, logical(1L), "has_value"))) {
-        clean_axes <- vapply(parsed$axes, `[[`, character(1L), "predictor")
-        all_terms <- unique(root$design$terms)
-        term_cand <- paste(clean_axes, collapse = ":")
-        if (!term_cand %in% all_terms && length(clean_axes) > 1L) {
-          hits_t <- all_terms[vapply(strsplit(all_terms, ":", fixed = TRUE),
-                                     function(ax) length(ax) == length(clean_axes) && setequal(ax, clean_axes),
-                                     logical(1L))]
-          if (length(hits_t) == 1L) term_cand <- hits_t
-        }
-        if (term_cand %in% all_terms) {
-          tc <- .term_cells(root$design, term_cand)
-          idx <- tryCatch(BayesTools::bt_resolve_cell(body_lbl, tc$cells, aliases = TRUE),
-                          BayesTools_cell_error = function(e) .plot_error(conditionMessage(e)))
-          resolved <- structure(paste0(root$prefix, term_cand), component = "scale")
-          return(list(term = resolved, level = tc$labels[idx], raw_level = tc$level[idx]))
-        }
-      }
-    }
-    has_sc_pref <- startsWith(label, "scale:")
-    body_lbl <- if (has_sc_pref) substring(label, 7L) else label
-    parsed <- tryCatch(BayesTools::bt_parse_cell(body_lbl), BayesTools_cell_error = function(e) NULL)
-    if (!is.null(parsed) && any(vapply(parsed$axes, `[[`, logical(1L), "has_value"))) {
-      axes <- vapply(parsed$axes, `[[`, character(1L), "predictor")
-      clean_axes <- axes
-      pref_mod <- ""
-      all_terms <- unique(c(a$design$terms, if (!is.null(a$scale)) a$scale$terms))
-      if (!has_sc_pref && !paste(axes, collapse = ":") %in% all_terms) {
-        if (startsWith(axes[1L], "log_tau_")) {
-          cand1 <- c(substring(axes[1L], 9L), axes[-1L])
-          if (paste(cand1, collapse = ":") %in% all_terms) {
-            pref_mod <- "log_tau_"
-            clean_axes <- cand1
-          }
-        } else if (startsWith(axes[1L], "mu_")) {
-          cand1 <- c(substring(axes[1L], 4L), axes[-1L])
-          if (paste(cand1, collapse = ":") %in% all_terms) {
-            pref_mod <- "mu_"
-            clean_axes <- cand1
-          }
-        }
-      }
-      term_cand <- paste(clean_axes, collapse = ":")
-      if (!term_cand %in% all_terms && length(clean_axes) > 1L) {
-        hits_t <- all_terms[vapply(strsplit(all_terms, ":", fixed = TRUE),
-                                   function(ax) length(ax) == length(clean_axes) && setequal(ax, clean_axes),
-                                   logical(1L))]
-        if (length(hits_t) == 1L) term_cand <- hits_t
-      }
-      sel_term <- paste0(if (has_sc_pref) "scale:" else pref_mod, term_cand)
-      resolved <- .plot_selector(a, sel_term, component = component)
-      raw_sel <- if (nzchar(pref_mod)) substring(body_lbl, nchar(pref_mod) + 1L) else body_lbl
-      is_sc <- startsWith(as.character(resolved), "scale:")
-      base_term <- if (is_sc) substring(as.character(resolved), 7L) else as.character(resolved)
-      des <- if (is_sc) a$scale else a$design
-      tc <- if (!is.null(des) && base_term %in% des$terms) .term_cells(des, base_term) else NULL
-      if (!is.null(tc)) {
-        idx <- tryCatch(BayesTools::bt_resolve_cell(raw_sel, tc$cells, aliases = TRUE),
+    owner <- if (component %in% c("auto", "scale", "random")) .split_component_scale_prefix(a, label)
+    cell <- if (is.null(owner)) .parse_cell(label, unique(c(a$design$terms, a$scale$terms))) else
+      .parse_cell(owner$rest, unique(owner$root$design$terms))
+    if (!is.null(cell)) {
+      term <- if (is.null(owner)) .plot_selector(a, cell$name, component = component) else
+        structure(paste0(owner$root$prefix, cell$term), component = "scale")
+      design <- if (!is.null(owner)) owner$root$design else if (startsWith(term, "scale:")) a$scale else a$design
+      cells <- .term_cells(design, cell$term)
+      if (!is.null(cells)) {
+        row <- tryCatch(BayesTools::bt_resolve_cell(cell$cell, cells$cells),
                         BayesTools_cell_error = function(e) .plot_error(conditionMessage(e)))
-        return(list(term = resolved, level = tc$labels[idx], raw_level = tc$level[idx]))
-      }
-      if (grepl("^[^][]+\\[.+\\]$", label)) {
-        term <- sub("\\[.*$", "", label)
-        level <- substring(label, nchar(term) + 2L, nchar(label) - 1L)
-        return(list(term = .plot_selector(a, term, component = component), level = level, raw_level = level))
+        return(list(term = term, level = cells$labels[row], raw_level = cells$level[row]))
       }
     }
   }
@@ -304,12 +246,10 @@
   grid
 }
 
-.axis_display <- function(a, label, plan, index) {
+.axis_display <- function(a, label, plan, row) {
   # Only needed for a basis mixing several independent coefficient SDs.
   # A nonzero random cross term can remain continuous when both SDs are fixed.
-  row <- .random_basis(plan$design)[index, ]
-  # Columns spanning an exchangeable unit share one stochastic SD.
-  units <- if (is.null(plan$sd_index)) which(row != 0) else unique(plan$sd_index[row != 0])
+  units <- which(row != 0)
   values <- .random_quantities(a)[, label, drop = FALSE]
   points <- matrix(unlist(lapply(plan$axis_ids[units], .point_state, a = a)), nrow(values))
   fixed <- rowSums(is.na(points)) == 0L
@@ -342,9 +282,9 @@
   if (use && !standardized && !is.null(plan$design)) {
     field <- if (is.null(block)) parameter else block$field
     position <- match(sub("^tau2", "tau", field), paste0("tau(", .sd_labels(plan), ")"))
-    j <- .sd_column(plan, position)
-    if (!is.na(j) && any(.random_basis(plan$design)[j, -j] != 0)) {
-      if (length(plan$axis_ids)) return(.axis_display(fit, parameter, plan, j))
+    row <- .sd_row(plan, position)
+    if (!is.na(position) && .mixes(row)) {
+      if (length(plan$axis_ids)) return(.axis_display(fit, parameter, plan, row))
       use <- FALSE
     }
   }
@@ -924,7 +864,7 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
       if (!is.na(hit)) return(hit)
     }
     if (grepl("[", lv_local, fixed = TRUE)) {
-      res <- tryCatch(BayesTools::bt_resolve_cell(lv_local, cells$cells, aliases = TRUE),
+      res <- tryCatch(BayesTools::bt_resolve_cell(lv_local, cells$cells),
                       BayesTools_cell_error = function(e) .plot_error(conditionMessage(e)))
       return(as.integer(res))
     }
@@ -935,7 +875,7 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
                          "'. Use a canonical label such as: ",
                          paste(labels[hits], collapse = ", "), "."))
     }
-    res <- tryCatch(BayesTools::bt_resolve_cell(paste0(term, "[", lv_local, "]"), cells$cells, aliases = TRUE),
+    res <- tryCatch(BayesTools::bt_resolve_cell(paste0(term, "[", lv_local, "]"), cells$cells),
                     BayesTools_cell_error = function(e) NA_integer_)
     as.integer(res)
   }, integer(1L))

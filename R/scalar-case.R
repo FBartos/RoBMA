@@ -22,7 +22,7 @@
 # Model and estimand in .scalar_prior_cases().
 .scalar_branch_kind <- function(s) {
   special <- c(
-    exchange = !is.null(s$exchange),
+    projected = !is.null(s$projected),
     rotation = !is.null(s$rotation),
     correlation = !is.null(s$correlation),
     scale_shift = !is.null(s$scale_shift)
@@ -48,7 +48,7 @@
 
 # Model and estimand in .scalar_prior_cases().
 .normalize_scalar_branch <- function(s) {
-  if (!is.null(s$exchange) || is.null(s$slope) || is.null(s$shift)) {
+  if (!is.null(s$projected) || is.null(s$slope) || is.null(s$shift)) {
     s$kind <- .scalar_branch_kind(s)
     return(s)
   }
@@ -242,7 +242,7 @@
         }
         sub$scale_shift$prior <- mix[k, , drop = FALSE]
         sub$scale_shift$prior$probability <- 1
-        if (inherits(sub$law, "bt_mixture") && is.null(sub$exchange) && is.null(sub$rotation) &&
+        if (inherits(sub$law, "bt_mixture") && is.null(sub$projected) && is.null(sub$rotation) &&
             is.null(sub$correlation)) {
           return(unlist(lapply(seq_along(sub$law$laws), function(m_i) {
             sub2 <- sub
@@ -255,7 +255,7 @@
       })
       return(unlist(parts, recursive = FALSE))
     }
-    if (inherits(s$law, "bt_mixture") && is.null(s$exchange) && is.null(s$rotation) &&
+    if (inherits(s$law, "bt_mixture") && is.null(s$projected) && is.null(s$rotation) &&
         is.null(s$correlation) && is.null(s$scale_shift)) {
       parts <- lapply(seq_along(s$law$laws), function(k) {
         sub <- s

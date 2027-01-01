@@ -107,26 +107,30 @@ test_that("paired binomial quantities are retained only on explicit auxiliary re
                   c("mu", "tau", "pi", "theta"))
 })
 
-test_that("ordered exports expose allocation labels and exact totals even in closed components", {
+test_that("raw exports of ordered factors have labeled shares and exact totals even in closed components", {
   d <- data.frame(y = c(.21,-.19,.25,.06,-.12,.15,.08,-.06,.22), se = .25,
                   g = ordered(rep(c("a", "b [middle]", "c"), 3)))
   law <- prior_ordered(prior("normal", list(0, .3)))
   fit <- BMA(yi = y, sei = se, data = d, mods = ~g, prior_mods = list(g = law), measure = "SMD",
              chains = 2L, sample = 200L, burnin = 100L, adapt = 2000L, silent = TRUE,
              seed = 35L, convergence_checks = NULL)
-  full <- as_draws_matrix(fit, include_auxiliary = TRUE)
-  out <- as_draws_matrix(fit)
-  labels <- c("mu_g_ordered_allocation[b [middle]]", "mu_g_ordered_allocation[c]")
-  expect_true(all(c("mu_g_ordered_total", labels, "mu_g_indicator") %in% colnames(out)))
+  full <- as_draws_matrix(fit, include_auxiliary = TRUE, coefficient_coding = "raw")
+  out <- as_draws_matrix(fit, coefficient_coding = "raw")
+  labels <- c("mu_g[share: \"b [middle]\"]", "mu_g[share: c]")
+  expect_true(all(c("mu_g{total}", labels, "mu_g_indicator") %in% colnames(out)))
   expect_false(any(c("mu_g[1]", "mu_g[2]", "ordered_share_1[1]", "ordered_total[1]") %in% colnames(out)))
   off <- as.numeric(out[, "mu_g_indicator"]) == 1
   expect_true(any(off) && any(!off))
-  expect_true(all(out[off, "mu_g_ordered_total"] == 0))
+  expect_true(all(out[off, "mu_g{total}"] == 0))
   expect_gt(sd(out[off, labels[1]]), .05)
   expect_equal(as.numeric(out[, labels[1]]), as.numeric(full[, "ordered_share_1[1]"]))
-  expect_equal(as.numeric(out[, "mu_g_ordered_total"]), as.numeric(full[, "mu_g[1]"] + full[, "mu_g[2]"]))
+  raw <- .analysis(fit)$draws
+  expect_equal(as.numeric(out[, "mu_g{total}"]), unname(rowSums(raw[, c("mu_g[1]", "mu_g[2]")])))
+  levels <- as_draws_matrix(fit)
+  expect_equal(as.numeric(levels[, "mu_g[\"b [middle]\"]"]), unname(raw[, "mu_g[1]"]))
+  expect_equal(as.numeric(levels[, "mu_g[c]"]), as.numeric(out[, "mu_g{total}"]))
   for (convert in list(as_draws_array, as_draws_df, as_draws_list, as_draws_rvars)) {
-    recovered <- posterior::as_draws_matrix(convert(fit))
+    recovered <- posterior::as_draws_matrix(convert(fit, coefficient_coding = "raw"))
     expect_identical(colnames(out), colnames(recovered))
     expect_identical(as.numeric(out), as.numeric(recovered))
   }
@@ -204,7 +208,11 @@ test_that("posterior draws have the scale and the conditioning of the summary", 
   for (standardized in c(FALSE, TRUE)) {
     draws <- unclass(as_draws_matrix(fits$ordered, standardized_coefficients = standardized))
     block <- Filter(function(block) "f[c]" %in% block$labels, .summary_blocks(fits$ordered, .analysis(fits$ordered), standardized))[[1L]]
-    expect_equal(unname(draws[, "mu_f_ordered_total"]), unname(block$values[, match("f[c]", block$labels)]))
+    raw <- unclass(as_draws_matrix(fits$ordered, standardized_coefficients = standardized, coefficient_coding = "raw"))
+    expect_equal(unname(draws[, "mu_f[c]"]), unname(block$values[, match("f[c]", block$labels)]))
+    # the effect of the levels at x = 0 has no shares of a total in original units
+    expect_identical("mu_f{total}" %in% colnames(raw), standardized)
+    if (standardized) expect_equal(raw[, "mu_f{total}"], draws[, "mu_f[c]"]) else expect_equal(raw[, "mu_f{1}"] + raw[, "mu_f{2}"], draws[, "mu_f[c]"])
   }
 
   # conditioning keeps the chains, the indicators and the values
@@ -334,13 +342,13 @@ test_that("conditional draws use the inclusion of their own component", {
   none <- multivariate(random = ~ 1 | study/row, prior_heterogeneity = prior("point", list(0)), prior_heterogeneity_null = NULL)
   expect_true(all(is.na(conditional(none)[, c("tau", "tau_total")])) && all(as_draws_matrix(none)[, "tau"] == 0))
 
-  # multipliers of coefficients without a common unit
+  # multipliers of the columns of a basis, each with its own SD
   units <- multivariate(random = ~ diag(0 + poly(x, 2, raw = TRUE):f + poly(z, 2, raw = TRUE):f | study), mods = ~ f,
                         set_contrast_factor_predictors = "meandif")
   draws <- conditional(units, include_auxiliary = TRUE)
   names <- grep("_mult(", colnames(draws), fixed = TRUE, value = TRUE)
-  expect_length(names, 4L)
-  expect_false(any(sub("_mult", "", names) %in% colnames(draws)))
+  expect_length(names, 8L)
+  expect_true(all(sub("_mult", "", names) %in% colnames(draws)))
   for (name in names) expect_identical(kept(draws[, name]), unname(draws[, "tau_indicator"] == 2), info = name)
 
   # and of a component whose name has brackets
@@ -348,7 +356,7 @@ test_that("conditional draws use the inclusion of their own component", {
                         mods = ~ f, set_contrast_factor_predictors = "meandif")
   draws <- conditional(named, include_auxiliary = TRUE)
   names <- colnames(draws)[startsWith(colnames(draws), "trial (site): tau") & grepl("_mult(", colnames(draws), fixed = TRUE)]
-  expect_length(names, 4L)
+  expect_length(names, 8L)
   for (name in names) expect_identical(kept(draws[, name]), unname(draws[, "tau(trial (site))_indicator"] == 1), info = name)
   expect_false(any(names %in% colnames(conditional(named))))
   for (scale in list(NULL, list(site = ~ x))) {
@@ -361,11 +369,11 @@ test_that("conditional draws use the inclusion of their own component", {
   shared <- suppressWarnings(univariate(BMA, mods = ~ f * x, prior_mods = list(
     f = prior_ordered(half, id = "shared"), "f:x" = prior_ordered(half, id = "shared"))))
   events <- .analysis(shared)$events
-  draws <- conditional(shared, include_auxiliary = TRUE)
+  draws <- conditional(shared, include_auxiliary = TRUE, coefficient_coding = "raw", standardized_coefficients = TRUE)
   expect_false(identical(events[, "f"], events[, "f:x"]))
-  for (name in c("mu_f_ordered_total", "mu_f_ordered_allocation[b]")) expect_identical(kept(draws[, name]), unname(events[, "f"]))
-  for (name in c("mu_f__xXx__x_ordered_total", "mu_f__xXx__x_ordered_allocation[b]")) expect_identical(kept(draws[, name]), unname(events[, "f:x"]))
-  expect_false(anyNA(draws[, grep("^ordered_|^mu_f\\[", colnames(draws))]))
+  for (name in c("mu_f{total}", "mu_f[share: b]")) expect_identical(kept(draws[, name]), unname(events[, "f"]))
+  for (name in c("mu_f{total}:x", "mu_f[share: b]:x")) expect_identical(kept(draws[, name]), unname(events[, "f:x"]))
+  expect_false(anyNA(draws[, grep("^ordered_", colnames(draws))]))
 
   # the logarithm of an SD whose intercept is far from the data
   years <- suppressWarnings(univariate(BMA, scale = ~ year))

@@ -157,14 +157,8 @@
   X <- .marginal_design_matrix(design, data, .averaged_factors(design, design$sources[[term]]), logical_values)
   gc <- BayesTools::bt_grid_cells(design, term, data)
   labels <- gc$labels
-  aliases <- labels
-  if (term != "intercept") {
-    variables <- strsplit(term, ":", fixed = TRUE)[[1L]]
-    if (!all(variables %in% names(data))) variables <- design$sources[[term]]
-    aliases <- paste0(term, "[", do.call(paste, c(unname(as.list(data[variables])), sep = ",")), "]")
-  }
   rownames(X) <- labels
-  list(data = data, matrix = X, labels = labels, aliases = aliases, cells = gc$cells)
+  list(data = data, matrix = X, labels = labels, cells = gc$cells)
 }
 
 # The factors of a design that a row averages: all but those that follow from the given columns
@@ -242,12 +236,7 @@
     tc <- BayesTools::bt_term_cells(d, term, keep_reference = keep_reference)
     return(list(block = tc$block, labels = tc$labels, level = tc$labels, cells = tc$cells, rows = tc$rows))
   }
-  tc_map <- d$term_contrast[[term]]
-  contrasts <- vapply(factors, function(v) {
-    if (!is.null(tc_map) && v %in% names(tc_map)) as.character(tc_map[[v]]) else as.character(d$contrast[[v]])
-  }, character(1L))
-  keep_ref <- isTRUE(keep_reference) || any(contrasts %in% c("orthonormal", "meandif"))
-  tc <- BayesTools::bt_term_cells(d, term, keep_reference = keep_ref)
+  tc <- BayesTools::bt_term_cells(d, term, keep_reference = keep_reference)
   n_rows <- nrow(tc$rows)
   lv_per_row <- vapply(seq_len(n_rows), function(r) {
     sub <- tc$cells[tc$cells$row == r & tc$cells$predictor %in% factors, , drop = FALSE]
@@ -504,14 +493,12 @@
   if (marginal && !term %in% object$terms) .invalid("This term is absent from the marginal result.")
   if (marginal || level) {
     grid <- .grid(a, term)
-    aliases <- grid$aliases
     cells_meta <- grid$cells
     if (marginal && !is.null(object$levels)) {
       selected <- match(object$levels, grid$labels)
       if (anyNA(selected)) .invalid("A requested level is absent from the marginal result.")
       grid$data <- grid$data[selected, , drop = FALSE]
       grid$matrix <- grid$matrix[selected, , drop = FALSE]
-      aliases <- aliases[selected]
       if (!is.null(cells_meta)) {
         sub_c <- cells_meta[cells_meta$row %in% selected, , drop = FALSE]
         sub_c$row <- match(sub_c$row, selected)
@@ -519,7 +506,7 @@
       }
     }
     map <- .map_contributions(a, grid$matrix)
-    return(c(map, list(data = grid$data, aliases = aliases, cells = cells_meta,
+    return(c(map, list(data = grid$data, cells = cells_meta,
                        gate = NULL, term = term, component = "location")))
   }
   map <- list(weights = .term_matrix(a, term, standardized, keep_reference = keep_reference))
@@ -620,18 +607,12 @@ marginal_means.brma <- function(object, hypothesis_control = list(), ..., n_samp
       idx <- vapply(levels, function(lv) {
         hit <- match(lv, grid$labels)
         if (!is.na(hit)) return(hit)
-        if (!is.null(grid$aliases)) {
-          hit <- match(c(lv, paste0(parameter, "[", lv, "]")), grid$aliases)
-          if (!all(is.na(hit))) return(hit[!is.na(hit)][1L])
-        }
-        cand <- if (grepl("[", lv, fixed = TRUE)) lv else paste0(parameter, "[", lv, "]")
-        res <- tryCatch(BayesTools::bt_resolve_cell(cand, grid$cells, aliases = TRUE),
-                        BayesTools_cell_error = function(e) NA_integer_)
-        if (is.na(res) && !identical(cand, lv)) {
-          res <- tryCatch(BayesTools::bt_resolve_cell(lv, grid$cells, aliases = TRUE),
-                          BayesTools_cell_error = function(e) NA_integer_)
-        }
-        as.integer(res)
+        own <- grid$cells$role != "marginal_mean"
+        key <- vapply(split(grid$cells$level[own], grid$cells$row[own]), paste, "", collapse = ",")
+        hit <- which(key == lv)
+        if (length(hit) == 1L) return(hit)
+        tryCatch(as.integer(BayesTools::bt_resolve_cell(if (grepl("[", lv, fixed = TRUE)) lv else paste0(parameter, "[", lv, "]"), grid$cells)),
+                 BayesTools_cell_error = function(e) NA_integer_)
       }, integer(1L))
       if (anyNA(idx)) .invalid("Unknown marginal level.")
       levels <- grid$labels[idx]

@@ -1,5 +1,5 @@
-.public_random_draws <- function(a, include_auxiliary, standardized = FALSE) {
-  draws <- .random_quantities(a, standardized, public = TRUE)
+.public_random_draws <- function(a, include_auxiliary, standardized = FALSE, coding = "effects") {
+  draws <- .random_quantities(a, standardized, public = TRUE, coding = coding)
   if (include_auxiliary) return(draws)
   # A single coefficient block reports its independent SDs or its
   # allocation, never both. Projection to levels conceals the arbitrary
@@ -7,11 +7,11 @@
   plan <- a$mv$structure
   if (length(plan$units)) {
     labels <- .sd_labels(plan)
-    cor <- .exchangeable_labels(plan)
+    cor <- .projected_labels(plan, coding)
     visible <- if (length(plan$axis_ids) || length(labels)==1L) {
-      # An SD without a common unit is left out, and the overall SD stands for it.
-      sds <- paste0("tau(",labels,")")
-      c(if (!all(sds %in% colnames(draws))) c("tau","tau_common"),sds,cor)
+      # The overall SD accompanies an SD that differs between the levels.
+      sds <- .sd_names(plan, coding)
+      c(if (!standardized && any(sds %in% .omitted_quantities(a, coding))) c("tau","tau_common"),sds,cor)
     } else c(cor,"tau_common",paste0("tau2_prop(",labels,")"))
     return(draws[,intersect(visible,colnames(draws)),drop=FALSE])
   }
@@ -64,15 +64,17 @@
   array(as.numeric(x), shape, dimnames = list(NULL, NULL, colnames(x)))
 }
 
-.fit_array <- function(x, include_auxiliary, standardized_coefficients, conditional) {
+.fit_array <- function(x, include_auxiliary, standardized_coefficients, coefficient_coding, conditional) {
 
   record <- .analysis(x)
   .flag(include_auxiliary, "include_auxiliary")
   .flag(standardized_coefficients, "standardized_coefficients")
+  .check_coding(coefficient_coding)
   if (.flag(conditional, "conditional") && !record$averaged) {
     .invalid("'conditional' draws are available only for model-averaged objects.")
   }
-  .draw_array(.public_draws(x, record, include_auxiliary, standardized_coefficients, conditional), record$chain)
+  draws <- .public_draws(x, record, include_auxiliary, standardized_coefficients, conditional, coefficient_coding)
+  .draw_array(draws, record$chain)
 }
 
 .sample_array <- function(x) .draw_array(x, attr(x, "chains", exact = TRUE))
@@ -85,7 +87,7 @@
   # Posterior interprets brackets as array indices. Ordered level labels
   # and covariance labels can contain arbitrary brackets, even numeric
   # levels. Encode those as opaque scalar names until grouping finishes.
-  scalar <- grepl("_ordered_allocation\\[", ids) | grepl("\\(.*\\[", ids)
+  scalar <- grepl("^(mu|log_tau)_.*\\[", ids) | grepl("\\(.*\\[", ids)
   if (any(scalar)) {
     originals <- ids[scalar]
     encoded <- make.unique(c(ids, rep(".label", length(originals))))
@@ -132,14 +134,16 @@
 #' When centered predictors imply an intercept that the formula omits, the
 #' draws in original units include it as \code{mu_intercept}. When a formula
 #' cannot be represented in original units, the affected coefficients remain on
-#' the fitted scale with a `RoBMA_original_scale_unavailable` warning. Ordered
-#' predictors expose signed totals on the requested scale and the sampled
-#' simplex shares of the fitted scale. In an interaction with a centered
-#' predictor, the shares do not divide the total in original units. Shares
-#' remain defined when the total is zero. Fixed allocations do not create
-#' sampled shares. If an ordered parameter name collides with an existing draw
-#' column, the layout raises `RoBMA_ordered_draws_conflict`. Rename the
-#' conflicting predictor. Use \code{include_auxiliary = TRUE} to retain the
+#' the fitted scale with a `RoBMA_original_scale_unavailable` warning.
+#'
+#' Coefficients have the names of [summary.brma()] after `mu_` or `log_tau_`, as
+#' `mu_f[dif: a]` or, with `coefficient_coding = "raw"`, `mu_f{1}`. The raw
+#' coefficients of an ordered predictor are the signed total `mu_o{total}` on
+#' the requested scale and the sampled shares `mu_o[share: b]` of the steps on
+#' the fitted scale. In an interaction with a centered predictor, the shares do
+#' not divide the total in original units. Shares remain defined when the total
+#' is zero. Fixed allocations do not create sampled shares.
+#' Use \code{include_auxiliary = TRUE} to retain the
 #' underlying increments and monitored coordinates. With a scale formula, the
 #' standard deviations, variances and variance shares of formula random effects
 #' are those at the scale intercept, as in \code{\link{summary_heterogeneity}}.
@@ -152,13 +156,8 @@
 #' coordinates when present. Integrating out a latent effect does not create a
 #' posterior monitor for it. To obtain fitted conditional draws use
 #' \code{predict(type = "estimate", conditioning_depth = "estimate")}. Use
-#' \code{as_draws_rvars()} to group indexed variables into random vectors. For
-#' one ordered factor, labeled allocation shares remain separate scalar
-#' variables. In interactions with several ordered factors, the allocation name
-#' includes the factor, for example `mu_a__xXx__b_ordered_allocation_a[2]`. The
-#' random-vector conversion can interpret these labels as indices, leaving gaps
-#' for unrepresented levels. Use `as_draws_matrix()` to preserve exactly the
-#' available columns.
+#' \code{as_draws_rvars()} to group indexed variables into random vectors. The
+#' coefficients of factors remain separate scalar variables.
 #'
 #' Use `as_draws_matrix()` for one row per draw, `as_draws_df()` for explicit
 #' chain and iteration indices, and `as_draws_list()` for per-chain lists. A
@@ -175,6 +174,9 @@
 #' standardized predictors. The default, \code{FALSE}, returns coefficients in
 #' the original units of the predictors, as \code{summary()} does. Standard
 #' deviations with a scale formula are those at the intercept of the same scale.
+#'
+#' @param coefficient_coding Return the effects of factor levels (`"effects"`) or
+#' the coefficients of the design columns (`"raw"`). See [summary.brma()].
 #'
 #' @param conditional Set the draws of each coefficient, standard deviation,
 #' correlation, variance share and bias parameter to \code{NA} where its term
@@ -198,48 +200,48 @@
 #' @rdname as_draws.brma
 #' @method as_draws brma
 as_draws.brma <- function(x, include_auxiliary = FALSE, standardized_coefficients = FALSE,
-                          conditional = FALSE, ...) {
-  as_draws_array.brma(x, include_auxiliary, standardized_coefficients, conditional, ...)
+                          coefficient_coding = "effects", conditional = FALSE, ...) {
+  as_draws_array.brma(x, include_auxiliary, standardized_coefficients, coefficient_coding, conditional, ...)
 }
 
 #' @rdname as_draws.brma
 #' @method as_draws_array brma
 #' @order 2
 as_draws_array.brma <- function(x, include_auxiliary = FALSE, standardized_coefficients = FALSE,
-                                conditional = FALSE, ...) {
-  posterior::as_draws_array(.fit_array(x, include_auxiliary, standardized_coefficients, conditional), ...)
+                                coefficient_coding = "effects", conditional = FALSE, ...) {
+  posterior::as_draws_array(.fit_array(x, include_auxiliary, standardized_coefficients, coefficient_coding, conditional), ...)
 }
 
 #' @rdname as_draws.brma
 #' @method as_draws_matrix brma
 #' @order 2
 as_draws_matrix.brma <- function(x, include_auxiliary = FALSE, standardized_coefficients = FALSE,
-                                 conditional = FALSE, ...) {
-  posterior::as_draws_matrix(as_draws_array.brma(x, include_auxiliary, standardized_coefficients, conditional), ...)
+                                 coefficient_coding = "effects", conditional = FALSE, ...) {
+  posterior::as_draws_matrix(as_draws_array.brma(x, include_auxiliary, standardized_coefficients, coefficient_coding, conditional), ...)
 }
 
 #' @rdname as_draws.brma
 #' @method as_draws_df brma
 #' @order 2
 as_draws_df.brma <- function(x, include_auxiliary = FALSE, standardized_coefficients = FALSE,
-                             conditional = FALSE, ...) {
-  posterior::as_draws_df(as_draws_array.brma(x, include_auxiliary, standardized_coefficients, conditional), ...)
+                             coefficient_coding = "effects", conditional = FALSE, ...) {
+  posterior::as_draws_df(as_draws_array.brma(x, include_auxiliary, standardized_coefficients, coefficient_coding, conditional), ...)
 }
 
 #' @rdname as_draws.brma
 #' @method as_draws_list brma
 #' @order 2
 as_draws_list.brma <- function(x, include_auxiliary = FALSE, standardized_coefficients = FALSE,
-                               conditional = FALSE, ...) {
-  posterior::as_draws_list(as_draws_array.brma(x, include_auxiliary, standardized_coefficients, conditional), ...)
+                               coefficient_coding = "effects", conditional = FALSE, ...) {
+  posterior::as_draws_list(as_draws_array.brma(x, include_auxiliary, standardized_coefficients, coefficient_coding, conditional), ...)
 }
 
 #' @rdname as_draws.brma
 #' @method as_draws_rvars brma
 #' @order 2
 as_draws_rvars.brma <- function(x, include_auxiliary = FALSE, standardized_coefficients = FALSE,
-                                conditional = FALSE, ...) {
-  .as_rvars(.fit_array(x, include_auxiliary, standardized_coefficients, conditional), ...)
+                                coefficient_coding = "effects", conditional = FALSE, ...) {
+  .as_rvars(.fit_array(x, include_auxiliary, standardized_coefficients, coefficient_coding, conditional), ...)
 }
 
 #' @title Convert prediction draws to posterior formats
