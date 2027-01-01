@@ -137,31 +137,6 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
   list(name = unit, group = groups[[1L]], labels = unique(sets[[1L]]), names = unique(c(factors[chosen], paths[chosen])))
 }
 
-# The declared random effects with their scales, selection model and priors other than those of the mean. Which sampled effects and sampling
-# errors enter the scores, and how, depends on all of them. The names of the levels do not matter.
-# See `.score_target()`.
-.declared_context <- function(a) {
-  levels <- function(x) match(as.character(x), unique(as.character(x)))
-  plan <- a$selection
-  groups <- plan$publication_groups
-  scale <- a$component_scale
-  list(
-    terms = if (!is.null(a$mv)) lapply(unname(a$mv$terms), levels) else levels(a$cluster),
-    kernels = lapply(unname(if (!is.null(a$mv)) a$mv$kernel else list(a$cluster_kernel)), function(K) if (!is.null(K)) signif(unname(K) + 0, 10)),
-    shares = vapply(as.list(a$mv$expr), function(x) paste(deparse(x), collapse = ""), ""),
-    scales = c(list(unname(a$scale$matrix)), lapply(unname(scale$roots), function(root) list(root$ids, unname(root$design$matrix)))),
-    scaled = scale[c("block_root", "kernel_root")],
-    priors = lapply(list(a$priors, a$nulls), function(x) {
-      x <- x[!grepl("^mu_", names(x))]
-      # the total heterogeneity of an R2 prior, without the moderators
-      if (length(x)) lapply(x, function(law) if (is.list(law$budget)) c(law["part"], law$budget[c("total", "share", "total_inclusion", "redistribute")]) else law)
-    }),
-    bias = a$bias[c("branches", "prior", "sign", "exempt")],
-    selection = plan[c("roles", "source_roles", "best", "sampling")],
-    publications = if (!is.null(groups)) levels(groups)
-  )
-}
-
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Deletion units and conditioning for predictive comparisons
@@ -192,14 +167,12 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
 #' 1. `.outcome_id()` identifies the ordered observations, sampling
 #'    uncertainties, measure, family and powers. A diagonal matrix and
 #'    the same independent SEs describe the same experiment.
-#' 2. Scores use the remaining data. The attribute `sampled` of the scores lists the
-#'    random effects that each of them conditions on, separately for the effects of the deleted
-#'    set and for those of other estimates (`.sampled_sources()`).
-#'    A sampling-conditioned event crossing the boundary also retains
-#'    the other sampling errors. If a score conditions on either, the identity has the declared random effects,
-#'    selection model and priors other than those of the mean (`.declared_context()`), so that only models with the same declaration agree.
-#'    `.compared_target()` ignores them for LOO, whose scores at sampled and at
-#'    averaged effects and sampling errors estimate the same quantity. Those of WAIC do not.
+#' 2. Scores use the remaining data. A sampling-conditioned event crossing the boundary also retains
+#'    the other sampling errors. The attribute `sampled` of the scores names the
+#'    random effects of deleted estimates that they condition on.
+#'    `.compared_target()` ignores both. LOO scores at sampled and at averaged effects estimate the same quantity.
+#'    WAIC has no importance weights that undo the influence of the deleted data on their sampled effects and is too high.
+#'    `.comparable_scores()` then warns.
 #' 3. Store the partition and column identities. `.comparable_scores()`
 #'    requires matching targets and criteria. `loo::loo_compare()` compares
 #'    aligned pointwise scores by summing paired differences.
@@ -227,17 +200,15 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
   if (ncol(values) != length(labels) || nrow(values) != length(a$chain)) {
     .evidence_error("Scores must align with the fitted chains and deletion units.")
   }
-  # All scores predict the deleted observations from the remaining data. Random effects at their
-  # sampled values add to what WAIC conditions on.
+  # All scores predict the deleted observations from the remaining data.
   context <- "remaining_data"
-  sampled <- attr(values, "sampled", exact = TRUE)
   plan <- a$selection
   errors <- isTRUE(plan$sampling) && any(if (unit == "estimate") lengths(plan$partition) > 1L else
     vapply(plan$partition, function(rows) length(unique(group[rows])) > 1L, logical(1)))
   if (errors) context <- "remaining_data_and_remaining_sampling_errors"
   target <- list(version = 1L, data_hash = .outcome_id(a), unit = unit, partition = group,
     retained_context = context, target = if (unit == "cluster") "cluster_joint" else "estimate_log_score",
-    retained_random_context = if (errors || length(unlist(sampled))) digest::digest(.declared_context(a), algo = "xxhash64") else "none",
+    sampled_effects = as.character(attr(values, "sampled", exact = TRUE)),
     n = length(labels), targets = labels)
   if (unit == "cluster") {
     target$cluster_partition <- unname(split(seq_along(group), group))
@@ -379,10 +350,10 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
   attr(result, "RoBMA_target") <- target
   attr(result, "RoBMA_unit") <- unit$name
   attr(result, "RoBMA_unit_names") <- unit$names
-  compared <- .compared_target(target, method == "loo")
+  compared <- .compared_target(target)
   attr(result, "yhash") <- paste(
     method, compared$unit, compared$data_hash, compared$retained_context,
-    compared$retained_random_context, paste(compared$partition, collapse = ","),
+    paste(compared$partition, collapse = ","),
     if (compared$unit == "cluster") paste(compared$targets, collapse = ","),
     sep = "|"
   )
@@ -433,7 +404,7 @@ add_waic.brma <- function(object, unit = "estimate", ...) {
 #' publication bias, and if the effects on which publication is not conditioned have no variance.
 #'
 #' LOO estimates the same quantity in both cases, but large Pareto k values are more frequent.
-#' WAIC depends on the fitted values. A best-rule event crossing the deletion
+#' WAIC is too high with fitted values of the effects of the deleted estimates, and \code{loo_compare()} then warns. A best-rule event crossing the deletion
 #' boundary retains the observed ranks outside the deleted set. For conditioned
 #' sampling errors, deletion removes those belonging to the deleted cluster. The
 #' calculation averages reciprocal normalizers under the Gaussian error law given
@@ -563,18 +534,11 @@ check_loo.brma <- function(object, unit = "estimate", ...) {
   invisible(NULL)
 }
 
-# The parts of a predictive target that must agree in a comparison. Leave-one-out
-# scores at sampled and averaged random effects or sampling errors estimate the
-# same quantity, and those of WAIC do not. See `.score_target()`.
-.compared_target <- function(target, loo) {
-  # Policy metadata is descriptive. Only actual extra conditioning
-  # changes a deletion target, for example retained sampling neighbors in WAIC.
-  target$sampling_deletion_policy <- NULL
-  if (loo) {
-    target$retained_random_context <- "none"
-    if (identical(target$retained_context, "remaining_data_and_remaining_sampling_errors")) target$retained_context <- "remaining_data"
-    if (identical(target$unit, "estimate")) target["partition"] <- list(NULL)
-  }
+# The parts of a predictive target that must agree in a comparison. Sampled random effects and sampling
+# errors in a score do not change what it estimates. See `.score_target()`.
+.compared_target <- function(target) {
+  target$sampling_deletion_policy <- target$sampled_effects <- NULL
+  if (identical(target$retained_context, "remaining_data_and_remaining_sampling_errors")) target$retained_context <- "remaining_data"
   target
 }
 
@@ -600,20 +564,22 @@ check_loo.brma <- function(object, unit = "estimate", ...) {
     .invalid("Supply analyses or predictive scores from RoBMA.")
   })
   targets <- lapply(scores, function(x) attr(x, "RoBMA_target", exact = TRUE))
-  valid <- vapply(targets, function(target) !is.null(target$retained_random_context), logical(1))
-  if (all(valid)) targets <- Map(.compared_target, targets, !vapply(scores, inherits, logical(1), "waic"))
+  sampled <- unique(unlist(lapply(targets, `[[`, "sampled_effects")))
+  targets <- lapply(targets, .compared_target)
   first <- targets[[1L]]
   if (!identical(first$version, 1L) || is.null(first$data_hash) || is.null(first$retained_context) ||
       is.null(first$unit) || is.null(first$targets) ||
       is.null(first$target) || is.null(first$n) || first$n != length(first$targets) ||
-      is.null(first$retained_random_context) ||
       (first$unit == "cluster" && (is.null(first$partition) || is.null(first$cluster_partition))) ||
       !all(vapply(targets, identical, logical(1), first)) ||
       !all(vapply(scores, function(x) nrow(x$pointwise) == length(first$targets), logical(1)))) {
     .invalid("Compare scores on the same outcome data, deletion unit, partition and retained context.")
   }
-  if (length(unique(vapply(scores, inherits, logical(1), "waic"))) > 1L) {
-    .invalid("LOO and WAIC scores require separate comparisons.")
+  waic <- vapply(scores, inherits, logical(1), "waic")
+  if (any(waic) && !all(waic)) .invalid("LOO and WAIC scores require separate comparisons.")
+  if (any(waic) && length(sampled)) {
+    warning(warningCondition(paste0("WAIC is too high for models whose scores use fitted random effects of the deleted estimates (",
+      paste(sampled, collapse = ", "), "). Compare these models by LOO."), class = "RoBMA_waic_warning", call = NULL))
   }
   scores
 }
@@ -628,9 +594,8 @@ check_loo.brma <- function(object, unit = "estimate", ...) {
 #' the deletion units must agree. Deletion of clusters or of the levels of a
 #' grouping factor requires the same groups and labels, whatever the name of the unit.
 #' LOO can be compared between models that average over the random effects and models
-#' that use some of their fitted values, see [loo.brma()]. WAIC
-#' at fitted values is a different quantity and can only be compared between models with
-#' the same random effects, predictors of the heterogeneity, selection model and priors of these. LOO can compare all models. Do not mix LOO and WAIC scores. Pass fitted analyses or
+#' that use some of their fitted values, see [loo.brma()]. WAIC has no correction for fitted values of the
+#' effects of the deleted estimates and is then too high. These comparisons give a warning. Do not mix LOO and WAIC scores. Pass fitted analyses or
 #' \code{RoBMA_loo} objects directly to \code{loo_compare()} to enforce strict
 #' RoBMA target-compatibility validation. Passing a plain \code{list}
 #' dispatches to \pkg{loo}'s default method, which checks observation counts
@@ -680,9 +645,8 @@ loo_compare.brma <- function(x, ..., unit = "estimate") {
 #' the deletion units must agree. Deletion of clusters or of the levels of a
 #' grouping factor requires the same groups and labels, whatever the name of the unit.
 #' LOO can be compared between models that average over the random effects and models
-#' that use some of their fitted values, see [loo.brma()]. WAIC
-#' at fitted values is a different quantity and can only be compared between models with
-#' the same random effects, predictors of the heterogeneity, selection model and priors of these. LOO can compare all models. Do not mix LOO and WAIC scores. Pass fitted analyses or
+#' that use some of their fitted values, see [loo.brma()]. WAIC has no correction for fitted values of the
+#' effects of the deleted estimates and is then too high. These comparisons give a warning. Do not mix LOO and WAIC scores. Pass fitted analyses or
 #' \code{RoBMA_loo} objects directly to \code{loo_compare()} to enforce strict
 #' RoBMA target-compatibility validation. Passing a plain \code{list}
 #' dispatches to \pkg{loo}'s default method, which checks observation counts

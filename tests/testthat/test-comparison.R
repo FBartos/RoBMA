@@ -109,13 +109,14 @@ test_that("comparison metadata tracks the deletion target, not a Gaussian backen
   weights <- loo_model_weights(x = a, other = b, r_eff_list = list(1, 1))
   expect_identical(names(weights), c("x", "other"))
   expect_equal(sum(weights), 1)
-  # Sampled and averaged random effects give the same LOO but not the same WAIC.
+  # Scores at sampled random effects give the same LOO but not the same WAIC.
   tamper <- function(x) {
-    attr(x, "RoBMA_target")$retained_random_context <- "other"
+    attr(x, "RoBMA_target")$sampled_effects <- "study"
     x
   }
-  expect_equal(nrow(loo_compare(sa, tamper(sb))), 2L)
-  expect_error(suppressWarnings(loo_compare(waic(a), tamper(waic(b)))), "retained context")
+  expect_no_warning(loo_compare(sa, tamper(sb)))
+  expect_warning(compare <- loo_compare(waic(a), tamper(waic(b))), "(study)", fixed = TRUE, class = "RoBMA_waic_warning")
+  expect_equal(compare, loo_compare(waic(a), waic(b)))
 })
 
 test_that("stacking is stable for very small joint predictive densities", {
@@ -154,11 +155,13 @@ test_that("product and best selection can be compared by LOO", {
   target <- attr(log_lik(best), "RoBMA_target")
   # Scores that average over all effects do not depend on how the model declares them.
   expect_identical(target, attr(log_lik(fit("best", condition = "integrate")), "RoBMA_target"))
-  # Publications across clusters keep the effects of the other clusters at their sampled values.
+  # Publications across clusters keep the effects of the other clusters at their sampled values, not those of the deleted estimates.
   crossed <- fit("best", group = "other")
-  expect_false(identical(target, attr(log_lik(crossed), "RoBMA_target")))
+  expect_identical(target, attr(log_lik(crossed), "RoBMA_target"))
   expect_equal(nrow(suppressWarnings(loo_compare(add_loo(product), add_loo(crossed)))), 2L)
-  expect_error(suppressWarnings(loo_compare(waic(product), waic(crossed))), "retained context")
+  scores <- suppressWarnings(list(waic(product), waic(crossed)))
+  expect_no_warning(compare <- loo_compare(scores[[1L]], scores[[2L]]), class = "RoBMA_waic_warning")
+  expect_equal(nrow(compare), 2L)
 })
 
 test_that("evidence generics are shared between the paired packages", {

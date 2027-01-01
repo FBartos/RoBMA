@@ -52,7 +52,8 @@ evaluates $`c`$ at the sampled effects. A single estimate needs one direction, $
 E\left[\frac{1}{p(y_D\mid y_{-D},\theta,c)}\;\Big|\;y\right]=\frac{p(y_{-D})}{p(y)},
 ```
 
-so that LOO does not depend on the choice of $`c`$. WAIC does. `sampled` names the effects that enter $`c`$.
+so that LOO does not depend on the choice of $`c`$. WAIC does. `sampled` names the effects of the deleted
+estimates that enter $`c`$. They have seen the deleted data, so that WAIC is too high (`.comparable_scores()`).
 
 **Step 3.** Only events with a row whose effect depends on $`z`$ enter both integrals. They use the same nodes, and the second integrand
 is the first divided by the conditional density of the deleted rows, from `.event_part()`. It is the normal regression of
@@ -71,8 +72,7 @@ nested integral over at most one dimension each,
 ```
 
 with independent subsets $`D_k`$. Its context $`c`$ is the part of the effects of other estimates that is independent of $`a_D`$, and
-$`b`$ has its distribution in the population. This differs from the context of step 1 if other groups share a part of $`a`$, and
-`sampled` then has the entry `nested`, so that WAIC refuses the comparison of the two. Other sets, also of crossed effects, use a joint integral over up to five dimensions. If
+$`b`$ has its distribution in the population. This differs from the context of step 1 if other groups share a part of $`a`$. Other sets, also of crossed effects, use a joint integral over up to five dimensions. If
 $`x_D`$ has more, only $`a`$ is averaged and the other effects stay in $`c`$. This choice depends only on the sources with a
 positive variance at a draw, `.active_sources()`, and never on the other draws.
 

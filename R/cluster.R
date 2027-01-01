@@ -29,7 +29,8 @@
 #'    evaluates \eqn{c} at the sampled effects. A single estimate needs one direction, \eqn{M_j=R_{ji}/\sqrt{R_{ii}}}.
 #' 2. The sampled \eqn{c} has its posterior distribution given all data. For every such context Bayes' formula gives
 #'    \deqn{E\left[\frac{1}{p(y_D\mid y_{-D},\theta,c)}\;\Big|\;y\right]=\frac{p(y_{-D})}{p(y)},}
-#'    so that LOO does not depend on the choice of \eqn{c}. WAIC does. `sampled` names the effects that enter \eqn{c}.
+#'    so that LOO does not depend on the choice of \eqn{c}. WAIC does. `sampled` names the effects of the deleted
+#'    estimates that enter \eqn{c}. They have seen the deleted data, so that WAIC is too high (`.comparable_scores()`).
 #' 3. Only events with a row whose effect depends on \eqn{z} enter both integrals. They use the same nodes, and the second integrand
 #'    is the first divided by the conditional density of the deleted rows, from `.event_part()`. It is the normal regression of
 #'    \eqn{y_D} on the rest of the event, with the publication weights given the rest. For a best-result event the observed
@@ -41,8 +42,7 @@
 #'    nested integral over at most one dimension each,
 #'    \deqn{\int\varphi(a)\prod_{k}\int\varphi(b_k)\prod_{e\subset D_k}L_e\,db_k\,da,}
 #'    with independent subsets \eqn{D_k}. Its context \eqn{c} is the part of the effects of other estimates that is independent of \eqn{a_D}, and
-#'    \eqn{b} has its distribution in the population. This differs from the context of step 1 if other groups share a part of \eqn{a}, and
-#'    `sampled` then has the entry `nested`, so that WAIC refuses the comparison of the two. Other sets, also of crossed effects, use a joint integral over up to five dimensions. If
+#'    \eqn{b} has its distribution in the population. This differs from the context of step 1 if other groups share a part of \eqn{a}. Other sets, also of crossed effects, use a joint integral over up to five dimensions. If
 #'    \eqn{x_D} has more, only \eqn{a} is averaged and the other effects stay in \eqn{c}. This choice depends only on the sources with a
 #'    positive variance at a draw, `.active_sources()`, and never on the other draws.
 #' 6. `BayesTools::bt_averaged_loglik()` places the nodes of each draw with the normal law of the rows, whose event covariance
@@ -69,25 +69,21 @@
 #'
 #' @param a Prepared analysis.
 #' @param deleted Number of the deleted set of each estimate. `NULL` deletes single estimates.
-#' @return Log scores by draw and deleted set. The attribute `sampled` lists the effects that each score conditions on, see `.sampled_sources()`.
+#' @return Log scores by draw and deleted set. The attribute `sampled` names the random effects of deleted estimates that any score conditions on.
 #' @noRd
 .effect_scores <- function(a, deleted = NULL) {
   law <- .effect_law(a)
   if (is.null(deleted)) return(.estimate_scores(law)$score)
   score <- matrix(0, law$n, max(deleted))
-  sampled <- vector("list", ncol(score))
+  sampled <- character()
   active <- .active_sources(law$sources, law$n)
   for (d in seq_len(ncol(score))) {
     set <- which(deleted == d)
-    kept <- character()
     for (draws in split(seq_len(law$n), active$pattern)) {
       part <- .set_score(law, set, law$sources[active$use[draws[1L], ]], draws)
       score[draws, d] <- part$score
-      kept <- c(kept, part$kept)
+      sampled <- union(sampled, part$kept)
     }
-    # Both kinds of integrals have the same scores if they condition on nothing.
-    others <- .sampled_sources(law, set)
-    sampled[[d]] <- c(others, unique(if (length(others)) kept else grep("^deleted:", kept, value = TRUE)))
   }
   .check_averages(law)
   structure(score, sampled = sampled)
@@ -431,7 +427,6 @@
     moments[, use, 5L] <- unit^2 * (exp(moments[, use, 5L]) - first^2)
     moments[, use, 3L] <- center + unit * first
   }
-  attr(score, "sampled") <- lapply(seq_len(law$k), function(i) .sampled_sources(law, i))
   if (is.null(values)) return(list(score = score))
   slice <- function(j) matrix(moments[, , j], law$n)
   lower <- slice(1L)
@@ -536,7 +531,7 @@
           }
           cbind(full, if (length(rest)) base)
         }, if (length(rest)) rest, draws)
-        return(result(if (length(rest)) value[, 1L] - value[, 2L] else value[, 1L], paste0("nested:", paste(names(outer), collapse = ","))))
+        return(result(if (length(rest)) value[, 1L] - value[, 2L] else value[, 1L]))
       }
     }
   }
@@ -546,51 +541,5 @@
   kept <- names(all)
   score <- joint(outer, deleted)
   if (is.null(score)) score <- joint(list(), deleted) else kept <- setdiff(kept, names(outer))
-  list(score = score, kept = if (length(kept)) paste0("deleted:", kept, ":", paste(names(sources), collapse = ",")))
-}
-
-# Effects of other estimates that the score of a deleted set conditions on, with these estimates: `others:<name>:<estimates>`.
-# Effects that those of the set determine do not count. `deleted:<name>:<sources>` are effects of the set itself at
-# the draws with these sources.
-.sampled_sources <- function(law, set) {
-  sources <- law$sources
-  outside <- setdiff(.effect_rows(law, sources, set), set)
-  if (!length(sources) || !length(outside)) return(character())
-  # Covariances at some draws with a positive variance and the most effects of each source, in units of the source with irregular multipliers
-  draws <- lapply(sources, function(x) {
-    count <- rowSums(x$weights != 0) * (rowSums(x$root > 0) > 0)
-    at <- which(count == max(count))
-    at[round(seq(1, length(at), length.out = 5L))]
-  })
-  rows <- c(set, outside)
-  own <- seq_along(set)
-  other <- -own
-  determined <- rep(TRUE, length(outside))
-  for (j in 1:5) {
-    total <- size <- 0
-    for (s in seq_along(sources)) {
-      x <- sources[[s]]
-      i <- draws[[s]][j]
-      root <- x$root[i, rows]
-      part <- variance <- 0
-      for (l in seq_along(x$kernels)) {
-        part <- part + x$weights[i, l] * x$kernels[[l]][set, rows, drop = FALSE]
-        variance <- variance + x$weights[i, l] * diag(x$kernels[[l]])[rows]
-      }
-      variance <- variance * root^2
-      unit <- if (any(variance > 0)) (1 + (s * .6180339887) %% 1) / max(variance) else 0
-      total <- total + unit * part * tcrossprod(root[own], root)
-      size <- size + unit * variance
-    }
-    root <- eigen(total[, own, drop = FALSE], symmetric = TRUE)
-    use <- root$values > 1e-10 * max(root$values, 0)
-    explained <- if (any(use)) colSums((crossprod(root$vectors[, use, drop = FALSE], total[, other, drop = FALSE]) / sqrt(root$values[use]))^2) else 0
-    determined <- determined & size[other] - explained <= 1e-8 * size[other]
-  }
-  left <- outside[!determined]
-  out <- vapply(names(sources), function(name) {
-    at <- left[Reduce(`+`, lapply(sources[[name]]$kernels, function(K) abs(diag(K)[left])), 0) > 0]
-    if (length(at)) paste0("others:", name, ":", paste(at, collapse = ",")) else ""
-  }, "")
-  unname(out[nzchar(out)])
+  list(score = score, kept = kept)
 }
