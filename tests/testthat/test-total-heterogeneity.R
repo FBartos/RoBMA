@@ -16,9 +16,9 @@ fitted_model <- function(fun, ..., sample = 6000L, seed = 1L, data = bcg) {
 x_both <- cbind(lat = drop(scale(bcg$lat)), year = drop(scale(bcg$year)))
 
 # Log likelihood with the effect 'mu' integrated, without it when effect = FALSE
-integrated_loglik <- function(mean, tau, effect = TRUE) {
-  w <- 1 / outer(tau^2, bcg$v, "+")
-  r <- matrix(bcg$y, length(tau), nrow(bcg), byrow = TRUE) - mean
+integrated_loglik <- function(mean, tau, effect = TRUE, data = bcg) {
+  w <- 1 / outer(tau^2, data$v, "+")
+  r <- matrix(data$y, length(tau), nrow(data), byrow = TRUE) - mean
   out <- .5 * rowSums(log(w / (2 * pi))) - .5 * rowSums(w * r^2)
   if (!effect) return(out)
   precision <- rowSums(w) + 1
@@ -27,14 +27,14 @@ integrated_loglik <- function(mean, tau, effect = TRUE) {
 
 # The grid of a model with the terms 'open', of which the parts of the others
 # belong to the random effects or leave the model. 'k' terms divide the share.
-grid_model <- function(open, k = length(open), effect = TRUE, n = 80L, x = x_both, remove = FALSE) {
+grid_model <- function(open, k = length(open), effect = TRUE, n = 80L, x = x_both, remove = FALSE, data = bcg) {
   q <- (seq_len(n) - .5) / n
   size <- colMeans(x^2)
   g <- expand.grid(total = .5 * stats::qnorm(.5 + q / 2), r2 = q, part = if (k > 1L) q else 1, s1 = c(-1, 1), s2 = if (k > 1L) c(-1, 1) else 1)
   parts <- cbind(g$part, 1 - g$part)
   slope <- cbind(g$s1, g$s2) * sqrt(g$total^2 * g$r2 * parts * rep(size^-1, each = nrow(g))) * rep(c(1, 2) %in% open, each = nrow(g))
   tau <- g$total * sqrt(1 - g$r2 * if (remove) 1 else rowSums(parts[, open, drop = FALSE]))
-  loglik <- integrated_loglik(slope %*% t(x), tau, effect)
+  loglik <- integrated_loglik(slope %*% t(x), tau, effect, data)
   peak <- max(loglik)
   weight <- exp(loglik - peak)
   list(evidence = peak + log(mean(weight)), weight = weight / sum(weight), tau = tau, slope = slope, total = g$total, r2 = g$r2)
@@ -146,10 +146,19 @@ test_that("a removed share of a moderator reduces the total heterogeneity", {
     }
     expect_no_error(plot(fit, parameter = part, prior = TRUE, as_data = TRUE))
   }
+  # At a total of zero all models have the same likelihood, also those without a moderator.
+  low <- transform(bcg, v = .5)
+  evidence <- vapply(states, function(open) grid_model(open, 2L, n = 60L, remove = TRUE, data = low)$evidence, 0)
+  exact <- log(mean(exp(evidence))) - integrated_loglik(0, 0, data = low)
+  small <- fitted_model(BMA, mods = ~ lat + year, prior_mods = prior_mods, prior_effect_null = NULL, prior_heterogeneity_null = NULL, data = low)
+  for (method in c("qCMDE", "IWMDE", "KDE")) {
+    point <- suppressWarnings(as.data.frame(hypothesis(small, "total_heterogeneity = 0", density_method = method, conditional = FALSE)))$BF10
+    expect_lt(abs(log(point) - exact), .12, label = method)
+  }
   division <- as.data.frame(summary_R2(fit))
   expect_equal(division$Mean[division$parameter == "total (prior)"], mean(draws[, "total_heterogeneity"]), tolerance = 1e-6)
   expect_output(print(summary_R2(fit)), "'prior_heterogeneity' is the prior of the total with all moderators", fixed = TRUE)
-  expect_output(print_prior(fit), "total_heterogeneity (all moderators included): Normal(0, 0.5)[0, Inf]", fixed = TRUE)
+  expect_output(print_prior(fit), "total_heterogeneity (before the exclusion of moderators): Normal(0, 0.5)[0, Inf]", fixed = TRUE)
   # Every moderator is part of the model of brma(), whose total has the stated prior.
   whole <- function(...) fitted_model(brma, mods = ~ lat + year, prior_mods = prior_R2(...), sample = 200L)
   expect_equal(posterior::as_draws_matrix(whole(gate_action = "remove")), posterior::as_draws_matrix(whole()))

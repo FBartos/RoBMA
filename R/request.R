@@ -1119,7 +1119,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 #' (`BayesTools::bt_total_budget()`). Estimates have equal weights. By default the
 #' random effects absorb the variance of an excluded moderator. If it leaves the model instead
 #' (`gate_action = "remove"`), \eqn{\tau} and the included moderators keep their priors, and
-#' `prior_heterogeneity` is the prior of the total with all moderators. Zero total
+#' \eqn{T} is the total before this exclusion, which is larger than the one in the model. Zero total
 #' heterogeneity leaves neither moderators nor random effects.
 #'
 #' @section Derivation:

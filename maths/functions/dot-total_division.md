@@ -25,7 +25,7 @@ of the first part and of its division between the moderators
 (`BayesTools::bt_total_budget()`). Estimates have equal weights. By default the
 random effects absorb the variance of an excluded moderator. If it leaves the model instead
 (`gate_action = "remove"`), $`\tau`$ and the included moderators keep their priors, and
-`prior_heterogeneity` is the prior of the total with all moderators. Zero total
+$`T`$ is the total before this exclusion, which is larger than the one in the model. Zero total
 heterogeneity leaves neither moderators nor random effects.
 
 ## Derivation
