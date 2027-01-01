@@ -582,14 +582,31 @@ test_that("the integration of a draw does not depend on the other draws", {
   expect_true(all(is.finite(all)))
   expect_equal(conducted(c(3L, 20L, 41L)), all[c(3L, 20L, 41L), ], tolerance = 1e-10)
   expect_equal(conducted(7L), all[7L, , drop = FALSE], tolerance = 1e-10)
+  # Two retained errors per study, with a narrow z score given the errors in some of the draws
+  d <- d[c(1, 2, 5, 6, 9, 10, 13, 14), ]
+  d$id <- seq_len(8)
+  bias <- prior_weightfunction("one-sided", .025, wf_fixed(c(1, .1)), model = selection_model(known_sampling_variance = "condition",
+                                                                                               other_random_effects = "integrate"))
+  a <- bselmodel.mv(yi = y, V = outer(d$se, d$se) * (.5 * outer(d$study, d$study, "==") + diag(.5, 8)),
+                    random = list(~ 1 | study, ~ 1 | id), data = d, measure = "SMD", effect_direction = "positive",
+                    prior_heterogeneity = prior_random(sd = prior("normal", list(0, .2), list(0, Inf))), prior_bias = bias,
+                    chains = 1L, sample = 60L, burnin = 200L, adapt = 200L, seed = 1L, silent = TRUE, convergence_checks = NULL)
+  all <- conducted(1:60)
+  some <- seq(1L, 60L, by = 4L)
+  expect_equal(do.call(rbind, lapply(some, conducted)), all[some, ], tolerance = 1e-10)
   # Draws with different numbers of common factors keep their covariances.
   covariance <- aperm(array(c(tcrossprod(c(1, 1, 1, 1)) + diag(.01, 4), diag(4), 1e-6 * tcrossprod(c(1, 1, 0, 0)) + tcrossprod(c(0, 0, 1, 2))),
                             c(4, 4, 3)), c(3, 1, 2))
-  groups <- .common_factors(covariance, matrix(.1, 3, 4))
-  expect_setequal(unlist(lapply(groups, `[[`, "draws")), 1:3)
-  for (group in groups) for (i in seq_along(group$draws)) {
-    loadings <- cbind(vapply(group$factors, function(x) x$loading[i, ], numeric(4)), matrix(group$root[i, , ], 4))
-    expect_equal(tcrossprod(loadings), covariance[group$draws[i], , ], tolerance = 1e-8)
+  slopes <- cbind(1, c(1, -1, .5, 2, 0), c(0, 1, -2, .3, 1)) / c(.08, .22, .13, .17, .25)
+  slopes <- aperm(array(c(.01 * tcrossprod(slopes), .01 * tcrossprod(slopes[, 1])), c(5, 5, 2)), c(3, 1, 2))
+  for (x in list(list(covariance, matrix(.1, 3, 4)), list(slopes, matrix(1, 2, 5)))) {
+    groups <- .common_factors(x[[1]], x[[2]])
+    size <- ncol(x[[2]])
+    expect_setequal(unlist(lapply(groups, `[[`, "draws")), seq_len(nrow(x[[2]])))
+    for (group in groups) for (i in seq_along(group$draws)) {
+      loadings <- cbind(vapply(group$factors, function(x) x$loading[i, ], numeric(size)), matrix(group$root[i, , ], size))
+      expect_equal(tcrossprod(loadings), x[[1]][group$draws[i], , ], tolerance = 1e-8)
+    }
   }
 })
 
