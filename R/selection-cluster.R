@@ -409,8 +409,8 @@
   # law integrates every random source and sampling error.
   weights <- a$draws[, sprintf("omega[%d]", seq_len(ncol(s$ranks))), drop = FALSE]
   selection <- a$bias$kind[a$draws[, "bias_indicator"]] == "selection"
-  flat <- apply(weights, 1L, function(w) all(w == w[1L])) |
-    vapply(seq_len(nrow(a$draws)), function(i) all(diag(frame$G[[i]])[!a$bias$exempt] == 0), logical(1))
+  still <- vapply(seq_len(nrow(a$draws)), function(i) all(diag(frame$G[[i]])[!a$bias$exempt] == 0), logical(1))
+  flat <- apply(weights, 1L, function(w) all(w == w[1L])) | still
   ordinary <- !selection | flat
   if (any(ordinary)) out[ordinary, ] <- .cluster_terms(a, "cluster", TRUE, a$draws[ordinary, , drop = FALSE])
   for (event in s$partition) for (g in unique(a$cluster[event])) {
@@ -421,7 +421,7 @@
       out[i, g] <- out[i, g] + score
     }
   }
-  if (any(a$bias$kind == "selection") && !(any(selection) && all(flat[selection]))) {
+  if (any(a$bias$kind == "selection") && !all(still) && !(any(selection) && all(flat[selection]))) {
     attr(out, "sampled") <- .conditioned_effects(a, frame)
     attr(out, "averaged_branches") <- any(a$bias$kind != "selection")
   }

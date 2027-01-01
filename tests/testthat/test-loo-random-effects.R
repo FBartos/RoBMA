@@ -431,3 +431,34 @@ test_that("WAIC distinguishes the contexts of nested and joint integrals", {
   expect_false(any(startsWith(entries(joint), "nested:")))
   expect_error(loo_compare(suppressWarnings(waic(nested, unit = "study")), suppressWarnings(waic(joint, unit = "study"))), "retained context")
 })
+
+test_that("the context of WAIC does not depend on the order of the random terms", {
+  # a correlated pair of effects, whose covariances can have any sign
+  data <- data.frame(study = rep(1:4, each = 2), early = rep(1:0, 4), late = rep(0:1, 4), y = c(.32, -.07, .23, .48, .25, -.11, .22, .11))
+  point <- function(x) prior("point", list(x))
+  fit <- function(random) {
+    block <- function(...) random_block(sd = point(.15))
+    bselmodel.mv(yi = y, V = diag(.12^2, 8), random = random, data = data, measure = "SMD", effect_direction = "positive", prior_effect = point(.1),
+      standardize_continuous_predictors = FALSE, prior_heterogeneity = if (is.list(random)) do.call(prior_random, lapply(list(study = 1, periods = 2), block)) else point(.2),
+      prior_bias = .cluster_bias(), chains = 1L, sample = 20L, burnin = 50L, adapt = 100L, seed = 1L, silent = TRUE, convergence_checks = NULL)
+  }
+  simple <- fit(~ 1 | study)
+  for (random in list(list(~ 1 | study, periods = ~ 0 + early + late | study), list(periods = ~ 0 + early + late | study, ~ 1 | study))) {
+    both <- fit(random)
+    expect_setequal(.sampled_sources(.effect_law(.analysis(both)), 1L), c("others:study:2", "others:periods:2"))
+    expect_error(suppressWarnings(loo_compare(waic(simple), waic(both))), "retained context")
+  }
+})
+
+test_that("WAIC distinguishes the other sampling errors that a score uses", {
+  fits <- list(.cluster_fit(.65, pub = c(1, 2, 1, 2, 3, 4, 3, 4), known_sampling_variance = "condition"),
+               .cluster_fit(.65, pub = c(1, 2, 3, 4, 1, 2, 3, 4), known_sampling_variance = "condition"))
+  for (unit in c("cluster", "estimate")) {
+    scores <- suppressWarnings(lapply(fits, waic, unit = unit))
+    expect_error(loo_compare(scores[[1L]], scores[[2L]]), "retained context")
+    expect_equal(nrow(suppressWarnings(loo_compare(loo(fits[[1L]], unit = unit), loo(fits[[2L]], unit = unit)))), 2L)
+  }
+  # The names of the publications do not matter.
+  renamed <- .cluster_fit(.65, pub = c(8, 2, 8, 2, 3, 4, 3, 4), known_sampling_variance = "condition")
+  expect_equal(nrow(suppressWarnings(loo_compare(waic(fits[[1L]]), waic(renamed)))), 2L)
+})

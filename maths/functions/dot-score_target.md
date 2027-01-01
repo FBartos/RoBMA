@@ -48,7 +48,7 @@ Keep this constant in the score and use $`v_i`$ for a fresh observation.
    `.compared_target()` ignores them for LOO, whose scores at sampled and at
    averaged effects estimate the same quantity. Those of WAIC do not.
    A sampling-conditioned event crossing the boundary also retains
-   the other sampling errors.
+   the other sampling errors. `sampling_events` has the events of these estimates.
 3. Store the partition and column identities. `.comparable_scores()`
    requires matching targets and criteria. `loo::loo_compare()` compares
    aligned pointwise scores by summing paired differences.

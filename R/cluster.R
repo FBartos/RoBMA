@@ -19,8 +19,9 @@
 #' \deqn{\log p(y_D\mid y_{-D},\theta,c)=\log\int\varphi(z)\prod_e L_e\,dz-\log\int\varphi(z)\prod_e L_{e,-D}\,dz,}
 #' where \eqn{L_{e,-D}=L_e/p_e(y_{D\cap e}\mid y_{e\setminus D},x)} is the likelihood of the other estimates of the event. The
 #' integral is over the effects \eqn{x_D} of the deleted estimates. The context \eqn{c} is the part of the other effects that is
-#' independent of \eqn{x_D}. It keeps its sampled value. It is empty with one grouping factor if no publication event has estimates of
-#' several groups.
+#' independent of \eqn{x_D}. It keeps its sampled value. It is empty if the effects of the deleted estimates determine
+#' all other effects that enter the score, as with one random intercept whose levels do not share a publication event. With a random slope the
+#' effects of two estimates of a study do not determine each other.
 #'
 #' @section Derivation:
 #' 1. Write \eqn{x_D=M_D z} with \eqn{M_D} from a Cholesky factor of \eqn{R_{DD}} without its zero pivots. For every row \eqn{j},
@@ -549,31 +550,44 @@
 }
 
 # Effects of other estimates that the score of a deleted set conditions on, with these estimates: `others:<name>:<estimates>`.
-# Effects that those of the set determine at all variances do not count. `deleted:<name>:<sources>` are effects of the set itself at
+# Effects that those of the set determine do not count. `deleted:<name>:<sources>` are effects of the set itself at
 # the draws with these sources.
 .sampled_sources <- function(law, set) {
   sources <- law$sources
   outside <- setdiff(.effect_rows(law, sources, set), set)
   if (!length(sources) || !length(outside)) return(character())
-  # Irregular variances, which differ between estimates if the sources have their own scales
-  count <- 0
-  irregular <- function(n) {
-    count <<- count + n
-    1 + ((seq_len(n) + count - n) * .6180339887) %% 1
-  }
+  # Covariances at some draws with the most effects of each source, which are in units of the source and have irregular multipliers
+  draws <- lapply(sources, function(x) {
+    count <- rowSums(x$weights != 0)
+    at <- which(count == max(count))
+    at[round(seq(1, length(at), length.out = 5L))]
+  })
   rows <- c(set, outside)
-  total <- 0
-  for (x in sources) {
-    size <- if (length(sources) > 1L && !is.null(law$a$component_scale)) irregular(length(rows)) else rep(1, length(rows))
-    for (K in x$kernels) total <- total + irregular(1) * K[rows, rows, drop = FALSE] * tcrossprod(size)
-  }
   own <- seq_along(set)
   other <- -own
-  root <- eigen(total[own, own, drop = FALSE], symmetric = TRUE)
-  use <- root$values > 1e-10 * max(root$values, 0)
-  explained <- if (any(use)) colSums((crossprod(root$vectors[, use, drop = FALSE], total[own, other, drop = FALSE]) / sqrt(root$values[use]))^2) else 0
-  size <- diag(total)[other]
-  left <- outside[size - explained > 1e-8 * size]
+  determined <- rep(TRUE, length(outside))
+  for (j in 1:5) {
+    total <- size <- 0
+    for (s in seq_along(sources)) {
+      x <- sources[[s]]
+      i <- draws[[s]][j]
+      root <- x$root[i, rows]
+      part <- variance <- 0
+      for (l in seq_along(x$kernels)) {
+        part <- part + x$weights[i, l] * x$kernels[[l]][set, rows, drop = FALSE]
+        variance <- variance + x$weights[i, l] * diag(x$kernels[[l]])[rows]
+      }
+      variance <- variance * root^2
+      unit <- (1 + (s * .6180339887) %% 1) / max(variance, .Machine$double.xmin)
+      total <- total + unit * part * tcrossprod(root[own], root)
+      size <- size + unit * variance
+    }
+    root <- eigen(total[, own, drop = FALSE], symmetric = TRUE)
+    use <- root$values > 1e-10 * max(root$values, 0)
+    explained <- if (any(use)) colSums((crossprod(root$vectors[, use, drop = FALSE], total[, other, drop = FALSE]) / sqrt(root$values[use]))^2) else 0
+    determined <- determined & size[other] - explained <= 1e-8 * size[other]
+  }
+  left <- outside[!determined]
   out <- vapply(names(sources), function(name) {
     at <- left[Reduce(`+`, lapply(sources[[name]]$kernels, function(K) abs(diag(K)[left])), 0) > 0]
     if (length(at)) paste0("others:", name, ":", paste(at, collapse = ",")) else ""

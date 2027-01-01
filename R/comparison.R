@@ -189,7 +189,7 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
 #'    `.compared_target()` ignores them for LOO, whose scores at sampled and at
 #'    averaged effects estimate the same quantity. Those of WAIC do not.
 #'    A sampling-conditioned event crossing the boundary also retains
-#'    the other sampling errors.
+#'    the other sampling errors. `sampling_events` has the events of these estimates.
 #' 3. Store the partition and column identities. `.comparable_scores()`
 #'    requires matching targets and criteria. `loo::loo_compare()` compares
 #'    aligned pointwise scores by summing paired differences.
@@ -230,9 +230,11 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
     identity$mixed <- isTRUE(attr(values, "averaged_branches", exact = TRUE))
   }
   if (isTRUE(plan$sampling)) {
-    crossing <- if (unit == "estimate") any(lengths(plan$partition) > 1L) else
-      any(vapply(plan$partition, function(rows) length(unique(group[rows])) > 1L, logical(1)))
-    if (crossing) context <- "remaining_data_and_remaining_sampling_errors"
+    crossing <- if (unit == "estimate") lengths(plan$partition) > 1L else
+      vapply(plan$partition, function(rows) length(unique(group[rows])) > 1L, logical(1))
+    if (any(crossing)) context <- "remaining_data_and_remaining_sampling_errors"
+    events <- lapply(plan$partition[crossing], sort)
+    events <- events[order(vapply(events, `[`, 1, 1L))]
   }
   target <- list(version = 1L, data_hash = .outcome_id(a), unit = unit, partition = group,
     retained_context = context, target = if (unit == "cluster") "cluster_joint" else "estimate_log_score",
@@ -243,6 +245,7 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
   } else if (isTRUE(plan$sampling)) {
     target$sampling_deletion_policy <- "declared_retained_context"
   }
+  if (isTRUE(plan$sampling) && any(crossing)) target$sampling_events <- events
   target
 }
 
@@ -571,6 +574,7 @@ check_loo.brma <- function(object, unit = "estimate", ...) {
   target$sampling_deletion_policy <- NULL
   if (loo) {
     target$retained_random_context <- "none"
+    target$sampling_events <- NULL
     if (identical(target$unit, "estimate")) target["partition"] <- list(NULL)
   }
   target
