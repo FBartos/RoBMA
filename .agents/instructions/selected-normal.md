@@ -9,8 +9,8 @@ sampling law. For likelihood-only nodes, verify observed deviance with
 `rjags::jags.samples(..., stat = "deviance", summary = "mean")`.
 
 The maintainer's private record `2026-10-26-loose-tolerances-keep-selection-accurate`
-explains why loose requests retain the deterministic calibration cap and why this does not
-certify QMC accuracy.
+explains the calibration cap of the earlier deterministic rules, described below, which the
+current integration rules do not have. Randomized integration is not certified either way.
 
 ## Dense three-outcome normalizers
 

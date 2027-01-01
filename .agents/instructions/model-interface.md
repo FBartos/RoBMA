@@ -486,17 +486,14 @@ prior point masses keep their existing classification.
   inverted (`prediction_mixture`), with no simulated predictive draws, so
   printed intervals are reproducible.
 - `predict()` is a specific design point. `summary()` and
-  `summary_heterogeneity()` report the parameters, as the root mean square over
-  the observed design, which the funnel plots also use (`plotting.md`). The
-  pooled functions need not match them.
+  `summary_heterogeneity()` report the parameters. Without predictors of the
+  scale these are the root mean square over the observed design, which the
+  funnel plots also use (`plotting.md`). With them tables, tests, plots and
+  `as_draws()` show the SD at the scale intercept (record
+  `2026-12-29-heterogeneity-at-the-scale-intercept`). The pooled functions need
+  not match them.
 - The composite random-design average of `brma.mv()` stays: the pooled tau of
   a random-formula fit evaluates the average expanded random design (random
   slopes as `q' G q`), with the scale sources entering it arithmetically.
   `predict(newdata = TRUE, type = "terms.scale")` returns the same component
   result as `pooled_heterogeneity(component = "all")`.
-- History: 4.0.0 used the arithmetic mean; `5268ea2b` (2026-07-10) changed it to
-  the root mean square; `e5d3e63f` (2026-08-11) evaluated tau at the average
-  design; the release-surface review finding R13-02 (2026-10-25) returned it to
-  the arithmetic mean, except that the `brma.mv()` random-formula scale sources
-  were averaged geometrically; the maintainer decision of 2026-10-25 (final
-  review 22, F22-R-02) makes them arithmetic as well.

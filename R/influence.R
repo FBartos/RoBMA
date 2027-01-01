@@ -1425,7 +1425,7 @@ covratio.brma <- function(model, type = "mods", component = NULL, parameter = NU
 #' RMS is undefined and the code averages its original SD with deletion weights.
 #'
 #' @section Decisions:
-#' None recorded
+#' `2026-10-25-pooled-heterogeneity-is-the-mean-sd`
 #'
 #' @section Checks:
 #' * `tests/testthat/test-influence.R`

@@ -427,7 +427,7 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
 #' row predictions only. A centered slope can have zero pooled variance.
 #'
 #' @section Decisions:
-#' None recorded
+#' `2026-10-25-pooled-heterogeneity-is-the-mean-sd`
 #'
 #' @section Checks:
 #' * `tests/testthat/test-estimates.R`
@@ -2035,7 +2035,7 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
 #' This baseline depends on the reported origin. Pooling uses observed rows.
 #'
 #' @section Decisions:
-#' None recorded
+#' `2026-12-29-heterogeneity-at-the-scale-intercept`
 #'
 #' @section Checks:
 #' * `tests/testthat/test-estimates.R`
@@ -2113,7 +2113,9 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
 #' a real observation for SD summaries even if a share is undefined.
 #'
 #' @section Decisions:
-#' None recorded
+#' * `2026-12-29-heterogeneity-at-the-scale-intercept`
+#' * `2026-10-25-pooled-heterogeneity-is-the-mean-sd`
+#' * `2026-12-31-two-totals-of-heterogeneity`
 #'
 #' @section Checks:
 #' * `tests/testthat/test-estimates.R`

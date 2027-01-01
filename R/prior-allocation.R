@@ -809,7 +809,7 @@
 #' realized scales distinct. Refuse unsupported joint scale projections.
 #'
 #' @section Decisions:
-#' None recorded
+#' `2026-10-26-rescaled-sd-keeps-its-exact-prior`
 #'
 #' @section Checks:
 #' * `tests/testthat/test-hypothesis-allocations.R`
