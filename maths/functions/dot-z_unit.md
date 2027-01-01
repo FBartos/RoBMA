@@ -47,7 +47,7 @@ $`C`$, or its density on a grid.
    early and bias the average over the draws. Every draw uses another part of the sequence, so that
    most of the errors average out over the draws.
 3. If selection conditions on the sampling errors, $`Z_i`$ given $`C`$ can have a small SD $`s_i`$. For the density,
-   for the best result, and for the tail of products whose mass or tail varies too much over the first 64 points, use
+   for the best result, and for the tail of products whose mass or tail varies too much over 64 pilot points, use
    $`E_u[h_i(C)/A(C)]=f_{Z_i}(z)E[1/A(C)|Z_i=z]`$. For products the proposal of step 2 is applied to
    the normal distribution of $`C`$ given $`Z_i=z`$, with two or more points $`z`$ in each interval of
    discoveries with a constant publication weight. For the best result a draw of $`u`$ given $`Z_i=z`$ is
