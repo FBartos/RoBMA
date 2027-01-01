@@ -8,7 +8,7 @@ Chooses whether to form the collapsed quadratic on the declared scale.
 | Function | `.average_resolved()` in [R/gaussian-average.R](../../R/gaussian-average.R) |
 | Refers to | none |
 | Referred to by | [`.average_layout()`](dot-average_layout.md) |
-| Name also occurs in | `.average_layout()` |
+| Name also occurs in | `.average_layout()`, `.selection_gates()` |
 
 ## Model and estimand of the score screen
 

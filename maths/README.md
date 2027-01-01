@@ -555,6 +555,12 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`.selection_joint()`](functions/dot-selection_joint.md) | Joint likelihood of selected Gaussian blocks |
 | [`.selection_repetitions()`](functions/dot-selection_repetitions.md) | Additional repetitions of weighted selected estimates |
 
+## R/selection-gates.R
+
+| Name | Computes |
+| --- | --- |
+| [`.selection_gates()`](functions/dot-selection_gates.md) | Moderator gates under selection |
+
 ## R/selection-plan.R
 
 | Name | Computes |

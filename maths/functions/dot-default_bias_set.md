@@ -8,7 +8,7 @@ Identifies the part of the model shared by the two proposal families.
 | Function | `.default_bias_set()` in [R/gaussian-joint.R](../../R/gaussian-joint.R) |
 | Refers to | none |
 | Referred to by | [`.gaussian_average()`](dot-gaussian_average.md) |
-| Name also occurs in | `.gaussian_average()` |
+| Name also occurs in | `.gaussian_average()`, `.selection_gates()` |
 
 ## Model and estimand of the bias family
 

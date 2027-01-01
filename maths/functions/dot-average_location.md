@@ -7,8 +7,8 @@ Checks the prior factors used when summing over models.
 | --- | --- |
 | Function | `.average_location()` in [R/gaussian-joint.R](../../R/gaussian-joint.R) |
 | Refers to | [`.gaussian_location()`](dot-gaussian_location.md) |
-| Referred to by | [`.gaussian_average()`](dot-gaussian_average.md) |
-| Name also occurs in | `.gaussian_average()` |
+| Referred to by | [`.gaussian_average()`](dot-gaussian_average.md), [`.selection_gates()`](dot-selection_gates.md) |
+| Name also occurs in | `.gaussian_average()`, `.selection_gates()` |
 
 ## Model and estimand of the location masks
 
