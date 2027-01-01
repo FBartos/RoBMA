@@ -29,7 +29,7 @@ test_that("a count cluster shares one new effect and integrates whole powered pa
   }
 })
 
-test_that("cluster selection retains a declared common context in powered row densities", {
+test_that("cluster selection averages powered row densities over the effect of the cluster", {
   point <- function(x) prior("point", list(x))
   y <- c(.25, -.07, .19)
   se <- c(.1,.23,.25)
@@ -47,18 +47,9 @@ test_that("cluster selection retains a declared common context in powered row de
     ratio[2L] <- 1
     prod((dnorm(y, mu, obs_sd) * ratio)^powers)
   }
-  a <- .analysis(f)
-  gamma <- a$draws[, .auxiliary_names(a, "gamma")]
-  expected <- log(vapply(gamma, conditional, 0))
-  expect_lt(max(abs(log_lik(f, unit = "cluster")[, 1L] - expected)), 1e-5)
-  for (z in c(-1.5, 0, 1.5)) {
-    fixed <- as.list.environment(a)
-    fixed$draws[, .auxiliary_names(a, "gamma")] <- z
-    expect_lt(max(abs(.selection_cluster_score(fixed) - log(conditional(z)))), 1e-5)
-  }
   density <- function(z) dnorm(z) * vapply(z, conditional, 0)
   reference <- integrate(density, -10, 10, rel.tol = 1e-9)$value
-  expect_lt(max(abs(.new_cluster_scores(a) - log(reference))), 1e-5)
+  expect_lt(max(abs(log_lik(f, unit = "cluster")[, 1L] - log(reference))), 1e-5)
 })
 
 .cluster_selection_fit <- function(model, rho = .4, groups = c(1,1,2,2), weights = c(1, .7)) {
@@ -75,17 +66,22 @@ test_that("cluster selection retains a declared common context in powered row de
 test_that("a best rule beyond the deleted cluster caps ranks at the observed sibling", {
   fit <- .cluster_selection_fit(selection_model(weight_rule = "best", group = "block"))
   a <- .analysis(fit)
-  source <- .selection_frame(a, a$draws, .location(a), .tau_draws(a))
-  mu <- source$mean[, c(1L, 3L)]
-  out <- .selection_cluster_score(a)
+  mu <- .selection_frame(a, a$draws, .location(a), .tau_draws(a))$mean[, c(1L, 3L)]
+  out <- log_lik(fit, unit = "cluster")
+  sd <- sqrt(.2^2 + .6*.15^2)
+  z <- seq(-8, 8, by = .01)
   for (i in seq_len(nrow(out))) for (j in 1:2) {
     rows <- which(a$cluster == j)
-    sd <- sqrt(.2^2 + .6*.15^2)
-    norm <- 1 - .3*pnorm(qnorm(.975)*.2, mu[i,j], sd)
+    # The effect of the deleted cluster is averaged, the other keeps its sampled value.
+    deleted <- .05 + sqrt(.4)*.15*z
+    low <- pnorm(qnorm(.975)*.2, deleted, sd)
+    other <- pnorm(qnorm(.975)*.2, mu[i, 3 - j], sd)
+    published <- 1 - .3*low*other
+    density <- dnorm(a$y[rows[1]], deleted, sd) * dnorm(a$y[rows[2]], deleted, sd)
     # Row one wins the first publication event even when its sibling
     # in the second cluster is deleted. Only the second event then tilts.
-    weight <- if (j == 1) log(.7) - 2*log(norm) else log(.7) - log(norm)
-    expected <- sum(dnorm(a$y[rows], mu[i,j], sd, log = TRUE)) + weight
+    first <- if (j == 1) 1 - .3*low else 1
+    expected <- log(sum(dnorm(z)*density*.7/published^2) / sum(dnorm(z)*first*(1 - .3*low)/published^2))
     expect_lt(abs(out[i,j] - expected), 1e-5)
   }
 })
@@ -93,7 +89,7 @@ test_that("a best rule beyond the deleted cluster caps ranks at the observed sib
 test_that("cluster scores integrate the shared Normal effect before publication", {
   fit <- .cluster_selection_fit(selection_model(other_random_effects = "integrate"))
   a <- .analysis(fit)
-  out <- .selection_cluster_score(a)
+  out <- log_lik(fit, unit = "cluster")
   for (j in 1:2) {
     y <- a$y[a$cluster == j]
     sd <- sqrt(.2^2 + .6 * .15^2)
@@ -229,6 +225,12 @@ test_that("an ordinary branch retains context for estimates and integrates it fo
       expect_lt(max(abs(estimate[ordinary,i] - conditional)), 1e-5)
     }
   }
+  # WAIC describes the branches and not the draws that visited them.
+  other <- as.list.environment(a)
+  other$draws <- a$draws[24:1, , drop = FALSE]
+  reversed <- .selection_cluster_score(other)
+  unit <- .deletion_unit(a, "cluster")
+  expect_identical(.score_target(a, reversed, unit), attr(cluster, "RoBMA_target"))
 })
 
 test_that("observed publication weights use ranks and exclude exempt rows", {

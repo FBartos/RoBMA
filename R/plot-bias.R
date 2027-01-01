@@ -570,6 +570,9 @@ plot_pet_peese.brma <- function(x, show_data = TRUE, prior = FALSE, plot_type = 
   p
 }
 
+#' @rdname theme_robma
+#' @method ggplot_add RoBMA_spike_overlay
+#' @order 2
 ggplot_add.RoBMA_spike_overlay <- function(object, plot, ...) {
   attr_prob <- attr(plot, "robma_probability_only", exact = TRUE)
   if (is.null(attr_prob)) attr_prob <- attr(plot, "bt_pure_spike", exact = TRUE)
@@ -856,7 +859,7 @@ ggplot_add.RoBMA_spike_overlay <- function(object, plot, ...) {
         output_measure = output_measure, transform = transform, component = component,
         parameter_mods = parameter_mods, parameter_scale = parameter_scale,
         standardized_coefficients = standardized_coefficients,
-        density_method = .chart_or(density_method, "KDE"), density_control = density_control))
+        density_method = .chart_or(density_method, RoBMA.get_option("default_density_method.plot")), density_control = density_control))
     }
     if (!is.null(parameter) && is.null(parameter_mods) && is.null(parameter_scale)) {
       selected <- .plot_cell(fit, parameter, component)
@@ -866,12 +869,13 @@ ggplot_add.RoBMA_spike_overlay <- function(object, plot, ...) {
     } else parameter <- .plot_selector(fit, parameter, parameter_mods, parameter_scale, component)
   }
   resolved_comp <- attr(parameter, "component", exact = TRUE)
+  standardized <- standardized_coefficients || isTRUE(attr(parameter, "at_mean", exact = TRUE))
   parameter <- as.character(parameter)
   .plot_require(is.null(density_method) && is.null(density_control),
                 "Choose a posterior density estimator only for posterior overlays.")
   eff_measure <- if (marginal && is.null(output_measure) && is.null(transform)) object$output_measure else output_measure
   eff_transform <- if (marginal && is.null(output_measure) && is.null(transform)) object$transform else transform
-  log_sd <- !marginal && grepl("^tau2?($|_|[(])", parameter) && identical(toupper(eff_transform), "LOG")
+  log_sd <- !marginal && (grepl("^tau2?($|_|[(])", parameter) || endsWith(parameter, "exp(intercept)")) && identical(toupper(eff_transform), "LOG")
   src_measure <- if (log_sd) {
     "sd"
   } else if (!marginal && grepl("^(scale:|log_tau[._])", parameter)) {
@@ -883,9 +887,8 @@ ggplot_add.RoBMA_spike_overlay <- function(object, plot, ...) {
     src_measure, eff_measure, eff_transform,
     log_sd = log_sd, standalone_overlay = TRUE
   )
-  panel <- .plot_prior_overlay(object, parameter, conditional, standardized_coefficients,
-                               component = resolved_comp, cover_range = line_cov)
-  if (!marginal) panel <- .factor_series(panel, fit, parameter, level, FALSE)
+  panel <- .plot_prior_overlay(object, parameter, conditional, standardized,
+                               component = resolved_comp, cover_range = line_cov, level = if (!marginal) level)
   panel <- .transform_posterior(panel, object, parameter, output_measure, transform)
   .plot_record(fit$source, "prior", parameter, panel)
 }

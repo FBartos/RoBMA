@@ -1,5 +1,52 @@
 # Merge two disjoint branch plans into one single-call bt_ordinate plan,
 # preserving exact chain order, combined population mass, ESS, and sampling budget.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' One posterior population across disjoint density plans
+#'
+#' `.ordinate_plan()` and `.merge_plan_list()` combine branches before the
+#' single call to `BayesTools::bt_ordinate()` in `.ordinate_result()`.
+#'
+#' @section Model and estimand of a mixture ordinate:
+#' Under the fitted posterior conditional on the requested event, let
+#' \eqn{J} partition continuous rows into branches and \eqn{C} denote their
+#' union. The continuous density, with atoms kept separately, is
+#' \deqn{f(y)=\sum_j \Pr(C,J=j)\,\mathrm{E}[f_j(y\mid H)\mid C,J=j],}
+#' where \eqn{H} denotes the nuisance coordinates within a branch.
+#' Branch supports may overlap even though the row sets are disjoint.
+#'
+#' @section Derivation:
+#' 1. With all rows used, each branch mean is multiplied by its row count
+#'    divided by the full event count. Scatter `x`, bounds, exact Gaussian
+#'    parameters, direct masks and display values into `idx_a` and `idx_b`.
+#'    Offset the second stratum labels and use separate nuisance columns.
+#' 2. `map_a` and `map_b` send each request back to its local row. Scatter
+#'    kernels, inverse values, log Jacobians and direct densities back in
+#'    request order. Keep the maximum quadrature diagnostic. For directional
+#'    limits, ordinary rows need the same physical point `at_zero` on both
+#'    sides and in the mean. For repeated targets `.ordinate_plan()` leaves
+#'    it unset, so ordinary rows receive the direction codes instead.
+#' 3. `.merge_plan_list()` repeats the operation on sorted unions of indices.
+#'    `.robma_ordinate_plan()` passes the combined rows for one budget and one
+#'    chain-based error calculation. A logistic chart takes precedence.
+#'
+#' @section What must not change:
+#' Keep posterior row multiplicities, chain order and the full population
+#' denominator. Strata separate numerical work without reweighting branches.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-maths-ordered-tests.R`, `tests/testthat/test-maths-ordered-tests-branches.R`
+#' and `tests/testthat/test-ordered-levels.R`.
+#'
+#' @param plan_a,plan_b Conditional plans for disjoint branches.
+#' @param idx_a,idx_b Their positions in the combined population of active rows.
+#' @param n Combined active row count.
+#' @param at_zero Physical target for ordinary rows in a directional request.
+#' @return One ordinate plan in the original active row order.
+#' @noRd
 .merge_ordinate_plans <- function(plan_a, idx_a, plan_b, idx_b, n, at_zero = NULL) {
   x <- numeric(n)
   x[idx_a] <- as.numeric(plan_a$x)
@@ -20,6 +67,9 @@
   upper <- numeric(n)
   upper[idx_a] <- rep_len(plan_a$upper, length(idx_a))
   upper[idx_b] <- rep_len(plan_b$upper, length(idx_b))
+  proposal <- logical(n)
+  proposal[idx_a] <- plan_a$proposal
+  proposal[idx_b] <- plan_b$proposal
   gaussian <- matrix(NA_real_, n, 2L)
   if (!is.null(plan_a$gaussian)) gaussian[idx_a, ] <- plan_a$gaussian
   if (!is.null(plan_b$gaussian)) gaussian[idx_b, ] <- plan_b$gaussian
@@ -106,10 +156,11 @@
   .robma_ordinate_plan(
     x = x, log_kernel = log_kernel, gaussian = gaussian, lower = lower, upper = upper,
     nuisance = nuisance, inverse = inverse, direct = direct, stratum = stratum,
-    log_link = log_link, display = disp, two_sided_zero = two_sided
+    log_link = log_link, display = disp, two_sided_zero = two_sided, proposal = proposal
   )
 }
 
+# See .merge_ordinate_plans() for the model and derivation.
 .merge_plan_list <- function(plans, idx_list, n, at_zero = NULL) {
   if (length(plans) == 1L) return(plans[[1L]])
   plan_acc <- plans[[1L]]
@@ -125,6 +176,71 @@
   plan_acc
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Ordered density conditional on the totals
+#'
+#' `.ordinate_plan()` varies one group mass for a fixed-total contrast or
+#' a finite boundary supplied by the allocation.
+#'
+#' @section Model and estimand of the conditional share density:
+#' Under the ordered prior, shares \eqn{P\sim\mathrm{Dirichlet}(\alpha)}
+#' multiply signed totals to give increments. At fixed totals, relative
+#' shares and other posterior nuisance coordinates the target is the density
+#' of \eqn{Y=D+Tc^\top P}. For several totals on one allocation take
+#' \eqn{c=\sum_j T_j c_j} (`c_eff_mat`) and \eqn{T=1}. Average conditionals
+#' over the posterior distribution of the fixed quantities.
+#'
+#' @section Derivation:
+#' 1. Group the weights above their minimum in `I1`, or all nonzero
+#'    weights for a one-sign zero boundary. With `I0` its complement, the
+#'    group mass \eqn{U} has beta prior with summed shapes `A`, `B`,
+#'    independent of the within-group proportions `w1_mat`, `w0_mat`.
+#'    Thus \eqn{P(u)=w_0+u(w_1-w_0)}. Write
+#'    \eqn{d_0=c^\top w_0} and \eqn{a=c^\top(w_1-w_0)} (`d0_vec`, `a_vec`).
+#' 2. Let \eqn{F,b} be the beta CDF and density. For \eqn{q=F(u)},
+#'    \eqn{dq=b(u)du}. The kernel on the unit interval is therefore just
+#'    \eqn{L(F^{-1}(q))}. `eval_at_u` updates each shared unit by
+#'    \eqn{X_jT_j[P(u)-P_{\rm cur}]} in location or log SD before
+#'    `.conditional_loglik()` evaluates the fitted data likelihood.
+#'    A component-specific scale unit on this allocation is unsupported.
+#' 3. Solve \eqn{u_*=((y-D)/T-d_0)/a}. On \eqn{0\le u_*\le1},
+#'    \deqn{f(y\mid\cdot)=\frac{L(u_*)b(u_*)}{|Ta|\int_0^1 L(F^{-1}(q))\,dq}.}
+#'    Outside the interval the contribution vanishes. `inverse` returns
+#'    `q_val`, the log derivative and the kernel evaluated at the physical
+#'    share. `q_cur` keeps the sampled CDF away from numerical endpoints.
+#' 4. At a one-sign zero with \eqn{A=1}, use \eqn{u_*=0,b(0)=B}.
+#'    Only the side with sign \eqn{\mathrm{sign}(Ta)} receives this row.
+#'    For two-sided support the paired mean gives it half weight, subject
+#'    to the compatibility check in `.ordinate_result()`.
+#'
+#' @section What must not change:
+#' Use the same share in every consumer. IWMDE nuisance columns must stay
+#' fixed when the share changes. Keep the beta density in the Jacobian once.
+#' Equal weights within a group project to their common value, but rounding the relative
+#' shares can put an exact endpoint outside the computed support.
+#' With three or more distinct weights, conditioning on proportions above the minimum
+#' can miss a positive marginal density at the opposite extreme.
+#' A singleton IWMDE branch fails because the sample SD of `a_vec` is undefined.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `maths/checks/ordered-density-branches.wl`, `tests/testthat/test-maths-ordered-tests-branches.R`
+#' and `tests/testthat/test-ordered-levels.R`.
+#'
+#' @param a Prepared analysis with posterior draws and fitted designs.
+#' @param unit Ordered term with its total and allocation identifiers.
+#' @param c_vec Contrast weights on increments.
+#' @param alpha Dirichlet concentrations in increment order.
+#' @param offset_vec Remaining contribution in each selected row.
+#' @param rows Selected posterior row indices.
+#' @param method Requested density method.
+#' @param mode Which point to evaluate.
+#' @param c_eff_mat Optional effective weights by row.
+#' @return A unit-interval plan with physical display draws and inverse.
+#' @noRd
 .ordered_share_chart_plan <- function(a, unit, c_vec, alpha, offset_vec, rows, method,
                                       mode = c("zero", "fixed_total"), c_eff_mat = NULL) {
   mode <- match.arg(mode)
@@ -196,7 +312,7 @@
     }
     tau_mat <- tau_all[idx, , drop = FALSE]
     if (has_sc) tau_mat <- tau_mat * exp(sc_log)
-    .conditional_loglik(a, rows[idx], eta_mat, tau_mat)
+    .share_loglik(a, rows[idx], eta_mat, tau_mat)
   }
   log_kernel <- function(i, q_vec) {
     u_vec <- stats::qbeta(pmin(1, pmax(0, q_vec)), A, B)
@@ -300,11 +416,59 @@
 # Partition evaluation coordinates `at` into disjoint chart groups so zero boundaries,
 # lower endpoints, upper endpoints, and interior points are each evaluated on their
 # exact chart without cross-contamination, using exact compensated binary64 residuals.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Support points requiring separate ordered density calculations
+#'
+#' `.ordinate_result()` partitions a grid before building the conditional plans.
+#'
+#' @section Model and estimand of ordered support points:
+#' For an ordered posterior contrast \eqn{D+\sum_j T_j c_j^\top P_j}
+#' with scalar part \eqn{D}, the continuous density at a support boundary
+#' uses its limit from within the support. Identify grid positions at an
+#' exact offset or a nonzero product extreme where a different conditional
+#' integral can be required.
+#'
+#' @section Derivation:
+#' 1. `.ordered_contrast_info()` separates the ordered terms.
+#'    `BayesTools::bt_linear_coordinates()` maps the model and remaining
+#'    weights to scalar coordinates. Keep rows without moving scalars and
+#'    group by their deterministic values `sc_x`, giving \eqn{D=w^\top x}.
+#' 2. For a one-sign contrast touching zero, include the offset if the
+#'    nonzero group shape exceeds one or equals one with finite total
+#'    inverse moment. For mixed signs check the total inverse moment.
+#'    For shared totals also consider the union of used increments with
+#'    shape above one and a nonempty unused group.
+#' 3. For one random ordered unit with a moving total, add finite two- or
+#'    three-weight corners.
+#'    `BayesTools::bt_exact_sum_prods()` forms the negated residuals from
+#'    paired weights and coordinates, appending \eqn{(s_e,t_e)} for a corner
+#'    and \eqn{(-1,y)} for the grid value. The helpers reverse the sign.
+#'    \deqn{r_0=y-D,\qquad r_e=y-D-s_et_e.}
+#'    Assign each position to its first exact zero residual. The remainder
+#'    shares a bulk plan. `.ordinate_result()` restores the original order.
+#'
+#' @section What must not change:
+#' These groups partition evaluation positions, not posterior draws.
+#' Retain duplicate positions and distinguish nearby interior points.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-ordered-levels.R`.
+#'
+#' @param a Prepared analysis.
+#' @param weights Named linear contrast.
+#' @param rows Active posterior indices.
+#' @param at Requested grid.
+#' @return Index groups and bulk group number, or NULL for one calculation.
+#' @noRd
 .ordered_special_point_groups <- function(a, weights, rows, at) {
   if (length(at) <= 1L || !length(rows)) return(NULL)
   model <- a$fit$model
   ord_info <- .ordered_contrast_info(model, weights)
-  if (is.null(ord_info)) return(NULL)
+  if (is.null(ord_info) || isTRUE(ord_info$crossed)) return(NULL)
   n <- length(rows)
   sc_chart <- if (length(ord_info$scalar_w)) {
     BayesTools::bt_linear_coordinates(model, ord_info$scalar_w)

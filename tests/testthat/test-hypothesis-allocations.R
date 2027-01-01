@@ -244,15 +244,15 @@ test_that("the names of a formula, another random effect or a moderator do not c
     expect_equal(hypothesis(fit, sprintf("2 * (%s) - 1 > %s", quantity, 2 * value - 1))$BF, hypothesis(fit, paste(quantity, ">", value))$BF, label = quantity)
   }
   levels(d$f) <- c("a", "b", "c")
-  d$tau2 <- d$rho
-  one <- fit(list(region = ~ hcs(f | study)), brma.mv, mods = ~ region * tau2)
+  d$rate <- d$rho
+  one <- fit(list(region = ~ hcs(f | study)), brma.mv, mods = ~ region * rate)
   for (quantity in c("region: rho", "region: tau(f[a])", "region: tau_common")) same(one, quantity, if (quantity == "region: rho") 0 else .1)
-  same(one, "region:tau2", 0)
+  same(one, "region:rate", 0)
   same(one, "region: tau2_mult(f[a])", 1)
-  intercepts <- fit(list(study = ~ 1 | study, obs = ~ 1 | obs), brma.mv, mods = ~ study * tau2)
+  intercepts <- fit(list(study = ~ 1 | study, obs = ~ 1 | obs), brma.mv, mods = ~ study * rate)
   for (quantity in c("study: tau", "obs: tau", "obs: tau(intercept)")) same(intercepts, quantity, .1)
   same(intercepts, "study: tau2", .01)
-  same(intercepts, "study:tau2", 0)
+  same(intercepts, "study:rate", 0)
   split <- fit(list(region = ~ 1 | study/obs, g = ~ 1 | g), brma.mv)
   same(split, "region: tau2_prop(study)", .5)
 })

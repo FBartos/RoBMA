@@ -1,22 +1,65 @@
-# At the original origin, SD = tau * exp(w' b). Preserve the observed
+# At the original origin, exp(intercept) = tau * exp(w' b). Preserve the observed
 # slope vector for the posterior chart, and integrate its declared
 # Normal mixture independently for the prior. The log version excludes
 # structural zero-SD states, where it is undefined.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Heterogeneity at the predictor origin
+#'
+#' Builds scalar hypotheses for the scale intercept, its logarithm and its variance.
+#'
+#' @section Model and estimand of the scale intercept:
+#' In a scale regression with root SD \eqn{T} and fitted slope vector
+#' \eqn{\beta}, the SD at design row \eqn{z} is \eqn{T\exp(z^\top\beta)}.
+#' The names of an SD (`tau`, `tau2`, `tau(study)`, `tau_study`) are \eqn{T}, or \eqn{T^2}.
+#' This is the fitted origin, where continuous predictors are at their mean if the
+#' fitting call scaled them and at zero if it did not.
+#' The intercept `exp(intercept)` is \eqn{Y=T\exp(w^\top\beta)} at the requested
+#' origin. The log intercept is \eqn{\log T+w^\top\beta} only where \eqn{T>0}.
+#'
+#' @section Derivation:
+#' 1. For an SD name and at the fitted origin \eqn{w=0}. Otherwise take the slope entries in the
+#'    first row of `.original_basis()` as `map`, treating magnitudes below
+#'    \eqn{10^{-10}} as rounding error. For a predictor centered at \eqn{m}
+#'    and divided by \eqn{s}, its weight is \eqn{-m/s}.
+#' 2. `BayesTools::bt_linear_law()` takes the model and nonzero contrast
+#'    without conditioning on slope inclusion. `BayesTools::bt_project()`
+#'    takes the fit and same weights to give sampled shifts and atom flags.
+#'    Exponentiate each sampled shift for the posterior `multiplier`.
+#'    With `.total_division()` the slopes and the SD are dependent in the prior,
+#'    and `.divided_part()` averages over both.
+#' 3. For each root gate, multiply its probability by the weights returned
+#'    by `BayesTools::bt_components()` for the corresponding law. Match
+#'    `selected` rows by event and mixture choice. Omit a zero SD only for
+#'    the log target. `.scale_total_target()` sets `power` for a total variance.
+#'
+#' @section What must not change:
+#' Keep slope dependence within posterior rows. A log test excludes structural
+#' zeros and a natural-scale test retains them. An SD name does not depend on `standardized`.
+#'
+#' @section Decisions:
+#' * `2027-01-01-adjusted-heterogeneity-at-the-mean`
+#'
+#' @section Checks:
+#' * `tests/testthat/test-astra-final-fixes.R` (original origin)
+#'
+#' @param a Prepared analysis.
+#' @param label Reported name.
+#' @param standardized Whether to evaluate the intercept at the fitted origin.
+#' @param reference Optional component root, log flag and intercept flag.
+#' @return Scalar cases with scale shifts and the reporting map.
+#' @noRd
 .scale_target <- function(a, label, standardized, reference = NULL) {
   logged <- if (is.null(reference)) label == "log_tau_intercept" else reference$logged
   id <- if (is.null(reference)) "tau" else reference$root$id
   d <- if (is.null(reference)) a$scale else reference$root$design
-  map <- if (standardized) matrix(numeric(), 1L, 0L) else .scale_origin(d)
-  map <- map[, colSums(abs(map)) > 0, drop = FALSE]
+  # tau is the SD at the fitted origin. Only the scale intercept moves with the units of the predictors.
+  moves <- !standardized && if (is.null(reference)) label != "tau" else isTRUE(reference$intercept)
   shift <- NULL
-  if (!standardized && ncol(map)) {
-    law <- BayesTools::bt_linear_law(a$model, .contrast_row(map, 1L), conditional = FALSE)
-    z <- bt_project(a$fit, map)
-    shift <- list(prior = law, multiplier = exp(as.numeric(z$values)), fixed = as.logical(z$atom),
-                  weights = .contrast_row(map, 1L))
-    if (any(!is.finite(shift$multiplier) | shift$multiplier <= 0)) {
-      .density_stop("The slope shift at the original origin cannot be represented.", kind = "method")
-    }
+  if (moves) {
+    map <- .scale_origin(d)
+    map <- map[, colSums(abs(map)) > 0, drop = FALSE]
+    if (ncol(map)) shift <- .origin_shift(a, map)
   }
   branches <- list()
   for (on in c(TRUE, FALSE)) {
@@ -40,13 +83,30 @@
        cases = branches, power = 1L, logged = logged, offset = 0)
 }
 
-# The total SD or variance of several random effects at the scale intercept.
-.scale_total_target <- function(a, label, standardized, component, root = NULL) {
+# The factor of the SD at the original origin
+# Model and estimand in .scale_target().
+.origin_shift <- function(a, map) {
+  shift <- list(weights = .contrast_row(map, 1L))
+  # The prior of a part of the total averages over draws of the slopes instead.
+  if (is.null(a$budget$unit_variance)) shift$prior <- BayesTools::bt_linear_law(a$model, shift$weights, conditional = FALSE)
+  if (is.null(a$fit)) return(shift)
+  z <- bt_project(a$fit, map)
+  shift$multiplier <- exp(as.numeric(z$values))
+  shift$fixed <- as.logical(z$atom)
+  if (any(!is.finite(shift$multiplier) | shift$multiplier <= 0)) {
+    .density_stop("The slope shift at the original origin cannot be represented.", kind = "method")
+  }
+  shift
+}
+
+# The total SD or variance of several random effects at the fitted origin.
+# Model and estimand in .scale_target().
+.scale_total_target <- function(a, label, component, root = NULL) {
   if (!component %in% c("auto", "random", if (label == "tau2") "scale")) {
     .invalid("Use the random component for a variance allocation.")
   }
-  target <- if (is.null(root)) .scale_target(a, "tau", standardized) else
-    .scale_target(a, root$id, standardized, list(logged = FALSE, root = root))
+  target <- if (is.null(root)) .scale_target(a, "tau", TRUE) else
+    .scale_target(a, root$id, TRUE, list(logged = FALSE, root = root))
   target$weights <- setNames(1, label)
   target$term <- label
   target$component <- "random"
@@ -54,34 +114,77 @@
   target
 }
 
-.stop_shifted_sd <- function() {
-  .density_stop(paste("This SD is a multiple of the scale intercept, which depends on the scale predictors.",
-                      "Use standardized_coefficients = TRUE."), kind = "shifted")
-}
-
 # Predictors that are not centered move the scale intercept in original units.
+# Model and estimand in .scale_target().
 .scale_shifted <- function(a, standardized) {
   !standardized && length(a$scale$ids) > 1L && any(.scale_origin(a$scale) != 0)
 }
 
 # The weights of the scale slopes in the intercept in original units. A
 # centered predictor leaves weights of rounding size.
+# Model and estimand in .scale_target().
 .scale_origin <- function(d) {
   map <- .original_basis(d)[1L, -1L, drop = FALSE]
   map[abs(map) < 1e-10] <- 0
   map
 }
 
-# The draws in which the slopes do not move the scale intercept continuously
-.fixed_origin <- function(a, d, standardized) {
-  if (.report_standardized(d, standardized)) return(rep(TRUE, nrow(a$draws)))
-  weights <- .scale_origin(d)
-  if (all(weights == 0)) return(rep(TRUE, nrow(a$draws)))
-  bt_project(a$fit, weights)$atom[, 1L]
-}
-
 # Exact / s-coordinate quantile-anchored integration for Y = T * exp(S),
 # where T ~ law (supported on [t_lo, t_hi] subseteq [0, Inf]) and S ~ Normal(mu, sd).
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Prior at the original scale intercept
+#'
+#' Integrates a normal slope shift for scalar tests and projected prior densities.
+#'
+#' @section Model and estimand of a shifted SD prior:
+#' Within a mixture component the root \eqn{T\ge0} is independent of
+#' \eqn{S\sim N(\mu,\sigma^2)}. The original SD is \eqn{Y=T e^S}.
+#' The targets are its density, atom and strict tails at \eqn{x} (`at`).
+#'
+#' @section Derivation:
+#' 1. For a constant shift, pass the root law, threshold and scale
+#'    \eqn{e^\mu} to `BayesTools::bt_law_probability()`. For continuous
+#'    roots the code also treats \eqn{\sigma<10^{-10}} as zero.
+#'    A fixed positive `shift` \eqn{t} gives log mean \eqn{\log t+\mu}
+#'    and log SD \eqn{\sigma}. For an untruncated lognormal root add log
+#'    means and log variances. A zero root stays at zero.
+#' 2. Otherwise, at fixed \eqn{s} the inverse is `y_val` \eqn{=xe^{-s}}.
+#'    For positive \eqn{x} and support \eqn{[L,H]} it lies inside support
+#'    between `s_lo` \eqn{=l=\log(x/H)} and `s_hi` \eqn{=h=\log(x/L)}.
+#'    With \eqn{\phi_S(s)=e^{-(s-\mu)^2/(2\sigma^2)}/(\sigma\sqrt{2\pi})},
+#'    \deqn{P(Y<x)=P(S<l)+\int_l^h F_T(xe^{-s})\phi_S(s)\,ds,}
+#'    \deqn{P(Y>x)=P(S>h)+\int_l^h [1-F_T(xe^{-s})]\phi_S(s)\,ds,}
+#'    \deqn{f_Y(x)=\int_l^h f_T(xe^{-s})e^{-s}\phi_S(s)\,ds.}
+#'    At zero, \eqn{f_Y(0+)=f_T(0+)E[e^{-S}]=f_T(0+)e^{-\mu+\sigma^2/2}}.
+#' 3. Add `base_bel` and `base_abv` outside the integration interval.
+#'    Use `BayesTools::bt_quantile()` on the root to place cuts,
+#'    `BayesTools::bt_law_probability()` at the inverse for tails and
+#'    `.eval_root_log_density_t()` for the normalized root density.
+#'    Near natural beta or gamma endpoints divide raw tails by the retained
+#'    prior mass, recovered from the normalized density constant.
+#' 4. For endpoint distance \eqn{d u^q} use Jacobian \eqn{dq u^{q-1}}.
+#'    Infinite tails use \eqn{d u/(1-u)} with Jacobian \eqn{d/(1-u)^2}.
+#'    Check convergence and `active_mass` \eqn{=P(l<S<h)} before combining
+#'    the two tails. `.scale_probability()` averages each field with the
+#'    slope mixture probabilities.
+#'
+#' @section What must not change:
+#' The density alone needs the inverse scale factor. For a log intercept
+#' `.scalar_prior()` applies a further factor \eqn{e^z} at log threshold \eqn{z}.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-maths-prior-variance.R`
+#'
+#' @param law,mu,sd Root law, mean and SD of the normal log shift.
+#' @param at Threshold on the SD scale.
+#' @param fixed,shift Whether the root is fixed and its fixed value.
+#' @param need Requested fields.
+#' @return Named vector of density, lower tail, upper tail and atom mass.
+#' @noRd
 .scale_shift_law_prob <- function(law, mu, sd, at, fixed = FALSE, shift = 0, need = "all") {
   # a centered predictor leaves a shift of rounding size
   if (sd == 0 || (!fixed && sd < 1e-10)) return(unlist(BayesTools::bt_law_probability(law, at, exp(mu)), use.names = TRUE))
@@ -466,6 +569,7 @@
     above = unname(c_f[["above"]]) / tot_f, atom = 0)
 }
 
+# Model and estimand in .scale_shift_law_prob().
 .scale_probability <- function(state, at, need = "all") {
   mixture <- state$scale_shift$prior
   parts <- vapply(seq_len(nrow(mixture)), function(i) {

@@ -41,7 +41,7 @@ test_that("prior-only terms use declared cells and conditional laws without samp
 
   # An original-scale intercept contains the product of the fitted slope
   # and the shift. Both coefficients must be off to create the atom at zero.
-  shifted <- prepare_plot(spec, "prior", "mu", standardized_coefficients = FALSE)
+  shifted <- prepare_plot(spec, "prior", "intercept", standardized_coefficients = FALSE)
   expect_equal(shifted$payload$spikes$mass, .25)
   ratio <- mean(d$x) / stats::sd(d$x)
   expected <- function(x) {
@@ -49,6 +49,10 @@ test_that("prior-only terms use declared cells and conditional laws without samp
        stats::dnorm(x, sd = sqrt(.5^2 + (.25 * ratio)^2))) / 4
   }
   expect_lt(max(abs(shifted$payload$curves$y - expected(shifted$payload$curves$x))), 1e-5)
+  # the adjusted effect has the declared prior
+  adjusted <- prepare_plot(spec, "prior", "mu", standardized_coefficients = FALSE)$payload
+  expect_equal(adjusted$spikes$mass, .5)
+  expect_lt(max(abs(adjusted$curves$y - .5 * stats::dnorm(adjusted$curves$x, sd = .5))), 1e-5)
   set.seed(81L)
   rng <- .Random.seed
   grDevices::pdf(NULL)
@@ -154,4 +158,49 @@ test_that("standalone PET and PEESE priors default to implied mechanism bands wi
   expect_identical(g_pet_tanh$labels$y, "Effect size (tanh)")
   sp_pet_exp <- BayesTools::as_bt_plot_spec(prepare_plot(p_pet, "prior", transformation = "exp"))
   expect_identical(sp_pet_exp$axes$y$title, "Exponentiated effect size")
+})
+
+test_that("the prior of tau includes the inclusion of the random terms", {
+  d <- data.frame(y = c(.1, .3, -.1, .2, .4, 0), v = .04, study = rep(1:3, 2), obs = 1:6)
+  f <- suppressWarnings(BMA.mv(yi = y, V = v, random = list(~ 1 | study, ~ 1 | obs), data = d, measure = "SMD", sample = 100L,
+                               burnin = 50L, adapt = 100L, chains = 1L, seed = 1L, convergence_checks = NULL, silent = TRUE))
+  for (parameter in c("tau", "tau2")) {
+    parts <- .prior_request(f, parameter, "auto", TRUE, FALSE)
+    total <- .prior_request(f, paste0(parameter, "_total"), "random", TRUE, FALSE)
+    expect_identical(names(parts), parameter)
+    expect_equal(unname(parts), unname(total))
+  }
+  # Without either of the terms, tau is zero with probability 1/4
+  exclusion <- hypothesis(f, "tau > 0", conditional = FALSE, include_probabilities = TRUE)$prior_prob_alt
+  masses <- vapply(.prior_request(f, "tau", "auto", TRUE, FALSE)$tau, function(part) part$mass, numeric(1L))
+  expect_equal(exclusion, .75)
+  expect_equal(masses, rep(.25, 4))
+})
+
+test_that("the prior curve of tau2 starts at its finite density at zero", {
+  fit <- brma(yi = c(.1, .3, .2, .5), sei = rep(.2, 4), scale = ~ x, data = data.frame(x = 1:4), measure = "SMD",
+    prior_heterogeneity = prior("gamma", list(2, 6)), prior_scale = prior("normal", list(.1, .25)), only_priors = TRUE)
+  curve <- plot_prior(fit, "tau2", standardized_coefficients = FALSE, prior_range = c(0, .1), n_points = 3L, as_data = TRUE)$curves
+  expect_equal(curve$x, c(0, .05, .1))
+  # f(tau2 = 0) is 36 / 2 at the mean of x
+  expect_true(is.finite(curve$y[1L]) && curve$y[1L] > curve$y[2L])
+  expect_equal(curve$y[1L], 18, tolerance = 1e-5)
+  expect_identical(.square_zero_density(prior("gamma", list(3, 6))), 0)
+})
+
+test_that("the prior of tau includes the inclusion of the random terms", {
+  d <- data.frame(y = c(.1, .3, -.1, .2, .4, 0), v = .04, study = rep(1:3, 2), obs = 1:6)
+  f <- suppressWarnings(BMA.mv(yi = y, V = v, random = list(~ 1 | study, ~ 1 | obs), data = d, measure = "SMD", sample = 100L,
+                               burnin = 50L, adapt = 100L, chains = 1L, seed = 1L, convergence_checks = NULL, silent = TRUE))
+  for (parameter in c("tau", "tau2")) {
+    parts <- .prior_request(f, parameter, "auto", TRUE, FALSE)
+    total <- .prior_request(f, paste0(parameter, "_total"), "random", TRUE, FALSE)
+    expect_identical(names(parts), parameter)
+    expect_equal(unname(parts), unname(total))
+  }
+  # Without either of the terms, tau is zero with probability 1/4
+  exclusion <- hypothesis(f, "tau > 0", conditional = FALSE, include_probabilities = TRUE)$prior_prob_alt
+  masses <- vapply(.prior_request(f, "tau", "auto", TRUE, FALSE)$tau, function(part) part$mass, numeric(1L))
+  expect_equal(exclusion, .75)
+  expect_equal(masses, rep(.25, 4))
 })

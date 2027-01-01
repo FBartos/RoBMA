@@ -46,7 +46,8 @@ BF_hypothesis(object, ...)
 \item{type}{Averaged or conditional marginal summaries.}
 \item{probs}{Quantile probabilities for the marginal draws.}
 \item{logBF, BF01}{Use logarithms or reverse the Bayes factor.}
-\item{bf}{Show Bayes factors. In model-averaged analyses they condition on the inclusion of a contributing term. For a single
+\item{bf}{Show Bayes factors. In model-averaged analyses they condition on the inclusion of a contributing term,
+unless \code{hypothesis_control} of \code{\link{marginal_means}} has \code{conditional = FALSE}. For a single
 model with a spike-and-slab prior they average over the spike.}
 \item{output_measure, transform}{Override the display conversion stored with the result. The hypothesis and marginal null values remain on the fitted scale.}
 }
@@ -57,6 +58,10 @@ conditional Normal probabilities supply exact normalizers, including
 the effect of finite prior support. Other rows evaluate the fitted
 likelihood with fixed nuisance draws. IWMDE uses a normalized proposal
 times the ratio of the candidate and sampled conditional kernels.
+If \code{prior_R2()} divides the total heterogeneity between the moderators and the random effects,
+IWMDE averages the normalized conditionals of these parts, as qCMDE does.
+It also does so for an SD in original units if the models differ in scale moderators that move its value.
+Then both methods use draws of every such model, which can be more than the row budget.
 IWMDE is unavailable for GLMMs. Use qCMDE for their likelihood-aware ordinates.
 
 The row budget is chosen before evaluating the estimator. Reliability
@@ -82,10 +87,12 @@ A prior atom at the tested point precludes a Savage-Dickey comparison.
 Fixed-scale ridge coefficients use a Normal law. A ridge group with an
 inverse-chi scale has a shared Student distribution and conditional Normal
 coefficients. The posterior ordinate conditions on the scale sampled for
-that group. For an ordered factor
-the total or a fixed-share contrast changes all of the corresponding
-increments together. Tests depending on random intermediate shares
-or other learned shrinkage scales require a joint prior and are unavailable.
+that group. Changing an ordered factor's total moves its increments
+together. For supported contrasts involving random intermediate shares,
+the calculation conditions on the shares, varies them given the total,
+or integrates both jointly. If the contrast depends on the shares of an
+interaction of ordered factors, use KDE or test the total. Tests involving
+other learned shrinkage scales require a joint prior and are unavailable.
 Direct scalar correlations use the correlation scale even if a prior is
 declared on Fisher z or logit units. Rows with structurally zero random
 variation do not define a correlation. For a two-axis unrestricted covariance,
@@ -126,7 +133,8 @@ variance requires a positive block SD.
 
 For nested allocations, \code{split: tau_total} denotes the SD at the
 named split. \code{split: tau2_prop(study)} denotes the fraction local
-to that split. The unqualified \code{tau2_prop(study)} reports a share
+to that split. With several separate allocations, the names of an
+allocation refer to the realized variance of all its blocks instead. The unqualified \code{tau2_prop(study)} reports a share
 of the full retained variance. Conditional proportions require positive
 root variance, the target component, and at least one competing
 component in the same split to be active, without conditioning on
@@ -135,22 +143,31 @@ conditional sibling proportions can therefore average over different
 active sub-splits and need not sum to one. Block SDs depend only on
 gates along their own paths. An ungated
 sibling remains active when its neighbour closes. The prior integrates
-each independent fraction once, using the
-Gamma law of the negative log product for uniform fractions. With more
-than two independent fractions, only region tests are available.
+each independent fraction once, using the Gamma law of the negative log
+product for uniform fractions. Beyond two independent fractions, point
+tests remain available for products of full beta laws, including uniforms
+on the unit interval. The general fallback for other or truncated
+fractions supports only region tests at this depth.
 A global share that mixes distinct scale paths or lower-level exclusions
 requires a different calculation. Use a block SD or a local share.
 
-For a centered log-SD regression, \code{tau} and \code{exp(intercept)}
-denote the SD at the original predictor origin. The prior ordinate integrates
-over the declared Normal mixture of slope shifts. The reported log-scale
-intercept omits states where the SD is zero. With
-\code{standardized_coefficients = TRUE}, the fitted origin is used instead.
+In models with predictors, \code{mu} and \code{tau} are the adjusted effect and
+heterogeneity, as in \code{\link{summary_heterogeneity}}. Continuous predictors are at
+their mean if the fitting call scaled them, which is the default. With
+\code{standardize_continuous_predictors = FALSE} they are at zero, as fitted. This holds
+for both values of \code{standardized_coefficients} and for the other names of an
+SD, such as \code{tau2}, \code{tau(study)} and \code{tau_study}. The names
+\code{intercept} and \code{exp(intercept)} are the rows of \code{\link{summary.brma}}.
+They are at zero of the predictors in original units, and at the mean with
+\code{standardized_coefficients = TRUE}. In original units, the effect at a predictor
+value of three is \code{intercept + 3 * x}, and the prior ordinate of \code{exp(intercept)} integrates
+over the declared Normal mixture of slope shifts, so that a fixed SD at the mean can
+have a continuous prior at zero. The reported log-scale
+intercept omits states where the SD is zero.
 For component-specific
-scale models, names such as \code{tau_study}, \code{log_tau_study_intercept}
+scale models, names such as \code{study: exp(intercept)}, \code{log_tau_study_intercept}
 and \code{log_tau_study_x} identify the SD intercept, its logarithm and the
-slope of the named predictor. A fixed SD at the fitted origin can still
-induce a continuous prior at the original origin. Use \code{PET} and \code{PEESE} for bias slopes. Unconditional tests
+slope of the named predictor. Use \code{PET} and \code{PEESE} for bias slopes. Unconditional tests
 include the structural zero mass of branches lacking the requested slope.
 
 For a continuous point-null hypothesis the null nuisance prior must be
@@ -160,7 +177,9 @@ The density ratio is not valid for an independently chosen nuisance prior.
 \code{density_control} accepts \code{samples} (an integer at least 20 or
 \code{Inf}), \code{n_points}, \code{normalization_points},
 \code{normalization_prob}, \code{target_relative_mcse} and
-\code{display_grid} (adaptive or uniform). Numerical rows integrate over
+\code{display_grid} (adaptive or uniform). A Bayes factor of a model with
+normal conditional densities uses all draws if \code{samples} draws include
+too few of a component of the priors. Numerical rows integrate over
 the full declared support. \code{normalization_prob} raises the minimum
 resolution as it approaches one.
 }

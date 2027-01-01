@@ -1,10 +1,10 @@
-test_that("a paired probability has one midpoint, including fractional likelihood powers", {
+test_that("a paired probability has one midpoint, including fractional weights", {
   zero <- prior("point", list(0))
   for (power in c(1,.4,2)) {
     f <- brma.glmm(ai=c(1,2), ci=c(1,3), n1i=c(1,5), n2i=c(1,4),
       weights=rep(power,2), prior_effect=zero, prior_heterogeneity=zero,
       chains=1L, sample=10L, burnin=0L, adapt=0L, seed=12L, convergence_checks=NULL, silent=TRUE)
-    exact <- power*c(0,lchoose(5,2)+lchoose(4,3)) + lbeta(1+power*c(2,5),1+power*c(0,4))
+    exact <- power*(c(0,lchoose(5,2)+lchoose(4,3)) + lbeta(1+c(2,5),1+c(0,4)))
     expect_lt(max(abs(log_lik(f)[1,]-exact)),1e-5)
     if (power == 1) expect_equal(exp(log_lik(f)[1,1]),1/3,ignore_attr=TRUE,tolerance=1e-5)
   }

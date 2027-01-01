@@ -327,13 +327,14 @@ test_that("native JAGS likelihoods match independent dense R references and resp
     nd <- d_sel[rep(1:8, length.out = n_new), ]
     nd$study <- factor(rep(seq_len(n_new / 2L), each = 2L))
     pr <- predict(fit_sel, type = "response", newdata = nd, V_new = diag(0.15^2, n_new),
-                  bias_adjusted = FALSE)
+                  bias_adjusted = FALSE, conditioning_depth = "marginal", quiet = TRUE)
     expect_identical(dim(pr), c(80L, n_new))
   }
   nd10 <- d_sel[rep(1:8, length.out = 10L), ]
   nd10$study <- factor(rep(1:5, each = 2L))
   est10 <- as.matrix(predict(fit_sel, type = "estimate", newdata = nd10,
-                             V_new = diag(0.15^2, 10L), bias_adjusted = FALSE))
+                             V_new = diag(0.15^2, 10L), bias_adjusted = FALSE, quiet = TRUE,
+                             conditioning_depth = "marginal"))
   sds10 <- apply(est10 - fit_sel$analysis$draws[, "mu_intercept"], 2L, stats::sd)
   expect_true(all(sds10 > 0.1))
 })
@@ -459,7 +460,7 @@ test_that("multi-level drmunisel, compact group_factor (SPD & singular PSD R), E
   expect_equal(f_phy$analysis$selection$group_factor[[2L]]$G, G)
   expect_true(all(is.finite(.joint_log_lik(f_phy$analysis, f_phy$analysis$draws[1:5, , drop = FALSE]))))
   pr_phy <- predict(f_phy, type = "response", newdata = d_phy[1:10, ], V_new = diag(d_phy$vi[1:10]),
-                    bias_adjusted = FALSE)
+                    bias_adjusted = FALSE, quiet = TRUE)
   expect_identical(dim(as.matrix(pr_phy)), c(40L, 10L))
   expect_true(all(is.finite(as.matrix(pr_phy))))
 
