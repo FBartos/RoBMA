@@ -36,7 +36,8 @@ has the score
 
 where $`L_{e,-D}=L_e/p_e(y_{D\cap e}\mid y_{e\setminus D},x)`$ is the likelihood of the other estimates of the event. The
 integral is over the effects $`x_D`$ of the deleted estimates. The context $`c`$ is the part of the other effects that is
-independent of $`x_D`$. It keeps its sampled value and is empty with one grouping factor.
+independent of $`x_D`$. It keeps its sampled value. It is empty with one grouping factor if no publication event has estimates of
+several groups.
 
 ## Derivation
 
@@ -68,8 +69,11 @@ nested integral over at most one dimension each,
 \int\varphi(a)\prod_{k}\int\varphi(b_k)\prod_{e\subset D_k}L_e\,db_k\,da,
 ```
 
-with independent subsets $`D_k`$. Other sets, also of crossed effects, use a joint integral over up to five dimensions. If
-$`x_D`$ has more, only $`a`$ is averaged and the other effects stay in $`c`$.
+with independent subsets $`D_k`$. Its context $`c`$ is the part of the effects of other estimates that is independent of $`a_D`$, and
+$`b`$ has its distribution in the population. This differs from the context of step 1 if other groups share a part of $`a`$, and
+`sampled` then has the entry `nested`, so that WAIC refuses the comparison of the two. Other sets, also of crossed effects, use a joint integral over up to five dimensions. If
+$`x_D`$ has more, only $`a`$ is averaged and the other effects stay in $`c`$. This choice depends only on the sources with a
+positive variance at a draw, `.active_sources()`, and never on the other draws.
 
 **Step 6.** `BayesTools::bt_averaged_loglik()` places the nodes of each draw with the normal law of the rows, whose event covariance
 $`G_e=CC^\top`$ gives independent rows $`C^{-1}(y_e-m_e-M_ez)`$. With the deleted rows last in $`C`$, the first rows are the law of the

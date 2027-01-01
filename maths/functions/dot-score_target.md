@@ -42,7 +42,7 @@ Keep this constant in the score and use $`v_i`$ for a fresh observation.
    the same independent SEs describe the same experiment.
 2. Scores use the remaining data. The attribute `sampled` of the scores lists the
    random effects that each of them conditions on, separately for the effects of the deleted
-   set and for the others (`.sampled_sources()`), and `.retained_memberships()` records
+   set and for those of other estimates (`.sampled_sources()`), and `.retained_memberships()` records
    their groups. Some branches of a mixture can average while others condition.
    The identity has this fact, but not the draws, which differ between chains.
    `.compared_target()` ignores them for LOO, whose scores at sampled and at

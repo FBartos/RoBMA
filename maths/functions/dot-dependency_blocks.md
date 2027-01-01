@@ -8,7 +8,7 @@ Track possible dependence before evaluating any draw.
 | Function | `.dependency_blocks()` in [R/fit.R](../../R/fit.R) |
 | Refers to | none |
 | Referred to by | [`.sampling_eigen()`](dot-sampling_eigen.md) |
-| Name also occurs in | `.block_innovation()`, `.known_block_effects()`, `.linked_effects()`, `.random_constraints()`, `.random_graph()`, `.reconstruct_selection()`, `.resolve()`, `.sampling_eigen()`, `.selection_for_prediction()`, `.selection_frame()`, `.selection_graph()`, `.selection_plan()`, `.selection_z_density()`, `.set_score()` |
+| Name also occurs in | `.block_innovation()`, `.known_block_effects()`, `.linked_effects()`, `.publication_units()`, `.random_constraints()`, `.random_graph()`, `.reconstruct_selection()`, `.resolve()`, `.sampling_eigen()`, `.selection_for_prediction()`, `.selection_frame()`, `.selection_graph()`, `.selection_plan()`, `.selection_z_density()`, `.set_score()` |
 
 ## Model and estimand of the covariance partition
 

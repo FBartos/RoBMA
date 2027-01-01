@@ -8,7 +8,7 @@ Prepares a dense observation block for [`MvChol::logDensity()`](MvChol__logDensi
 | Function | `BlockCovChol::evaluate()` in [src/selection_jags.cpp](../../src/selection_jags.cpp) |
 | Refers to | [`.covariance_graph()`](dot-covariance_graph.md), [`MvChol::logDensity()`](MvChol__logDensity.md) |
 | Referred to by | [`MvChol::logDensity()`](MvChol__logDensity.md), [`rm_mv_terms()`](rm_mv_terms.md) |
-| Name also occurs in | `.average_directions()`, `.cluster_log_average()`, `.selection_error_integral()`, `update.brma()`, `src/jeffreys.h`, `src/mv_postfit.cpp`, `src/pair_profile.h`, `src/paired.cpp`, `src/rm_selection_batch.h`, `src/selection_event.h`, `src/selection_integrals.cpp`, `src/selection_jags.cpp`, `src/selection_types.h` |
+| Name also occurs in | `.average_directions()`, `.cluster_log_average()`, `.selection_error_integral()`, `.z_unit_rank()`, `update.brma()`, `src/jeffreys.h`, `src/mv_postfit.cpp`, `src/pair_profile.h`, `src/paired.cpp`, `src/rm_selection_batch.h`, `src/selection_event.h`, `src/selection_integrals.cpp`, `src/selection_jags.cpp`, `src/selection_types.h` |
 
 ## Model and estimand of the total covariance factor
 
