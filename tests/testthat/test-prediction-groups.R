@@ -199,7 +199,15 @@ test_that("an extended R predicts new groups from their relatives", {
     })
     expect_equal(draws[[2L]], draws[[1L]])
   }
-  refused("positive variances", flat, data = data.frame(study = "G"), object = groups_fit(random = ~ 1 | study, R = list(study = K[fitted, fitted]), samples = 60L))
+  for (scaling in c("cor", "cor0")) {
+    object <- groups_fit(random = ~ 1 | study, R = list(study = K[fitted, fitted]), Rscale = scaling, samples = 60L)
+    draws <- lapply(list(K, flat), function(R) {
+      set.seed(1)
+      as.matrix(at(object, R))
+    })
+    expect_equal(draws[[2L]], draws[[1L]])
+    refused("positive variances", flat, data = data.frame(study = "G"), object = object)
+  }
   expect_error(groups_fit(random = ~ 1 | study, R = list(study = K[fitted, fitted]), Rscale = "scaled"), "Unknown group covariance scaling", class = "RoBMA_input_error")
   expect_no_error(predict(fit, data.frame(x = 1), R = K))
 
