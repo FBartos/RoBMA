@@ -36,16 +36,15 @@
   }
 }
 
-# Priors are stated for terms or groups of terms. The name of a coefficient
-# would otherwise be that of a group of all remaining terms.
-.check_prior_names <- function(input, terms, prefix, argument) {
+# A shrinkage group without 'terms' has all terms without a prior of their own.
+# A mistyped term or the name of a coefficient must not become such a group.
+.check_prior_names <- function(input, terms, argument) {
   if (!is.list(input) || inherits(input, "bt_law")) return(invisible(NULL))
-  keys <- setdiff(names(input), terms)
-  owner <- terms[match(sub("\\[[0-9]+\\]$", "", keys), BayesTools::bt_term_id(terms, prefix))]
-  if (any(!is.na(owner))) {
-    key <- which(!is.na(owner))[1L]
-    .invalid(sprintf("'%s' in '%s' is the name of a coefficient. State one prior of the whole term under its name, '%s'.",
-                     keys[key], argument, owner[key]))
+  for (key in setdiff(names(input), c("intercept", terms))) {
+    plain <- grepl("^[[:alnum:] ._-]+$", key) && !grepl("^(mu|log_tau)_", key)
+    if (plain || inherits(input[[key]], "bt_law") && !is.null(input[[key]]$terms)) next
+    .invalid(sprintf("'%s' in '%s' is not a term of the formula. Its terms are %s. A shrinkage group without 'terms' needs a plain name, as in list(shrinkage = ).",
+                     key, argument, paste0("'", terms, "'", collapse = ", ")))
   }
   invisible(NULL)
 }
@@ -83,8 +82,8 @@
                           source, validate = TRUE) {
   terms <- attr(stats::terms(formula, data = data), "term.labels")
   argument <- if (prefix == "mu") "prior_mods" else "prior_scale"
-  .check_prior_names(alternative, terms, prefix, argument)
-  .check_prior_names(null, terms, prefix, paste0(argument, "_null"))
+  .check_prior_names(alternative, terms, argument)
+  .check_prior_names(null, terms, paste0(argument, "_null"))
   if (parsing == "declared") {
     contrast <- .resolve_contrasts(formula, data, coding, alternative, null)
     return(bt_design(formula, data, prefix = prefix, scale = standardize, contrast = contrast))
@@ -104,26 +103,29 @@
   if (!all(factors %in% names(coding))) .invalid("Name each categorical predictor's coding.")
   declared <- coding[factors]
   overrides <- character()
-  pooled <- list()
+  pooled <- free <- list()
   for (term in terms) {
     axes <- intersect(factors, strsplit(term, ":", fixed = TRUE)[[1L]])
     if (!length(axes)) next
     on <- .formula_term_prior(alternative, term, terms)
     off <- .formula_term_prior(null, term, terms)
-    selected <- if (inherits(on, "bt_law")) on$contrast
-    absent <- if (inherits(off, "bt_law")) off$contrast
+    main <- intersect(axes, terms)
+    stated <- lapply(1:2, function(side) {
+      law <- list(on, off)[[side]]
+      if (!inherits(law, "bt_law") || is.null(law$contrast)) return(NULL)
+      if (term %in% factors || !length(main) || !.shrinkage_group(law)) return(law$contrast)
+      # An interaction in a shrinkage group has the coding of the main effects.
+      for (axis in setdiff(axes, main)) free[[axis]] <<- union(free[[axis]], law$contrast)
+      if (term %in% c(law$terms, names(list(alternative, null)[[side]]))) pooled[[length(pooled) + 1L]] <<- list(axes = main, contrast = law$contrast)
+      NULL
+    })
+    selected <- stated[[1L]]
+    absent <- stated[[2L]]
     if (!is.null(selected) && !is.null(absent) && !identical(selected, absent)) {
       stop(errorCondition(paste("Conflicting prior contrasts for", term),
                           class = c("RoBMA_prior_contrast_conflict", "RoBMA_prior_error"), call = NULL))
     }
     value <- if (!is.null(selected)) selected else absent
-    # An interaction in a shrinkage group has the coding of the main effects.
-    main <- intersect(axes, terms)
-    if (!is.null(value) && !term %in% factors && length(main) && .shrinkage_group(if (!is.null(selected)) on else off)) {
-      declared[setdiff(axes, main)] <- value
-      if (term %in% c(on$terms, off$terms)) pooled[[length(pooled) + 1L]] <- list(axes = main, contrast = value)
-      next
-    }
     # An ordered prior of an interaction does not order its other factors.
     ordered <- any(vapply(list(on, off), function(law) inherits(law, "structured_law") && identical(law$distribution, "ordered"), NA))
     if (!is.null(value) && !(ordered && length(axes) > 1L)) {
@@ -131,6 +133,8 @@
       overrides[term] <- value
     }
   }
+  if (any(lengths(free) > 1L)) .invalid(paste("Conflicting prior contrasts for", names(free)[lengths(free) > 1L][[1L]]))
+  declared[names(free)] <- unlist(free)
   for (entry in pooled) .check_pooled_contrast(entry$contrast, declared[entry$axes])
   design <- tryCatch(bt_design(formula, data, prefix = prefix, scale = standardize, contrast = declared,
                                 formula_parsing = "R", term_contrasts = if (length(overrides)) overrides),

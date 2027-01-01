@@ -325,6 +325,13 @@ NULL
   if (!all(names(input)[omitted] %in% terms)) .invalid("Unknown omitted formula term.")
   declared <- input
   declared[omitted] <- list(prior("point", list(0)))
+  # The design has the contrasts of a group of the remaining terms, whose
+  # interactions can have those of other main effects.
+  rest <- vapply(declared, function(law) .shrinkage_group(law) && is.null(law$terms), logical(1)) & !names(declared) %in% terms
+  declared[rest] <- lapply(declared[rest], function(law) {
+    law["contrast"] <- list(NULL)
+    law
+  })
   expanded <- BayesTools::bt_expand_priors(design, declared)
   if (!all(names(expanded) %in% design$ids)) .invalid("Unknown formula prior or shrinkage group.")
   assigned <- unique(design$terms[design$ids %in% names(expanded)])
@@ -630,8 +637,8 @@ NULL
 #' 1. Start with a common coding or one per factor. A prior on a term with
 #'    one factor sets that axis. Check both prior lists for conflicts.
 #'    A shrinkage group sets the axes of its main effects, and those that
-#'    have no main effect (`.group_members()`). Names of coefficients are
-#'    refused (`.check_prior_names()`).
+#'    have no main effect (`.group_members()`). Names that are neither terms
+#'    nor plain names of a group are refused (`.check_prior_names()`).
 #' 2. Interactions with several factors inherit their axes. A declared
 #'    contrast must match at least one axis, and all axes for a regularized
 #'    pool without a factor law.
