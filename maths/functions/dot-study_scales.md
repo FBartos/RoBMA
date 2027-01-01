@@ -6,7 +6,7 @@
 | Function | `.study_scales()` in [R/variance.R](../../R/variance.R) |
 | Refers to | [`.component_scales()`](dot-component_scales.md) |
 | Referred to by | [`.cluster_terms()`](dot-cluster_terms.md), [`.jeffreys_factor()`](dot-jeffreys_factor.md), [`.ordinate_plan()`](dot-ordinate_plan.md), [`.scalar_plan()`](dot-scalar_plan.md), [`.scale_plan()`](dot-scale_plan.md), [`.target_log_lik()`](dot-target_log_lik.md), [`.tau_draws()`](dot-tau_draws.md) |
-| Name also occurs in | `.cluster_terms()`, `.context_draws()`, `.division_plan()`, `.grouped_context()`, `.jeffreys_factor()`, `.joint_log_lik()`, `.latent_cov()`, `.ordinate_plan()`, `.scalar_plan()`, `.selection_z_density()`, `.tau_draws()`, `.z_cluster()`, `.z_conditional_selected()` |
+| Name also occurs in | `.cluster_terms()`, `.context_draws()`, `.division_plan()`, `.grouped_context()`, `.jeffreys_factor()`, `.joint_log_lik()`, `.latent_cov()`, `.ordinate_plan()`, `.scalar_plan()`, `.selection_z_density()`, `.tau_draws()`, `.z_cluster()`, `.z_conditional_selected()`, `.z_conducted_batch()` |
 
 ## Model and estimand of the row scale
 

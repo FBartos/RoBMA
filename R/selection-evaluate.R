@@ -262,7 +262,8 @@
 
 # See `.selection_joint()` for the model and derivation.
 .selection_eval_block <- function(a, draws, rows, indices, loc_mat, covariance,
-                                  normalizer, known = NULL, G_cov = NULL, eps = NULL) {
+                                  normalizer, known = NULL, G_cov = NULL, eps = NULL,
+                                  control = a$selection$control) {
   if (!length(indices)) return(numeric(0))
   s <- a$selection
   b <- a$bias
@@ -289,7 +290,7 @@
   step <- max(1L, min(4096L, floor(2^24 / max(1, length(rows)^2))))
   out <- numeric(length(indices))
   omega_cols <- sprintf("omega[%d]", seq_len(bins))
-  opt_base <- as.numeric(.selection_options(a, FALSE))
+  opt_base <- as.numeric(.selection_options(a, FALSE, control))
   ranks_mat <- as_dbl_mat(s$ranks)
   for (start in seq(1L, length(out), by = step)) {
     batch <- start:min(length(out), start + step - 1L)

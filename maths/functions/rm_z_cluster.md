@@ -8,7 +8,7 @@ Evaluates [`.z_cluster()`](dot-z_cluster.md) and the estimate-depth integral of 
 | Function | `rm_z_cluster()` in [src/mv_postfit.cpp](../../src/mv_postfit.cpp) |
 | Refers to | [`.z_cluster()`](dot-z_cluster.md), [`zcl_integrate_1d()`](zcl_integrate_1d.md), [`zcl_integrate_density()`](zcl_integrate_density.md) |
 | Referred to by | none |
-| Name also occurs in | `.z_cluster()`, `.z_conditional_selected()`, `src/mv_postfit.cpp`, `src/paired.cpp` |
+| Name also occurs in | `.z_cluster()`, `.z_conditional_selected()`, `.z_conducted_batch()`, `src/mv_postfit.cpp`, `src/paired.cpp` |
 
 ## Model and estimand of the clustered z curve
 
