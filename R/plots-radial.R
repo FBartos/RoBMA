@@ -1,4 +1,86 @@
 # Quantile diagnostics retain the identity of the source study through sorting.
+#' @title Normal quantile plot for residuals
+#'
+#' @description \code{qqnorm.brma} creates a normal QQ plot for a fitted brma
+#' object. The plot displays sorted standardized residuals on the vertical axis
+#' against the theoretical quantiles of a standard normal distribution on the
+#' horizontal axis. Under a correctly specified model, the points should fall
+#' approximately along the diagonal reference line.
+#'
+#' @details The default LOO-PIT residuals require estimate-level scores stored
+#' with [add_loo()]. For count models these use a descriptive normal
+#' approximation. The envelope uses beta quantiles for normal order statistics.
+#' Exactly fitted rows with missing internally standardized residuals are
+#' omitted. Use [prepare_plot()] and [draw_plot()] to save and redraw a plot
+#' without the fit.
+#'
+#' @param y A fitted meta-analysis.
+#'
+#' @param type Use `"rstudent"` or `"LOO-PIT"` for deletion residuals, or
+#' `"rstandard"` for internally standardized residuals.
+#'
+#' @param unit Use `"estimate"`.
+#'
+#' @param conditioning_depth Use `"marginal"` for the fixed part, `"cluster"` for
+#' the dedicated cluster effect, or `"estimate"` for fitted estimate effects.
+#' Omit for LOO-PIT.
+#'
+#' @param envelope Show an analytic normal order-statistic envelope.
+#'
+#' @param conf_level Interval level as a percentage strictly between zero and
+#' 100. A `level` setting in `...` overrides `conf_level`.
+#'
+#' @param bonferroni Divide the tail probability by the number of points.
+#'
+#' @param reps Compatibility argument of at least one. The envelope uses no
+#' simulations.
+#'
+#' @param smooth Smooth the envelope for at least four points.
+#'
+#' @param xlim,ylim,xlab,ylab Plot limits and labels.
+#'
+#' @param plot_type Either base or ggplot.
+#'
+#' @param max_samples Limit known-covariance draws for internally standardized
+#' residuals.
+#'
+#' @param ... Graphical settings such as `pch`, `col` and `shade`, or `as_data =
+#' TRUE` to return plot data.
+#'
+#' @return For \code{plot_type = "base"}, returns an invisible list with
+#' components \code{x} (theoretical quantiles) and \code{y} (sorted residuals).
+#' For \code{plot_type = "ggplot"}, returns a ggplot object.
+#'
+#' If \code{as_data = TRUE}, returns a list with all computed plot data
+#' including: \code{x}, \code{y}, \code{points}, \code{refline},
+#' \code{envelope}, \code{xlim}, \code{ylim}, \code{xlab}, and \code{ylab}. Use
+#' `rows` to map sorted points back to the retained estimates. `K` counts
+#' plotted points and `n_rows` includes omitted rows.
+#'
+#' @seealso [rstudent.brma()], [rstandard.brma()]
+#'
+#' @examples
+#' \dontrun{
+#' if (requireNamespace("metadat", quietly = TRUE)) {
+#'   data(dat.lehmann2018, package = "metadat")
+#'   fit <- brma(
+#'     yi      = yi,
+#'     vi      = vi,
+#'     data    = dat.lehmann2018,
+#'     measure = "SMD",
+#'     seed    = 1,
+#'     silent  = TRUE
+#'   )
+#'   fit <- add_loo(fit)
+#'
+#'   qqnorm(fit)
+#'   qqnorm(fit, type = "rstandard")
+#'   qqnorm(fit, envelope = FALSE)
+#'   qqnorm(fit, plot_type = "ggplot")
+#'   qqnorm(fit, pch = 19, col = "blue", shade = "lightblue")
+#' }
+#' }
+#' @method qqnorm brma
 qqnorm.brma <- function(y, type = "rstudent", unit = "estimate", conditioning_depth = "marginal",
                         envelope = TRUE, conf_level = 95, bonferroni = FALSE, reps = 1000,
                         smooth = TRUE, xlim, ylim, xlab, ylab, plot_type = "base",
@@ -6,6 +88,46 @@ qqnorm.brma <- function(y, type = "rstudent", unit = "estimate", conditioning_de
   .chart_live(y, "qqnorm", match.call(expand.dots = FALSE), environment(), list(...))
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Normal order-statistic reference
+#'
+#' Computes QQ points and envelopes for `qqnorm.brma()`.
+#'
+#' @section Model and estimand of residual quantiles:
+#' Compare sorted residual scores with the order statistics of \eqn{k}
+#' independent standard normals. Use deletion scores from `rstudent`
+#' or standardized residuals at the specified depth from `rstandard`.
+#' This reference does not assert independence of fitted residuals.
+#'
+#' @section Derivation:
+#' 1. Omit undefined exactly fitted standardized residuals and sort with
+#'    their row identities. Use \eqn{\Phi^{-1}(p_i)} for `x` with `ppoints`
+#'    \eqn{p_i=(i-a)/(k+1-2a)}, \eqn{a=3/8} for \eqn{k\le10} and \eqn{1/2} otherwise.
+#' 2. Under the reference \eqn{\Phi(Z)} is uniform. At least \eqn{i} out of
+#'    \eqn{k} uniforms are below \eqn{u} with probability
+#'    \eqn{\sum_{j=i}^k {k\choose j}u^j(1-u)^{k-j}}, the
+#'    \eqn{\mathrm{Beta}(i,k+1-i)} CDF. Map its lower quantile through
+#'    the inverse normal CDF. Bonferroni divides `tail` by \eqn{k}.
+#' 3. Optionally smooth `lower` for at least four points. Symmetry gives
+#'    the upper curve by reversing and negating the lower one.
+#'
+#' @section What must not change:
+#' The reference is analytic. `reps` does not set a simulation budget.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-plots.R`
+#'
+#' @param object Fitted analysis.
+#' @param type,unit,conditioning_depth Residual definition.
+#' @param envelope,conf_level,bonferroni,reps,smooth,level Reference controls.
+#' @param xlim,ylim,xlab,ylab Plot settings.
+#' @param max_samples Standardization draw budget.
+#' @return Ordered scores, source rows and reference limits.
+#' @noRd
 .chart_qq <- function(object, type = "rstudent", unit = "estimate", conditioning_depth = "marginal",
                       envelope = TRUE, conf_level = 95, bonferroni = FALSE, reps = 1000,
                       smooth = TRUE, xlim = NULL, ylim = NULL, xlab = "Theoretical Quantiles",
@@ -61,11 +183,15 @@ qqnorm.brma <- function(y, type = "rstudent", unit = "estimate", conditioning_de
        K = k, rows = rows, n_rows = k0)
 }
 
+#' @rdname radial
+#' @method radial brma
+#' @order 2
 radial.brma <- function(x, center = FALSE, xlim, zlim, xlab, zlab, atz, aty, steps = 7,
                         level = 95, digits = 2, transf, targs, plot_type = "base", ...) {
   .chart_live(x, "radial", match.call(expand.dots = FALSE), environment(), list(...))
 }
 
+# Model and estimand in `.chart_radial()`.
 .radial_arc_coords <- function(radius, slopes, asp_rat = 1) {
   s_adj <- slopes / asp_rat
   scale <- pmax(1, abs(s_adj))
@@ -77,6 +203,45 @@ radial.brma <- function(x, center = FALSE, xlim, zlim, xlab, zlab, atz, aty, ste
   list(x = x, z = z)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Radial precision and effect slopes
+#'
+#' Computes radial and Galbraith plot coordinates.
+#'
+#' @section Model and estimand of radial effects:
+#' Use the marginal reference \eqn{Y_i\sim N(\mu,s_i^2+\hat t_i^2)}
+#' with posterior mean row SD \eqn{\hat t_i} and adjusted posterior mean
+#' location \eqn{\hat\mu}. The slope of each point is the observed effect
+#' minus \eqn{c}, either zero or \eqn{\hat\mu}.
+#'
+#' @section Derivation:
+#' 1. Set `tau` to column means of the marginal SDs. With
+#'    \eqn{x_i=(s_i^2+\hat t_i^2)^{-1/2}} plot `z` \eqn{=x_i(y_i-c)}.
+#' 2. The standardized deviation \eqn{z_i-x_i(\hat\mu-c)} has unit variance
+#'    under the plug-in reference. Offset the fitted line vertically by
+#'    the two normal critical values. Posterior location quantiles minus
+#'    `shift` give the interval slopes.
+#' 3. Intersect the ray \eqn{z=bx} with \eqn{x^2+(z/a)^2=r^2} for aspect
+#'    \eqn{a} and radius \eqn{r}. This gives \eqn{x=r/\sqrt{1+(b/a)^2}}.
+#'
+#' @section What must not change:
+#' Use the square of the mean SD here. The band is descriptive for counts,
+#' selection and model averaging. Known sampling covariance can link points.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-plots.R`
+#'
+#' @param object Fitted analysis.
+#' @param center Center slopes.
+#' @param xlim,zlim,xlab,zlab,atz,aty,steps Plot controls.
+#' @param level Interval coverage.
+#' @param digits,transf,targs,arc.res Arc display.
+#' @return Points, lines and effect scale.
+#' @noRd
 .chart_radial <- function(object, center = FALSE, xlim = NULL, zlim = NULL, xlab = NULL,
                           zlab = NULL, atz = NULL, aty = NULL, steps = 7, level = 95,
                           digits = 2, transf = NULL, targs = NULL, arc.res = 100L) {

@@ -1,6 +1,6 @@
 test_that("sorting posterior observations affects precision and leaves odds intact", {
   values <- rep(c(-1, 1), 200)
-  run <- function(x) hypothesis(x, "x > 0", parameter = "x", prior = prior("normal", list(0, 1)),
+  run <- function(x) .scalar_hypothesis(x, "x > 0", parameter = "x", prior = prior("normal", list(0, 1)),
                                density_method = "normal")
   alternate <- run(values)
   clustered <- run(sort(values))

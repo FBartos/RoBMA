@@ -3,17 +3,26 @@
 Use this guide when changing prediction, `brma.mv()`, `log_lik()`, LOO/WAIC,
 residuals, marginal covariance diagnostics, or marginal likelihood.
 
-The [maintainer decision record](decision-rationale.md) explains the powered
+The maintainer's private record `2026-10-26-weighted-cluster-loo` explains the powered
 Gaussian cluster LOO target, observation-law distinction, and recomputation policy.
 
 ## Keep Targets Distinct
 
-- `unit` is the deletion/output unit: `"estimate"` or `"cluster"`.
+- `unit` is the deletion/output unit: `"estimate"`, `"cluster"` for models with
+  the argument `cluster`, or one grouping factor of `random` by name.
 - `conditioning_depth` records which fitted latent effects are retained by
   prediction and residual targets: `"marginal"`, `"cluster"`, or
   `"estimate"`. LOO target metadata instead records the deletion `unit` and
   `retained_context`; do not equate these axes.
 - `log_lik()`, LOO, WAIC, and LOO-PIT use predictive log-score targets.
+- These scores average over the random effects of the deleted rows, given the
+  retained rows. Counts with clusters and selection models use
+  `.effect_scores()`. With several effects, the part of the other effects that
+  is independent of those of the deleted rows keeps its sampled values.
+  Conditioned sampling errors also keep the conditioned effects. All choices
+  estimate the same LOO, but not the same WAIC, so that `loo_compare()`
+  requires equal retained effects only for WAIC. Decision:
+  2027-01-01-loo-averages-over-effects.
 - `hatvalues()` and `vif()` use the fitted GLS projection; Pearson and
   standardized residual scaling use the marginal outcome covariance. For
   known-V models the projection applies the inverse marginal covariance; a
@@ -33,9 +42,18 @@ Gaussian cluster LOO target, observation-law distinction, and recomputation poli
 Do not reuse one target's covariance or likelihood merely because dimensions
 match.
 
-An integer likelihood weight `w` repeats the conditional likelihood contribution
-`w` times with the declared latent-effect and grouping structure held fixed.
-Positive fractional likelihood powers remain supported. Each original retained
+An integer likelihood weight `w` repeats the estimate `w` times. Each
+repetition has its own estimate-level effect and sampling error, and all
+repetitions share the cluster effect: the power applies to the density with the
+estimate-level effect integrated out. In normal models without selection, cluster
+effects therefore use the precision `1 + sum(w b^2 / (h + s^2))`. Selection models sample the
+cluster effects, and their scores average over these numerically. The estimate-level effect of the row
+uses `s^2`, never `s^2/w`. In count models each repetition also has its own
+midpoint. The graph samples the effect and midpoint of one repetition, and
+`drmpairs` adds `(w - 1)` times the marginal log likelihood of the pair.
+Selection that conditions on the estimate-level effect samples the effect of one repetition too,
+and `drmselrepeat` adds `(w - 1)` times the log density of a repetition with this effect integrated out.
+Decision: 2026-12-31-weights-repeat-estimate-effects. Positive fractional likelihood powers remain supported. Each original retained
 row remains one observation for estimate-level diagnostics; do not expand it into
 copies or multiply its residual or Q-Q contribution by its likelihood weight.
 Estimate-unit LOO removes the row's entire powered contribution, `f_i^w_i`, for
@@ -111,8 +129,8 @@ must be normal finite doubles, powers cannot exceed `1 / .Machine$double.eps`,
 and locations or residuals beyond `1 / sqrt(.Machine$double.eps)` observation
 SDs are refused. Positive fractional powers, including very small powers,
 retain their score normalization.
-Non-Gaussian and selection likelihoods retain their supported conditional
-representations; do not silently approximate their local-effect integrals.
+Counts and selection likelihoods average over the effects with
+`.effect_scores()` as described above.
 
 ## Known Random-Effect Correlation R
 
@@ -157,27 +175,27 @@ estimate depth uses fitted posterior `pi`/`phi`; marginal and cluster depths
 draw a new nuisance rate from its prior and are partly prior predictive.
 Document this wherever those GLMM targets are exposed.
 
-`newdata` selects design and identity, not conditioning. Non-marginal explicit
-rows must be rejected unless fitted identities can be validated. Marginal
-matching labels preserve joint new-draw dependence and never reuse fitted BLUPs.
+`newdata` selects design and identity, not conditioning. `conditioning_depth`
+decides first which levels can keep fitted effects. At marginal depth, matching
+labels preserve joint new-draw dependence and never reuse fitted effects. At cluster
+and estimate depth, the labels in `newdata` then decide per row (`"declared"` selects the
+deepest depth with labels, or marginal without any): a fitted group keeps
+its effect, `NA` or a missing column is a new group, rows with the same
+unknown label share a new group, which a `BayesTools_new_groups` warning names. The original data as
+`newdata` have the law of `newdata = NULL` at every depth. Reject a depth whose
+effects have no labels, such as estimate depth in models without a random formula.
+Decisions: 2026-12-31-conditioning-depth-before-labels, 2026-12-31-groups-in-new-data, 2027-01-01-unknown-labels-are-new-groups.
 Response prediction preserves full `V`/`V_new` and joint `ZGZ'` dependence.
-Conditional means remain available through `blup()` and
+`blup()` and `ranef()` return joint draws of the fitted effects from
+`.effect_draws()`, including their conditional uncertainty. Posterior means of
+the conditional means remain available through
 `fitted(..., conditioning_depth = "estimate")`.
 
 For admitted Gaussian selection models, fitted integrated truth is reconstructed
 conditional on the supplied global and retained-source posterior row using the
-normalized kernel `N(u;0,tau²) N(y;c+u,s²)^w`. Conditioning uses represented
-positive finite `s²/w`; underflow/overflow is numerical unavailability, never a
-structural zero. This chosen post-fit augmentation preserves the global
-posterior and does not interchange likelihood powering and latent integration.
-Estimate-depth estimate and response truth targets alone attach prediction-only
-`latent_augmentation` metadata with policy `normalized_powered_gaussian` and
-row-aligned `likelihood_weights` (omission/unit weights become ones). A retained
-complete sampling error identifies truth by `y-e` and carries no such marker,
-including when a random source is declared integrated. Fully retained truth,
-conditional means, terms, marginal/newdata and fresh cluster
-effects carry no reconstruction claim. Response sampling retains raw `s²`;
-log-score, full-joint and LOO metadata do not acquire this prediction marker.
+normalized kernel `N(u;0,tau²) N(y;c+u,s²)`, whatever the likelihood weight. A
+retained complete sampling error identifies truth by `y-e`, including when a
+random source is declared integrated. Response sampling retains raw `s²`.
 
 Declared singleton prediction sampling batches row-ordered normals only when
 all variances are finite and nonnegative; otherwise the original per-draw

@@ -1,5 +1,78 @@
 # Resolve publication identities independently of the statistical sources.
 # A random block is estimate-level iff its grouping key is one-to-one.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Sources and independent blocks of a selection model
+#'
+#' Resolves which Gaussian variation enters the publication denominator for `.selection_graph()`.
+#'
+#' @section Model and estimand of the candidate distribution:
+#' At fixed model parameters take independent centered Gaussian random
+#' sources \eqn{U_j\sim N(0,C_j)} and sampling vector \eqn{e\sim N(0,V)}.
+#' Partition sources into retained \eqn{R} and integrated \eqn{I}. Starting
+#' from the location \eqn{\eta} including any bias slope, the candidate is
+#' \deqn{X\mid U_R,e_R\sim N\left(\eta+\sum_{j\in R}U_j+e_R,\ \sum_{j\in I} C_j+V_I\right).}
+#' Here \eqn{(e_R,V_I)=(0,V)} when sampling is integrated and \eqn{(e,0)}
+#' when conditioned. The denominator is the conditional expectation of
+#' the product of eligible weights or of one best weight per publication.
+#' It must be positive almost surely. With sampling retained, the plan
+#' rejects fixed zero weights but admits an independent point mass at zero.
+#'
+#' @section Derivation:
+#' 1. Match `levels` to source roles shared by all selection branches.
+#'    Unclustered variation is estimate-level. For clustered estimates
+#'    the identity and shared membership kernels have variance multipliers
+#'    \eqn{1-\rho,\rho}. In multivariate models at most one grouping can
+#'    be estimate-level, with a distinct group for each row.
+#'    `owner` keeps every basis kernel
+#'    of a source under the same role.
+#' 2. `ranks` maps common bins to local ranks. Best branches share one
+#'    partition from publication IDs, cluster labels or univariate singletons.
+#'    Check that the absolute integrated kernels and integrated sampling
+#'    covariance have no links across best groups.
+#' 3. Independent Gaussian subvectors factor when cross covariance is
+#'    zero. Build `partition` from possible integrated links, all of
+#'    `known` for the observed density and links within each best group.
+#'    Retained random effects are fixed in this factorization. The simple
+#'    independent product case can use `.observation_code()` directly.
+#' 4. For singular sampling covariance, positive semidefinite summands
+#'    have \eqn{\ker(A+B)=\ker A\cap\ker B} by their quadratic forms.
+#'    Integrated variation must restore full support. When `structure`
+#'    and `components` are absent, screen multirow blocks with fixed
+#'    support. Apply fixed log-scale predictors by diagonal congruence,
+#'    rescale nonzero kernels by positive constants and test the sum with
+#'    `known` for positive definiteness.
+#' 5. For retained sources store membership, a group factor, a group and
+#'    coefficient factor, or connected row blocks. `psd_chol_lower` factors
+#'    a scaled matrix and restores the square root of the scale. These
+#'    representations feed the same covariance to `.selection_graph()`.
+#'
+#' @section What must not change:
+#' Conditioning keeps the full source outside normalization. Publication identity is separate from dependence. Only independent product rows with integrated sampling admit non-unit powers.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-selection-grouped.R`
+#' * `tests/testthat/test-selection-cache.R`
+#' * `tests/testthat/test-model-resolution.R`
+#'
+#' @param bias Bias plan.
+#' @param data Retained data.
+#' @param V Known sampling covariance if supplied.
+#' @param se Sampling SEs.
+#' @param mv Multivariate random structure.
+#' @param cluster Specialized cluster labels.
+#' @param control Integration controls.
+#' @param weights Case powers.
+#' @param force Require the general graph for simple selection.
+#' @param scale Common scale design.
+#' @param component_scale Component scale designs.
+#' @param priors Parameter priors.
+#' @param nulls Null laws.
+#' @return Selection plan or NULL when no general selection graph is needed.
+#' @noRd
 .selection_plan <- function(bias, data, V, se, mv, cluster, control, weights, force = FALSE,
                             scale = NULL, component_scale = NULL, priors = NULL, nulls = NULL) {
   branches <- bias$branches
@@ -50,7 +123,7 @@
   integrated <- which(source_roles[owner] == "integrate")
   sampling <- role[["sampling"]] == "condition"
   simple <- !sampling && !any(best) && role[["estimate"]] == "integrate" &&
-    role[["other"]] == "condition" && (is.null(V) || !any(V[row(V) != col(V)] != 0)) &&
+    (role[["other"]] == "condition" || !"other" %in% levels) && (is.null(V) || !any(V[row(V) != col(V)] != 0)) &&
     is.null(mv$structure) && is.null(mv$component_plan) && length(retained) <= 1L
   if (simple && !is.null(mv)) {
     simple <- all(vapply(seq_along(keys), function(j) {
@@ -60,7 +133,6 @@
   }
   overrides <- vapply(mv$controls, function(x) !is.null(x$mode) || x$monitor$coefficients, logical(1))
   if (simple && !force && !any(overrides)) return(NULL)
-  if (any(weights != 1)) .invalid("Non-unit selection weights need independent product normalization.")
   if (sampling && any(vapply(branches[active], function(b) {
     isTRUE(b$weights$type == "fixed") && any(b$weights$omega == 0)
   }, logical(1)))) .invalid("Sampling conditioning requires positive publication weights.")
@@ -75,6 +147,16 @@
   links <- dependence + abs(known)
   if (any(best)) links <- links + outer(publication, publication, "==")
   partition <- .dependency_blocks(links)
+  # Repetitions share these effects, also if a group has a single estimate.
+  if (any(weights != 1) && "other" %in% levels[source_roles == "integrate"]) {
+    .invalid("Repetitions of a weighted estimate share the integrated random effects. Set other_random_effects = 'condition' in selection_model(), or omit 'weights'.")
+  }
+  # A power of the likelihood is defined for each estimate only if they are selected independently.
+  if (any(weights != 1) && (sampling || any(best) || any(lengths(partition) > 1L))) {
+    .invalid(paste("Weights need estimates that are selected independently given the retained random effects.",
+                   if (sampling) "Set known_sampling_variance = 'integrate' in selection_model(), or omit 'weights'."
+                   else "Omit 'weights'."))
+  }
   if (isTRUE(mv$singular)) {
     if (!length(integrated)) {
       .invalid("Selection with singular sampling covariance requires an integrated variance component restoring full support.")
@@ -292,6 +374,7 @@
 }
 
 # Kernels with the same coefficient enter the covariance only through their sum.
+# See `.used_coefficients()` for the model and derivation.
 .merge_kernels <- function(kernels, expressions) {
   group <- match(expressions, unique(expressions))
   list(first = which(!duplicated(group)),
@@ -301,6 +384,43 @@
 # Independent groups that observe only some of their exchangeable coefficients
 # need no innovations for the others. Exchangeable coefficients can be put in
 # any order, so each group has the observed ones first.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Reduced design for exchangeable random coefficients
+#'
+#' Reduces retained innovations in `.selection_plan()` for independent groups.
+#'
+#' @section Model and estimand of the retained coefficient covariance:
+#' For independent groups with Gaussian coefficients of covariance
+#' \eqn{k_g C}, preserve each contribution covariance
+#' \eqn{k_g Z_g C Z_g^\top} while dropping unused coordinates.
+#' The reduction requires exchangeability of \eqn{C} for every draw.
+#'
+#' @section Derivation:
+#' 1. `.merge_kernels()` groups equal expressions in
+#'    \eqn{C=\sum_q a_q E_q}, replacing their terms by
+#'    \eqn{a_q\sum_{r:a_r=a_q} E_r} once per distinct expression.
+#' 2. If each merged matrix has constant diagonal and constant off-diagonal,
+#'    \eqn{P C P^\top=C} for any permutation. Reorder columns separately
+#'    in each group to put `used` columns first.
+#' 3. Zero columns vanish in the quadratic form. Keep the leading principal
+#'    block of size at least two and at least the largest number used.
+#'
+#' @section What must not change:
+#' Group-specific permutations require independent groups. Keep the original design when the covariance can distinguish coordinates.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-mv-fastpaths.R`
+#'
+#' @param Z Coefficient design.
+#' @param group Independent group indices.
+#' @param basis Coefficient covariance bases.
+#' @param expressions Corresponding scalar expressions.
+#' @return Original or reduced design.
+#' @noRd
 .used_coefficients <- function(Z, group, basis, expressions) {
   rows <- split(seq_along(group), group)
   used <- lapply(rows, function(i) which(colSums(Z[i, , drop = FALSE] != 0) > 0))
@@ -316,6 +436,39 @@
   out
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Gaussian auxiliary coordinates
+#'
+#' Allocates standard normal sources for `.selection_graph()`.
+#'
+#' @section Model and estimand of the auxiliary law:
+#' Use mutually independent innovations \eqn{z_j\sim N(0,I_{d_j})} for
+#' retained Gaussian effects. When sampling error is retained also use
+#' two independent \eqn{N(0,I_n)} vectors for `Event::sampling_error()`.
+#'
+#' @section Derivation:
+#' 1. For a factor with \eqn{d_j} columns, \eqn{L_jz_j} has covariance
+#'    \eqn{L_jL_j^\top}. Allocate one innovation per membership or group,
+#'    one per group and retained coefficient for `coef_factor`, or one
+#'    per row in the general representation.
+#' 2. Append `samplingContext` when required. For each coordinate request
+#'    BayesTools `prior()` with normal mean zero and SD one. `fields`
+#'    records its position in `laws`.
+#'
+#' @section What must not change:
+#' These coordinates have their own normalized priors. Their number does not determine the selection conditioning target.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-selection-cache.R`
+#' * `tests/testthat/test-selection-predictions.R`
+#'
+#' @param plan Resolved selection plan.
+#' @return Named prior laws and coordinate indices.
+#' @noRd
 .selection_latent <- function(plan) {
   laws <- fields <- list()
   n <- nrow(plan$known)
@@ -335,12 +488,75 @@
   list(laws = laws, indices = fields)
 }
 
-.selection_options <- function(a, best) {
-  p <- a$selection$control
+.selection_options <- function(a, best, p = a$selection$control) {
   c(a$bias$sign, as.numeric(best), p$points_per_scramble, p$max_points_per_scramble,
     p$scrambles, p$relative_tolerance, p$seed)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Gaussian graph with vector selection
+#'
+#' Writes the observation graph, using `.selection_plan()` and `.selection_latent()`.
+#'
+#' @section Model and estimand of the conditional block likelihood:
+#' Let \eqn{B_q} be covariance basis matrices with coefficients \eqn{a_q}
+#' and diagonal row SD matrices \eqn{D_q} from the owning scales. For
+#' independent Gaussian sources, retained effects contribute to the mean
+#' \eqn{m} and integrated random effects to \eqn{K}. With sampling
+#' covariance \eqn{V} the unselected outcome has law
+#' \deqn{Y\mid U_R\sim N(m,S),\qquad S=V+K,\qquad K=\sum_{q\in I}a_qD_q B_qD_q.}
+#' For publication weight \eqn{H}, let \eqn{Z(a,C)=E_{X\sim N(a,C)}[H(X)]}.
+#' Integrating sampling error gives density \eqn{\varphi_S(y-m)H(y)/Z(m,S)}.
+#' Retaining it gives the factor \eqn{\varphi_S(y-m)H(y)/Z(m+e,K)} at the
+#' supplied auxiliary normals. The marginal density averages this factor
+#' over the unselected law of \eqn{e\mid y} from `Event::evaluate()`.
+#'
+#' @section Derivation:
+#' 1. `shape` stores \eqn{a_q}. For a membership source use
+#'    \eqn{D_{ii}\sqrt{a_q}z_{g(i)}}. For dependent groups replace
+#'    \eqn{z} by \eqn{L_G z} with \eqn{L_GL_G^\top=G} the group kernel.
+#'    For random coefficients use independent standard normal entries
+#'    of \eqn{A} and set `contextBG` to \eqn{L_G A L_C^\top}, where
+#'    \eqn{L_C L_C^\top=C=\sum_q a_q E_q} in the coefficient basis.
+#'    Taking row design products gives covariance before SD scaling
+#'    \deqn{\operatorname{Cov}(U_i,U_k)=G_{g(i),g(k)} Z_i C Z_k^\top.}
+#' 2. For other retained blocks map standard normals through the square root
+#'    of the weighted kernel sum (scalar for one row, otherwise `rmchol`
+#'    and `rmapply`).
+#'    Multiply by the owning spread and add each retained effect to `eta`.
+#'    Add the gated PET or PEESE shift of `.observation_code()` to form
+#'    `selectedMean`. These are forward draws with standard normal priors.
+#' 3. `inside` holds the integrated coefficients. `rmblockcov` or explicit
+#'    `inner` and `M` entries implement
+#'    \deqn{S_{ik}=V_{ik}+\sum_{q\in I}D_{q,ii}D_{q,kk}a_q B_{q,ik}.}
+#'    For independent product rows with sampling integrated, `prec` is
+#'    \eqn{1/S_{ii}}. Dividing a small kernel by a positive scale and
+#'    multiplying its SD by the square root preserves that product.
+#'    Use `drmunisel` with signed data, location and row powers, or `dnorm`
+#'    for unit powers when all rows are exempt or there is only one bin.
+#' 4. For vectors `drmselected` uses \eqn{S} in both density and normalizer
+#'    (`V` directly if no random effects are integrated). With sampling
+#'    retained, `drmconditioned` also receives `V`, `inner` and the
+#'    two innovation vectors for a denominator with mean \eqn{m+e} and
+#'    covariance \eqn{K}. Pass branch weights and ranks, zero regions for
+#'    exemptions and publication labels when best spans multiple groups.
+#'
+#' @section What must not change:
+#' Keep all rows in the base density. Apply each SD to both covariance axes. Separate observed covariance from candidate covariance even for diagonal sampling errors.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-selection-grouped.R`
+#' * `tests/testthat/test-selection-cache.R`
+#' * `tests/testthat/test-mv-fastpaths.R`
+#' * `tests/testthat/test-maths-selection-graph.R`
+#'
+#' @param a Prepared analysis with selection, scale and latent plans.
+#' @return JAGS data, code and working parameters for the sampler.
+#' @noRd
 .selection_graph <- function(a) {
   s <- a$selection
   n <- length(a$y)
@@ -357,7 +573,8 @@
   }
   code <- character()
   if (length(s$expressions)) code <- sprintf("shape[%d] <- %s", seq_along(s$expressions), s$expressions)
-  addition <- ""
+  # The retained effects of an estimate by source
+  addition <- character(length(s$keys))
   cluster <- NULL
   for (j in s$retained) {
     indices <- which(s$owner == j)
@@ -379,19 +596,19 @@
           blocks_within_cluster && (a$averaged || const_spread)) {
         ids <- a$latent$indices[[paste0("context", j)]]
         if (const_spread) {
-          addition <- paste0(addition, " + ", loading, "*context", j, "[group", j, "[i]]")
+          addition[j] <- paste0(" + ", loading, "*context", j, "[group", j, "[i]]")
           cluster <- list(predictor = "selectedMean", loading = loading,
                           membership = mem, innovations = paste0("auxiliary", ids),
                           scale_share_mode = ssm)
         } else {
           code <- c(code, sprintf("for(i in 1:N){ selClusterLoading[i] <- %s }", loading))
-          addition <- paste0(addition, " + selClusterLoading[i]*context", j, "[group", j, "[i]]")
+          addition[j] <- paste0(" + selClusterLoading[i]*context", j, "[group", j, "[i]]")
           cluster <- list(predictor = "selectedMean", loading = "selClusterLoading[]",
                           membership = mem, innovations = paste0("auxiliary", ids),
                           scale_share_mode = ssm)
         }
       } else {
-        addition <- paste0(addition, " + ", loading, "*context", j, "[group", j, "[i]]")
+        addition[j] <- paste0(" + ", loading, "*context", j, "[group", j, "[i]]")
       }
       next
     }
@@ -459,7 +676,7 @@
                                 j, j, cf$p, j, j, cf$p))
       }
       scale_term <- if (const_spread) "tau" else paste0(node, "[i]")
-      addition <- paste0(addition, " + ", scale_term, "*contextU", j, "[i]")
+      addition[j] <- paste0(" + ", scale_term, "*contextU", j, "[i]")
       next
     }
     gf <- if (!is.null(s$group_factor)) s$group_factor[[j]] else NULL
@@ -475,7 +692,7 @@
       } else {
         loading <- paste0(node, "[i]*sqrt(shape[", indices, "])")
       }
-      addition <- paste0(addition, " + ", loading, "*contextG", j, "[group", j, "[i]]")
+      addition[j] <- paste0(" + ", loading, "*contextG", j, "[group", j, "[i]]")
       next
     }
     blocks <- if (!is.null(s$retained_blocks) && !is.null(s$retained_blocks[[j]])) {
@@ -529,10 +746,10 @@
           sprintf("for(p in 1:%d){ contextU%d[%s[p]] <- contextUb%db%d[p] }", m_b, j, r_key, j, b))
       }
     }
-    addition <- paste0(addition, " + ", node, "[i]*contextU", j, "[i]")
+    addition[j] <- paste0(" + ", node, "[i]*contextU", j, "[i]")
   }
   code <- c(code, sprintf("for(i in 1:N){ selectedMean[i] <- eta[i]%s + %d*selectEligible[i]*(PET*selectSE[i] + PEESE*selectSE[i]^2) }",
-                          addition, a$bias$sign))
+                          paste(addition, collapse = ""), a$bias$sign))
   if (unisel_ok) {
     v_diag <- diag(s$known)
     if (!length(s$integrated)) {
@@ -595,12 +812,31 @@
       loc_name <- "selLoc"
     }
     y_signed <- as.numeric(a$bias$sign * a$y)
-    if (bins == 1L || all(a$bias$exempt)) {
+    power <- .selection_power(a)
+    repeated <- .selection_repeated(a)
+    if (length(repeated)) {
+      # Each additional repetition of a weighted estimate has its own estimate-level effect.
+      args$cutoff <- as.numeric(a$bias$z[2:bins])
+      args$repeatY <- array(y_signed[repeated])
+      args$repeatRegion <- array(as.numeric(region[repeated]))
+      args$repeats <- array(a$weights[repeated] - 1)
+      at <- function(x) vapply(repeated, function(i) gsub("[i]", sprintf("[%d]", i), x, fixed = TRUE), "")
+      own <- match("estimate", s$keys)
+      others <- paste(addition[-own], collapse = "")
+      code <- c(code,
+        sprintf("repeatMean[%d] <- %d * (%s)", seq_along(repeated), a$bias$sign,
+                at(sprintf("eta[i]%s + %d*selectEligible[i]*(PET*selectSE[i] + PEESE*selectSE[i]^2)", others, a$bias$sign))),
+        sprintf("repeatY[%1$d] ~ drmselrepeat(repeatMean[%1$d], %2$s, cutoff[], w[branch,], repeatRegion[%1$d], repeats[%1$d])", seq_along(repeated),
+                at(paste0(if (const_spread) "tau" else "spread[i]", "*sqrt(shape[", which(s$owner == own), "]), prec[i], selectSE[i]"))))
+      # The factor depends on tau also at a constant effect.
+      if (!is.null(cluster)) cluster$scale_share_mode <- -1L
+    }
+    if ((bins == 1L || all(a$bias$exempt)) && all(power == 1)) {
       args$obsUni <- y_signed
       code <- c(code, sprintf("for(i in 1:N){ obsUni[i] ~ dnorm(%s[i], prec[i]) }", loc_name))
     } else {
       args$cutoff <- as.numeric(a$bias$z[2:bins])
-      args$selPower <- rep(1, n)
+      args$selPower <- power
       reg_num <- as.numeric(region)
       elig_num <- as.numeric(!a$bias$exempt)
       # Partition drmunisel by the finest independent retained cluster for O(cluster_size) DAG updates.
@@ -637,7 +873,7 @@
             args[[sprintf("seC%d", g)]] <- as.numeric(a$se[r])
             args[[sprintf("regC%d", g)]] <- reg_num[r]
             args[[sprintf("eligC%d", g)]] <- elig_num[r]
-            args[[sprintf("powC%d", g)]] <- rep(1, m)
+            args[[sprintf("powC%d", g)]] <- power[r]
             args[[sprintf("rowsC%d", g)]] <- as.integer(r)
             code <- c(code,
               sprintf("for(p in 1:%d){ locC%d[p] <- %s[rowsC%d[p]]; precC%d[p] <- prec[rowsC%d[p]] }", m, g, loc_name, g, g, g),

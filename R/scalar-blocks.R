@@ -15,6 +15,46 @@
 # all axes does not introduce latent Dirichlet proportions. For independent
 # equal-scale half-Normal SDs only, squared proportions and the total are
 # independent, so that a derived share has an exact beta chart.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Shares from independently declared coefficient SDs
+#'
+#' Supplies the prior for `.axis_prior()`, `.axis_target()` and a rotated correlation.
+#'
+#' @section Model and estimand of an independent axis share:
+#' For a Gaussian random block with fitted SDs \eqn{S_1,\ldots,S_p}, set
+#' \eqn{T=\sum_j S_j^2}. When \eqn{T>0}, the fitted variance share is
+#' \eqn{U_j=S_j^2/T}. Relative to the root mean square SD, the SD and
+#' variance multipliers are \eqn{\sqrt{pU_j}} and \eqn{pU_j}.
+#'
+#' @section Derivation:
+#' 1. Fixed SDs give the ratio directly unless all vanish. For independent
+#'    half-normal SDs of common scale \eqn{\sigma}, the map \eqn{x=s^2}
+#'    divides the doubled normal density by \eqn{2\sqrt{x}}, giving
+#'    \deqn{f_X(x)=\frac{e^{-x/(2\sigma^2)}}{\sqrt{2\pi\sigma^2 x}},\qquad x>0.}
+#' 2. These gamma variables have common rate \eqn{1/(2\sigma^2)}.
+#'    By `.allocation_share()`, `index` therefore has the
+#'    \eqn{\operatorname{Beta}(1/2,(p-1)/2)} law independently of
+#'    \eqn{T\sim\operatorname{Gamma}(p/2,1/(2\sigma^2))}.
+#' 3. `.axis_target()` attaches the replacement groups to the share or uses
+#'    a fixed \eqn{\sqrt p} times its square root. For a physical SD use the
+#'    actual axis prior, mixture membership and absolute diagonal basis factor.
+#'    Square the result for variance.
+#'
+#' @section What must not change:
+#' These are derived proportions. Unequal scales do not justify the same beta law.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-explicit-sd.R`
+#'
+#' @param a Analysis with the axis priors.
+#' @param plan Bound random block.
+#' @param index Axis selected within the block.
+#' @return A point or beta share specification, or NULL when unavailable.
+#' @noRd
 .independent_share <- function(a, plan, index) {
   ids <- plan$axis_ids
   laws <- a$priors[ids]
@@ -39,6 +79,7 @@
   unlist(lapply(fields, function(key) paste0(key, "(", .sd_labels(plan), ")")), use.names = FALSE)
 }
 
+# Model and estimand in .independent_share().
 .axis_target <- function(a, plan, field, name, standardized) {
   if (!field %in% .axis_fields(a, plan)) {
     .density_stop("Select an independent axis SD or a supported derived share.", kind = "method")
@@ -96,12 +137,61 @@
   unlist(fields, use.names = FALSE)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Scalar hypotheses within a named random block
+#'
+#' Combines the block SD and coefficient allocation for `.scalar_target()`.
+#'
+#' @section Model and estimand of a coefficient SD, variance, share or multiplier:
+#' For centered Gaussian coefficients in block \eqn{b}, let \eqn{T_b}
+#' be its fitted SD scale and \eqn{U_j} the local Dirichlet fraction.
+#' With variance multiplier \eqn{m}, the fitted covariance has diagonal
+#' \deqn{V_j=T_b^2 m U_j.}
+#' For a mean-variance allocation \eqn{m=p} so the mean of the \eqn{p}
+#' variances is \eqn{T_b^2}. A total-variance split uses \eqn{m=1}.
+#' The SD is \eqn{\sqrt{V_j}}. The fitted share \eqn{U_j} requires positive
+#' block variance. Multipliers \eqn{\sqrt{mU_j},mU_j} exist even on excluded rows.
+#'
+#' @section Derivation:
+#' 1. Use the block's own scale from `.scale_target()` or the cases for
+#'    \eqn{T_b} from `.allocation_cases()`. An aggregate stops here.
+#'    Independent axes and correlations have separate targets.
+#' 2. Recover the local shapes from the stick alphas and final beta.
+#'    `.allocation_share()` supplies the marginal. Multiply both affine
+#'    coefficients by \eqn{\sqrt m} and append the share once. Without a local
+#'    allocation the factor is one. An unmixed original SD also takes the
+#'    absolute diagonal entry of `basis`.
+#' 3. For the share retain the union of rows with nonzero block scale.
+#'    For a multiplier sum `probability` over included cases and take the union
+#'    of their rows as `event`. Give the same multiplier law to the complementary
+#'    event with the remaining mass. Conditional tests keep the included branch.
+#'    Set `power` to two for variance and variance multipliers.
+#'
+#' @section What must not change:
+#' Use the declared scale owner and multiplier. Keep fitted shares on their fitted basis.
+#' Do not require positive heterogeneity for a multiplier.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-hypothesis-allocations.R`
+#'
+#' @param a Prepared analysis.
+#' @param block Qualified selector with block index and field.
+#' @param standardized Whether to retain fitted units.
+#' @param component Requested model component.
+#' @return Scalar cases, conditioning label and reporting power.
+#' @noRd
 .block_target <- function(a, block, standardized, component) {
-  if (!component %in% c("auto", "random")) .invalid("Use the random component for a block coefficient.")
   plan <- a$mv$components[[block$index]]
   aggregate <- block$field %in% c("tau", "tau2", "tau_common", "tau2_common")
+  # The SD of an allocated block comes from its tree.
+  own_scale <- !is.null(a$component_scale) && !.is_allocated(a, block$index)
   # The SD of the block is the root of its own scale, unless its axes have separate SDs.
-  own_root <- aggregate && !is.null(a$component_scale) && !length(.effect_plan(a, block$index)$axis_ids)
+  own_root <- aggregate && own_scale && !length(.effect_plan(a, block$index)$axis_ids)
+  if (!component %in% c("auto", "random", if (own_root) "scale")) .invalid("Use the random component for a block coefficient.")
   if (aggregate && .mean_variance_anchor(a, block$index)) {
     block$field <- paste0(sub("_common$", "", block$field), "_common")
   }
@@ -115,6 +205,10 @@
     return(target)
   }
   if (is.null(plan)) {
+    if (aggregate && length(a$mv$structure$axis_ids)) {
+      .density_stop(paste0("The coefficients have independent SDs. Test one of them, such as 'tau(", rev(.sd_labels(a$mv$structure))[1L], ")'."),
+                    kind = "method")
+    }
     if (!is.null(a$mv$structure) && !own_root) {
       return(.scalar_target(a, block$field, standardized, component))
     }
@@ -122,13 +216,12 @@
       .invalid("The named random intercept block has no such coefficient.")
     }
     variance <- startsWith(block$field, "tau2")
-    if (!is.null(a$component_scale)) {
+    if (own_scale) {
       root <- a$component_scale$roots[[a$component_scale$block_root[block$index]]]
       target <- .scale_target(a, root$id, standardized, list(logged = FALSE, root = root))
       if (length(root$blocks) > 1L) {
         split <- Find(function(x) identical(x$kind, "share") && identical(x$block_key, block$key), .component_scale_local_map(a))
         if (is.null(split)) .unsupported("A shared block SD")
-        if (any(vapply(target$cases, function(s) !is.null(s$scale_shift), NA))) .stop_shifted_sd()
         target$cases <- lapply(target$cases, .append_share, .allocation_share(split$axis, split$index))
       }
       target$term <- paste0(block$key, ": ", block$field)
@@ -152,17 +245,13 @@
   }
   axis <- .allocation_axis(a)
   cond_text <- NULL
-  if (!is.null(a$component_scale)) {
+  if (own_scale) {
     root <- a$component_scale$roots[[a$component_scale$block_root[block$index]]]
     if (length(root$blocks) != 1L) .unsupported("A coefficient SD with a shared component scale")
     source <- .scale_target(a, root$id, standardized, list(logged = FALSE, root = root))
     cases <- source$cases
-    if (!aggregate && key %in% c("tau", "tau2") && any(vapply(cases, function(s) !is.null(s$scale_shift), NA))) {
-      .stop_shifted_sd()
-    }
   } else {
     if (is.null(axis)) .unsupported("A nested or varying block scale")
-    if (key %in% c("tau", "tau2", "tau_common", "tau2_common") && .scale_shifted(a, standardized)) .stop_shifted_sd()
     alloc_tgt <- .allocation_cases(a, axis, paste0("tau(", block$key, ")"))
     cases <- alloc_tgt$cases
     cond_text <- alloc_tgt$condition_text
@@ -206,7 +295,7 @@
     if (key == "tau2_prop") {
       branch <- .scalar_case(local$id, local$law, rows, 1)
       branch$allocation <- local
-      if (!is.null(a$component_scale)) {
+      if (own_scale) {
         rid <- root$id
         pub_root <- .scale_root_label(a, root)
         m_r <- if (rid %in% names(a$model$inclusion)) a$model$inclusion[[rid]] else 1
@@ -243,7 +332,7 @@
       on <- vapply(cases, function(s) isTRUE(s$include), NA)
       event <- Reduce("|", lapply(cases[on], `[[`, "rows"), logical(length(cases[[1L]]$rows)))
       branch <- .multiplier_cases(multiplier, local, event, sum(vapply(cases[on], `[[`, 0, "probability")))
-      if (!is.null(a$component_scale)) cond_text <- if (!all(on)) paste0("inclusion of ", .scale_root_label(a, root))
+      if (own_scale) cond_text <- if (!all(on)) paste0("inclusion of ", .scale_root_label(a, root))
     }
     cases <- if (key == "tau2_prop") list(branch) else branch
   }
@@ -254,6 +343,7 @@
 
 # A multiplier has the same law whether its block is included or not. Results
 # conditional on inclusion use the draws of the block.
+# Model and estimand in .block_target().
 .multiplier_cases <- function(multiplier, split, event, probability) {
   law <- prior("point", list(multiplier))
   list(.scalar_case("tau", law, event, probability, split = split),
@@ -263,6 +353,45 @@
 # Conditional on the within-block fraction v, the coefficient SD is
 # sqrt(v) times the allocated block SD. Integrate the prior exactly in
 # that chart and retain the sampled fraction on the posterior side.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Two fractions of a fixed variance
+#'
+#' Handles the fixed-root fallback of `.scalar_probability()` when the beta product method does not apply.
+#'
+#' @section Model and estimand of a nested SD:
+#' For independent continuous fractions \eqn{U,V} of block and coefficient
+#' variance and fixed scale \eqn{M>0}, the SD is \eqn{X=M\sqrt{UV}}.
+#' We need the strict tails and density at \eqn{x}.
+#'
+#' @section Derivation:
+#' 1. For \eqn{0<x<M} put `low` \eqn{l=(x/M)^2}. If \eqn{V<l}
+#'    the whole conditional law lies below \eqn{x}. Otherwise compare
+#'    \eqn{U} with \eqn{l/V} using `.split_law()`.
+#'    \deqn{F_X(x)=F_V(l)+\int_l^1 F_U(l/v) f_V(v)\,dv.}
+#' 2. Integrate the upper tail over the same interval. Differentiating cancels
+#'    the two lower-limit terms and gives
+#'    \deqn{f_X(x)=\int_l^1 f_U(l/v)\frac{2x}{M^2v} f_V(v)\,dv.}
+#'    `BayesTools::bt_cdf()` and `BayesTools::bt_log_density()` evaluate the
+#'    secondary law directly. This fallback applies reversal only to the
+#'    primary split, so the secondary law must already describe \eqn{V}.
+#'    At zero use `.multi_split_zero_density()`.
+#'
+#' @section What must not change:
+#' Include the full lower interval in the CDF and the reciprocal fraction in the Jacobian.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-maths-prior-variance.R`
+#' * `tests/testthat/test-maths-prior-variance-identities.R`
+#' * `maths/checks/prior-variance-identities.wl`
+#'
+#' @param state Case with fixed maximum and two splits.
+#' @param at SD threshold.
+#' @return Density, strict tails and zero atom mass.
+#' @noRd
 .secondary_probability <- function(state, at) {
   sec <- state$secondary
   law <- sec$law
@@ -298,13 +427,14 @@
   if (!is.null(a$component_scale)) {
     for (root in a$component_scale$roots) {
       if (length(root$axis_ids)) next
-      labels <- c(labels, root$id, paste0("log_", root$id, "_intercept"))
+      labels <- c(labels, root$id, paste0("log_", root$id, "_intercept"),
+                  if (length(root$ids)) paste0(if (isTRUE(root$allocated)) root$label else .scale_root_label(a, root), ": exp(intercept)"))
     }
-    cs_loc <- unique(vapply(.component_scale_local_map(a), `[[`, "", "public_label"))
+    cs_loc <- c(names(tree$selectors), unique(vapply(.component_scale_local_map(a), `[[`, "", "public_label")))
     return(unique(c(labels, cs_loc, .axis_fields(a, plan), c(names(.cpc_labels(plan)), .exchangeable_labels(plan)), .rotation_labels(a),
                     .block_catalog(a), intersect(c("PET","PEESE"), a$bias$kind))))
   }
-  labels <- "tau2"
+  labels <- c("tau2", if (!is.null(a$budget)) c("total_heterogeneity", "R2"))
   if (length(blocks) == 1L && is.null(plan) && is.null(a$mv$component_plan)) {
     labels <- c(labels, paste0(c("tau(", "tau2("), blocks, ")"))
   }

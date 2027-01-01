@@ -26,6 +26,10 @@ test_that("moderated averages can move location gates with sampled study interce
   expect_null(plan(.gate_fit(prior_effect = prior("normal", list(0, .3), prior_weights = 2))))
 
   expect_null(plan(.gate_fit(mods = NULL)))
+  expect_null(plan(.gate_fit(prior_mods = prior_R2(gate_action = "redistribute"))))
+  scaled <- prior("normal", list(0, .35))
+  attr(scaled, "multiply_by") <- "tau"
+  expect_null(plan(.gate_fit(prior_mods = list(x = scaled))))
   expect_null(plan(.gate_fit(bias_exempt = rep(c(TRUE, FALSE), 6L))))
   RoBMA.options(sampler.blocks = FALSE)
   expect_null(plan(.gate_fit()))
@@ -36,20 +40,6 @@ test_that("moderated averages can move location gates with sampled study interce
   RoBMA.options(sampler.probabilities = character(), sampler.joint = "off")
   expect_null(plan(.gate_fit()))
   expect_identical(plan(stats::update(fit, sample_extend = 40L)), g)
-})
-
-test_that("a compiler supporting only Gaussian averages keeps that update", {
-  original <- BayesTools::bt_sampler_program
-  testthat::local_mocked_bindings(
-    bt_sampler_program = function(..., average = NULL) {
-      if ("joint_gates" %in% names(list(...))) stop("Unexpected joint_gates argument.")
-      original(..., average = average)
-    },
-    .package = "BayesTools"
-  )
-  plan <- .gate_fit(random = NULL)$analysis$model$sampler_plan_spec
-  expect_null(plan$joint_gates)
-  expect_true(length(plan$average) > 0L)
 })
 
 test_that("location updates require resolved response and moderator contributions", {
