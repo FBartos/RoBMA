@@ -11,7 +11,9 @@
 \item{x}{A fitted analysis.}
 
 \item{unit}{Use \code{"estimate"} for one effect or pair of counts at a time,
-or \code{"cluster"} to delete a declared cluster.}
+or \code{"cluster"} to delete a declared cluster. Models with \code{random}
+delete the levels of one of its grouping factors by name, such as
+\code{"study"}.}
 
 \item{...}{Supply \code{r_eff} or \code{parallel} as in \code{\link[=add_loo]{add_loo()}} to request a fresh
 computation.}
@@ -28,12 +30,23 @@ Compute PSIS-LOO from the pointwise log scores of \code{\link[=log_lik]{log_lik(
 retrieve the stored result for the requested unit.
 }
 \details{
-For cluster deletion in a selection model, random effects declared as
-conditions remain fixed at each draw. In particular, the default product rule
-retains the shared cluster effect and sums normalized row scores with their
-observation powers. Random effects declared for integration enter the joint
-covariance before publication. A best-rule event crossing the deletion
-boundary retains the observed ranks outside the cluster. For conditioned
+The scores average over the random effects of the deleted estimates given the
+remaining estimates. With \code{unit = "cluster"}, or a grouping factor of \code{random}, all effects that belong
+only to the deleted estimates have their distribution in the population.
+
+Selection models use some fitted values of the random effects that \code{selection_model()} conditions on. With crossed
+grouping factors, or with effects of studies and of estimates, the part of the other effects that does not depend on those of
+the deleted estimates keeps its fitted values. Scores average jointly over at most five dimensions of the effects of the deleted
+estimates. Nested effects, such as those of labs within a study, need one dimension each. If more are necessary, only the
+effects that all deleted estimates share are averaged, and their other effects keep the fitted values, for example the effects
+of the estimates in a study with six estimates that is published by its best result.
+If publication is also conditioned on the sampling errors, the conditioned effects keep their fitted values, and a grouping
+factor of \code{random} cannot be left out. Scores of a deleted cluster average over all its effects at draws without
+publication bias, and if the effects on which publication is not conditioned have no variance.
+
+LOO estimates the same quantity in both cases, but large Pareto k values are more frequent.
+WAIC depends on the fitted values. A best-rule event crossing the deletion
+boundary retains the observed ranks outside the deleted set. For conditioned
 sampling errors, deletion removes those belonging to the deleted cluster. The
 calculation averages reciprocal normalizers under the Gaussian error law given
 the outcomes. For partial events it also integrates the retained event

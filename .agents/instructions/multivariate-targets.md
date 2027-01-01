@@ -8,12 +8,21 @@ Gaussian cluster LOO target, observation-law distinction, and recomputation poli
 
 ## Keep Targets Distinct
 
-- `unit` is the deletion/output unit: `"estimate"` or `"cluster"`.
+- `unit` is the deletion/output unit: `"estimate"`, `"cluster"` for models with
+  the argument `cluster`, or one grouping factor of `random` by name.
 - `conditioning_depth` records which fitted latent effects are retained by
   prediction and residual targets: `"marginal"`, `"cluster"`, or
   `"estimate"`. LOO target metadata instead records the deletion `unit` and
   `retained_context`; do not equate these axes.
 - `log_lik()`, LOO, WAIC, and LOO-PIT use predictive log-score targets.
+- These scores average over the random effects of the deleted rows, given the
+  retained rows. Counts with clusters and selection models use
+  `.effect_scores()`. With several effects, the part of the other effects that
+  is independent of those of the deleted rows keeps its sampled values.
+  Conditioned sampling errors also keep the conditioned effects. All choices
+  estimate the same LOO, but not the same WAIC, so that `loo_compare()`
+  requires equal retained effects only for WAIC. Decision:
+  2027-01-01-loo-averages-over-effects.
 - `hatvalues()` and `vif()` use the fitted GLS projection; Pearson and
   standardized residual scaling use the marginal outcome covariance. For
   known-V models the projection applies the inverse marginal covariance; a
@@ -37,8 +46,8 @@ An integer likelihood weight `w` repeats the estimate `w` times. Each
 repetition has its own estimate-level effect and sampling error, and all
 repetitions share the cluster effect: the power applies to the density with the
 estimate-level effect integrated out. In normal models without selection, cluster
-effects therefore use the precision `1 + sum(w b^2 / (h + s^2))`. Selection models keep the sampled
-cluster effects. The estimate-level effect of the row
+effects therefore use the precision `1 + sum(w b^2 / (h + s^2))`. Selection models sample the
+cluster effects, and their scores average over these numerically. The estimate-level effect of the row
 uses `s^2`, never `s^2/w`. In count models each repetition also has its own
 midpoint. The graph samples the effect and midpoint of one repetition, and
 `drmpairs` adds `(w - 1)` times the marginal log likelihood of the pair.
@@ -120,8 +129,8 @@ must be normal finite doubles, powers cannot exceed `1 / .Machine$double.eps`,
 and locations or residuals beyond `1 / sqrt(.Machine$double.eps)` observation
 SDs are refused. Positive fractional powers, including very small powers,
 retain their score normalization.
-Non-Gaussian and selection likelihoods retain their supported conditional
-representations; do not silently approximate their local-effect integrals.
+Counts and selection likelihoods average over the effects with
+`.effect_scores()` as described above.
 
 ## Known Random-Effect Correlation R
 

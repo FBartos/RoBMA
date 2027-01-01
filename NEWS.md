@@ -3,6 +3,7 @@
 - Refit analyses with the matching BayesTools and RoBMA releases.
 - Run chains with `parallel = TRUE` in threads instead of new R processes. The option `jags.worker_output` has no effect anymore.
 
+- State `"mnormal"`, `"mt"` or `"mcauchy"` priors with `prior_factor()` for factors with mean-difference or orthonormal contrasts. A univariate `prior()` is refused instead of converted.
 - Use `prior_jeffreys()` for the effect, the moderators and the heterogeneity of normal models if they are not tested.
 - Prepare plot data with `prepare_plot()`, render saved panels with `draw_plot()`, compose multi-trace plots with `combine_plots()`, and style ggplot2 displays with `theme_robma()` and `ggplot2::autoplot()`.
 - Request standalone prior and overlay data with as_data = TRUE.
@@ -19,6 +20,8 @@
 - Enable `conditioning_depth = "cluster"` and `"estimate"` z-curves for weight-function selection models, displaying the fitted selected density by default.
 - Sample the coefficients, the heterogeneity and the PET or PEESE slope of normal models jointly, also with clusters.
 - Move between models of publication bias together with all their parameters in `RoBMA()`.
+- Average LOO, WAIC, `log_lik()` and `rstudent()` over the random effects of the deleted estimates in selection models and in count models with clusters.
+- Leave out the levels of a grouping factor of `random` in LOO and WAIC of the multivariate functions, such as `unit = "study"`.
 - Auxiliary posterior draws now reflect the parameters sampled by each model.
 
 - Use a shared observation selection for paired counts, sampling covariance, formulas and study labels.

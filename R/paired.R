@@ -5,7 +5,7 @@
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Standard normal integration nodes and log offsets
 #'
-#' Used by `.pair_marginal()` and `.new_cluster_scores()`.
+#' Used by `.pair_marginal()`.
 #'
 #' @section Model and estimand of Gaussian quadrature:
 #' For \eqn{Z\sim N(0,1)} with density \eqn{\varphi}, choose nodes and probabilities
@@ -50,12 +50,8 @@
 }
 .paired_rules <- lapply(c(9L, 15L, 25L, 41L, 67L, 105L), .hermite_rule)
 
-# See `.pair_marginal()` for estimate deletion.
-.count_scores <- function(a) {
-  tau <- .tau_draws(a)
-  location <- .cluster_location(a,a$draws,.location(a),tau)
-  .pair_marginal(a, location, .within(a, a$draws, tau))
-}
+# See `.pair_marginal()` for estimate deletion without clusters.
+.count_scores <- function(a) .pair_marginal(a, .location(a), .tau_draws(a))
 
 # Gauss-Legendre on (0,1). Integrating in prior probability, rather than
 # density times dx, includes the normalization of every truncated law.
@@ -215,8 +211,8 @@
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Deletion score for a pair of counts
 #'
-#' `.count_scores()` retains the fitted cluster shift when present.
-#' `.new_cluster_scores()` supplies a fresh shared shift instead.
+#' `.count_scores()` uses it without clusters. `.effect_scores()` averages the
+#' equivalent `.pair_profile()` over the effect of a cluster.
 #'
 #' @section Model and estimand of the weighted pair:
 #' At a given draw let \eqn{\theta=m+sZ}, \eqn{Z\sim N(0,1)}, with `location`

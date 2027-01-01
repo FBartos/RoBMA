@@ -40,11 +40,14 @@ Keep this constant in the score and use $`v_i`$ for a fresh observation.
 1. `.outcome_id()` identifies the ordered observations, sampling
    uncertainties, measure, family and powers. A diagonal matrix and
    the same independent SEs describe the same experiment.
-2. Independent rows and Gaussian conditionals integrating random
-   effects both use remaining data. `.retained_memberships()` records
-   any additional held random sources by name and membership partition.
+2. Scores use the remaining data. The attribute `sampled` of the scores lists the
+   random effects that each of them conditions on, separately for the effects of the deleted
+   set and for those of other estimates (`.sampled_sources()`).
    A sampling-conditioned event crossing the boundary also retains
-   the other sampling errors.
+   the other sampling errors. If a score conditions on either, the identity has the declared random effects,
+   selection model and priors other than those of the mean (`.declared_context()`), so that only models with the same declaration agree.
+   `.compared_target()` ignores them for LOO, whose scores at sampled and at
+   averaged effects and sampling errors estimate the same quantity. Those of WAIC do not.
 3. Store the partition and column identities. `.comparable_scores()`
    requires matching targets and criteria. `loo::loo_compare()` compares
    aligned pointwise scores by summing paired differences.
@@ -56,7 +59,7 @@ over rows generally differs from a joint log likelihood.
 
 ## Decisions
 
-`2026-10-26-weighted-cluster-loo`
+`2026-10-26-weighted-cluster-loo`, `2027-01-01-loo-averages-over-effects`
 
 ## Checks
 

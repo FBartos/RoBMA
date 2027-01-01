@@ -730,7 +730,8 @@ residuals.brma <- function(object, type = "outcome", unit = "estimate",
 #' @section Derivation:
 #' 1. `.loo_predictive_normal()` supplies Gaussian deletion moments or
 #'    integrated tails. For counts use the descriptive normal approximation
-#'    with fitted cluster shift and variance \eqn{se_i^2+\tau_{si,\mathrm{within}}^2}.
+#'    with variance \eqn{se_i^2+\tau_{si,\mathrm{within}}^2} at a given cluster effect.
+#'    `.effect_moments()` averages it over the effect given the other estimates.
 #' 2. For step selection, orient \eqn{t=b y} with direction \eqn{b=\pm1}.
 #'    `.selection_step()` integrates the density proportional to
 #'    \eqn{h_s(t)=\omega_{sj}N(t;b\mu_s,\sigma_s^2)} in interval \eqn{j},
@@ -762,9 +763,8 @@ residuals.brma <- function(object, type = "outcome", unit = "estimate",
 .studentized <- function(a, weights) {
   if (!.estimate_family(a)) {
     message("Count-model LOO-PIT uses a descriptive normal approximation on the effect-size scale.")
-    tau <- .tau_draws(a)
-    center <- .cluster_location(a, a$draws, .location(a), tau)
-    moments <- list(mean = center, variance = sweep(.within(a, a$draws, tau)^2, 2L, a$se^2, "+"))
+    moments <- if (a$multilevel) .effect_moments(a) else
+      list(mean = .location(a), variance = sweep(.tau_draws(a)^2, 2L, a$se^2, "+"))
   } else moments <- .loo_predictive_normal(a)
   integrated <- isTRUE(moments$integrated)
   values <- t(vapply(seq_along(a$y), function(i) {
@@ -804,10 +804,10 @@ residuals.brma <- function(object, type = "outcome", unit = "estimate",
 #'
 #' @details Studentized diagnostics transform the leave-one-out predictive
 #' probability through the standard Normal quantile function. For count data this
-#' is a descriptive Gaussian approximation on the effect scale. In a clustered
-#' count model the approximation retains each fitted cluster contribution and
-#' combines its within-cluster heterogeneity with the approximate sampling
-#' variance. Selection diagnostics condition on the original publication event.
+#' is a descriptive Gaussian approximation on the effect scale with the heterogeneity and the
+#' approximate sampling variance. The predictive distribution averages over the random effects
+#' of the deleted estimate given the remaining estimates, as described in [loo.brma()].
+#' Selection diagnostics condition on the original publication event.
 #' When sampling errors are retained, estimate deletion integrates over the
 #' deleted error conditional on the other errors. The two predictive tails are
 #' accumulated separately on a log scale. The predictive variance is calculated

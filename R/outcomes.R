@@ -267,8 +267,8 @@ NULL
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' One prior declaration per formula term
 #'
-#' Use the fitted basis. `.fixed_design()` calls `.resolve_contrasts()` for
-#' declared parsing and resolves term coding separately for R parsing.
+#' Use the fitted basis of `.fixed_design()`, whose contrasts come from
+#' `.assign_contrasts()`.
 #'
 #' @section Model and estimand of the grouped slope prior:
 #' For design columns \eqn{X_t} of term \eqn{t}, the fitted contribution
@@ -278,22 +278,27 @@ NULL
 #' @section Derivation:
 #' 1. Exclude the intercept. Reserve explicit omissions with zero points
 #'    before passing `design` and `declared` to `BayesTools::bt_expand_priors()`.
-#'    Expansion checks the basis before conversion. For example, a scalar
-#'    Student law fails for a three-level orthonormal factor. Collect the
-#'    accepted laws by term and restore the omissions.
+#'    Expansion refuses a prior that does not fit the contrasts of its term,
+#'    such as a scalar normal law for a mean-difference factor. Collect the
+#'    accepted laws by term, unchanged, and restore the omissions. Only the
+#'    contrast of a group of the remaining terms is dropped, because its
+#'    interactions can have those of other main effects.
 #' 2. On centered factor axes a joint spherical Student law has density
 #'    proportional to \eqn{(1+\|\beta_t\|^2/(\nu s^2))^{-(\nu+k)/2}}
 #'    for zero center, dimension \eqn{k}, scale \eqn{s} and degrees of freedom
 #'    \eqn{\nu}. `BayesTools::prior_factor()` with `"mt"` or `"mcauchy"`
 #'    (\eqn{\nu=1}) uses one shared inverse-chi scale and requires zero
 #'    location and no truncation. Preserve multipliers and inclusion weights.
-#' 3. For a numeric term recover the scalar law when a factor wrapper supplies it.
+#' 3. One prior for all terms can be a factor prior. The coefficient of a numeric
+#'    term then has its one-dimensional law, which is the same normal, Student
+#'    or Cauchy law. Refuse a joint Student law for several numeric columns.
 #'
 #' @section What must not change:
 #' A joint Student law generally differs from a product of scalar Student laws.
+#' Never convert a stated prior into another one.
 #'
 #' @section Decisions:
-#' None recorded
+#' `2027-01-01-contrasts-decide-the-prior-family`
 #'
 #' @section Checks:
 #' `tests/testthat/test-joint-priors.R` and `tests/testthat/test-restored-behaviour.R`
@@ -322,6 +327,13 @@ NULL
   if (!all(names(input)[omitted] %in% terms)) .invalid("Unknown omitted formula term.")
   declared <- input
   declared[omitted] <- list(prior("point", list(0)))
+  # The design has the contrasts of a group of the remaining terms, whose
+  # interactions can have those of other main effects.
+  rest <- vapply(declared, function(law) .shrinkage_group(law) && is.null(law$terms), logical(1)) & !names(declared) %in% terms
+  declared[rest] <- lapply(declared[rest], function(law) {
+    law["contrast"] <- list(NULL)
+    law
+  })
   expanded <- BayesTools::bt_expand_priors(design, declared)
   if (!all(names(expanded) %in% design$ids)) .invalid("Unknown formula prior or shrinkage group.")
   assigned <- unique(design$terms[design$ids %in% names(expanded)])
@@ -333,29 +345,15 @@ NULL
       .invalid("Declare one prior for the whole formula term.")
     }
     axes <- strsplit(term, ":", fixed = TRUE)[[1L]]
-    coding <- design$term_contrast[[term]]
-    centered <- intersect(axes, names(coding)[coding %in% c("orthonormal", "meandif")])
-    if (length(centered) && is.null(law$contrast) && !inherits(law, "structured_law")) {
-      if (law$distribution == "laplace") {
-        .invalid('Use prior_regularized("lasso", scale = ...) for a centered factor.')
-      }
-      if (law$distribution %in% c("t", "cauchy")) {
-        converted <- prior_factor(if (law$distribution == "t") "mt" else "mcauchy",
-          law$parameters, list(law$lower, law$upper), law$weight, coding[[centered[1L]]])
-        attr(converted, "multiply_by") <- attr(law, "multiply_by", exact = TRUE)
-        attr(converted, "inclusion") <- attr(law, "inclusion", exact = TRUE)
-        return(converted)
-      }
-      if (law$distribution != "flat" && (!law$distribution %in% c("normal", "point") || law$parameters[[1L]] != 0 ||
-          (law$distribution == "normal" && (law$lower != -Inf || law$upper != Inf)))) {
-        .invalid("Use a zero-centered joint factor prior for a centered contrast.")
-      }
-    }
     if (!is.null(law$contrast) && !any(axes %in% names(design$levels))) {
-      if (!scalar && !identical(law$distribution, "regularized")) .invalid("A factor prior needs a categorical axis.")
+      if (!scalar && (!identical(law$distribution, "regularized") || !is.null(law$factor_law))) .invalid("A factor prior needs a categorical axis.")
       if (identical(law$distribution, "ordered")) .invalid("Use a named ordered term and separate numeric priors.")
-      if (!is.null(law$factor_law)) return(structure(law$factor_law, inclusion = attr(law, "inclusion", exact = TRUE)))
-      if (!identical(law$distribution, "regularized")) law$contrast <- NULL
+      if (!is.null(law$factor_law) && length(coordinates) > 1L) {
+        .invalid(paste0("A multivariate factor prior is not defined for the columns of ", term, ". State a prior of this term by its name."))
+      }
+      if (!is.null(law$factor_law)) return(structure(law$factor_law, inclusion = attr(law, "inclusion", exact = TRUE),
+                                                          multiply_by = attr(law, "multiply_by", exact = TRUE)))
+      if (!identical(law$distribution, "regularized")) law["contrast"] <- list(NULL)
     }
     law
   }), assigned)
@@ -398,7 +396,9 @@ NULL
 #'
 #' @param terms Optional character vector of fixed-effect term labels. Place a
 #' group under its own name in the formula prior list. Omitting \code{terms}
-#' selects the non-intercept terms without a prior of their own. Separate named
+#' selects the non-intercept terms without a prior of their own. A name can have
+#' letters, digits, spaces, dots, dashes and underscores. It must not be a variable
+#' of the formula or start with \code{mu_} or \code{log_tau_}. Separate named
 #' groups have independent scales, even if they use the same scale prior. A
 #' multi-column term uses its fitted coefficient basis.
 #'
@@ -408,7 +408,8 @@ NULL
 #' @param slab_df Positive degrees of freedom of the Student-t slab.
 #'
 #' @param contrast Optional factor coding, for example `"treatment"`,
-#' `"independent"`, `"meandif"` or `"orthonormal"`.
+#' `"independent"`, `"meandif"` or `"orthonormal"`. It applies to
+#' the main effects in the group and to factors without a main effect.
 #'
 #' @return A structured BayesTools prior of class `bt_law`.
 #'
@@ -640,10 +641,21 @@ NULL
 #' @section Derivation:
 #' 1. Start with a common coding or one per factor. A prior on a term with
 #'    one factor sets that axis. Check both prior lists for conflicts.
-#'    A catch-all pool covers factors unnamed in its list.
+#'    A shrinkage group sets the axes of its main effects, and those that
+#'    have no main effect (`.group_members()`). If a group that names its
+#'    terms or has no such axis states a contrast, its terms must have it. Names
+#'    that are neither terms nor plain names of a group are refused
+#'    (`.check_prior_names()`).
 #' 2. Interactions with several factors inherit their axes. A declared
 #'    contrast must match at least one axis, and all axes for a regularized
 #'    pool without a factor law.
+#' 3. `.assign_contrasts()` does this for both parsers. With R parsing an
+#'    interaction sets no axis. `.fixed_design()` gives one outside of shrinkage
+#'    groups the contrast of its own prior.
+#' 4. `.check_interactions()` compares the contrasts stated for the other
+#'    interactions with the fitted ones. With R parsing these are the ones of the
+#'    final design, where level indicators fit a treatment and an independent
+#'    prior.
 #'
 #' @section Decisions:
 #' None recorded
@@ -660,48 +672,74 @@ NULL
     if (length(coding) != 1L) .invalid("Use a single coding or name each categorical predictor.")
     coding <- setNames(rep(coding, length(factors)), factors)
   }
+  assigned <- .assign_contrasts(attr(stats::terms(formula), "term.labels"), factors, coding, alternative, null)
+  .check_interactions(assigned$interactions, function(entry) assigned$coding[entry$axes])
+  assigned$coding
+}
+
+.contrast_conflict <- function(name) {
+  stop(errorCondition(paste("Conflicting prior contrasts for", name),
+                      class = c("RoBMA_prior_contrast_conflict", "RoBMA_prior_error", "RoBMA_input_error"), call = NULL))
+}
+
+# Derivation in .resolve_contrasts(). Returns the contrasts of the factors, and
+# the stated contrasts of interactions, which .check_interactions() compares with
+# the fitted ones. With 'by_term' (R parsing) an interaction never sets those of a
+# factor, and one outside of shrinkage groups has its own.
+.assign_contrasts <- function(labels, factors, coding, alternative, null, by_term = FALSE) {
   # A main effect owns its own axis. A mixed interaction may carry
   # either factor's scalar law without recoding the other factor.
   declared <- list()
   interactions <- list()
-  labels <- attr(stats::terms(formula), "term.labels")
+  grouped <- c(.grouped_terms(alternative, labels), .grouped_terms(null, labels))
   for (input in list(alternative, null)) {
     if (is.null(input)) next
-    if (inherits(input, "bt_law")) input <- setNames(rep(list(input), length(factors)), factors)
+    # One prior of all terms states the coding of every factor.
+    scalar <- inherits(input, "bt_law")
+    if (scalar) input <- setNames(rep(list(input), length(factors)), factors)
     for (term in names(input)) {
       law <- input[[term]]
       if (!inherits(law, "bt_law") || is.null(law$contrast)) next
-      keys <- if (!is.null(law$terms)) law$terms else if (identical(law$distribution, "regularized") &&
-          !term %in% labels) setdiff(factors, names(input)) else term
+      keys <- if (!is.null(law$terms)) law$terms else term
+      if (.shrinkage_group(law) && (!is.null(law$terms) || !scalar && (by_term || !term %in% labels))) {
+        members <- .group_members(input, term, labels)
+        axes <- lapply(strsplit(members, ":", fixed = TRUE), intersect, x = factors)
+        own <- vapply(factors, function(axis) if (axis %in% labels) axis %in% members else axis %in% unlist(axes), NA)
+        keys <- factors[own]
+        # A contrast that the members do not have is refused if the group names
+        # them or has no factor that it could be for.
+        if (!is.null(law$terms) || term %in% labels || !any(own)) {
+          entries <- Map(function(member, x) list(term = member, axes = x, law = law), members, axes)
+          interactions <- c(interactions, Filter(function(entry) length(entry$axes), entries))
+        }
+      } else if (by_term) {
+        keys <- intersect(keys, c(factors, grouped))
+      }
       for (key in keys) {
         axes <- intersect(factors, strsplit(key, ":", fixed = TRUE)[[1L]])
         if (!length(axes)) next
-        if (length(axes) > 1L) {
-          interactions[[length(interactions) + 1L]] <- list(axes = axes, law = law)
+        if (length(axes) > 1L || by_term && key != axes) {
+          interactions[[length(interactions) + 1L]] <- list(term = key, axes = axes, law = law)
           next
         }
-        axis <- axes[[1L]]
-        if (!is.null(declared[[axis]]) && !identical(declared[[axis]], law$contrast)) {
-          .invalid(paste("Conflicting prior contrasts for", axis))
-        }
-        declared[[axis]] <- law$contrast
-        coding[axis] <- law$contrast
+        if (!is.null(declared[[axes]]) && !identical(declared[[axes]], law$contrast)) .contrast_conflict(axes)
+        declared[[axes]] <- law$contrast
+        coding[axes] <- law$contrast
       }
     }
   }
+  if (!all(factors %in% names(coding)) || anyNA(coding[factors])) .invalid("Name each categorical predictor's coding.")
+  list(coding = coding[factors], interactions = interactions)
+}
+
+.check_interactions <- function(interactions, fitted) {
   for (entry in interactions) {
     law <- entry$law
-    fitted <- coding[entry$axes]
-    if (identical(law$distribution, "regularized") && is.null(law$factor_law) &&
-        any(fitted != law$contrast)) {
-      stop(errorCondition("A pooled interaction must preserve its fitted factor contrasts.",
-        class = c("BayesTools_formula_transform_unavailable", "RoBMA_input_error"),
-        reason = "regularized_contrast_conflict", call = NULL))
-    }
-    if (!law$contrast %in% fitted) .invalid("The interaction prior conflicts with both fitted axes.")
+    coded <- fitted(entry)
+    if (.shrinkage_group(law)) .check_pooled_contrast(law$contrast, coded)
+    if (!law$contrast %in% coded) .invalid("The interaction prior conflicts with the fitted contrasts of its factors.")
   }
-  if (!all(factors %in% names(coding))) .invalid("Name each categorical predictor's coding.")
-  coding[factors]
+  invisible(NULL)
 }
 
 # Categorical predictors made by a function, such as factor(x) and cut(x, breaks)

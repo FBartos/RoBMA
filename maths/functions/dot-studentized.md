@@ -22,7 +22,8 @@ and $`z=\Phi^{-1}(F(y_i))`$.
 
 **Step 1.** [`.loo_predictive_normal()`](dot-loo_predictive_normal.md) supplies Gaussian deletion moments or
 integrated tails. For counts use the descriptive normal approximation
-with fitted cluster shift and variance $`se_i^2+\tau_{si,\mathrm{within}}^2`$.
+with variance $`se_i^2+\tau_{si,\mathrm{within}}^2`$ at a given cluster effect.
+`.effect_moments()` averages it over the effect given the other estimates.
 
 **Step 2.** For step selection, orient $`t=b y`$ with direction $`b=\pm1`$.
 [`.selection_step()`](dot-selection_step.md) integrates the density proportional to

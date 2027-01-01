@@ -8,7 +8,7 @@ Assembles the total covariance for [`.selection_graph()`](dot-selection_graph.md
 | Function | `BlockCov::evaluate()` in [src/selection_jags.cpp](../../src/selection_jags.cpp) |
 | Refers to | [`.selection_graph()`](dot-selection_graph.md) |
 | Referred to by | none |
-| Name also occurs in | `.cluster_log_average()`, `.selection_error_integral()`, `.z_unit_rank()`, `update.brma()`, `src/jeffreys.h`, `src/mv_postfit.cpp`, `src/pair_profile.h`, `src/paired.cpp`, `src/rm_selection_batch.h`, `src/selection_event.h`, `src/selection_integrals.cpp`, `src/selection_jags.cpp`, `src/selection_types.h` |
+| Name also occurs in | `.average_directions()`, `.cluster_log_average()`, `.selection_error_integral()`, `.z_unit_rank()`, `update.brma()`, `src/jeffreys.h`, `src/mv_postfit.cpp`, `src/pair_profile.h`, `src/paired.cpp`, `src/rm_selection_batch.h`, `src/selection_event.h`, `src/selection_integrals.cpp`, `src/selection_jags.cpp`, `src/selection_types.h` |
 
 ## Model and estimand of the candidate covariance matrix
 

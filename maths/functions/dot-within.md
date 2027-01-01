@@ -8,7 +8,7 @@
 | Function | `.within()` in [R/evaluate.R](../../R/evaluate.R) |
 | Refers to | none |
 | Referred to by | [`.selection_repetitions()`](dot-selection_repetitions.md) |
-| Name also occurs in | `.blup_draws()`, `.cluster_terms()`, `.conditional_effect_moments()`, `.context_draws()`, `.count_scores()`, `.loo_predictive_normal()`, `.new_cluster_scores()`, `.normal_change()`, `.normal_log_rows()`, `.ordinate_plan()`, `.pair_log_rows()`, `.prediction_draws()`, `.row_pure_gaussian_info()`, `.selection_repetitions()`, `.selection_replication()`, `.selection_z_density()`, `.studentized()`, `.z_cluster()`, `.z_cluster_variance()`, `.z_conditional_selected()` |
+| Name also occurs in | `.blup_draws()`, `.cluster_terms()`, `.conditional_effect_moments()`, `.context_draws()`, `.effect_law()`, `.loo_predictive_normal()`, `.normal_change()`, `.normal_log_rows()`, `.ordinate_plan()`, `.pair_log_rows()`, `.prediction_draws()`, `.row_pure_gaussian_info()`, `.selection_repetitions()`, `.selection_replication()`, `.selection_z_density()`, `.z_cluster()`, `.z_cluster_variance()`, `.z_conditional_selected()` |
 
 ## Model and estimand of the two-level predictor
 
