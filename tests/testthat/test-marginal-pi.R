@@ -235,7 +235,7 @@ test_that("marginal_means prediction intervals handle structured random effects 
   expect_equal(mean(stats::pnorm(r_ref$PI_0.95, 0, tau_ref)), 0.95, tolerance = 1e-6)
 })
 
-test_that("marginal_means PI handles known R, logical R-parsed slopes, endpoint transforms, large additive scales, and scale predictor named tau", {
+test_that("marginal_means PI handles known R, logical R-parsed slopes, endpoint transforms, and large additive scales", {
   # 1. Known group covariance R diagonal applied on moderator-specific rows while intercept keeps pooled convention.
   d_r <- data.frame(y = c(0.1, -0.1, 0.2, -0.2, 0.3, -0.3), g = factor(rep(c("a", "b", "c"), each = 2L)))
   R_mat <- diag(c(1, 4, 9))

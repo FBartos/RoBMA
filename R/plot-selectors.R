@@ -227,8 +227,7 @@
                                   (.tau_is_realized(a) || !is.null(a$component_scale))) "tau_total" else .plot_term(parameter),
                               "random"))
   }
-  if (component == "auto" && parameter %in% setdiff(a$scale$terms, "intercept") &&
-      !parameter %in% c("tau", "heterogeneity")) {
+  if (component == "auto" && parameter %in% setdiff(a$scale$terms, "intercept")) {
     .plot_require(!parameter %in% a$design$terms,
                   "Ambiguous term. Select parameter_mods or parameter_scale.")
     return(.resolved_selector(paste0("scale:", parameter), "scale"))

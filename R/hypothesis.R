@@ -154,7 +154,8 @@
 #'
 #' @section What must not change:
 #' Use the declared component and basis. `mu` and the names of an SD do not depend
-#' on `standardized`, so that they equal `summary_heterogeneity()`. Keep selection weights and the
+#' on `standardized`, so that they equal `summary_heterogeneity()`. Only the SDs of the
+#' coefficients next to random slopes follow it. Keep selection weights and the
 #' bias model indicator out of scalar tests.
 #'
 #' @section Decisions:
@@ -1352,7 +1353,7 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
   }
   extra <- setdiff(c(totals, .scalar_catalog(a)), terms)
   for (name in extra) {
-    t <- tryCatch(.scalar_target(a, .scale_name(a, name), standardized),
+    t <- tryCatch(.scalar_target(a, if (name %in% totals) .scale_name(a, name) else name, standardized),
                   RoBMA_density_method_unavailable = function(e) NULL,
                   RoBMA_unavailable = function(e) NULL,
                   BayesTools_linear_target_unavailable = function(e) NULL)

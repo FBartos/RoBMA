@@ -100,7 +100,10 @@ test_that("adjusted heterogeneity follows the scaling of the fitting call and no
   note <- grep("correspond", capture.output(print(interaction)), value = TRUE)
   for (name in c("tau(intercept)", "tau(x)", "tau(z)", "rho(x,z)", "rho(z,x:z)")) expect_match(note, name, fixed = TRUE)
   expect_no_match(note, "tau(x:z)", fixed = TRUE)
-  expect_output(print(summary_heterogeneity(slopes(~ x | g, scale = ~ x))), "tau_common corresponds to the scale formula", fixed = TRUE)
+  for (scale in list(~ x, list(g = ~ x))) {
+    expect_output(print(summary_heterogeneity(slopes(~ x | g, scale = scale))), "tau_common corresponds to the scale formula", fixed = TRUE)
+  }
+  expect_equal(as.numeric(prepare_plot(year, "diagnostic", "tau2")$payload$values$y), as.numeric(prepare_plot(year, "diagnostic", "tau")$payload$values$y)^2)
   fixed <- slopes(~ centered | g, standardize_continuous_predictors = FALSE)
   estimates <- summary(fixed)$estimates
   shown <- as.data.frame(summary_heterogeneity(fixed))
@@ -123,6 +126,32 @@ test_that("a name selects one quantity in every interface", {
   }
   expect_error(do.call(brma.mv, c(list(yi = quote(y), V = diag(.2^2, 9L), random = list(g = ~ 1 | g), scale = list(g = ~ tau)), settings)),
                "reserved scale predictor names: tau", class = "RoBMA_input_error")
+  # or with one that this model gives to its random effects
+  d$rho <- d$correlation <- d$tau_total <- d$tau2_total <- d$tau_common <- d$tau_g <- d$x
+  settings$data <- d
+  multivariate <- function(..., fun = brma.mv) do.call(fun, c(list(yi = quote(y), V = diag(.2^2, 9L), ...), settings))
+  refused <- function(name, ...) {
+    expect_error(multivariate(mods = reformulate(name), ...), paste("reserved moderator names:", name), class = "RoBMA_input_error")
+  }
+  for (name in c("rho", "correlation")) {
+    refused(name, random = ~ x | g)
+    expect_error(multivariate(random = ~ 1 | g/o, scale = reformulate(name)), paste("reserved scale predictor names:", name), class = "RoBMA_input_error")
+    expect_error(multivariate(random = ~ x | g, scale = reformulate(name)), paste("reserved scale predictor names:", name), class = "RoBMA_input_error")
+    expect_error(univariate(scale = reformulate(name), cluster = quote(g)), paste("reserved scale predictor names:", name), class = "RoBMA_input_error")
+  }
+  separate <- list(g = ~ 1 | g, o = ~ 1 | o)
+  for (name in c("tau_total", "tau2_total", "tau_common", "tau_g")) {
+    refused(name, random = separate, scale = list(g = ~ x, o = ~ 1))
+    expect_error(multivariate(random = separate, scale = list(g = ~ x, o = reformulate(name))),
+                 paste("reserved scale predictor names:", name), class = "RoBMA_input_error")
+  }
+  expect_error(multivariate(random = list(total = ~ 1 | g, o = ~ 1 | o), scale = list(total = ~ x, o = ~ 1)),
+               "another name for the random effect 'total'", class = "RoBMA_input_error")
+  # without such a quantity the name is free
+  free <- univariate(scale = ~ rho)
+  draws <- unname(unclass(as_draws_matrix(free))[, "log_tau_rho"])
+  expect_equal(trace(free, "rho"), draws)
+  expect_equal(above(free, "rho"), mean(draws > .1))
   # the SD of a random effect with its own scale formula that can be absent
   averaged <- do.call(BMA.mv, c(list(yi = quote(y), V = diag(.2^2, 9L), random = list(g = ~ 1 | g, o = ~ 1 | o), scale = list(g = ~ x, o = ~ 1),
                                      prior_scale = list(g = list(intercept = prior("point", list(.3)), x = prior("normal", list(0, .15))),
@@ -137,9 +166,9 @@ test_that("a name selects one quantity in every interface", {
     one <- do.call(BMA.mv, c(list(yi = quote(y), V = diag(.2^2, 9L), random = random, scale = if (length(all.vars(random)) == 1L) list(g = ~ x) else ~ x), settings))
     included <- .analysis(one)$events[, .scale_event(.analysis(one), names(.analysis(one)$mv$blocks)[1L])]
     for (standardized in c(FALSE, TRUE)) {
-      all <- unclass(as_draws_matrix(one, standardized_coefficients = standardized))
-      given <- unclass(as_draws_matrix(one, standardized_coefficients = standardized, conditional = TRUE))
-      for (name in intersect(c("tau", "tau2", "tau_total", "tau2_total", "tau_g", "tau(g)"), colnames(all))) {
+      all <- unclass(as_draws_matrix(one, include_auxiliary = TRUE, standardized_coefficients = standardized))
+      given <- unclass(as_draws_matrix(one, include_auxiliary = TRUE, standardized_coefficients = standardized, conditional = TRUE))
+      for (name in if (length(all.vars(random)) == 1L) c("tau", "tau2", "tau_g") else c("tau_total", "tau2_total", "tau(g)")) {
         expect_equal(given[included, name], all[included, name], info = name)
         expect_true(all(is.na(given[!included, name])), info = name)
       }

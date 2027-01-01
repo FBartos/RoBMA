@@ -9,6 +9,10 @@
        target = target, targeted = !is.null(target))
 }
 
+.refuse_total <- function(root, what) {
+  if (root$id == "tau_total") .invalid(paste0("'tau_total' is the SD of all random effects. Choose another name for the ", what, " '", root$label, "'."))
+}
+
 # See `.component_scales()` for ownership of the SD predictors.
 .component_scale_components <- function(mv, formula, averaged) {
   blocks <- names(mv$blocks)
@@ -29,6 +33,7 @@
   insert <- function(label, covered, target = NULL) {
     if (any(assigned[covered] != 0L)) .invalid(paste("Overlapping scale declarations for", label))
     root <- .scale_descriptor(label, length(roots) + 1L, blocks[covered], target)
+    if (length(covered) < length(blocks)) .refuse_total(root, "random effect")
     suffix <- sub("^tau_", "", root$id)
     if (suffix %in% names(roots)) .invalid("Scale names must have distinct normalized IDs.")
     roots[[suffix]] <<- root
@@ -313,7 +318,7 @@
     owned <- declared$roots[[j]]$blocks
     root <- .scale_descriptor(key, j, owned)
     root$allocated <- declared$roots[[j]]$allocated
-    if (root$allocated && root$id == "tau_total") .invalid(paste0("'tau_total' is the SD of all random effects. Choose another name for the allocation '", key, "'."))
+    if (root$allocated) .refuse_total(root, "allocation") else if (length(laws) > 1L) .refuse_total(root, "random effect")
     i <- if (!root$allocated) match(key, keys)
     shape <- if (!is.null(i)) .block_shape(mv, i)
     axes <- declared$axes[[j]]

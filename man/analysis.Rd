@@ -222,7 +222,10 @@ on. Use these names in a data frame or named list for prediction. A table
 can be supplied outside \code{data} or constructed from its columns.
 Use distinct names for distinct predictors across tables. Regression
 plots use one grid for location and scale and reserve \code{sei} and
-\code{vi} for the observed sampling errors and variances.}
+\code{vi} for the observed sampling errors and variances. Predictors here and
+in \code{scale} cannot have the name of an estimate of the model, such as
+\code{mu}, \code{effect}, \code{tau}, \code{tau2}, \code{heterogeneity},
+or \code{rho} with a correlation of random effects.}
 \item{data}{Study data frame.}
 \item{slab}{Study labels. The default numbers retained rows in their original order.}
 \item{subset}{Logical mask or positive row indices. Repeated indices retain

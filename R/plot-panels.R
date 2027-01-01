@@ -489,15 +489,15 @@
   if (!.random_coordinate(parameter, fit) && is.null(id)) {
     return(.plot_values(object, fit, parameter, standardized, component = component))
   }
-  if (parameter == "tau2" && !is.null(fit$scale)) {
-    # The square of the SD at the scale intercept
-    return(list(labels = parameter, values = .diagnostic_values(object, fit, "tau", component)$values^2))
-  }
+  square <- function() list(labels = parameter, values = .diagnostic_values(object, fit, "tau", component)$values^2)
+  # The square of the SD at the scale intercept
+  if (parameter == "tau2" && !is.null(fit$scale)) return(square())
   coordinates <- .cluster_variances(fit, .random_quantities(fit, standardized))
   label <- if (is.null(id) || is.null(fit$mv$structure$cor_label)) parameter else fit$mv$structure$cor_label
   column <- .random_column(fit, label, colnames(coordinates))
   # The shares of nested random effects have the names of the tables
   if (!column %in% colnames(coordinates)) coordinates <- .random_quantities(fit, standardized, public = TRUE)
+  if (parameter == "tau2" && !column %in% colnames(coordinates)) return(square())
   .plot_require(column %in% colnames(coordinates), "Select a fitted random coordinate by its summary label.")
   value <- coordinates[, column, drop = FALSE]
   if (anyNA(value)) .unsupported("A trace with undefined correlations outside the positive-SD branches")

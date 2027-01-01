@@ -39,7 +39,8 @@ Standalone draws represent one scalar with the supplied prior.
 ## What must not change
 
 Use the declared component and basis. `mu` and the names of an SD do not depend
-on `standardized`, so that they equal `summary_heterogeneity()`. Keep selection weights and the
+on `standardized`, so that they equal `summary_heterogeneity()`. Only the SDs of the
+coefficients next to random slopes follow it. Keep selection weights and the
 bias model indicator out of scalar tests.
 
 ## Decisions
