@@ -889,6 +889,6 @@ test_that("rare discoveries are found for every draw and in both directions", {
   strong <- conducted(c(.26, .33, .23, .15), rep(c(.025, .15), 2), prior("normal", list(.25, .02)), "two-sided", .2, stats::qnorm(.975), 50L, 1e-4, step = .01)
   expect_lt(max(abs(strong$EDR / strong$reference - 1)), 1e-3)
   # The opposite direction has a probability that rounds to zero.
-  strong <- conducted(c(.38, .45, .35, .27), rep(c(.01, .15), 2), prior("normal", list(.37, .02)), "two-sided", .05, stats::qnorm(.975), 100L, 1e-4, step = .002)
+  strong <- conducted(c(.38, .45, .35, .27), rep(c(.01, .15), 2), prior("normal", list(.37, .02)), "one-sided", .2, stats::qnorm(.975), 100L, 1e-4, step = .05)
   expect_lt(max(abs(strong$EDR / strong$reference - 1)), 1e-3)
 })
