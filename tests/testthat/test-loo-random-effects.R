@@ -553,17 +553,23 @@ test_that("WAIC that conditions on sampled quantities needs the same declared ra
           fit(list(~ 1 | cluster, ~ 1 | id), prior_random(cluster = random_block(sd = point(.2)), id = random_block(sd = point(.08))), V, errors()))
   # predictors of the heterogeneity
   for (component in c(TRUE, FALSE)) {
-    scaled <- function(x, mean = .1) {
+    scaled <- function(x, mean = point(.1)) {
       data$risk <- x
       data$contrast <- rep(c(-1, 1), 4)
       random <- if (component) list(cluster = ~ 1 | cluster, contrast = ~ 0 + contrast | cluster) else ~ contrast | cluster
-      bselmodel.mv(yi = y, V = diag(data$se^2), random = random, data = data, measure = "SMD", effect_direction = "positive", prior_effect = point(mean),
+      bselmodel.mv(yi = y, V = diag(data$se^2), random = random, data = data, measure = "SMD", effect_direction = "positive", prior_effect = mean,
         scale = if (component) list(cluster = ~ risk, contrast = ~ 1) else ~ risk, standardize_continuous_predictors = FALSE, prior_bias = .cluster_bias(),
         prior_scale = if (component) list(cluster = list(intercept = point(.14), risk = point(log(2))), contrast = list(intercept = point(.14))) else point(log(2)),
         chains = 1L, sample = 10L, burnin = 20L, adapt = 100L, seed = 1L, silent = TRUE, convergence_checks = NULL)
     }
     first <- scaled(c(0, 0, 1, 1, 1, 1, 0, 0))
     refused(first, scaled(c(1, 1, 1, 1, 1, 1, 0, 0)))
-    expect_equal(nrow(compare(waic(first), waic(scaled(c(0, 0, 1, 1, 1, 1, 0, 0), .2)))), 2L)
+    for (mean in list(point(.2), BayesTools::prior_spike_and_slab(prior("normal", list(0, .5))))) {
+      expect_equal(nrow(compare(waic(first), waic(scaled(c(0, 0, 1, 1, 1, 1, 0, 0), mean)))), 2L)
+    }
   }
+  # moderators that share an R2 prior with the heterogeneity
+  shared <- function(mods, sd = .3) fit(~ arm | cluster, prior("normal", list(0, sd), list(0, Inf)), mods = mods, prior_mods = BayesTools::prior_R2())
+  expect_equal(nrow(compare(waic(shared(~ x)), waic(shared(~ x + arm)))), 2L)
+  refused(shared(~ x), shared(~ x, .2))
 })

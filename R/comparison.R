@@ -151,7 +151,11 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
     shares = vapply(as.list(a$mv$expr), function(x) paste(deparse(x), collapse = ""), ""),
     scales = c(list(unname(a$scale$matrix)), lapply(unname(scale$roots), function(root) list(root$ids, unname(root$design$matrix)))),
     scaled = scale[c("block_root", "kernel_root")],
-    priors = lapply(list(a$priors, a$nulls), function(x) x[!grepl("^mu_", names(x))]),
+    priors = lapply(list(a$priors, a$nulls), function(x) {
+      x <- x[!grepl("^mu_", names(x))]
+      # the total heterogeneity of an R2 prior, without the moderators
+      if (length(x)) lapply(x, function(law) if (is.list(law$budget)) c(law["part"], law$budget[c("total", "share", "total_inclusion", "redistribute")]) else law)
+    }),
     bias = a$bias[c("branches", "prior", "sign", "exempt")],
     selection = plan[c("roles", "source_roles", "best", "sampling")],
     publications = if (!is.null(groups)) levels(groups)
