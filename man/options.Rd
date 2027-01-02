@@ -97,7 +97,10 @@ them if no group remains.
 In selection models with several sampled random effects per study, or with
 crossed or correlated groups, fixed effects, their inclusion, SDs, variance
 shares and correlations also move jointly with these effects, along
-directions that leave the likelihood unchanged. \code{"off"} disables this.
+directions that leave the likelihood unchanged. With \code{prior_R2()} and
+constant unit variance, an eligible intercept can still move against retained
+effects while the divided total and its shares stay fixed. A joint inclusion
+prior precludes these extra moves. \code{"off"} disables them.
 When the model allows it, the sampler also proposes a joint update of the
 publication bias model, the included effects and their parameters using
 normal approximations for each model. This applies to averages over bias

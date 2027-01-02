@@ -7,7 +7,7 @@ Pass one reversible working regression to a gate update.
 | --- | --- |
 | Function | `.location_transport()` in [R/sampler-plan.R](../../R/sampler-plan.R) |
 | Refers to | none |
-| Referred to by | [`.declare_samplers()`](dot-declare_samplers.md) |
+| Referred to by | none |
 | Name also occurs in | `.declare_samplers()` |
 
 ## Model and estimand of transport of a gated location term

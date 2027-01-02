@@ -7,7 +7,7 @@ Describe the split of one total SD into variances of the random blocks.
 | --- | --- |
 | Function | `.variance_tree()` in [R/sampler-plan.R](../../R/sampler-plan.R) |
 | Refers to | none |
-| Referred to by | [`.marginal_components()`](dot-marginal_components.md) |
+| Referred to by | [`.effect_moves_supported()`](dot-effect_moves_supported.md), [`.marginal_components()`](dot-marginal_components.md) |
 | Name also occurs in | `.marginal_components()`, `.random_effect_moves()` |
 
 ## Model and estimand of variance shares for joint moves
