@@ -333,6 +333,7 @@
   exact <- all(level == 0 | level == 1)
   lost  <- if (exact) 0 * level else 16 * .Machine$double.eps * abs(level)
   p <- if (is.null(own)) 1L else own$p
+  rounding <- if (!is.null(own)) .design_rounding(own$Z, own$design_rounding)
   change <- array(0, c(n, p, p))
   for (h in seq_len(p)) {
     change[, , h] <- if (p == 1L) sqrt(pmax(x$weights[draws, 1L], 0)) else {
@@ -340,7 +341,7 @@
     }
   }
   list(design = lapply(seq_len(p), function(k) if (is.null(own)) level else level * own$Z[rows, k]),
-       rounding = lapply(seq_len(p), function(k) if (is.null(own)) lost else abs(level) * own$rounding[rows, k] + lost * abs(own$Z[rows, k])), change = change, root = root,
+       rounding = lapply(seq_len(p), function(k) if (is.null(own)) lost else abs(level) * rounding[rows, k] + lost * abs(own$Z[rows, k])), change = change, root = root,
        innovation = x$innovation[draws, c(outer((kept - 1L) * p, seq_len(p), `+`)), drop = FALSE])
 }
 
