@@ -21,6 +21,9 @@ $`s\sim\mathrm{Dirichlet}(\alpha)`$. The target is the fraction $`s_k`$.
 2. Draws without the term are those of this prior, as in [`.reported_terms()`](dot-reported_terms.md). A conditional
    test keeps the draws with the term.
 3. In a scale formula the share has a value in the draws with heterogeneity only.
+4. The likelihood depends on $`s`$ through the differences $`Ts_k`$, so that a move of one share alone is no move of a
+   coordinate of the model. The posterior density at a point is the kernel estimate (`density_method = "KDE"`).
+5. Shares of different factors or formulas have names of their own in `weights`, which `.affine_sum()` does not add up.
 
 ## What must not change
 

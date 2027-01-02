@@ -17,21 +17,23 @@
 
 # The name and component of a parameter as the user writes it, with the component that coef() prints
 # Model and estimand in `.declared_operand()`.
-.plot_name <- function(a, label, component = "auto") {
-  .check_prefix(a, label, component)
+.plot_name <- function(a, label, component = "auto", standardized = FALSE) {
+  named <- .check_prefix(a, label, component, standardized)
+  label <- named$label
+  component <- named$component
   rest <- sub("^\\((mu|log_tau)\\) ", "", label)
   if (rest == label) return(list(label = label, component = component))
   named <- .printed_component(a, label, component)
   design <- if (startsWith(label, "(mu) ")) a$design else a$scale
-  known <- !is.null(design) && .axis_key(rest) %in% .axis_keys(.side_names(a, design))
+  known <- !is.null(design) && .axis_key(rest) %in% .axis_keys(.side_names(a, design, standardized))
   if (known || identical(named$label, rest) && identical(named$component, "scale")) named else list(label = label, component = component)
 }
 
-.plot_cell <- function(a, label, component = "auto") {
-  named <- .plot_name(a, label, component)
+.plot_cell <- function(a, label, component = "auto", standardized = FALSE) {
+  named <- .plot_name(a, label, component, standardized)
   component <- named$component
   label <- .scale_name(a, named$label, component)
-  column <- .find_column(a, label, TRUE, component)
+  column <- .find_column(a, label, standardized, component)
   if (!is.null(column)) return(list(term = .resolved_selector(column$name, column$side$component), level = NULL))
   # Only an outer or predictor-attached cell selector belongs here. Brackets inside
   # random-coefficient names identify the coefficient itself.
@@ -90,6 +92,7 @@
   label <- named$label
   component <- named$component
   column <- .find_column(a, label, TRUE, component)
+  if (is.null(column)) column <- .find_column(a, label, FALSE, component)
   if (!is.null(column)) .plot_error(paste0("Plots of models show terms and levels. Use '", column$term, "' instead of '", label, "'."))
   cell <- .plot_cell(a, label, component)
   term <- .random_gate(a, as.character(cell$term))
@@ -290,8 +293,8 @@
   plan <- if (is.null(block)) fit$mv$structure else fit$mv$components[[block$index]]
   if (!is.null(block) && length(plan$axis_ids)) {
     # Shares without a prior of closed form are displayed from their draws.
-    share <- .parse_parameter_ref(block$field)$key %in% c("tau2_prop", "tau_mult", "tau2_mult")
-    if (share && !block$field %in% .axis_fields(fit, plan)) return(.block_display(fit, block, standardized))
+    fraction <- .parse_parameter_ref(block$field)$key %in% c("tau2_prop", "tau_mult", "tau2_mult")
+    if (fraction && !block$field %in% .axis_fields(fit, plan)) return(.block_display(fit, block, standardized))
     use <- TRUE
   }
   if (!is.null(block) && !length(plan$axis_ids) && !is.null(fit$scale)) use <- FALSE
@@ -497,7 +500,7 @@
   .plot_choice(options$statistic, c("inclusion", "component", "switching", "value"), "statistic")
   if (options$statistic != "value") {
     .plot_require(options$type == "trace", "Only traces support indicator statistics.")
-    column <- .find_column(fit, parameter, TRUE, component)
+    column <- .find_column(fit, parameter, options$standardized_coefficients, component)
     if (!is.null(column)) parameter <- paste0(if (column$side$component == "scale") column$side$lead, column$term)
     gate <- if (identical(component, "mods") && parameter %in% colnames(fit$events)) {
       parameter
@@ -651,7 +654,7 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
       options[own] <- list(NULL)
     }
     if (!is.null(parameter) && is.null(options$parameter_mods) && is.null(options$parameter_scale)) {
-      selected <- .plot_cell(fit, parameter, component)
+      selected <- .plot_cell(fit, parameter, component, isTRUE(options$standardized_coefficients))
       if (!is.null(selected$level)) {
         .plot_require(is.null(options$level), "Specify a factor level only once.")
         options$level <- selected$level

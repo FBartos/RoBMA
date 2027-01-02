@@ -727,7 +727,7 @@ density_diagnostics.RoBMA_density_ordinate_error <- function(object, ...) {
     }
     measure <- "log_sd_ratio"
   } else if (!marginal && !parameter %in% c("mu", "effect", "intercept", "mu_intercept")) {
-    if (!parameter %in% .term_names(analysis) && is.null(.find_column(analysis, parameter, TRUE, "mods")) || !is.null(output_measure) ||
+    if (!parameter %in% .term_names(analysis) && is.null(.find_column(analysis, parameter, TRUE, "mods")) && is.null(.find_column(analysis, parameter, FALSE, "mods")) || !is.null(output_measure) ||
         !identical(toupper(transform), "EXP")) .invalid("Only log-ratio location coefficients can be exponentiated.")
   }
   convert <- function(panel) {

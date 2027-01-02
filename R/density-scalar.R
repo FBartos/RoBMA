@@ -332,7 +332,7 @@
 #' `tests/testthat/test-density.R` and `tests/testthat/test-astra-final-fixes.R`.
 #' @noRd
 .scalar_plan <- function(a, projection, rows, method, variance_scale = FALSE, at = NULL) {
-  if (any(vapply(projection$branches, function(s) !is.null(s$projected), logical(1)))) {
+  if (any(vapply(projection$branches, function(s) !is.null(s$projected) || isTRUE(s$share), logical(1)))) {
     .density_stop("This quantity has no single conditional coordinate. Use 'density_method = \"KDE\"'.",
                   kind = "method")
   }

@@ -98,21 +98,29 @@
   a <- .analysis(object)
   printed <- names(.printed_coefficients(a, object))
   if (inherits(object, "marginal_means.brma")) return(printed)
-  raw <- function(design) if (!is.null(design)) grep(.column_pattern, .raw_coefficients(a, design, FALSE)$labels, value = TRUE)
+  raw <- function(design) if (!is.null(design)) {
+    grep(.column_pattern, unique(unlist(lapply(c(FALSE, TRUE), function(standardized) .raw_coefficients(a, design, standardized)$labels))), value = TRUE)
+  }
   columns <- lapply(.coefficient_sides(a), function(side) raw(side$design))
-  owned <- lapply(a$component_scale$roots, function(root) if (!length(root$axis_ids)) outer(c(root$prefix, paste0(.scale_root_label(a, root), ": ")), raw(root$design), paste0))
-  printed <- unique(c(printed, unlist(columns)))
+  owned <- lapply(a$component_scale$roots, function(root) if (!length(root$axis_ids)) {
+    outer(c(root$prefix, paste0("log_", root$id, "_"), paste0(.scale_root_label(a, root), ": ")), raw(root$design), paste0)
+  })
+  printed <- unique(c(printed, unlist(columns), unlist(owned)))
   within <- unlist(lapply(a$component_scale$roots, function(root) if (!length(root$axis_ids)) names(.printed_terms(a, root$design))))
   roots <- vapply(a$component_scale$roots, function(root) .scale_root_label(a, root), "", USE.NAMES = FALSE)
   intercepts <- c("exp(intercept)", if (length(roots)) paste0(roots, ": exp(intercept)"))
   c(printed, within, intercepts, "(log_tau) exp(intercept)", .cluster_names,
-    outer(c("(mu) ", "(log_tau) ", "scale:", "mu_", "log_tau_"), printed, paste0), unlist(owned))
+    outer(c("(mu) ", "(log_tau) ", "scale:", "mu_", "log_tau_"), printed, paste0))
 }
 
 # scale:poly(x, 2)[1] and mu_poly(x, 2)[1] are coefficients of a term, unless the
 # model gives the name another meaning: mu_f[b] can be a level of a factor mu_f.
 .operand <- function(object, label, standardized, component) {
-  if (!inherits(object, c("marginal_means.brma", "scalar_posterior"))) .check_prefix(.inference_context(object), label, component)
+  if (!inherits(object, c("marginal_means.brma", "scalar_posterior"))) {
+    named <- .check_prefix(.inference_context(object), label, component, standardized)
+    label <- named$label
+    component <- named$component
+  }
   tryCatch(.declared_operand(object, label, standardized, component), RoBMA_input_error = function(e) {
     if (inherits(object, c("marginal_means.brma", "scalar_posterior"))) stop(e)
     a <- .inference_context(object)
@@ -136,33 +144,47 @@
     if (!is.null(a$scale)) list(list(component = "scale", design = a$scale, lead = "scale:", leads = c("scale:", "log_tau_"))))
 }
 
-# The terms, printed rows and design columns of a formula, without a prefix
+# The terms, printed rows and design columns of a formula in the requested units, without a prefix.
+# f[a] is a short form of f[dif: a].
 # Model and estimand in `.declared_operand()`.
-.side_names <- function(a, design) {
-  raw <- .raw_coefficients(a, design, FALSE)
-  setdiff(c(.term_names(a, design), names(.printed_terms(a, design)), raw$labels, raw$shares$label), "intercept")
+.side_names <- function(a, design, standardized) {
+  raw <- .raw_coefficients(a, design, standardized)
+  terms <- if (standardized) unique(design$terms) else .term_names(a, design)
+  printed <- .printed_terms(a, design)
+  printed <- names(printed)[vapply(printed, function(row) row$term %in% terms, NA)]
+  setdiff(unique(c(terms, printed, gsub("[dif: ", "[", printed, fixed = TRUE), raw$labels, raw$shares$label)), "intercept")
 }
 
 .axis_keys <- function(labels) unique(vapply(labels, .axis_key, "", USE.NAMES = FALSE))
 
 # A predictor mu_x next to x gives two coefficients the name mu_x, as the draws write that of x.
-# With a component a name is one of its formula.
+# With a component a name is one of its formula. mu_f[c] is a level of f if a factor mu_f does not have it.
 # Model and estimand in `.declared_operand()`.
-.check_prefix <- function(a, label, component) {
-  if (!identical(component, "auto") || !grepl("^(mu|log_tau)_", label)) return(invisible())
-  sides <- .coefficient_sides(a)
-  if (!any(grepl("^(mu|log_tau)_", unlist(lapply(sides, function(side) side$design$terms))))) return(invisible())
+.check_prefix <- function(a, label, component, standardized) {
+  given <- list(label = label, component = component)
+  if (!identical(component, "auto") || !grepl("^(mu|log_tau)_", label)) return(given)
+  sides <- c(lapply(.coefficient_sides(a), function(side) {
+    c(side, list(own = utils::tail(side$leads, 1L), other = paste0("with component = \"", side$component, "\"")))
+  }), lapply(Filter(function(root) !length(root$axis_ids), a$component_scale$roots), function(root) {
+    shown <- paste0(.scale_root_label(a, root), ": ")
+    list(design = root$design, leads = paste0("log_", root$id, "_"), own = shown, shown = shown)
+  }))
   key <- .axis_key(label)
-  names <- lapply(sides, function(side) .axis_keys(.side_names(a, side$design)))
+  names <- lapply(sides, function(side) .axis_keys(.side_names(a, side$design, standardized)))
   plain <- which(vapply(names, function(own) key %in% own, NA))
   for (j in seq_along(sides)) for (lead in setdiff(sides[[j]]$leads, "scale:")) if (startsWith(label, lead)) {
     rest <- substring(label, nchar(lead) + 1L)
-    if (length(plain) && .axis_key(rest) %in% names[[j]]) {
-      stop(errorCondition(paste0("Ambiguous coefficient '", label, "'. Write '", utils::tail(sides[[plain[1L]]]$leads, 1L), label, "' for that of a predictor with this prefix in its name, or '",
-                                 rest, "' with component = \"", sides[[j]]$component, "\" for the other one."), call = NULL,
+    if (!.axis_key(rest) %in% names[[j]]) next
+    if (length(plain)) {
+      stop(errorCondition(paste0("Ambiguous coefficient '", label, "'. Write '", sides[[plain[1L]]]$own, label, "' for that of a predictor with this prefix in its name, or '",
+                                 sides[[j]]$shown, rest, "'", if (!is.null(sides[[j]]$other)) paste0(" ", sides[[j]]$other), " for the other one."), call = NULL,
                           class = c("BayesTools_hypothesis_ambiguous", "BayesTools_hypothesis_statement", "RoBMA_input_error", "RoBMA_error")))
     }
+    if (.axis_key(gsub("\\[[^]]*\\]", "", label)) %in% unlist(names)) {
+      given <- list(label = paste0(sides[[j]]$shown, rest), component = if (is.null(sides[[j]]$component)) "auto" else sides[[j]]$component)
+    }
   }
+  given
 }
 
 # The name and component of a coefficient that coef() prints with the component in front
@@ -272,6 +294,9 @@
 #' 2. Draws without the term are those of this prior, as in `.reported_terms()`. A conditional
 #'    test keeps the draws with the term.
 #' 3. In a scale formula the share has a value in the draws with heterogeneity only.
+#' 4. The likelihood depends on \eqn{s} through the differences \eqn{Ts_k}, so that a move of one share alone is no move of a
+#'    coordinate of the model. The posterior density at a point is the kernel estimate (`density_method = "KDE"`).
+#' 5. Shares of different factors or formulas have names of their own in `weights`, which `.affine_sum()` does not add up.
 #'
 #' @section What must not change:
 #' Tests and plots use the draws that `as_draws()` returns.
@@ -307,8 +332,8 @@
   # The laws with and without the term are equal, so that the probabilities of these states have no role.
   cases <- if (!gate %in% names(a$model$gates)) list(.scalar_case(column$share, law, rows, 1)) else
     list(.scalar_case(column$share, law, rows & on, .5), .scalar_case(column$share, law, rows & !on, .5, FALSE))
-  list(weights = setNames(1, label), gate = gate, term = paste0(column$shown, label), component = side$component,
-       cases = cases, power = 1L, offset = 0, condition_text = if (!is.null(partial)) {
+  list(weights = setNames(1, column$share), gate = gate, term = paste0(column$shown, label), component = side$component,
+       cases = lapply(cases, c, list(share = TRUE)), power = 1L, offset = 0, condition_text = if (!is.null(partial)) {
          .scale_condition(a, if (is.null(root)) "tau" else paste0("tau(", .scale_root_label(a, root), ")"), gate, paste0(if (is.null(root)) "scale:", column$term))
        })
 }
@@ -317,7 +342,7 @@
 .check_columns <- function(a, text) {
   designs <- Filter(Negate(is.null), c(lapply(.coefficient_sides(a), `[[`, "design"), lapply(a$component_scale$roots, `[[`, "design")))
   # dose2 can be a predictor next to the columns of dose
-  known <- unlist(lapply(designs, function(design) .axis_keys(.side_names(a, design))))
+  known <- unlist(lapply(designs, function(design) .axis_keys(c(.side_names(a, design, FALSE), .side_names(a, design, TRUE)))))
   for (design in designs) {
     raw <- .raw_coefficients(a, design, FALSE)
     for (term in setdiff(raw$terms, names(design$levels))) {
@@ -599,6 +624,8 @@
   text <- trimws(text)
   context <- .inference_context(object)
   if (!inherits(object, c("scalar_posterior", "marginal_means.brma"))) {
+    # before a name of a scale formula gets the name of its random effect
+    .check_prefix(context, text, component, standardized)
     if (component %in% c("auto", "random")) text <- .random_name(context, text)
     text <- .scale_name(context, text, component)
   }
@@ -923,8 +950,9 @@
     stop(errorCondition("A point test needs a finite prior ordinate. Test an interior point or an interval.",
       class = c("BayesTools_infinite_ordinate", "BayesTools_hypothesis_ordinate", "BayesTools_hypothesis_unavailable"), call = NULL))
   }
-  if (!is.finite(prior$density) || prior$density <= 0) {
-    stop(errorCondition("The prior density must be finite and positive at this point.",
+  if (!is.finite(prior$density) || prior$density <= 0 || identical(prior$error, Inf)) {
+    stop(errorCondition(if (identical(prior$error, Inf)) "The prior density jumps at this point, such as at the end of its values. Test another point or an interval." else
+                          "The prior density must be finite and positive at this point.",
       class = c("BayesTools_zero_ordinate", "BayesTools_hypothesis_ordinate", "BayesTools_hypothesis_unavailable"),
       call = NULL))
   }

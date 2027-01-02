@@ -1174,7 +1174,7 @@
   }
   selected <- .prior_selector(parameter, NULL, NULL, opts$component)
   if (length(selected$parameter) == 1L && !inherits(object, c("bt_law", "bias_mechanism", "marginal_means.brma"))) {
-    named <- .plot_name(.analysis(object, allow_prior = TRUE), selected$parameter, selected$component)
+    named <- .plot_name(.analysis(object, allow_prior = TRUE), selected$parameter, selected$component, isTRUE(opts$standardized_coefficients))
     selected <- list(parameter = named$label, component = named$component)
   }
   parts <- .prior_request(object, selected$parameter, selected$component,

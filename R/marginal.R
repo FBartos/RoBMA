@@ -2,13 +2,22 @@
 # name 'intercept' is the row of summary(), in the requested units.
 .is_mean_effect <- function(parameter) parameter %in% c("mu", "effect")
 
+# The units in which a coefficient exists that the requested ones do not have
+# Model and estimand in `.declared_operand()`.
+.other_units <- function(a, label) {
+  key <- .axis_key(sub("^(\\((mu|log_tau)\\) |mu_|log_tau_)", "", label))
+  designs <- lapply(.coefficient_sides(a), `[[`, "design")
+  known <- vapply(c(FALSE, TRUE), function(standardized) any(vapply(designs, function(design) key %in% .axis_keys(.side_names(a, design, standardized)), NA)), NA)
+  if (known[1L] != known[2L]) paste0(". It is a coefficient in ", if (known[1L]) "original" else "standardized", " units, with standardized_coefficients = ", known[2L])
+}
+
 .term <- function(a, parameter) {
   if (!is.character(parameter) || length(parameter) != 1L || is.na(parameter)) .invalid("Select a single term.")
   if (parameter %in% c("mu", "mu_intercept", "effect")) parameter <- "intercept"
   if (parameter == "heterogeneity") parameter <- "tau"
   if (!parameter %in% c(.term_names(a), "tau")) {
     .check_columns(a, parameter)
-    .invalid(paste0("Unknown term ", parameter))
+    .invalid(paste0("Unknown term ", parameter, .other_units(a, parameter)))
   }
   parameter
 }
