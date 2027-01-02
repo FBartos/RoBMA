@@ -420,10 +420,11 @@
 #' * `tests/testthat/test-mv-fastpaths.R`
 #'
 #' @param Z Coefficient design.
+#' @param rounding Bounds of the rounding errors of `Z`.
 #' @param group Independent group indices.
 #' @param basis Coefficient covariance bases.
 #' @param expressions Corresponding scalar expressions.
-#' @return Original or reduced design.
+#' @return A list with the original or reduced `Z` and `rounding`.
 #' @noRd
 .used_coefficients <- function(Z, rounding, group, basis, expressions) {
   rows <- split(seq_along(group), group)

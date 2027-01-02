@@ -679,3 +679,40 @@ test_that("several publications of a deleted study have the regions in which non
   expect_lt(max(abs(score - exact)), .1)
   expect_lt(abs(mean(score - exact)), .01)
 })
+
+test_that("the remaining results of several publications can have a second peak far from the effect of the deleted study", {
+  m <- 8
+  q <- qnorm(.999)
+  d <- data.frame(y = c(.2 + .005 * seq(-1, 1, length.out = m), (q + seq(.1, .5, length.out = m)) * .4), se = rep(c(.005, .4), each = m),
+                  study = c(rep(1, m), 1 + seq_len(m)), paper = rep(seq_len(m), 2))
+  point <- function(x) prior("point", list(x))
+  fit <- bselmodel.mv(yi = y, V = diag(d$se^2), random = list(~ 1 | study), data = d, measure = "SMD", effect_direction = "positive", prior_effect = point(.2),
+    prior_heterogeneity = prior_random(study = random_block(sd = point(.025))),
+    prior_bias = prior_weightfunction("one-sided", .001, wf_fixed(c(1, .001)), model = selection_model(weight_rule = "best", group = "paper")),
+    chains = 1L, sample = 20L, burnin = 100L, adapt = 100L, seed = 10L, silent = TRUE, convergence_checks = NULL)
+  law <- .effect_law(.analysis(fit))
+  score <- log_lik(fit, unit = "study")[, 1L]
+  z <- seq(-13, 13, by = .002)
+  missed <- pnorm(q - (.2 + .025 * z) / .005)
+  truth <- vapply(1:20, function(s) {
+    rest <- dnorm(z, log = TRUE) - rowSums(log1p(-outer(missed, .999 * pnorm(q - law$location[s, m + 1:m] / .4))))
+    all  <- rest + rowSums(dnorm(outer(-.2 - .025 * z, d$y[1:m], "+"), 0, .005, log = TRUE))
+    log(sum(exp(all)) / sum(exp(rest)))
+  }, 0)
+  expect_lt(max(abs(score - truth)), 1e-3)
+})
+
+test_that("a predictor that is zero apart from rounding adds no direction of the effects", {
+  basis <- function(x, error) {
+    n <- 2L
+    .Call(C_rm_effect_basis, list(x), list(matrix(1, n, nrow(x))), list(array(rep(diag(ncol(x)), each = n), c(n, ncol(x), ncol(x)))), list(error))
+  }
+  rank <- function(x, error) sum(colSums(basis(x, error)[1L, , , drop = TRUE]^2) > 0)
+  rest <- .3 - .1 - .2
+  expect_true(rest != 0)
+  x <- cbind(c(0, 1, 2), rest)
+  error <- cbind(c(0, 0, 0), rep(1e-15, 3))
+  expect_identical(rank(x, error), 1L)
+  expect_identical(rank(x, 0 * error), 2L)
+  expect_identical(rank(matrix(c(2, 2, 1, -1) * 1e-16, 2), matrix(5e-16, 2, 2)), 0L)
+})
