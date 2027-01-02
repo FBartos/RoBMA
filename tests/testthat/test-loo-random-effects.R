@@ -728,6 +728,12 @@ test_that("equivalent formulas of a predictor give the same scores", {
       chains = 1L, sample = 10L, burnin = 100L, adapt = 100L, seed = 2L, silent = TRUE, convergence_checks = NULL)
     law <- .effect_law(.analysis(fit))
     expect_identical(dim(.effect_directions(law, law$sources, 1:2, 1:2)$loadings)[3L], 2L)
+    # Fits of earlier development versions have other bounds of the rounding errors, under another name.
+    old <- as.list.environment(.analysis(fit), all.names = TRUE)
+    slopes <- which(lengths(old$selection$coef_factor) > 0L & vapply(old$selection$coef_factor, function(x) length(x$Z) > 0L && any(x$Z != round(x$Z)), NA))
+    for (j in slopes) names(old$selection$coef_factor[[j]])[names(old$selection$coef_factor[[j]]) == "design_rounding"] <- "rounding"
+    law <- .effect_law(old)
+    if (length(slopes)) expect_error(.effect_directions(law, law$sources, 1:2, 1:2), class = "RoBMA_refit_required")
     log_lik(fit, unit = "study")
   }
   expect_equal(score(~ 0 + I((month / 12) %% 1) | study), score(~ 0 + I((month %% 12) / 12) | study), tolerance = 1e-10)

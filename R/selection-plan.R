@@ -314,13 +314,7 @@
         ch <- psd_chol_lower(K_g)
         if (!is.null(ch)) {
           Z <- unname(plan_j$Z)
-          rounding <- attr(plan_j, "rounding")
-          if (is.null(rounding)) {
-            # Only whole numbers have no rounding error.
-            if (any(Z != round(Z))) .invalid("This fit does not have the rounding errors of its random-effect predictors. Fit the model again.")
-            rounding <- 0 * Z
-          }
-          rounding <- unname(rounding)
+          rounding <- unname(.design_rounding(Z, attr(plan_j, "rounding")))
           p <- ncol(Z)
           pairs <- plan_j$pairs
           C_basis <- lapply(seq_len(nrow(pairs)), function(q) {
@@ -344,7 +338,7 @@
             }
           }
           coef_factor[[j]] <- list(
-            index = ids, G = G, p = p, Z = Z, rounding = rounding, coefficients = ncol(plan_j$Z),
+            index = ids, G = G, p = p, Z = Z, design_rounding = rounding, coefficients = ncol(plan_j$Z),
             C_basis = C_basis,
             diag_K = diag_K, unit_diag = unit_diag,
             g_sqrt = if (diag_K && !unit_diag) sqrt(g_diag) else NULL,
@@ -388,6 +382,18 @@
   group <- match(expressions, unique(expressions))
   list(first = which(!duplicated(group)),
        kernels = unname(lapply(split(kernels, group), function(K) Reduce("+", K))))
+}
+
+# Bounds of the rounding errors of a random-effect design. Fits of earlier development versions have none, or others under another name.
+# See `.effect_scores()` for the model and derivation.
+.design_rounding <- function(Z, rounding) {
+  if (!is.null(rounding)) return(rounding)
+  # Only whole numbers have no rounding error.
+  if (any(Z != round(Z))) {
+    stop(errorCondition("This fit does not have the rounding errors of its random-effect predictors. Fit the model again with this version of RoBMA.",
+                        class = "RoBMA_refit_required", call = NULL))
+  }
+  0 * Z
 }
 
 # Independent groups that observe only some of their exchangeable coefficients
