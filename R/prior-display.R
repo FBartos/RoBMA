@@ -106,14 +106,14 @@
   if (.averages_spikes(a)) conditional <- FALSE
   if (is.null(parameter)) parameter <- if (component == "scale") "tau" else "mu"
   if (length(parameter) != 1L) .invalid("Select one prior for a single panel.")
-  if (component %in% c("auto", "random") && !parameter %in% c(a$design$terms, a$scale$terms)) parameter <- .random_name(a, parameter)
+  if (component %in% c("auto", "random") && !parameter %in% c(.term_names(a), .term_names(a, a$scale))) parameter <- .random_name(a, parameter)
   # mu is the intercept at the fitted origin
   at_mean <- .is_mean_effect(parameter)
   if (at_mean) standardized <- TRUE
   parameter <- .scale_name(a, parameter, component)
   if (startsWith(parameter, "omega[")) .invalid("Use parameter = 'omega' for the prior of the selection weights.")
   if (identical(parameter, "random") &&
-      (component == "random" || (component == "auto" && !"random" %in% c(a$design$terms, a$scale$terms)))) {
+      (component == "random" || (component == "auto" && !"random" %in% c(.term_names(a), .term_names(a, a$scale))))) {
     .invalid("Cannot plot the full random-effect specification; select an individual random-effect quantity or use print_prior(x, parameter = 'random').")
   }
   reference <- .scale_reference(a, parameter)
@@ -150,7 +150,7 @@
   }
   if (!is.null(a$component_scale) && component %in% c("scale", "random", "auto")) {
     if (parameter %in% c("tau", "heterogeneity", "exp(intercept)", "log_tau_intercept") ||
-        parameter == "tau2" && !(component == "auto" && parameter %in% a$design$terms)) {
+        parameter == "tau2" && !(component == "auto" && parameter %in% .term_names(a))) {
       .invalid("Select a component scale by its fitted name.")
     }
     keys <- names(a$mv$blocks)
@@ -180,7 +180,7 @@
       W <- .term_matrix(a, target$term, standardized, d = d, keep_reference = !is.null(row))[, -1L, drop = FALSE]
       if (!is.null(row)) W <- W[rownames(W) == row$label, , drop = FALSE]
       rownames(W) <- paste0(target$root$label, ": ", rownames(W))
-      return(.linear_prior(a, levels_of(W), paste0(target$root$prefix, target$term), conditional))
+      return(.linear_prior(a, levels_of(W), if (target$term %in% d$terms) paste0(target$root$prefix, target$term), conditional))
     }
     if (startsWith(label, "tau(")) {
       block <- match(label, paste0("tau(", names(a$mv$blocks), ")"))
@@ -201,7 +201,7 @@
   }
   # The SD of random effects with separate gates is their total, as in summary() and hypothesis().
   if (parameter %in% c("tau", "tau2", "heterogeneity") && .tau_is_realized(a) &&
-      component %in% c("auto", "random", "scale") && !(component == "auto" && parameter %in% a$design$terms)) {
+      component %in% c("auto", "random", "scale") && !(component == "auto" && parameter %in% .term_names(a))) {
     label <- if (parameter == "heterogeneity") "tau" else parameter
     return(setNames(list(.random_prior(a, paste0(label, "_total"), standardized, conditional)), label))
   }
@@ -210,11 +210,11 @@
     label <- if (parameter == "heterogeneity") "tau" else parameter
     return(setNames(list(.scale_prior(a, label, standardized, conditional)), label))
   }
-  if (parameter == "tau2" && component == "scale" && !parameter %in% a$scale$terms) {
+  if (parameter == "tau2" && component == "scale" && !parameter %in% .term_names(a, a$scale)) {
     return(setNames(list(.square_sd(.scale_prior(a, "tau", TRUE, conditional))), parameter))
   }
   if (component %in% c("random", "auto") &&
-      (component == "random" || !parameter %in% c(a$design$terms, a$scale$terms)) &&
+      (component == "random" || !parameter %in% c(.term_names(a), .term_names(a, a$scale))) &&
       (startsWith(parameter, "tau") || startsWith(parameter, "rho") || parameter == "correlation" ||
        !is.null(a$budget) && parameter %in% c("total_heterogeneity", "R2") || grepl(": tau2?(_common)?$", parameter))) {
     label <- sub("^(.*): (tau2?)(_common)?$", "\\2(\\1)", parameter)
@@ -223,13 +223,13 @@
     if (!is.null(parts)) return(setNames(list(parts), label))
   }
   row <- .printed_coefficients(a, object)[[parameter]]
-  parsed_sel <- if (is.null(row) || !grepl("(", parameter, fixed = TRUE) && !inherits(object, "marginal_means.brma") || parameter %in% c(a$design$terms, a$scale$terms)) {
-    cell <- .parse_cell(parameter, unique(c(a$design$terms, a$scale$terms)))
+  parsed_sel <- if (is.null(row) || !grepl("(", parameter, fixed = TRUE) && !inherits(object, "marginal_means.brma") || parameter %in% c(.term_names(a), .term_names(a, a$scale))) {
+    cell <- .parse_cell(parameter, c(.term_names(a), .term_names(a, a$scale)))
     if (is.null(cell)) list(name = parameter) else list(name = cell$name, level = cell$cell)
   } else list(name = row$term, level = row$label)
   if (component == "auto") {
-    in_scale <- parsed_sel$name %in% setdiff(a$scale$terms, "intercept")
-    in_location <- parsed_sel$name %in% a$design$terms
+    in_scale <- parsed_sel$name %in% setdiff(.term_names(a, a$scale), "intercept")
+    in_location <- parsed_sel$name %in% .term_names(a)
     if (in_scale && in_location) .invalid("The prior belongs to both location and scale. Set component explicitly.")
     component <- if (in_location) "mods" else
       if (in_scale || parsed_sel$name %in% a$scale$ids) "scale" else
@@ -254,19 +254,18 @@
   }
   if (component == "scale") {
     if (is.null(a$scale)) .invalid("This model has no scale regression.")
-    term <- if (parsed_sel$name %in% a$scale$terms) parsed_sel$name else
+    term <- if (parsed_sel$name %in% .term_names(a, a$scale)) parsed_sel$name else
       if (parsed_sel$name %in% a$scale$ids) a$scale$terms[match(parsed_sel$name, a$scale$ids)] else parsed_sel$name
-    if (!term %in% a$scale$terms) .invalid("Unknown scale prior term.")
+    if (!term %in% .term_names(a, a$scale)) .invalid("Unknown scale prior term.")
     if (term == "intercept") return(.prior_request(object, "exp(intercept)", component, standardized, conditional))
-    W <- .term_matrix(list(design = a$scale, has_mods = TRUE), term, standardized,
-                      keep_reference = !is.null(parsed_sel$level))
+    W <- .term_matrix(a, term, standardized, a$scale, keep_reference = !is.null(parsed_sel$level))
     if (!is.null(parsed_sel$level)) {
-      tc_s <- .term_cells(a$scale, term, keep_reference = TRUE)
+      tc_s <- .term_cells(.full_design(a, a$scale), term, keep_reference = TRUE)
       matcher <- .level_selector(parsed_sel$level, rownames(W), tc_s$cells)
       W <- W[matcher, , drop = FALSE]
     }
     W <- W[, colnames(W) != "log_tau_intercept", drop = FALSE]
-    return(.linear_prior(a, levels_of(W), paste0("scale:", term), conditional))
+    return(.linear_prior(a, levels_of(W), if (term %in% a$scale$terms) paste0("scale:", term), conditional))
   }
   if (parameter %in% c("pi", "phi") && !is.null(a$midpoint) && component == "auto" &&
       identical(parameter, if (a$family == "binomial") "pi" else "phi")) {
@@ -276,7 +275,7 @@
     return(setNames(list(.coordinate_prior(a, parameter, conditional)), parameter))
   }
   if (component == "random") .invalid("Unknown random-effect prior.")
-  if (!parsed_sel$name %in% a$design$terms && parsed_sel$name %in% a$design$ids) {
+  if (!parsed_sel$name %in% .term_names(a) && parsed_sel$name %in% a$design$ids) {
     parsed_sel$name <- a$design$terms[match(parsed_sel$name, a$design$ids)]
   }
   if (inherits(object, "marginal_means.brma")) {
@@ -291,7 +290,7 @@
   term <- .term(a, parsed_sel$name)
   W <- .term_matrix(a, term, standardized, keep_reference = !is.null(parsed_sel$level))
   if (!is.null(parsed_sel$level)) {
-    tc_l <- .term_cells(a$design, term, keep_reference = TRUE)
+    tc_l <- .term_cells(.full_design(a), term, keep_reference = TRUE)
     matcher <- .level_selector(parsed_sel$level, rownames(W), tc_l$cells)
     W <- W[matcher, , drop = FALSE]
   }
@@ -675,8 +674,8 @@
       # posterior overlay window while staying strictly inside mathematical support.
       sup_ends <- lapply(smooth, function(p) {
         dist <- p$law$distribution
-        lo_p <- if (!is.null(p$law$lower)) p$law$lower else if (dist %in% c("direction", "product", "beta_product_scale", "scale_shift")) 0 else if (identical(dist, "rotation")) -1 else -Inf
-        hi_p <- if (!is.null(p$law$upper)) p$law$upper else if (dist %in% c("direction", "product", "rotation")) 1 else Inf
+        lo_p <- if (!is.null(p$law$lower)) p$law$lower else if (dist %in% c("product", "beta_product_scale", "scale_shift")) 0 else if (identical(dist, "rotation")) -1 else -Inf
+        hi_p <- if (!is.null(p$law$upper)) p$law$upper else if (dist %in% c("product", "rotation")) 1 else Inf
         sort(p$multiplier * c(lo_p, hi_p))
       })
       sup_all <- c(min(vapply(sup_ends, `[`, 0, 1L)), max(vapply(sup_ends, `[`, 0, 2L)))
@@ -1640,7 +1639,7 @@ plot_prior <- function(x, ...) UseMethod("plot_prior")
     return(if (x$kind == "none") "None" else paste0(x$kind, ": ", .law_label(x$law, digits = digits)))
   }
   if (!inherits(x, "bt_law") &&
-      x$distribution %in% c("bt_linear", "integrated", "beta_product_scale", "scale_shift", "mapped", "product", "rotation", "direction")) {
+      x$distribution %in% c("bt_linear", "integrated", "beta_product_scale", "scale_shift", "mapped", "product", "rotation", "derived")) {
     if (!identical(x$distribution, "mapped")) return(x$label)
     offset <- if (x$offset != 0) paste0(.fmt_prior_num(x$offset, digits), if (x$multiplier < 0) " - " else " + ")
     size <- if (is.null(offset)) x$multiplier else abs(x$multiplier)
@@ -1726,7 +1725,7 @@ print_prior.bias_mechanism <- print_prior.bt_law
 
 .is_random_spec_request <- function(a, term, owner) {
   identical(term, "random") &&
-    (owner == "random" || (owner == "auto" && !"random" %in% c(a$design$terms, a$scale$terms)))
+    (owner == "random" || (owner == "auto" && !"random" %in% c(.term_names(a), .term_names(a, a$scale))))
 }
 
 .has_structured_random_prior <- function(a) {
@@ -1749,32 +1748,23 @@ print_prior.bias_mechanism <- print_prior.bt_law
   }
   fmt_id <- function(id) fmt_parts(.coordinate_prior(a, id))
   out <- character(0)
-  use_std <- isTRUE(standardized_coefficients) || .report_standardized(design, FALSE)
-  scale_tag <- if (!standardized_coefficients && use_std && length(design$center) > 0L) " [fitted scale]" else ""
-  if (!use_std) {
-    sp <- tryCatch(.scale_prior(a, "exp(intercept)", standardized = FALSE, conditional = FALSE, root = root),
-                   error = function(e) NULL)
-    if (!is.null(sp)) {
-      out <- c(out, paste0(indent, "exp(intercept) ~ ", fmt_parts(sp)))
-    } else {
-      out <- c(out, paste0(indent, "exp(intercept) ~ ", fmt_id(root_id), " [fitted scale]"))
-    }
-  } else {
-    out <- c(out, paste0(indent, "exp(intercept) ~ ", fmt_id(root_id), scale_tag))
-  }
+  sp <- if (!standardized_coefficients) tryCatch(.scale_prior(a, "exp(intercept)", standardized = FALSE, conditional = FALSE, root = root),
+                                                 error = function(e) NULL)
+  out <- c(out, paste0(indent, "exp(intercept) ~ ", if (!is.null(sp)) fmt_parts(sp) else fmt_id(root_id),
+                       if (is.null(sp) && !standardized_coefficients) " [fitted scale]"))
   if (length(root_ids)) {
-    for (tm in setdiff(unique(design$terms), "intercept")) {
-      W <- .term_matrix(list(design = design, has_mods = TRUE), tm, standardized = use_std, d = design)
+    for (tm in setdiff(if (standardized_coefficients) unique(design$terms) else .term_names(a, design), "intercept")) {
+      W <- .term_matrix(a, tm, standardized = standardized_coefficients, d = design)
       W <- W[, colnames(W) != design$ids[1L], drop = FALSE]
       tm_id <- design$ids[match(tm, design$terms)]
-      if (use_std && inherits(a$priors[[tm_id]], "structured_law")) {
-        out <- c(out, paste0(indent, tm, " ~ ", fmt_id(tm_id), scale_tag))
+      if (standardized_coefficients && inherits(a$priors[[tm_id]], "structured_law")) {
+        out <- c(out, paste0(indent, tm, " ~ ", fmt_id(tm_id)))
       } else {
-        gate_key <- a$model$groups[[tm_id]]
+        gate_key <- if (!is.na(tm_id)) a$model$groups[[tm_id]]
         lp <- tryCatch(.linear_prior(a, W, gate_key, FALSE), error = function(e) NULL)
         if (!is.null(lp)) {
           for (nm in names(lp)) {
-            out <- c(out, paste0(indent, nm, " ~ ", fmt_parts(lp[[nm]]), scale_tag))
+            out <- c(out, paste0(indent, nm, " ~ ", fmt_parts(lp[[nm]])))
           }
         } else {
           idx_tm <- which(design$terms == tm)
@@ -1818,7 +1808,7 @@ print_prior.bias_mechanism <- print_prior.bt_law
   # The SD of a level's deviation is a multiple of the SD of orthonormal columns.
   sd_factors <- function(plan) {
     if (is.null(plan$design)) return(rep("", length(.sd_labels(plan))))
-    size <- vapply(seq_along(.sd_labels(plan)), function(k) sum(abs(.sd_row(plan, k, TRUE))), 0)
+    size <- vapply(paste0("tau(", .sd_labels(plan), ")"), function(label) .sd_source(plan, label, TRUE)$multiplier, 0, USE.NAMES = FALSE)
     ifelse(abs(size - 1) < 1e-8, "", paste0(vapply(size, .fmt_prior_num, "", digits), " * "))
   }
 
@@ -1844,12 +1834,12 @@ print_prior.bias_mechanism <- print_prior.bt_law
       out <- c(out, paste0(indent, "w ~ Dirichlet(", fmt_num(alpha), ")", fitted_note))
       lbls <- .sd_labels(plan)
       for (k in seq_len(q)) {
-        out <- c(out, paste0(indent, tau_name(lbls[k]), " = ", sd_factors(plan)[k], anchor, " * sqrt(", mult_str, "w[", k, "])"))
+        out <- c(out, paste0(indent, tau_name(lbls[k]), " = ", sd_factors(plan)[k], anchor, " * sqrt(", mult_str, "w[", k, "])", fitted_note))
       }
     } else if (include_alloc && is.null(plan$axis_ids)) {
       factors <- sd_factors(plan)
       used <- nzchar(factors)
-      if (any(used)) out <- c(out, paste0(indent, tau_name(.sd_labels(plan)[used]), " = ", factors[used], anchor))
+      if (any(used)) out <- c(out, paste0(indent, tau_name(.sd_labels(plan)[used]), " = ", factors[used], anchor, fitted_note))
     }
     if (!is.null(plan$cor_id)) {
       out <- c(out, paste0(indent, "rho ~ ", .prior_label(plan$laws[[plan$cor_id]], digits), fitted_note))
@@ -1953,7 +1943,8 @@ print_prior.bias_mechanism <- print_prior.bt_law
         if (length(root$axis_ids)) {
           lbls <- .sd_labels(plan)
           for (k in seq_along(root$axis_ids)) {
-            lines <- c(lines, paste0("    ", tau_name(lbls[k]), " ~ ", sd_factors(plan)[k], fmt_id(root$axis_ids[k])))
+            lines <- c(lines, paste0("    ", tau_name(lbls[k]), " ~ ", sd_factors(plan)[k], fmt_id(root$axis_ids[k]),
+                                     if (!standardized_coefficients && !is.null(plan$design) && length(plan$design$center)) " [fitted scale]"))
           }
           lines <- c(lines, fmt_cov_lines(plan, "    ", include_alloc = FALSE))
         } else {
@@ -2074,9 +2065,10 @@ print_prior.brma <- function(x, parameter, parameter_mods, parameter_scale, comp
   select <- .prior_selector(if (!missing(parameter)) parameter, if (!missing(parameter_mods)) parameter_mods,
                             if (!missing(parameter_scale)) parameter_scale, component)
   if (is.null(select$parameter)) {
-    location <- unique(a$design$terms)
+    names_of <- function(d) if (standardized_coefficients) unique(d$terms) else .term_names(a, d)
+    location <- names_of(a$design)
     if (!a$has_mods) location[location == "intercept"] <- "mu"
-    scales <- setdiff(unique(a$scale$terms), "intercept")
+    scales <- setdiff(names_of(a$scale), "intercept")
     requests <- setNames(as.list(location), location)
     owner <- setNames(rep("mods", length(location)), location)
     structured_mv <- .has_structured_random_prior(a)
@@ -2149,52 +2141,15 @@ print_prior.brma <- function(x, parameter, parameter_mods, parameter_scale, comp
     if (identical(term, "bias") && owner[i] %in% c("auto", "bias") && !is.null(a$bias)) {
       return(.print_prior_bias(a$bias, settings$silent, settings$digits))
     }
-    # Resolve the true owning design before deciding standardized fallback so an
-    # unavailable location basis never forces a valid scale projection onto fitted coordinates.
-    cs_ref <- if (!is.null(a$component_scale) && owner[i] %in% c("auto", "scale", "random")) {
-      .scale_reference(a, term)
-    } else NULL
-    design <- if (!is.null(cs_ref)) {
-      cs_ref$root$design
-    } else if (owner[i] == "scale") {
-      a$scale
-    } else if (owner[i] == "auto" &&
-               (term %in% c("tau", "heterogeneity", "exp(intercept)", "log_tau_intercept") ||
-                (!term %in% a$design$terms && !is.null(a$scale) && term %in% a$scale$terms))) {
-      a$scale
-    } else if (owner[i] %in% c("auto", "mods", "location")) {
-      a$design
-    } else {
-      NULL
+    # a prior of several coefficients is printed as it is stated
+    reference <- if (!is.null(a$component_scale) && owner[i] %in% c("auto", "scale", "random")) .scale_reference(a, term)
+    design <- if (!is.null(reference)) reference$root$design else if (owner[i] == "scale" || owner[i] == "auto" && !term %in% a$design$terms) a$scale else
+      if (owner[i] %in% c("auto", "mods", "location")) a$design
+    id <- if (standardized_coefficients && term %in% design$terms) design$ids[match(term, design$terms)]
+    if (!is.null(id) && inherits(a$priors[[id]], "structured_law")) {
+      return(.print_measure(setNames(list(.coordinate_prior(a, id)), term), settings$silent, settings$digits))
     }
-    term_in_design <- !is.null(design) &&
-      (term %in% design$terms ||
-       (!is.null(cs_ref) && cs_ref$term %in% design$terms) ||
-       term %in% c("mu", "effect", "intercept", "tau", "heterogeneity", "exp(intercept)", "log_tau_intercept"))
-    use_std <- standardized_coefficients
-    fallback_fitted <- FALSE
-    if (!use_std && term_in_design && .report_standardized(design, FALSE)) {
-      use_std <- TRUE
-      fallback_fitted <- TRUE
-    }
-    if (use_std && !is.null(design) && term %in% design$terms) {
-      id <- design$ids[match(term, design$terms)]
-      if (inherits(a$priors[[id]], "structured_law")) {
-        lbl_nm <- if (fallback_fitted) paste0(term, " [fitted scale]") else term
-        return(.print_measure(setNames(list(.coordinate_prior(a, id)), lbl_nm), settings$silent, settings$digits))
-      }
-    }
-    parts <- tryCatch(
-      .prior_request(x, term, owner[i], use_std, FALSE),
-      BayesTools_design_basis_unavailable = function(e) {
-        if (use_std) stop(e)
-        fallback_fitted <<- TRUE
-        .prior_request(x, term, owner[i], TRUE, FALSE)
-      }
-    )
-    if (fallback_fitted && !is.null(names(parts))) {
-      names(parts) <- paste0(names(parts), " [fitted scale]")
-    }
+    parts <- .prior_request(x, term, owner[i], standardized_coefficients, FALSE)
     .print_measure(parts, settings$silent, settings$digits)
   })
   if (length(out) == 1L && !is.null(select$parameter)) return(invisible(out[[1L]]))

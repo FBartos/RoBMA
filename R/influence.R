@@ -899,6 +899,18 @@ rstudent.brma <- function(model, unit = "estimate", conditioning_depth = "margin
 #' @return Scaled draws, shifts, deleted SDs, constant flags and original deleted means.
 #' @noRd
 .deletion_moments <- function(X, w) {
+  if (anyNA(X)) {
+    # The mean of a quantity without a value in some draws is that of the others. Their weights have the sum one.
+    parts <- lapply(seq_len(ncol(X)), function(j) {
+      use <- !is.na(X[, j])
+      own <- w[use, , drop = FALSE]
+      c(.deletion_moments(X[use, j, drop = FALSE], sweep(own, 2L, colSums(own), "/")), list(use = use))
+    })
+    bind <- function(field) do.call(cbind, lapply(parts, `[[`, field))
+    values <- array(NA_real_, dim(X), dimnames(X))
+    for (j in seq_along(parts)) values[parts[[j]]$use, j] <- parts[[j]]$values
+    return(list(values = values, delta = bind("delta"), sd = bind("sd"), constant = unlist(lapply(parts, `[[`, "constant")), estimates = bind("estimates")))
+  }
   center <- colMeans(X)
   centered <- sweep(X, 2L, center, "-")
   spread <- apply(abs(centered), 2L, max)
@@ -1161,37 +1173,13 @@ dffits.brma <- function(model, ...) {
   }
   if (type == "scale") {
     if (isTRUE(a$component_scale$explicit)) return(.explicit_sds(a, standardized))
-    if (!is.null(a$component_scale)) {
-      if (!is.null(coding)) return(.named_coefficient_matrix(.component_scale_display(a, standardized, coding)))
-      pieces <- lapply(a$component_scale$roots, function(root) {
-        values <- a$draws[, c(root$id, root$ids), drop = FALSE]
-        if (standardized) return(values)
-        sd <- values[, 1L]
-        values[, 1L] <- 0
-        raw <- values %*% t(BayesTools::bt_basis(root$design))
-        raw[sd == 0, 1L] <- 0
-        raw[, 1L] <- sd * exp(raw[, 1L])
-        colnames(raw)[1L] <- root$id
-        if (any(!is.finite(raw))) .unsupported("Component scales outside representable range")
-        raw
-      })
-      return(do.call(cbind, unname(pieces)))
-    }
+    if (is.null(coding)) return(a$draws[, c("tau", a$scale$ids[-1L], unlist(lapply(a$component_scale$roots, function(root) c(root$id, root$ids)), use.names = FALSE)), drop = FALSE])
+    if (!is.null(a$component_scale)) return(.named_coefficient_matrix(.component_scale_display(a, standardized, coding)))
     if (is.null(a$scale)) return(a$draws[, "tau", drop = FALSE])
-    if (!is.null(coding)) return(.named_coefficient_matrix(.scale_display(a, standardized, coding)))
-    out <- .scale_coordinates(a, standardized)
-    colnames(out)[1L] <- "exp(intercept)"
-    return(out)
+    return(.named_coefficient_matrix(.scale_display(a, standardized, coding)))
   }
   if (!type %in% c("mods", "location")) .invalid("Select a location, scale, bias or random component.")
-  if (is.null(coding)) {
-    out <- a$draws[, a$design$ids, drop = FALSE]
-    if (!standardized) {
-      original <- BayesTools::bt_basis_inputs(a$fit$model, a$draws)
-      out <- original[, a$design$ids, drop = FALSE]
-    }
-    return(out)
-  }
+  if (is.null(coding)) return(a$draws[, a$design$ids, drop = FALSE])
   .named_coefficient_matrix(.reported_terms(a, a$design, standardized, coding))
 }
 

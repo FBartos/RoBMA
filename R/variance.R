@@ -206,13 +206,14 @@
   if (!is.null(label) && (!is.character(label) || length(label)!=1L || is.na(label) || !nzchar(label))) {
     .invalid("Supply a nonempty random block name.")
   }
-  kind <- .covariance_kind(if (is.null(opts$covariance)) "us" else opts$covariance)
+  stated <- if (is.null(opts$covariance)) "us" else opts$covariance
+  kind <- .covariance_kind(stated)
   if (is.null(kind)) .invalid("Specify a known random covariance type.")
   if (!is.null(opts$hom)) {
     if (!kind %in% c("cs","ar")) .invalid("Use 'hom' only with cs or ar1.")
     if (!.flag(opts$hom,"hom")) kind <- paste0("h", kind)
   }
-  list(block=fields[[1L]], kind=kind, label=label)
+  list(block=fields[[1L]], kind=kind, label=label, wrapper=tolower(stated))
 }
 
 # The names of covariance structures in formulas and priors, also those of metafor
@@ -229,12 +230,14 @@
   if (!is.call(block)) .invalid("Specify the coefficients and grouping factor.")
   while (is.call(block) && identical(block[[1L]], as.name("("))) block <- block[[2L]]
   kind <- as.character(block[[1L]])
+  structure <- kind[1L]
   label <- NULL
   if (kind %in% c("random","re")) {
     wrapper <- .random_wrapper(block)
     kind <- wrapper$kind
     block <- wrapper$block
     label <- wrapper$label
+    structure <- wrapper$wrapper
   } else if (kind %in% c("|","||")) {
     kind <- if (kind == "|") "us" else "diag"
   } else {
@@ -245,7 +248,7 @@
   if (!is.call(block) || length(block)!=3L || !as.character(block[[1L]]) %in% c("|","||")) {
     .invalid("Expected a random formula of the form ~ coefficient | group.")
   }
-  list(kind=kind, expr=block[[2L]], grouping=block[[3L]], label=label)
+  list(kind=kind, expr=block[[2L]], grouping=block[[3L]], label=label, wrapper=tolower(structure))
 }
 
 .random_declaration <- function(formula, data, name) {
@@ -259,7 +262,28 @@
   if (nzchar(name)) {
     names(groups) <- if (length(groups)==1L) name else paste0(name, "_", names(groups))
   }
-  c(parsed, list(groups=groups, name=name))
+  c(.level_structure(parsed, data), list(groups=groups, name=name))
+}
+
+# un(f | g), id(f | g) and diag(f | g) have one effect for each level of f, as the
+# index structures cs() and hcs(). A written 1 or 0 declares coefficients.
+# Decision 2027-01-01-formula-parsing-changes-treatment-factors-only
+.level_structure <- function(parsed, data) {
+  written <- function(expr) {
+    if (is.numeric(expr)) return(TRUE)
+    is.call(expr) && as.character(expr[[1L]])[1L] %in% c("+", "-", "(") && any(vapply(as.list(expr)[-1L], written, NA))
+  }
+  if (!parsed$wrapper %in% c("un", "id", "diag") || written(parsed$expr)) return(parsed)
+  formula <- stats::as.formula(call("~", parsed$expr), env = baseenv())
+  if (!is.name(parsed$expr) && length(attr(stats::terms(formula), "term.labels")) > 1L || !length(.formula_factors(formula, data)) ||
+      !identical(.formula_factors(formula, data), deparse1(parsed$expr))) {
+    text <- deparse1(parsed$expr)
+    .invalid(sprintf("%s(%s | %s) needs one factor and has one SD for each of its levels. Use %s(1 + %s | %s) for an intercept and coefficients, or convert a numeric predictor to a factor.",
+                     parsed$wrapper, text, deparse1(parsed$grouping), parsed$wrapper, text, deparse1(parsed$grouping)))
+  }
+  parsed$expr <- call("+", 0, parsed$expr)
+  parsed$levels <- TRUE
+  parsed
 }
 
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
@@ -338,23 +362,24 @@
     labels <- paste0(var,"[",levels,"]")
   } else {
     f <- stats::as.formula(call("~",expr), env=baseenv())
-    axes <- intersect(all.vars(f),names(data)[vapply(data,.categorical,TRUE)])
-    base <- setNames(rep("treatment",length(axes)),axes)
-    if (is.null(names(coding))) base[] <- coding else {
-      shared <- intersect(names(coding),axes)
-      base[shared] <- coding[shared]
-    }
+    axes <- .formula_factors(f, data)
     local <- config$contrasts
     if (!is.null(local)) {
+      if (isTRUE(block$levels)) .invalid("This structure has one SD for each level and no contrasts.")
       if (!is.character(local) || !length(local) || anyNA(local) ||
           (is.null(names(local)) && length(local)!=1L) || anyDuplicated(names(local)) ||
           !all(names(local) %in% axes) || !length(axes)) {
         .invalid("Use one contrast or name a contrast for each selected random factor.")
       }
-      if (is.null(names(local))) base[] <- local else base[names(local)] <- local
+      if (is.null(names(local))) local <- setNames(rep(local, length(axes)), axes)
     }
-    coding <- if (length(axes)) base else "treatment"
-    d <- bt_design(f, data, scale = standardize, contrast = coding,
+    # A contrast of the block, of the location formula, or else of the setting
+    contrast <- if (isTRUE(block$levels)) setNames("independent", axes) else {
+      stated <- c(local, coding$location[setdiff(names(coding$location), names(local))])
+      own <- intersect(axes, names(stated))
+      c(stated[own], .factor_contrasts(f, data, coding$setting, axes = setdiff(axes, own)))
+    }
+    d <- bt_design(f, data, scale = standardize, contrast = if (length(contrast)) contrast else "treatment",
                    formula_parsing = if (is.null(block$parsing)) "declared" else block$parsing, random = TRUE)
     Z <- d$matrix
     labels <- BayesTools::bt_coefficients(d, "raw")$labels
@@ -367,7 +392,11 @@
   leaves <- labels
   for (unit in units) leaves[unit$columns] <- unit$label
   weights <- if (!is.null(allocation$weights)) .allocation_alpha(allocation$weights,unique(leaves))
-  BayesTools::bt_covariance(Z,kernel,block$kind,correlation,labels,index,weights,d,cor_scale,allocation,units)
+  plan <- BayesTools::bt_covariance(Z,kernel,block$kind,correlation,labels,index,weights,d,cor_scale,allocation,units)
+  if (is.null(d)) return(plan)
+  fields <- as.list.environment(plan, all.names=TRUE)
+  fields$original <- .original_record(d, data, "The random effects leave out")
+  bt_record("bt_covariance", fields)
 }
 
 # Keep the likelihood keyed by grouping terms while deriving canonical public
@@ -645,12 +674,6 @@
 .attach_variance <- function(priors, nulls, group, mv, cluster, scale, get_arg, averaged, args) {
   if (!is.null(scale)) {
     if (isTRUE(mv$independent)) .invalid("A common scale is ambiguous for separate random formulas.")
-    if (!is.null(nulls$tau) && is.null(mv) && nulls$tau$distribution == "point" &&
-        nulls$tau$parameters$location == 0) {
-      if (!averaged) .invalid("A scale regression needs a positive heterogeneity intercept.")
-      nulls$tau <- NULL
-      warning("Spike(0) removed because a scale regression requires a positive SD intercept.", call. = FALSE)
-    }
     if (priors$tau$upper <= 0) .invalid("A scale regression needs a positive heterogeneity intercept.")
     priors <- c(priors, scale$priors)
     group <- c(group, scale$group)

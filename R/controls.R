@@ -28,7 +28,7 @@
 #'
 #' @param scrambles Number of randomized replicates, an integer from 2 to 1024.
 #'
-#' @param relative_tolerance Positive relative error tolerance.
+#' @param relative_tolerance Positive relative error tolerance, at most .005.
 #'
 #' @param seed Positive integer seed for integration, at most
 #' `.Machine$integer.max`.
@@ -44,6 +44,7 @@ set_selection_likelihood_control <- function(points_per_scramble = 512L, max_poi
       scrambles < 2 || scrambles > 1024 || max_points_per_scramble > 1e7 ||
       !.positive(relative_tolerance) || !.positive(seed) || seed != floor(seed) ||
       seed > .Machine$integer.max) .invalid("Invalid integration controls.")
+  if (relative_tolerance > .005) .invalid("Use a 'relative_tolerance' of at most .005, the default. A looser one can change the estimates.")
   list(points_per_scramble = points_per_scramble, max_points_per_scramble = max_points_per_scramble,
        scrambles = scrambles, relative_tolerance = relative_tolerance, seed = seed)
 }

@@ -1594,16 +1594,17 @@
 # local primitive IDs to fitted draw columns. Equal labels in two blocks
 # never imply equal random effects.
 .correlation_aliases <- function(plan) {
-  if (length(plan$units)) return(.projected_labels(plan))
+  projected <- .all_projected(plan)
+  if (length(plan$units)) return(projected)
   if (!is.null(plan$cor_id)) {
     labels <- c(plan$cor_label, "rho")
     if (plan$type %in% c("cs", "hcs")) {
       pairs <- which(lower.tri(diag(length(plan$labels))), arr.ind = TRUE)
       labels <- c(labels, paste0("rho(", plan$labels[pairs[, 2L]], ",", plan$labels[pairs[, 1L]], ")"))
     }
-    return(unique(labels))
+    return(unique(c(labels, projected)))
   }
-  names(.cpc_labels(plan))
+  unique(c(names(.cpc_labels(plan)), projected))
 }
 
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
@@ -1653,7 +1654,12 @@
   if (!block$field %in% .correlation_aliases(plan)) .invalid("No such correlation in the named random block.")
   ids <- a$mv$component_plan$ids[[block$index]]
   name <- paste0(block$key, ": ", block$field)
-  if (length(plan$units)) return(.projected_target(a, plan, block$field, name, standardized, block$index))
+  context <- list(mv = list(structure = plan), priors = plan$laws)
+  rotated <- .rotated_correlation(context, block$field, standardized)
+  field <- .pair_label(plan, block$field)
+  if (is.null(rotated) && .is_projected(plan, field, standardized)) {
+    return(.projected_target(a, plan, field, name, standardized, block$index))
+  }
   rows <- if (!is.null(a$draws)) {
     root <- if (is.null(a$component_scale)) "tau" else {
       a$component_scale$roots[[a$component_scale$block_root[block$index]]]$id
@@ -1667,8 +1673,6 @@
       enabled & .root_positive_event(a, root)
     }
   }
-  context <- list(mv = list(structure = plan), priors = plan$laws)
-  rotated <- .rotated_correlation(context, block$field, standardized)
   if (!is.null(rotated)) {
     s <- rotated$cases[[1L]]
     s$id <- unname(ids[s$id])

@@ -44,7 +44,7 @@
     prefixes <- prefixes[order(nchar(prefixes), decreasing = TRUE)]
     for (pref in prefixes) {
       # study:f[b] is a cell of the interaction if the moderators have one
-      if (startsWith(label, pref) && !(pref == paste0(suffix, ":") && gsub("\\[[^]]*\\]", "", label) %in% a$design$terms)) {
+      if (startsWith(label, pref) && !(pref == paste0(suffix, ":") && gsub("\\[[^]]*\\]", "", label) %in% .term_names(a))) {
         rest <- trimws(substring(label, nchar(pref) + 1L))
         if (nzchar(rest)) return(list(root = root, rest = rest, prefix = pref))
       }
@@ -60,9 +60,9 @@
     return(.printed_rows(object$terms, function(term) if (is.null(object$levels)) .grid(a, term)$labels else object$levels, all = TRUE))
   }
   roots <- if (scales) unname(Filter(function(root) !length(root$axis_ids), a$component_scale$roots))
-  c(.printed_terms(a$design), if (scales && !is.null(a$scale)) .printed_terms(a$scale),
+  c(.printed_terms(a, a$design), if (scales && !is.null(a$scale)) .printed_terms(a, a$scale),
     unlist(lapply(roots, function(root) {
-      c(.printed_terms(root$design, root$prefix), .printed_terms(root$design, root$prefix, paste0(.scale_root_label(a, root), ": ")))
+      c(.printed_terms(a, root$design, root$prefix), .printed_terms(a, root$design, root$prefix, paste0(.scale_root_label(a, root), ": ")))
     }), recursive = FALSE))
 }
 
@@ -74,9 +74,9 @@
   target
 }
 
-.printed_terms <- function(d, prefix = "", shown = prefix) {
-  .printed_rows(unique(d$terms), function(term) {
-    cells <- .term_cells(d, term, keep_reference = TRUE)
+.printed_terms <- function(a, d, prefix = "", shown = prefix) {
+  .printed_rows(.term_names(a, d), function(term) {
+    cells <- .term_cells(.full_design(a, d), term, keep_reference = TRUE)
     if (is.null(cells)) term else cells$labels
   }, prefix, shown)
 }
@@ -97,7 +97,7 @@
   a <- .analysis(object)
   printed <- names(.printed_coefficients(a, object))
   if (inherits(object, "marginal_means.brma")) return(printed)
-  within <- unlist(lapply(a$component_scale$roots, function(root) if (!length(root$axis_ids)) names(.printed_terms(root$design))))
+  within <- unlist(lapply(a$component_scale$roots, function(root) if (!length(root$axis_ids)) names(.printed_terms(a, root$design))))
   roots <- vapply(a$component_scale$roots, function(root) .scale_root_label(a, root), "", USE.NAMES = FALSE)
   intercepts <- c("exp(intercept)", if (length(roots)) paste0(roots, ": exp(intercept)"))
   c(printed, within, intercepts, "(log_tau) exp(intercept)", .cluster_names,
@@ -115,7 +115,7 @@
     if (!length(prefix)) stop(e)
     own <- if (prefix == "mu_") "mods" else "scale"
     bare <- substring(label, nchar(prefix) + 1L)
-    row <- .printed_terms(if (own == "mods") a$design else a$scale)[[bare]]
+    row <- .printed_terms(a, if (own == "mods") a$design else a$scale)[[bare]]
     # f[b] is no such coefficient, and mu_f[b] with an unknown level b stays an error
     if (is.null(row) || gsub('\\[("([^"\\\\]|\\\\.)*"|[^]"])*\\]', "", bare) == row$term || !component %in% c("auto", own, if (own == "mods") "location")) stop(e)
     .printed_target(object, paste0(if (own == "scale") "scale:", row$term), row$label, standardized, own)
@@ -140,7 +140,7 @@
 #' 1. For a fitted term, `.target()` supplies the coefficient map from
 #'    `.term_matrix()`. For a named cell or printed row, extract its row
 #'    with `.contrast_row()`. A brace index selects the corresponding
-#'    coordinate of the identity or `.original_basis()` before cell expansion.
+#'    coordinate of the map of `.reporting()` before cell expansion.
 #'    For a marginal object take the selected grid row instead.
 #' 2. For a derived quantity retain its branch declarations. These cover
 #'    SDs, variances, log SDs, allocations, multipliers, correlations and
@@ -184,12 +184,12 @@
     component <- "scale"
   }
   if (!inherits(object, "marginal_means.brma")) {
-    if (component %in% c("auto", "random") && !label %in% a$design$terms) label <- .random_name(a, label)
+    if (component %in% c("auto", "random") && !label %in% .term_names(a)) label <- .random_name(a, label)
     label <- .scale_name(a, label, component)
-    if (grepl("^(omega|bias)($|\\[)", label) && !label %in% c(a$design$terms, a$scale$terms)) {
+    if (grepl("^(omega|bias)($|\\[)", label) && !label %in% c(.term_names(a), .term_names(a, a$scale))) {
       .invalid("Selection weights and the type of publication bias cannot be tested. See summary() for their estimates and inclusion.")
     }
-    if (component == "auto" && label %in% a$design$terms &&
+    if (component == "auto" && label %in% .term_names(a) &&
         (!is.null(.random_id(a, label)) || (label == "rho" && .has_random_rho(a)) || label %in% .scalar_catalog(a))) {
       stop(errorCondition(paste0("Ambiguous term '", label, "'. Specify component = 'mods' or component = 'random'."),
                           call = NULL, class = c("BayesTools_hypothesis_ambiguous", "BayesTools_hypothesis_statement", "RoBMA_error")))
@@ -208,21 +208,18 @@
     name <- sub("\\{.*$", "", label)
     target <- .target(object, name, standardized, component = component)
     design <- if (!is.null(target$design)) target$design else if (target$component == "scale") a$scale else a$design
-    rows <- which(design$terms == target$term)
+    reporting <- .reporting(a, design, standardized)
+    rows <- which(reporting$design$terms == target$term)
     position <- as.numeric(sub("^.*\\{([0-9]+)\\}$", "\\1", label))
     if (position > length(rows)) .invalid("Contrast coordinate is outside the declared term.")
-    index <- rows[position]
-    basis <- if (standardized) {
-      m <- diag(length(design$ids))
-      dimnames(m) <- list(design$ids, design$ids)
-      m
-    } else .original_basis(design)
-    target$weights <- .contrast_row(basis, index)[colnames(target$weights)]
+    weights <- reporting$basis[rows[position], , drop = FALSE]
+    if (!standardized && identical(design, a$design)) weights <- .map_contributions(a, weights, if (target$term %in% design$terms) target$term)$weights
+    target$weights <- .contrast_row(weights, 1L)[colnames(target$weights)]
     target$offset <- 0
     return(target)
   }
   printed <- .printed_coefficients(a, object)
-  if (label %in% names(printed) && !label %in% c(a$design$terms, a$scale$terms)) {
+  if (label %in% names(printed) && !label %in% c(.term_names(a), .term_names(a, a$scale))) {
     # Two functions of x can have rows at different values with one rounded label.
     rows <- printed[names(printed) == label]
     own <- vapply(rows, function(row) identical(row$term, object$preferred), NA)
@@ -239,8 +236,8 @@
   owner <- if (!inherits(object, "marginal_means.brma") && component %in% c("auto", "scale", "random")) {
     .split_component_scale_prefix(a, label)
   }
-  cell <- if (is.null(owner)) .parse_cell(label, unique(c(a$design$terms, a$scale$terms))) else
-    .parse_cell(owner$rest, unique(owner$root$design$terms))
+  cell <- if (is.null(owner)) .parse_cell(label, c(.term_names(a), .term_names(a, a$scale))) else
+    .parse_cell(owner$rest, .term_names(a, owner$root$design))
   level <- !is.null(cell)
   name <- if (level) paste0(owner$root$prefix, cell$name) else label
   target <- .target(object, name, standardized, component = component, keep_reference = level)
@@ -819,7 +816,7 @@
 .factor_hypotheses <- function(object, statement, standardized, component) {
   if (inherits(object, "scalar_posterior")) return(NULL)
   a <- .analysis(object)
-  terms <- unique(c(a$design$terms, a$scale$terms))
+  terms <- unique(c(.term_names(a), .term_names(a, a$scale)))
   factors <- union(names(a$design$levels), names(a$scale$levels))
   if (!length(factors)) return(NULL)
   terms <- terms[vapply(strsplit(terms, ":", fixed = TRUE), function(x) any(x %in% factors), logical(1))]
@@ -1196,12 +1193,12 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
   component_ids <- unlist(lapply(a$component_scale$roots, function(root) {
     unique(BayesTools::bt_term_label(sub("\\[[0-9]+\\]$", "", root$ids)))
   }), use.names = FALSE)
-  scale_terms <- setdiff(unique(a$scale$terms), "intercept")
-  loc_terms <- unique(a$design$terms)
+  names_of <- function(d) if (standardized) unique(d$terms) else .term_names(a, d)
+  scale_terms <- setdiff(names_of(a$scale), "intercept")
+  loc_terms <- names_of(a$design)
   scalar_cat <- .scalar_catalog(a)
   regions_only <- "Only regions are available for a prior on single values."
   entries <- c(
-    if (!standardized && !is.null(.induced_intercept(a))) list(list(term = "intercept", alias = "intercept", comp = "mods", scale = FALSE)),
     if (a$has_mods && "intercept" %in% loc_terms) list(list(term = "mu", alias = "mu", comp = "mods", scale = FALSE)),
     lapply(loc_terms, function(t) {
       al <- if (t == "intercept" && !a$has_mods) "mu"

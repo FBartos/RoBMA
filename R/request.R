@@ -306,28 +306,11 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   }
   moderator <- .mark_spikes(moderator)
   design <- .fixed_design(formula, frame$location, "mu", get_arg("standardize_continuous_predictors", TRUE),
-                          contrast, moderator, get_arg("prior_mods_null"), parsing,
-                          if (is.null(outcome_formula)) "'mods'" else "the 'yi' formula",
-                          validate = !get_arg("only_data", FALSE))
-  # A variable absent from the fixed design has no inherited contrast.
-  # Use treatment coding unless its block provides a local override.
-  random_coding <- if (!is.null(names(contrast))) contrast else "treatment"
-  if (mv && length(design$contrast)) {
-    random_vars <- unique(unlist(lapply(if (inherits(get_arg("random"), "formula")) list(get_arg("random")) else get_arg("random"),
-                                        all.vars)))
-    categorical <- intersect(random_vars, names(data)[vapply(data, .categorical, logical(1))])
-    if (length(categorical)) {
-      if (is.null(names(random_coding))) {
-        random_coding <- setNames(rep(random_coding, length(categorical)), categorical)
-      }
-      inherit <- intersect(categorical, names(design$contrast))
-      random_coding[inherit] <- design$contrast[inherit]
-    }
-  }
+                          contrast, moderator, get_arg("prior_mods_null"), parsing)
   if (mv) .validate_random_ownership(get_arg("prior_heterogeneity"), averaged)
   random <- if (mv) .mv_plan(get_arg("random"), data, get_arg("R"), get_arg("Rscale", "cor"),
                             V, get_arg("known_v_parameterization", "auto"), get_arg("prior_heterogeneity"),
-                            get_arg("standardize_continuous_predictors", TRUE), random_coding, parsing)
+                            get_arg("standardize_continuous_predictors", TRUE), list(setting = contrast, location = design$contrast), parsing)
   if (mv) {
     source <- random$allocation_source
     if (!is.null(source)) {
@@ -366,14 +349,12 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
       .component_scale_components(random, scale_formula, averaged)
       for (name in names(scale_formula)) {
         form <- scale_formula[[name]]
-        coding <- .resolve_contrasts(form, frame$scales[[name]], contrast, NULL, NULL)
         .fixed_design(form, frame$scales[[name]], "log_tau", get_arg("standardize_continuous_predictors", TRUE),
-                      coding, NULL, NULL, parsing, "'scale'", validate = FALSE)
+                      contrast, NULL, NULL, parsing)
       }
     } else if (!is.null(scale_formula)) {
-      coding <- .resolve_contrasts(scale_formula, scale_data, contrast, NULL, NULL)
       .fixed_design(scale_formula, scale_data, "log_tau", get_arg("standardize_continuous_predictors", TRUE),
-                    coding, NULL, NULL, parsing, "'scale'", validate = FALSE)
+                    contrast, NULL, NULL, parsing)
     }
     for (id in names(frame$plot_data$values)) data[[id]] <- frame$plot_data$values[[id]]
     data$yi <- y
@@ -646,12 +627,15 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   }
   latent <- if (is.null(selection)) .latent_plan(outcome$family, cluster, counts, midpoint) else
     .selection_latent(selection)
-  .reference_zero_note(design, scale$design, random, component_scale, variance$priors, variance$nulls)
+  .restriction_note(design, scale$design, random, component_scale, variance$priors, variance$nulls, parsing)
+  original <- c(list(.original_record(design, frame$location)), if (!is.null(scale)) list(scale$original),
+                lapply(unname(component_scale$roots), `[[`, "original"))
+  names(original) <- c(design$prefix, scale$design$prefix, vapply(component_scale$roots, function(root) root$design$prefix, "", USE.NAMES = FALSE))
   controls <- list(chains = get_arg("chains", 3L), sample = get_arg("sample", 5000L),
                    burnin = get_arg("burnin", 2000L), adapt = get_arg("adapt", 500L),
                    thin = get_arg("thin", 1L), seed = get_arg("seed"), silent = get_arg("silent", RoBMA.get_option("silent")))
   if (parsing == "R") attr(data, "formula_parsing") <- parsing
-  spec <- list(y = y, se = as.numeric(se), measure = measure, slab = slab, design = design, formula_parsing = parsing,
+  spec <- list(y = y, se = as.numeric(se), measure = measure, slab = slab, design = design, original = original, formula_parsing = parsing,
        group = variance$group, priors = variance$priors, nulls = variance$nulls, bias = bias, kind = kind,
        selection = selection, selection_control = selection_control,
        constructor = constructor, family = outcome$family, raw_data = data, weights = weights,

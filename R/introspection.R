@@ -119,9 +119,7 @@ interpret.default <- function(object, ...) .invalid("Supply a fitted brma analys
 #' retained row. Output conversion and transformation apply only to this
 #' effect. Heterogeneity is [pooled_heterogeneity()] on the fitted scale,
 #' reported separately for each fitted scale group. Moderator and scale
-#' estimates use the same coefficient basis as the default summary. Check
-#' `summary(object)$metadata$original_scale_unavailable` before interpreting
-#' the units of interactions with omitted lower-order terms.
+#' estimates use the same coefficient basis as the default summary.
 #'
 #' @param object A fitted meta-analysis.
 #'

@@ -11,6 +11,12 @@
   setNames(which(off), paste0("rho(", labels[cells[off, 2L]], ",", labels[cells[off, 1L]], ")"))
 }
 
+# The correlation of the only two coefficients of a block by its name in summary()
+.pair_label <- function(plan, label) {
+  pair <- plan$type == "us" && length(plan$labels) == 2L && !length(plan$units)
+  if (pair && label %in% c("rho", "correlation")) paste0("rho(", paste(plan$labels, collapse = ","), ")") else label
+}
+
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Pairwise correlation in an unrestricted random block
@@ -59,12 +65,6 @@
   plan <- a$mv$structure
   index <- .cpc_labels(plan)[[label]]
   pair <- plan$pairs[index, ]
-  if (!standardized && !is.null(plan$design)) {
-    basis <- .random_basis(plan$design)
-    for (j in pair) if (any(basis[j, -j] != 0)) {
-      .density_stop("The requested correlation mixes random axes. Use standardized_coefficients = TRUE.", kind = "method")
-    }
-  }
   id <- paste0("cpc", pair[1L], "x", pair[2L])
   endpoint <- function(value) {
     draws <- a$draws
@@ -89,8 +89,10 @@
 # regular even when the transformed conditional support is very narrow.
 .rotation_labels <- function(a) {
   plan <- a$mv$structure
-  if (length(plan$units) || !identical(plan$type, "us") || length(plan$labels) != 2L || is.null(plan$design)) return(character())
-  basis <- .random_basis(plan$design)
+  basis <- plan$original$basis
+  if (length(plan$units) || !identical(plan$type, "us") || length(plan$labels) != 2L || !identical(dim(basis), c(2L, 2L))) return(character())
+  # Independent SDs give the first share a law of its own only if they have one half-normal prior.
+  if (length(plan$axis_ids) && !isTRUE(.independent_share(a, plan, 1L)$independent)) return(character())
   if (basis[1L, 2L] == 0 || basis[2L, 1L] != 0 || any(diag(basis) <= 0)) return(character())
   unique(c("rho", "correlation", plan$cor_label, names(.cpc_labels(plan))))
 }
@@ -99,7 +101,7 @@
 .rotated_correlation <- function(a, label, standardized) {
   if (standardized || !label %in% .rotation_labels(a)) return(NULL)
   plan <- a$mv$structure
-  basis <- .random_basis(plan$design)
+  basis <- plan$original$basis
   partial <- is.null(plan$cor_id)
   id <- if (partial) "cpc2x1" else plan$cor_id
   source <- list(id = id, law = a$priors[[id]], slope = if (partial) 2 else 1,
@@ -107,9 +109,6 @@
   eligible <- if (!is.null(a$draws)) .structured_correlation_event(a, label)
   if (length(plan$axis_ids)) {
     split <- .independent_share(a, plan, 1L)
-    if (is.null(split) || !isTRUE(split$independent)) {
-      .density_stop("A rotated correlation with these SD priors needs the fitted basis. Use standardized_coefficients = TRUE.", kind = "method")
-    }
     state <- .scalar_case(split$id, split$law, eligible, 1)
     state$allocation <- split
   } else state <- .scalar_case("share1", a$priors$share1, eligible, 1)

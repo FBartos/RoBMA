@@ -478,8 +478,9 @@ NULL
   if (is.null(formula)) return(NULL)
   if (!inherits(formula, "formula")) .invalid("Supply scale as a one-sided formula.")
   if (attr(stats::terms(formula), "intercept") == 0L) {
-    warning("Intercept cannot be omitted from the scale regression. Adding the scale intercept.", call. = FALSE)
-    formula <- stats::update.formula(formula, ~ . + 1)
+    terms <- paste(attr(stats::terms(formula), "term.labels"), collapse = " + ")
+    .invalid(paste0("The scale formula needs its intercept, which is the SD without scale predictors. Use scale = ~ ", terms,
+                    ". For a separate SD of each level of a factor f, use random = ~ diag(0 + f | study)."))
   }
   .refuse_r2(get_arg("prior_scale"))
   supplied <- .mark_spikes(get_arg("prior_scale"))
@@ -501,7 +502,7 @@ NULL
     supplied$intercept <- NULL
   }
   design <- .fixed_design(formula, data, prefix, scale, coding, supplied, excluded,
-                          get_arg("formula_parsing", "declared"), "'scale'")
+                          get_arg("formula_parsing", "declared"))
   if (!"intercept" %in% design$terms) .invalid("Scale regression needs a positive scale intercept.")
   slopes <- which(design$terms != "intercept")
   active <- .take_spikes(.group_priors(design, supplied))
@@ -529,7 +530,7 @@ NULL
     priors[[id]] <- if (multiple) nulls[[id]] else prior("point", list(0))
     nulls[[id]] <- NULL
   }
-  list(design = design, intercept = intercept, intercept_null = intercept_null, priors = priors[design$ids[slopes]], nulls = nulls,
+  list(design = design, original = .original_record(design, data, "The scale formula leaves out"), intercept = intercept, intercept_null = intercept_null, priors = priors[design$ids[slopes]], nulls = nulls,
        group = if (length(slopes)) paste0("scale:",design$terms[slopes]) else character())
 }
 
@@ -628,123 +629,3 @@ NULL
 #'   prior_weights = 1
 #' )
 NULL
-
-# MODEL AND ESTIMAND: ask the maintainer before changing them.
-# Record the decision in BayesToolsVerse (.agents/decisions/).
-#' Factor contrasts under declared formula parsing
-#'
-#' @section Model and estimand of the declared factor basis:
-#' The contrast matrix fixes the design columns \eqn{X_t} for term \eqn{t}.
-#' Its coefficient prior induces a law on the contribution \eqn{X_t\beta_t}.
-#' Alternative and null priors must use the same basis.
-#'
-#' @section Derivation:
-#' 1. Start with a common coding or one per factor. A prior on a term with
-#'    one factor sets that axis. Check both prior lists for conflicts.
-#'    A shrinkage group sets the axes of its main effects, and those that
-#'    have no main effect (`.group_members()`). If a group that names its
-#'    terms or has no such axis states a contrast, its terms must have it. Names
-#'    that are neither terms nor plain names of a group are refused
-#'    (`.check_prior_names()`).
-#' 2. Interactions with several factors inherit their axes. A declared
-#'    contrast must match at least one axis, and all axes for a regularized
-#'    pool without a factor law.
-#' 3. `.assign_contrasts()` does this for both parsers. With R parsing an
-#'    interaction sets no axis. `.fixed_design()` gives one outside of shrinkage
-#'    groups the contrast of its own prior.
-#' 4. `.check_interactions()` compares the contrasts stated for the other
-#'    interactions with the fitted ones. With R parsing these are the ones of the
-#'    final design, where level indicators fit a treatment and an independent
-#'    prior.
-#'
-#' @section Decisions:
-#' None recorded
-#'
-#' @section Checks:
-#' `tests/testthat/test-joint-priors.R` and `tests/testthat/test-model-resolution.R`
-#' @noRd
-.resolve_contrasts <- function(formula, data, coding, alternative, null) {
-  factors <- c(intersect(all.vars(formula), names(data)[vapply(data, .categorical, logical(1))]), .derived_factors(formula, data))
-  # A column that is only read by a function, such as f in factor(f), has no coding.
-  factors <- intersect(factors, names(BayesTools::bt_formula_axes(formula, data)))
-  if (!length(factors)) return("treatment")
-  if (is.null(names(coding))) {
-    if (length(coding) != 1L) .invalid("Use a single coding or name each categorical predictor.")
-    coding <- setNames(rep(coding, length(factors)), factors)
-  }
-  assigned <- .assign_contrasts(attr(stats::terms(formula), "term.labels"), factors, coding, alternative, null)
-  .check_interactions(assigned$interactions, function(entry) assigned$coding[entry$axes])
-  assigned$coding
-}
-
-.contrast_conflict <- function(name) {
-  stop(errorCondition(paste("Conflicting prior contrasts for", name),
-                      class = c("RoBMA_prior_contrast_conflict", "RoBMA_prior_error", "RoBMA_input_error"), call = NULL))
-}
-
-# Derivation in .resolve_contrasts(). Returns the contrasts of the factors, and
-# the stated contrasts of interactions, which .check_interactions() compares with
-# the fitted ones. With 'by_term' (R parsing) an interaction never sets those of a
-# factor, and one outside of shrinkage groups has its own.
-.assign_contrasts <- function(labels, factors, coding, alternative, null, by_term = FALSE) {
-  # A main effect owns its own axis. A mixed interaction may carry
-  # either factor's scalar law without recoding the other factor.
-  declared <- list()
-  interactions <- list()
-  grouped <- c(.grouped_terms(alternative, labels), .grouped_terms(null, labels))
-  for (input in list(alternative, null)) {
-    if (is.null(input)) next
-    # One prior of all terms states the coding of every factor.
-    scalar <- inherits(input, "bt_law")
-    if (scalar) input <- setNames(rep(list(input), length(factors)), factors)
-    for (term in names(input)) {
-      law <- input[[term]]
-      if (!inherits(law, "bt_law") || is.null(law$contrast)) next
-      keys <- if (!is.null(law$terms)) law$terms else term
-      if (.shrinkage_group(law) && (!is.null(law$terms) || !scalar && (by_term || !term %in% labels))) {
-        members <- .group_members(input, term, labels)
-        axes <- lapply(strsplit(members, ":", fixed = TRUE), intersect, x = factors)
-        own <- vapply(factors, function(axis) if (axis %in% labels) axis %in% members else axis %in% unlist(axes), NA)
-        keys <- factors[own]
-        # A contrast that the members do not have is refused if the group names
-        # them or has no factor that it could be for.
-        if (!is.null(law$terms) || term %in% labels || !any(own)) {
-          entries <- Map(function(member, x) list(term = member, axes = x, law = law), members, axes)
-          interactions <- c(interactions, Filter(function(entry) length(entry$axes), entries))
-        }
-      } else if (by_term) {
-        keys <- intersect(keys, c(factors, grouped))
-      }
-      for (key in keys) {
-        axes <- intersect(factors, strsplit(key, ":", fixed = TRUE)[[1L]])
-        if (!length(axes)) next
-        if (length(axes) > 1L || by_term && key != axes) {
-          interactions[[length(interactions) + 1L]] <- list(term = key, axes = axes, law = law)
-          next
-        }
-        if (!is.null(declared[[axes]]) && !identical(declared[[axes]], law$contrast)) .contrast_conflict(axes)
-        declared[[axes]] <- law$contrast
-        coding[axes] <- law$contrast
-      }
-    }
-  }
-  if (!all(factors %in% names(coding)) || anyNA(coding[factors])) .invalid("Name each categorical predictor's coding.")
-  list(coding = coding[factors], interactions = interactions)
-}
-
-.check_interactions <- function(interactions, fitted) {
-  for (entry in interactions) {
-    law <- entry$law
-    coded <- fitted(entry)
-    if (.shrinkage_group(law)) .check_pooled_contrast(law$contrast, coded)
-    if (!law$contrast %in% coded) .invalid("The interaction prior conflicts with the fitted contrasts of its factors.")
-  }
-  invisible(NULL)
-}
-
-# Categorical predictors made by a function, such as factor(x) and cut(x, breaks)
-# Model and estimand in .resolve_contrasts().
-.derived_factors <- function(formula, data) {
-  axes <- BayesTools::bt_formula_axes(formula, data)
-  names(Filter(function(axis) isTRUE(axis$categorical), axes[setdiff(names(axes), names(data))]))
-}

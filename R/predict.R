@@ -475,6 +475,27 @@
   if (!on_zero && p_off == 0) "inclusion of tau" else if (p_on == 0 && !off_zero) "exclusion of tau" else "positive tau"
 }
 
+# The draws in which a scale predictor has an effect: those with a positive SD of its formula
+# Model and estimand in `.inclusion_scope()`.
+.scale_rows <- function(a, root = NULL) {
+  on <- if (is.null(root)) .tau_positive_event(a) else .root_positive_event(a, root$id)
+  gated <- length(on) && (length(a$mv$gate_paths) || is.null(root) && length(a$mv$switches))
+  if (gated) on & .block_active(a, if (is.null(root)) names(a$mv$blocks) else root$blocks) else on
+}
+
+# The draws in which a term that depends on heterogeneity has an effect. NULL for other terms.
+# Model and estimand in `.inclusion_scope()`.
+.dependent_rows <- function(a, term) {
+  if (is.null(a$events)) return(NULL)
+  if (identical(term, "rho") && "rho" %in% names(a$priors)) {
+    rows <- if (length(a$mv$blocks) == 2L) .correlation_defined(a, "rho")
+    return(if (is.null(rows)) .tau_positive_event(a) else rows)
+  }
+  if (!is.null(a$scale) && startsWith(term, "scale:")) return(.scale_rows(a))
+  for (root in a$component_scale$roots) if (startsWith(term, root$prefix)) return(.scale_rows(a, root))
+  NULL
+}
+
 # The allocation between and within clusters has no effect on the
 # observations without heterogeneity, as the variance shares of BMA.mv().
 # Model and estimand in `.block_active()`.
@@ -1802,11 +1823,11 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
       name <- paste0(sub("\\[[0-9]+\\]$", "", label), "_indicator")
       layout[[length(layout) + 1L]] <- list(name = name, key = keys[j], gate = TRUE)
     }
-    # For centered factors only the quantities of their levels
-    # belong to the public view. Preserve primitives for auxiliary output.
-    plan <- spec$mv$structure
-    raw <- if (length(plan$units)) c("tau", names(plan$laws)) else setdiff(names(plan$laws), plan$cor_id)
-    primitive <- ids[j] %in% c(raw, names(spec$mv$component_plan$laws)) || label == "tau_slab"
+    # The SDs and correlations of random effects come from `.public_random_draws()`.
+    # Only the intercepts of scale formulas have a row here.
+    unscaled <- if (ids[j] %in% root_ids) !length(roots[[match(ids[j], root_ids)]]$ids) else ids[j] == "tau" && is.null(spec$scale)
+    primitive <- length(spec$mv$blocks) > 0L &&
+      (unscaled || ids[j] %in% c("rho", names(spec$mv$structure$laws), names(spec$mv$component_plan$laws)))
     layout[[length(layout) + 1L]] <- list(name = label, key = ids[j], gate = FALSE,
                                           auxiliary = primitive, log_sd = log_sd)
   }
@@ -1833,65 +1854,40 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
   layout
 }
 
-# The fitted draws with the coefficients on the requested scale of the
-# predictors. The SD of a scale formula stays at the fitted origin, and only
-# the logarithm of its intercept moves. The sampled shares of ordered terms and
-# auxiliary coordinates stay as fitted.
+# The log of each SD with a scale formula at the intercept in original units
 # Model and estimand in `.public_draws()`.
-.scaled_draws <- function(a, standardized) {
-  draws <- a$draws
-  fallback <- character()
-  logs <- list()
-  if (standardized) return(list(draws = draws, logs = logs, fallback = fallback))
-  intercept <- NULL
-  replace <- function(values) {
-    draws[, colnames(values)] <<- values
-  }
-  original <- if (!.report_standardized(a$design, FALSE)) {
-    tryCatch(BayesTools::bt_basis_inputs(a$fit$model, a$draws), BayesTools_design_basis_unavailable = function(e) NULL)
-  }
-  if (is.null(original)) fallback <- "mods" else {
-    # Centered predictors define an intercept that the formula leaves out.
-    extra <- setdiff(colnames(original), a$design$ids)
-    if (length(extra)) intercept <- original[, extra, drop = FALSE]
-    replace(original[, a$design$ids, drop = FALSE])
-  }
-  scale <- function(design, root, label) {
-    if (.report_standardized(design, FALSE)) {
-      fallback <<- c(fallback, label)
-      return(invisible(NULL))
-    }
-    slopes <- design$ids[-1L]
-    coefficients <- cbind(0, a$draws[, slopes, drop = FALSE]) %*% t(bt_basis(design))
-    colnames(coefficients) <- c(root, slopes)
-    logs[[root]] <<- log(a$draws[, root]) + coefficients[, 1L]
-    replace(coefficients[, slopes, drop = FALSE])
-  }
-  if (!is.null(a$scale)) scale(a$scale, "tau", "scale")
-  for (root in a$component_scale$roots) {
-    if (length(root$ids)) scale(root$design, root$id, .scale_root_label(a, root))
-  }
-  list(draws = draws, logs = logs, intercept = intercept, fallback = fallback)
+.log_sd_draws <- function(a) {
+  log_sd <- function(id, design) as.numeric(log(a$draws[, id]) + a$draws[, design$ids[-1L], drop = FALSE] %*% t(.scale_origin(a, design)))
+  roots <- Filter(function(root) length(root$ids) > 0L, a$component_scale$roots)
+  c(if (!is.null(a$scale)) list(tau = log_sd("tau", a$scale)),
+    setNames(lapply(roots, function(root) log_sd(root$id, root$design)), vapply(roots, function(root) root$id, "")))
 }
 
-# The reported rows of the terms with factors or with several columns, by their
-# first coefficient. `hidden` are the other coefficients of these terms.
+# The reported rows of each term of the formulas by its first coefficient, with the
+# rows of terms that the formula leaves out next to it. `hidden` are the other
+# coefficients.
 # Model and estimand in `.reported_terms()`.
-.coded_draws <- function(a, standardized, coding) {
+.coded_draws <- function(a, standardized, conditional, coding) {
   rows <- list()
-  hidden <- character()
   designs <- c(list(a$design), if (!is.null(a$scale)) list(a$scale), lapply(a$component_scale$roots, `[[`, "design"))
   for (d in designs) {
-    coded <- Filter(function(term) term != "intercept" && !is.null(.term_cells(d, term)), unique(d$terms))
-    if (!length(coded)) next
-    terms <- .reported_terms(a, d, .report_standardized(d, standardized), coding)[coded]
-    for (term in coded) {
-      ids <- d$ids[d$terms == term]
-      rows[[ids[1L]]] <- `colnames<-`(terms[[term]]$values, paste0(d$prefix, "_", terms[[term]]$labels))
-      hidden <- c(hidden, ids[-1L])
+    last <- before <- NULL
+    terms <- .reported_terms(a, d, standardized, coding)
+    for (term in names(terms)) {
+      own <- terms[[term]]
+      if (conditional) own$values[!own$event, ] <- NA_real_
+      id <- d$ids[match(term, d$terms)]
+      plain <- is.null(own$axes) && !is.na(id)
+      colnames(own$values) <- if (plain) names(a$layout)[match(id, vapply(a$layout, function(row) if (row$gate) "" else row$key, ""))] else
+        paste0(d$prefix, "_", own$labels)
+      if (!is.na(id)) last <- id
+      before <- cbind(before, own$values)
+      if (is.null(last)) next
+      rows[[last]] <- cbind(rows[[last]], before)
+      before <- NULL
     }
   }
-  list(rows = rows, hidden = hidden)
+  list(rows = rows, hidden = setdiff(unlist(lapply(designs, function(d) d$ids[d$terms != "intercept"])), names(rows)))
 }
 
 # The event that defines each reported quantity of the conditional summary, by
@@ -1996,9 +1992,9 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
 #' @return Joint draw matrix.
 #' @noRd
 .public_draws <- function(object, a, include_auxiliary = FALSE, standardized = FALSE, conditional = FALSE, coding = "effects") {
-  coded <- .coded_draws(a, standardized, coding)
+  coded <- .coded_draws(a, standardized, conditional, coding)
   layout <- Filter(function(row) !row$key %in% coded$hidden, a$layout)
-  scaled <- .scaled_draws(a, standardized)
+  logs <- if (!standardized) .log_sd_draws(a)
   events <- if (conditional) .draw_events(a)
   given <- function(x, event) {
     if (is.null(event)) return(x)
@@ -2015,9 +2011,12 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
       if (row$key %in% names(a$mv$gate_labels)) return(as.numeric(a$events[, row$key]))
       return(states[, row$key])
     }
-    if (row$key %in% names(coded$rows)) return(given(coded$rows[[row$key]], events[[row$key]]))
-    logs <- if (isTRUE(row$log_sd)) scaled$logs[[row$key]]
-    x <- if (is.null(logs)) scaled$draws[, row$key] else logs
+    if (row$key %in% names(coded$rows)) return(coded$rows[[row$key]])
+    x <- a$draws[, row$key]
+    if (isTRUE(row$log_sd)) {
+      x <- if (is.null(logs)) log(x) else logs[[row$key]]
+      x[x == -Inf] <- NA_real_
+    }
     if (conditional && !isTRUE(row$auxiliary)) {
       x <- given(x, events[[row$key]])
     }
@@ -2035,15 +2034,8 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
         }
       }
     }
-    if (isTRUE(row$log_sd)) {
-      if (is.null(logs)) x <- log(x)
-      x[x == -Inf] <- NA_real_
-    }
     x
   }))
-  if (!is.null(scaled$intercept)) {
-    draws <- cbind(given(scaled$intercept, if (conditional) .induced_intercept_event(a)), draws)
-  }
   if (!is.null(a$budget)) {
     draws <- cbind(draws, if (conditional) .conditional_total_draws(a) else .total_draws(a))
   }
@@ -2057,8 +2049,6 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
     }
     draws <- cbind(draws, measures)
   }
-  note <- .report_note(structure(list(), standardized = scaled$fallback))
-  if (!is.null(note)) warning(warningCondition(note, class = "RoBMA_original_scale_unavailable", call = NULL))
   draws
 }
 

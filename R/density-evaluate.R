@@ -525,7 +525,7 @@ density_diagnostics.RoBMA_density_ordinate_error <- function(object, ...) {
   }
   if (!is.null(level)) {
     design <- if (!is.null(target$design)) target$design else if (identical(target$component, "scale")) a$scale else a$design
-    tc <- .term_cells(design, target$term)
+    tc <- .term_cells(.full_design(a, design), target$term)
     key <- tc$level
     if (length(key) != length(labels)) .invalid("Select a level of a fitted factor.")
     use <- vapply(level, function(lv) {
@@ -727,7 +727,7 @@ density_diagnostics.RoBMA_density_ordinate_error <- function(object, ...) {
     }
     measure <- "log_sd_ratio"
   } else if (!marginal && !parameter %in% c("mu", "effect", "intercept", "mu_intercept")) {
-    if (!parameter %in% analysis$design$terms || !is.null(output_measure) ||
+    if (!parameter %in% .term_names(analysis) || !is.null(output_measure) ||
         !identical(toupper(transform), "EXP")) .invalid("Only log-ratio location coefficients can be exponentiated.")
   }
   convert <- function(panel) {

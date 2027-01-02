@@ -103,13 +103,15 @@
   # a predictor centered up to rounding does not move the intercept
   if (root) map[abs(map) < 1e-10] <- 0
   if (root) colnames(map)[1L] <- key else map <- map[, -1L, drop = FALSE]
-  projection <- bt_project(a$fit, map, event = key)
+  own <- target$term %in% d$terms
+  projection <- bt_project(a$fit, map, event = if (own) key)
   block <- .component_scale_display(a, standardized)[[key]]
   projection$values <- if (is.null(block)) a$draws[, key, drop = FALSE] else block$values
   # the SD is no coefficient of its formula
   projection$labels <- if (root && !target$intercept) .scale_sd_label(a, key) else block$labels
-  projection$gate <- key
+  projection$gate <- if (own) key
   projection$weights <- map
+  if (!root) projection$defined <- block$defined
   if (root) {
     fixed <- .point_state(a, key)
     projection$atom[, 1L] <- projection$atom[, 1L] | (!is.na(fixed) & fixed == 0)
@@ -166,8 +168,8 @@
     .plot_require(!is.null(a$scale) && component %in% c("auto","scale"), "Select a fitted scale intercept.")
     return(.resolved_selector(if (parameter == "exp(intercept)") parameter else "log_tau_intercept", "scale"))
   }
-  exact_loc <- parameter %in% a$design$terms
-  exact_scale <- !is.null(a$scale) && parameter %in% setdiff(a$scale$terms, "intercept")
+  exact_loc <- parameter %in% .term_names(a)
+  exact_scale <- !is.null(a$scale) && parameter %in% setdiff(.term_names(a, a$scale), "intercept")
   if (startsWith(parameter, "scale:")) {
     .plot_require(component %in% c("auto","scale"), "Inconsistent scale selection.")
     parameter <- substring(parameter, 7L)
@@ -190,28 +192,28 @@
   parameter <- BayesTools::bt_term_label(parameter)
   if (component %in% c("mods", "location")) {
     term <- .plot_term(parameter)
-    .plot_require(term %in% a$design$terms || term == "intercept" && !is.null(.induced_intercept(a)), "Unknown moderator term.")
+    .plot_require(term %in% .term_names(a), "Unknown moderator term.")
     return(.resolved_selector(term, "mods", at_mean))
   }
   if (component == "scale") {
-    if (!is.null(a$scale) && parameter %in% setdiff(a$scale$terms, "intercept")) {
+    if (!is.null(a$scale) && parameter %in% setdiff(.term_names(a, a$scale), "intercept")) {
       return(.resolved_selector(paste0("scale:", parameter), "scale"))
     }
     if (parameter == "intercept" && !is.null(a$scale)) return(.resolved_selector("exp(intercept)", "scale"))
     if (parameter %in% c("intercept","tau","heterogeneity")) return(.resolved_selector("tau", "scale"))
     if (parameter == "tau2" && !is.null(a$scale)) return(.resolved_selector("tau2", "random"))
-    .plot_require(!is.null(a$scale) && parameter %in% a$scale$terms, "Unknown scale term.")
+    .plot_require(!is.null(a$scale) && parameter %in% .term_names(a, a$scale), "Unknown scale term.")
     return(.resolved_selector(paste0("scale:", parameter), "scale"))
   }
   if (parameter == "weightfunction") parameter <- "omega"
   if (parameter == "heterogeneity_allocation" && component == "auto") parameter <- "rho"
   if (component == "auto" && parameter == "rho") {
     has_rnd <- .has_random_rho(a)
-    in_loc <- "rho" %in% a$design$terms
+    in_loc <- "rho" %in% .term_names(a)
     if (has_rnd && in_loc) {
       .plot_error("Ambiguous term 'rho'. Select parameter_mods or component = 'random'.")
     }
-    if (in_loc && !has_rnd && !"rho" %in% a$scale$terms) return(.resolved_selector("rho", "mods"))
+    if (in_loc && !has_rnd && !"rho" %in% .term_names(a, a$scale)) return(.resolved_selector("rho", "mods"))
   }
   if (component %in% c("auto","random")) parameter <- .plot_random_name(a, parameter)
   if (component == "bias" || parameter %in% c("PET","PEESE","omega","bias")) {
@@ -230,13 +232,13 @@
                                   (.tau_is_realized(a) || !is.null(a$component_scale))) "tau_total" else .plot_term(parameter),
                               "random"))
   }
-  if (component == "auto" && parameter %in% setdiff(a$scale$terms, "intercept")) {
-    .plot_require(!parameter %in% a$design$terms,
+  if (component == "auto" && parameter %in% setdiff(.term_names(a, a$scale), "intercept")) {
+    .plot_require(!parameter %in% .term_names(a),
                   "Ambiguous term. Select parameter_mods or parameter_scale.")
     return(.resolved_selector(paste0("scale:", parameter), "scale"))
   }
   parameter <- .plot_term(parameter)
-  if (component == "auto" && parameter %in% a$design$terms &&
+  if (component == "auto" && parameter %in% .term_names(a) &&
       (.random_coordinate(parameter, a) || !is.null(.random_id(a, parameter)) || parameter %in% c("tau", "tau2"))) {
     .plot_error(paste0("Ambiguous term '", parameter, "'. Select parameter_mods or component = 'random'."))
   }
@@ -247,7 +249,7 @@
   if (.random_coordinate(parameter, a) || !is.null(.random_id(a, parameter))) {
     return(.resolved_selector(parameter, "random"))
   }
-  if (parameter %in% a$design$terms) return(.resolved_selector(parameter, "mods", at_mean))
+  if (parameter %in% .term_names(a)) return(.resolved_selector(parameter, "mods", at_mean))
   .resolved_selector(parameter, if (parameter == "tau") "scale" else "auto", at_mean)
 }
 
@@ -276,7 +278,7 @@
 .plot_random_name <- function(a, label) {
   # 'study: rho[b]' is a level of a scale predictor
   cell <- .split_component_scale_prefix(a, label)
-  if (!is.null(cell) && gsub("\\[[^]]*\\]", "", cell$rest) %in% setdiff(cell$root$design$terms, "intercept")) return(label)
+  if (!is.null(cell) && gsub("\\[[^]]*\\]", "", cell$rest) %in% setdiff(.term_names(a, cell$root$design), "intercept")) return(label)
   label <- .component_coordinate(a$mv, .random_name(a, label))
   key <- .label_strip_mu(label)
   loc <- .component_scale_local_map(a)
@@ -622,8 +624,7 @@
     atom <- rep(FALSE, nrow(value))
     if (!is.null(plan$cor_id)) {
       law <- plan$laws[[plan$cor_id]]
-      mixed <- !standardized && plan$type == "us" && !is.null(plan$design) &&
-        any(rowSums(.random_basis(plan$design) != 0) > 1L)
+      mixed <- .pair_label(plan, block$field) %in% .projected_labels(plan, standardized)
       if (!mixed) {
         if (!startsWith(block$field, "rho_total(")) bounds <- c(law$lower, law$upper)
         atom[] <- law$distribution == "point"
@@ -740,8 +741,7 @@
       bounds <- if (startsWith(parameter,"rho_total(")) c(0,1) else c(-1,1)
       if (!is.null(plan$cor_id)) {
         law <- plan$laws[[plan$cor_id]]
-        mixed <- !standardized && plan$type == "us" && !is.null(plan$design) &&
-          any(rowSums(.random_basis(plan$design) != 0) > 1L)
+        mixed <- .pair_label(plan, parameter) %in% .projected_labels(plan, standardized)
         if (!mixed) {
           if (!startsWith(parameter, "rho_total(")) bounds <- c(law$lower, law$upper)
           atom[] <- law$distribution == "point"
@@ -835,13 +835,10 @@
       atom <- zero
     } else if (varying_share) {
       atom <- zero
-      j <- match(key, .sd_labels(plan))
-      if (!is.na(j) && .constant_rotation(plan, .sd_row(plan, j, standardized))) atom <- fixed
-    } else if (!standardized && !is.null(plan$design) && !is.null(plan$cor_id)) {
-      basis <- .random_basis(plan$design)
-      j <- match(key, .sd_labels(plan))
-      row <- if (!is.na(j)) .sd_row(plan, j) else if (key == "intercept" && nrow(basis) > length(plan$labels)) basis[nrow(basis), ] else 0
-      if (.mixes(row)) atom <- zero | (fixed & !is.na(.point_state(a, plan$cor_id)))
+    } else if (ref$key %in% c("tau", "tau2") && parameter %in% .sd_fields(plan, ref$key) &&
+               is.null(.sd_source(plan, parameter, standardized)$component)) {
+      points <- all(vapply(plan$laws, function(law) identical(law$distribution, "point"), NA))
+      atom <- zero | (fixed & points)
     }
   }
   list(values = value, labels = parameter, atom = matrix(atom, ncol = 1L),
@@ -940,7 +937,7 @@
     # shift). A continuous active shift can turn a point intercept into a
     # continuous quantity, even when its realized value equals the atom.
     result$values <- .scale_display(fit, FALSE)$tau$values
-    coefficients <- .original_basis(fit$scale)[1L, , drop = FALSE]
+    coefficients <- .reporting(fit, fit$scale, FALSE)$basis[1L, , drop = FALSE]
     colnames(coefficients)[1L] <- "tau"
     result$atom <- bt_project(fit$fit, coefficients)$atom
     result$bounds <- list(c(0, Inf))

@@ -860,7 +860,9 @@
     s_q <- stats::qnorm(c(0.001, 0.999), law$center, law$width)
     return(c(max(0, t_q[1L] * exp(s_q[1L])), t_q[2L] * exp(s_q[2L])))
   }
-  if (law$distribution == "direction") return(c(.001, .999))
+  if (law$distribution == "derived") {
+    return(if (law$sd) unname(stats::quantile(law$nodes, c(.01, .99))) else pmin(.999, pmax(-.999, c(law$lower, law$upper))))
+  }
   if (law$distribution == "rotation") return(c(-.999, .999))
   if (law$distribution == "product") return(c(.001, .999))
   if (law$distribution == "mapped") {
@@ -1208,6 +1210,11 @@
   if (inherits(law, "bt_law")) return(.law_variance_zero_density(law))
   switch(law$distribution,
          beta_product_scale = law$zero_d2,
+         derived = {
+           # The SDs behind it have a density that falls at least linearly to zero
+           at <- unname(stats::quantile(law$nodes, .01))
+           .derived_values(law, at)$density / (2 * at)
+         },
          integrated = if (!is.null(law$split)) {
            zero <- .allocated_zero_density(law, 2L)
            if (!is.na(zero)) zero
@@ -1226,7 +1233,7 @@
          scale_shift = vapply(x, function(at) {
            .scale_shift_law_prob(law$law, law$center, law$width, at, need = "density")[["density"]]
          }, 0),
-         direction = .direction_density(law, x),
+         derived = .derived_curve(law, x),
          rotation = vapply(x, function(at) .rotation_probability(law$state, at)$density, 0),
          mapped = .mapped_density(law, x), product = .fraction_density(law, x),
          exp(BayesTools::bt_log_density(law, x)))
@@ -1288,7 +1295,7 @@
   unit <- is.null(root) && !is.null(a$budget$unit_variance) && .scale_shifted(a, standardized)
   terms <- if (unit) .allocation_prior_cases(a, "exp(intercept)", conditional, standardized, "auto") else .coordinate_prior(a, id, conditional)
   if (!unit && !standardized && !is.null(d) && length(d$ids) > 1L) {
-    weights <- .contrast_row(.scale_origin(d), 1L)
+    weights <- .contrast_row(.scale_origin(a, d), 1L)
     if (any(weights != 0)) slopes <- BayesTools::bt_linear_law(a$model, weights, conditional = FALSE)
   }
   result <- list()

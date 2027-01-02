@@ -74,24 +74,27 @@
 
 .axis_fields <- function(a, plan) {
   if (!length(plan$axis_ids)) return(character())
-  fields <- c("tau", "tau2")
-  if (!is.null(.independent_share(a, plan, 1L))) fields <- c(fields, "tau2_prop", "tau_mult", "tau2_mult")
-  unlist(lapply(fields, function(key) paste0(key, "(", .sd_labels(plan), ")")), use.names = FALSE)
+  shares <- if (!is.null(.independent_share(a, plan, 1L))) c("tau2_prop", "tau_mult", "tau2_mult")
+  c(.sd_fields(plan, c("tau", "tau2")), unlist(lapply(shares, function(key) paste0(key, "(", .sd_labels(plan), ")")), use.names = FALSE))
 }
 
 # Model and estimand in .independent_share().
-.axis_target <- function(a, plan, field, name, standardized) {
+.axis_target <- function(a, plan, field, name, standardized, block = 1L) {
   if (!field %in% .axis_fields(a, plan)) {
     .density_stop("Select an independent axis SD or a supported derived share.", kind = "method")
   }
   ref <- .parse_parameter_ref(field)
   key <- ref$key
-  index <- match(if (is.null(ref$arg)) field else ref$arg, .sd_labels(plan))
+  source <- if (key %in% c("tau", "tau2")) .sd_source(plan, field, standardized)
+  index <- if (is.null(source)) match(if (is.null(ref$arg)) field else ref$arg, .sd_labels(plan)) else source$component
   id <- plan$axis_ids[index]
   rows <- rep(TRUE, nrow(a$draws))
-  if (key %in% c("tau", "tau2")) {
+  if (!is.null(source) && is.null(index)) {
+    values <- .projected_values(a, block, sub("^tau2", "tau", field), standardized)
+    branches <- .projected_cases(.converted_parts(plan, source$quantity), values)
+  } else if (key %in% c("tau", "tau2")) {
     law <- a$priors[[id]]
-    scale <- .sd_multiple(plan, index, standardized)
+    scale <- source$multiplier
     choice <- .mixture_choice(a, id)
     branches <- if (!inherits(law, "bt_mixture")) list(.scalar_case(id, law, rows, 1, slope = scale)) else {
       if (!length(choice)) .invalid("Missing component membership.")
@@ -118,7 +121,7 @@
     if (is.null(plan)) return(character())
     prefix <- paste0(names(a$mv$blocks)[j], ": ")
     if (length(plan$axis_ids)) return(paste0(prefix, c(.axis_fields(a, plan), .correlation_aliases(plan))))
-    labels <- c(paste0("tau(", .sd_labels(plan), ")"), paste0("tau2(", .sd_labels(plan), ")"))
+    labels <- .sd_fields(plan, c("tau", "tau2"))
     if (.mean_variance_anchor(a, j)) {
       labels <- c(labels, paste0("tau2_prop(", .sd_labels(plan), ")"),
                   paste0("tau_mult(", .sd_labels(plan), ")"), paste0("tau2_mult(", .sd_labels(plan), ")"))
@@ -227,11 +230,13 @@
   }
   name <- paste0(block$key, ": ", block$field)
   if (startsWith(block$field, "rho")) return(.block_correlation(a, block, standardized))
-  if (length(plan$axis_ids)) return(.axis_target(a, plan, block$field, name, standardized))
+  if (length(plan$axis_ids)) return(.axis_target(a, plan, block$field, name, standardized, block$index))
   ref <- if (!is.null(block$ref)) block$ref else .parse_parameter_ref(block$field)
   key <- ref$key
   coefficient <- if (is.null(ref$arg)) block$field else ref$arg
-  pos <- match(coefficient, .sd_labels(plan))
+  sd <- key %in% c("tau", "tau2") && !aggregate
+  source <- if (sd) .sd_source(plan, block$field, standardized)
+  pos <- if (!sd) match(coefficient, .sd_labels(plan)) else if (is.null(source$component)) 0L else source$component
   if ((!aggregate && is.na(pos)) || !name %in% .block_catalog(a)) {
     .invalid("The requested coefficient is absent from the named random block.")
   }
@@ -240,8 +245,7 @@
   if (own_scale) {
     root <- a$component_scale$roots[[a$component_scale$block_root[block$index]]]
     if (length(root$blocks) != 1L) .unsupported("A coefficient SD with a shared component scale")
-    source <- .scale_target(a, root$id, standardized, list(logged = FALSE, root = root))
-    cases <- source$cases
+    cases <- .scale_target(a, root$id, standardized, list(logged = FALSE, root = root))$cases
   } else {
     if (is.null(axis)) .unsupported("A nested or varying block scale")
     alloc_tgt <- .allocation_cases(a, axis, paste0("tau(", block$key, ")"))
@@ -254,8 +258,13 @@
                 cases = cases, power = if (startsWith(block$field, "tau2")) 2L else 1L, offset = 0,
                 condition_text = cond_text))
   }
-  sd <- key %in% c("tau", "tau2")
-  multiplier <- if (sd) .sd_multiple(plan, pos, standardized) else 1
+  if (sd && is.null(source$component)) {
+    values <- .projected_values(a, block$index, sub("^tau2", "tau", block$field), standardized)
+    return(list(weights = setNames(1, name), gate = pub_gate, term = name, component = "random",
+                cases = .converted_cases(cases, plan, source$quantity, values), power = if (key == "tau2") 2L else 1L, offset = 0,
+                condition_text = cond_text))
+  }
+  multiplier <- if (sd) source$multiplier else 1
   local <- NULL
   if (.mean_variance_anchor(a, block$index)) {
     p <- length(.sd_labels(plan))
@@ -415,7 +424,7 @@
                   if (length(root$ids)) paste0(if (isTRUE(root$allocated)) root$label else .scale_root_label(a, root), ": exp(intercept)"))
     }
     cs_loc <- c(names(tree$selectors), unique(vapply(.component_scale_local_map(a), `[[`, "", "public_label")))
-    return(unique(c(labels, cs_loc, .axis_fields(a, plan), c(names(.cpc_labels(plan)), .projected_labels(plan)), .rotation_labels(a),
+    return(unique(c(labels, cs_loc, .axis_fields(a, plan), names(.cpc_labels(plan)), .all_projected(plan), .rotation_labels(a),
                     .block_catalog(a), intersect(c("PET","PEESE"), a$bias$kind))))
   }
   labels <- c("tau2", if (!is.null(a$budget)) c("total_heterogeneity", "R2"))
@@ -425,7 +434,7 @@
   if (length(blocks) > 1L && allocated) labels <- c(labels, "tau_total", "tau2_total")
   if (!is.null(plan) && .mean_variance_anchor(a)) labels <- c(labels, "tau_common", "tau2_common")
   if (p > 0L) {
-    labels <- c(labels, paste0("tau(", .sd_labels(plan), ")"), paste0("tau2(", .sd_labels(plan), ")"))
+    labels <- c(labels, .sd_fields(plan, c("tau", "tau2")))
   }
   if (length(blocks) > 1L && allocated) {
     labels <- c(labels, paste0("tau2_prop(", blocks, ")"), paste0("tau(", blocks, ")"), paste0("tau2(", blocks, ")"))

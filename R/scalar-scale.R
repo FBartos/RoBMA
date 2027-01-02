@@ -19,7 +19,7 @@
 #'
 #' @section Derivation:
 #' 1. For an SD name and at the fitted origin \eqn{w=0}. Otherwise take the slope entries in the
-#'    first row of `.original_basis()` as `map`, treating magnitudes below
+#'    first row of the map of `.original_record()` as `map`, treating magnitudes below
 #'    \eqn{10^{-10}} as rounding error. For a predictor centered at \eqn{m}
 #'    and divided by \eqn{s}, its weight is \eqn{-m/s}.
 #' 2. `BayesTools::bt_linear_law()` takes the model and nonzero contrast
@@ -57,7 +57,7 @@
   moves <- !standardized && if (is.null(reference)) label != "tau" else isTRUE(reference$intercept)
   shift <- NULL
   if (moves) {
-    map <- .scale_origin(d)
+    map <- .scale_origin(a, d)
     map <- map[, colSums(abs(map)) > 0, drop = FALSE]
     if (ncol(map)) shift <- .origin_shift(a, map)
   }
@@ -117,14 +117,14 @@
 # Predictors that are not centered move the scale intercept in original units.
 # Model and estimand in .scale_target().
 .scale_shifted <- function(a, standardized) {
-  !standardized && length(a$scale$ids) > 1L && any(.scale_origin(a$scale) != 0)
+  !standardized && length(a$scale$ids) > 1L && any(.scale_origin(a, a$scale) != 0)
 }
 
 # The weights of the scale slopes in the intercept in original units. A
 # centered predictor leaves weights of rounding size.
 # Model and estimand in .scale_target().
-.scale_origin <- function(d) {
-  map <- .original_basis(d)[1L, -1L, drop = FALSE]
+.scale_origin <- function(a, d) {
+  map <- a$original[[d$prefix]]$basis[1L, -1L, drop = FALSE]
   map[abs(map) < 1e-10] <- 0
   map
 }

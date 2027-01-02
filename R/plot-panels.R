@@ -32,11 +32,11 @@
   }
   # poly(x, 2)1 and poly(x, 2)1:f[b] are not cells of a factor
   row <- .printed_coefficients(a)[[label]]
-  if (!is.null(row) && !label %in% c(a$design$terms, a$scale$terms) && grepl("(", label, fixed = TRUE)) {
+  if (!is.null(row) && !label %in% c(.term_names(a), .term_names(a, a$scale)) && grepl("(", label, fixed = TRUE)) {
     term <- .plot_selector(a, row$term, component = component)
     scaled <- .scale_reference(a, as.character(term))
     design <- if (!is.null(scaled)) scaled$root$design else if (startsWith(as.character(term), "scale:")) a$scale else a$design
-    key <- .cell_key(design, if (!is.null(scaled)) scaled$term else sub("^scale:", "", term), row$label)
+    key <- .cell_key(.full_design(a, design), if (!is.null(scaled)) scaled$term else sub("^scale:", "", term), row$label)
     return(list(term = term, level = row$label, raw_level = key))
   }
   if (grepl("[", label, fixed = TRUE)) {
@@ -46,13 +46,13 @@
                   level = substring(label, 7L, nchar(label) - 1L)))
     }
     owner <- if (component %in% c("auto", "scale", "random")) .split_component_scale_prefix(a, label)
-    cell <- if (is.null(owner)) .parse_cell(label, unique(c(a$design$terms, a$scale$terms))) else
-      .parse_cell(owner$rest, unique(owner$root$design$terms))
+    cell <- if (is.null(owner)) .parse_cell(label, c(.term_names(a), .term_names(a, a$scale))) else
+      .parse_cell(owner$rest, .term_names(a, owner$root$design))
     if (!is.null(cell)) {
       term <- if (is.null(owner)) .plot_selector(a, cell$name, component = component) else
         structure(paste0(owner$root$prefix, cell$term), component = "scale")
       design <- if (!is.null(owner)) owner$root$design else if (startsWith(term, "scale:")) a$scale else a$design
-      cells <- .term_cells(design, cell$term)
+      cells <- .term_cells(.full_design(a, design), cell$term)
       if (!is.null(cells)) {
         row <- tryCatch(BayesTools::bt_resolve_cell(cell$cell, cells$cells),
                         BayesTools_cell_error = function(e) .plot_error(conditionMessage(e)))
@@ -126,6 +126,10 @@
   groups <- .model_groups(fit)
   if (!options$decreasing) groups <- groups[order(lengths(groups), method = "radix")]
   first <- vapply(groups, function(i) i[1L], integer(1))
+  for (term in colnames(events)) {
+    rows <- .dependent_rows(fit, term)
+    if (!is.null(rows)) events[, term] <- events[, term] & rows
+  }
   occupied <- events[first, , drop = FALSE]
   rownames(occupied) <- names(groups)
   probability <- unname(lengths(groups)) / nrow(events)
@@ -246,20 +250,6 @@
   grid
 }
 
-.axis_display <- function(a, label, plan, row) {
-  # Only needed for a basis mixing several independent coefficient SDs.
-  # A nonzero random cross term can remain continuous when both SDs are fixed.
-  units <- which(row != 0)
-  values <- .random_quantities(a)[, label, drop = FALSE]
-  points <- matrix(unlist(lapply(plan$axis_ids[units], .point_state, a = a)), nrow(values))
-  fixed <- rowSums(is.na(points)) == 0L
-  if (plan$type == "us" && (is.null(plan$cor_id) || plan$laws[[plan$cor_id]]$distribution != "point")) {
-    fixed <- fixed & rowSums(points > 0) <= 1L
-  }
-  list(values = values, labels = label, atom = matrix(fixed, ncol = 1L),
-       included = matrix(TRUE, nrow(values), 1L), bounds = list(c(0, Inf)))
-}
-
 .density_values <- function(object, fit, parameter, conditional, standardized, component = NULL) {
   # Use exactly the projected source population used by point tests. Do not
   # estimate structural spike membership from a histogram or equality test.
@@ -278,15 +268,6 @@
     share <- .parse_parameter_ref(block$field)$key %in% c("tau2_prop", "tau_mult", "tau2_mult")
     if (share && !block$field %in% .axis_fields(fit, plan)) return(.block_display(fit, block, standardized))
     use <- TRUE
-  }
-  if (use && !standardized && !is.null(plan$design)) {
-    field <- if (is.null(block)) parameter else block$field
-    position <- match(sub("^tau2", "tau", field), paste0("tau(", .sd_labels(plan), ")"))
-    row <- .sd_row(plan, position)
-    if (!is.na(position) && .mixes(row)) {
-      if (length(plan$axis_ids)) return(.axis_display(fit, parameter, plan, row))
-      use <- FALSE
-    }
   }
   if (!is.null(block) && !length(plan$axis_ids) && !is.null(fit$scale)) use <- FALSE
   # Without a prior of closed form, the quantity is displayed from its draws.
@@ -853,7 +834,7 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
     cs_pref <- ""
     cs_pref_raw <- ""
   }
-  cells <- .term_cells(design, term)
+  cells <- .term_cells(.full_design(fit, design), term)
   if (is.null(labels)) labels <- cells$labels
   .plot_require(length(cells$level) > 0L, "Use a factor term to select levels or separate figures.")
   raw_levels <- cells$level

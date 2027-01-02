@@ -2,24 +2,11 @@
 # name 'intercept' is the row of summary(), in the requested units.
 .is_mean_effect <- function(parameter) parameter %in% c("mu", "effect")
 
-# The row of the intercept that centered predictors define in a formula
-# without one, in original units. NULL if there is none.
-# Model and estimand in `.summary_blocks()`.
-.induced_intercept <- function(a) {
-  if (is.null(a$design) || "intercept" %in% a$design$terms) return(NULL)
-  basis <- tryCatch(bt_basis(a$design), BayesTools_design_basis_unavailable = function(e) NULL)
-  if (NROW(basis) <= NCOL(basis)) return(NULL)
-  row <- basis[nrow(basis), , drop = FALSE]
-  rownames(row) <- "intercept"
-  row
-}
-
-# Reporting, marginal grids and hypothesis tests share the same linear map.
 .term <- function(a, parameter) {
   if (!is.character(parameter) || length(parameter) != 1L || is.na(parameter)) .invalid("Select a single term.")
   if (parameter %in% c("mu", "mu_intercept", "effect")) parameter <- "intercept"
   if (parameter == "heterogeneity") parameter <- "tau"
-  if (!parameter %in% c(a$design$terms, "tau", if (!is.null(.induced_intercept(a))) "intercept")) .invalid(paste("Unknown term", parameter))
+  if (!parameter %in% c(.term_names(a), "tau")) .invalid(paste("Unknown term", parameter))
   parameter
 }
 
@@ -279,7 +266,7 @@
 #'
 #' @section Derivation:
 #' 1. Use `basis` equal to the identity for fitted coordinates, otherwise
-#'    `.original_basis()` obtains `BayesTools::bt_basis()` from `d`.
+#'    `.reporting()` has the map to original units, also with rows of terms that the formula leaves out.
 #'    Selecting `index` gives \eqn{S_t B}. A standalone SD uses weight one.
 #' 2. `.term_cells()` obtains `block` from `BayesTools::bt_term_cells()`
 #'    for the design and term, retaining references when requested or
@@ -305,18 +292,13 @@
   if (term == "tau" && identical(d, a$design) && !"tau" %in% d$terms) {
     return(matrix(1, 1L, 1L, dimnames = list("tau", "tau")))
   }
-  if (term == "intercept" && identical(d, a$design) && !term %in% d$terms) {
-    if (standardized) .invalid("The formula has no intercept. Only the one in original units can be selected, with standardized_coefficients = FALSE.")
-    return(.induced_intercept(a))
+  if (standardized && !term %in% d$terms) {
+    .invalid(paste0("The formula leaves out ", if (term == "intercept") "the intercept" else term,
+                    ". Only its value in original units can be selected, with standardized_coefficients = FALSE."))
   }
-  index <- which(d$terms == term)
-  basis <- if (standardized) {
-    I <- diag(length(d$ids))
-    dimnames(I) <- list(d$ids, d$ids)
-    I
-  } else .original_basis(d)
-  W <- basis[index, , drop = FALSE]
-  cells <- .term_cells(d, term, keep_reference)
+  reporting <- .reporting(a, d, standardized)
+  W <- reporting$basis[reporting$design$terms == term, , drop = FALSE]
+  cells <- .term_cells(reporting$design, term, keep_reference)
   if (!is.null(cells)) {
     W <- cells$block %*% W
     rownames(W) <- cells$labels
@@ -374,17 +356,20 @@
 #' @noRd
 .transformed_correlation <- function(a, id) {
   plan <- a$mv$structure
-  if (is.null(id) || is.null(plan$cor_id) || !identical(plan$type, "us") ||
-      is.null(plan$design) || !identical(.random_id(a, id), plan$cor_id)) return(FALSE)
-  basis <- .random_basis(plan$design)
-  # A derived intercept is a distinct quantity, not a rotation of the slopes.
-  coordinates <- seq_len(ncol(basis))
-  principal <- basis[coordinates, coordinates, drop = FALSE]
-  any(principal[row(principal) != col(principal)] != 0)
+  !is.null(id) && identical(.random_id(a, id), plan$cor_id) && !is.null(plan$cor_id) &&
+    .pair_label(plan, plan$cor_label) %in% .projected_labels(plan, FALSE)
 }
 
 .axis_correlation_event <- function(a, plan, field = NULL) {
   ids <- plan$axis_ids
+  quantity <- if (!is.null(field)) .plan_quantities(plan, field %in% names(.plan_quantities(plan)))[[.pair_label(plan, field)]]
+  if (!is.null(quantity) && quantity$type != "sd") {
+    # Both effects vary, each through at least one of the SDs behind it
+    return(Reduce("&", lapply(list(quantity$left, quantity$right), function(weights) {
+      own <- unique(plan$sd_index[colSums(weights != 0) > 0])
+      Reduce("|", lapply(ids[own], function(id) .root_positive_event(a, id)))
+    })))
+  }
   if (identical(plan$type, "us")) {
     if (is.null(plan$cor_id)) {
       idx <- if (!is.null(field)) .cpc_labels(plan)[field] else NA_integer_
@@ -431,9 +416,12 @@
       if (!component %in% c("scale", "auto")) .invalid("Use the scale component for a scale predictor.")
       d <- reference$root$design
       map <- .term_matrix(a, reference$term, standardized, d, keep_reference)
-      tc <- .term_cells(d, reference$term, keep_reference)
-      return(list(weights = map[, reference$root$ids, drop = FALSE], gate = reference$key,
-                  term = reference$term, component = "scale", design = d,
+      tc <- .term_cells(.reporting(a, d, standardized)$design, reference$term, keep_reference)
+      return(list(weights = map[, reference$root$ids, drop = FALSE], gate = if (reference$term %in% d$terms) reference$key,
+                  term = reference$term, component = "scale", design = d, defined = .partial_rows(.scale_rows(a, reference$root)),
+                  condition_text = if (!is.null(.partial_rows(.scale_rows(a, reference$root)))) {
+                    .scale_condition(a, paste0("tau(", .scale_root_label(a, reference$root), ")"), if (reference$term %in% d$terms) reference$key, parameter)
+                  },
                   cells = if (!is.null(tc)) tc$cells else NULL))
     }
     if (parameter %in% c("tau", "tau2", "tau_total", "tau2_total", "heterogeneity", "log_tau_intercept")) {
@@ -442,7 +430,7 @@
   }
   id <- if (!marginal && component %in% c("auto", "random")) .random_id(a, parameter)
   if (!marginal && !is.null(id)) {
-    if (component == "auto" && parameter %in% a$design$terms) {
+    if (component == "auto" && parameter %in% .term_names(a)) {
       stop(errorCondition(paste0("Ambiguous term '", parameter, "'. Specify component = 'mods' or component = 'random'."),
                           call = NULL, class = c("BayesTools_hypothesis_ambiguous", "BayesTools_hypothesis_statement", "RoBMA_error")))
     }
@@ -465,8 +453,8 @@
   if (component == "random") .invalid("Select a declared random-effect target.")
   if (parameter == "log_tau_intercept") .unsupported("A logarithmic intercept test", "Use tau on the fitted SD scale.")
   explicit_scale <- FALSE
-  exact_loc <- if (marginal) parameter %in% object$terms else parameter %in% a$design$terms
-  exact_scale <- !marginal && !is.null(a$scale) && parameter %in% setdiff(a$scale$terms, "intercept")
+  exact_loc <- if (marginal) parameter %in% object$terms else parameter %in% .term_names(a)
+  exact_scale <- !marginal && parameter %in% setdiff(.term_names(a, a$scale), "intercept")
   if (startsWith(parameter, "scale:")) {
     if (!component %in% c("auto", "scale")) .invalid("The requested term belongs to the scale model.")
     parameter <- substring(parameter, 7L)
@@ -489,8 +477,8 @@
     component <- "mods"
   }
   parameter <- BayesTools::bt_term_label(parameter)
-  scale <- !marginal && parameter %in% setdiff(a$scale$terms, "intercept")
-  if (scale && parameter %in% a$design$terms && component == "auto") {
+  scale <- !marginal && parameter %in% setdiff(.term_names(a, a$scale), "intercept")
+  if (scale && parameter %in% .term_names(a) && component == "auto") {
     stop(errorCondition(paste0("Ambiguous term '", parameter, "'. Specify 'mu_", parameter,
       "' or 'log_tau_", parameter, "' or select component."), call = NULL,
       class = c("BayesTools_hypothesis_ambiguous", "BayesTools_hypothesis_statement", "RoBMA_error")))
@@ -500,12 +488,15 @@
     if (!scale) .invalid("Specify a slope in the scale model or use tau for the SD.")
     map <- .term_matrix(a, parameter, standardized, a$scale, keep_reference)
     map <- map[, a$scale$terms != "intercept", drop = FALSE]
-    tc <- .term_cells(a$scale, parameter, keep_reference)
-    return(list(weights = map, gate = paste0("scale:", parameter), term = parameter,
-                component = "scale", cells = if (!is.null(tc)) tc$cells else NULL))
+    tc <- .term_cells(.reporting(a, a$scale, standardized)$design, parameter, keep_reference)
+    return(list(weights = map, gate = if (parameter %in% a$scale$terms) paste0("scale:", parameter), term = parameter,
+                component = "scale", defined = .partial_rows(.scale_rows(a)),
+                condition_text = if (!is.null(.partial_rows(.scale_rows(a)))) {
+                  .scale_condition(a, "tau", if (parameter %in% a$scale$terms) paste0("scale:", parameter), paste0("scale:", parameter))
+                }, cells = if (!is.null(tc)) tc$cells else NULL))
   }
   term <- .term(a, parameter)
-  scalar_tau <- term == "tau" && !(component == "mods" && "tau" %in% a$design$terms)
+  scalar_tau <- term == "tau" && !(component == "mods" && "tau" %in% .term_names(a))
   if (marginal && !term %in% object$terms) .invalid("This term is absent from the marginal result.")
   if (marginal || level) {
     grid <- .grid(a, term)
@@ -526,21 +517,33 @@
                        gate = NULL, term = term, component = "location")))
   }
   map <- list(weights = .term_matrix(a, term, standardized, keep_reference = keep_reference))
-  induced <- term == "intercept" && !term %in% a$design$terms
-  if (induced) map <- .map_contributions(a, map$weights) else
+  added <- !scalar_tau && !term %in% a$design$terms
+  if (added) map <- .map_contributions(a, map$weights) else
     if (!standardized && !scalar_tau) map <- .map_contributions(a, map$weights, term)
-  tc <- if (!scalar_tau && !induced) .term_cells(a$design, term, keep_reference) else NULL
-  c(map, list(gate = if (!induced) term, term = term, component = if (scalar_tau) "heterogeneity" else "location",
+  tc <- if (!scalar_tau && term != "intercept") .term_cells(.reporting(a, a$design, standardized)$design, term, keep_reference)
+  c(map, list(gate = if (!added) term, term = term, component = if (scalar_tau) "heterogeneity" else "location",
               cells = if (!is.null(tc)) tc$cells else NULL))
+}
+
+# The draws with a value, or NULL if all have one
+# Model and estimand in `.inclusion_scope()`.
+.partial_rows <- function(rows) if (length(rows) && !all(rows)) rows
+
+# Model and estimand in `.inclusion_scope()`.
+.scale_condition <- function(a, sd, gate, label) {
+  paste0("positive ", sd, if (!is.null(gate) && gate %in% names(a$fit$model$gates)) paste0(" and inclusion of ", label))
 }
 
 .display <- function(object, parameter, conditional = FALSE, standardized = FALSE) {
   a <- .analysis(object)
   # Internal callers pass resolved location terms, never ambiguous formula names.
-  component <- if (parameter %in% a$design$terms) "mods" else "auto"
+  component <- if (parameter %in% .term_names(a)) "mods" else "auto"
   target <- .target(object, parameter, standardized, component = component)
   projection <- .mapped_projection(a, target$weights, conditional, target$gate, target$dynamic)
-  if (!is.null(target$defined) && !all(target$defined)) {
+  if (identical(target$component, "scale")) {
+    projection$defined <- target$defined
+    if (!is.null(target$defined)) projection$values[!target$defined, ] <- NA_real_
+  } else if (!is.null(target$defined) && !all(target$defined)) {
     .density_stop("The correlation is undefined outside its positive-SD branches. Request its conditional hypothesis.",
                   kind = "method")
   }

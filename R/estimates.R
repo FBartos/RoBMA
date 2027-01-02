@@ -1736,7 +1736,8 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
 #' @section Model and estimand of random coefficient summaries:
 #' At one posterior row let the fitted random coefficient vector be
 #' \eqn{N(0,t_i^2G)} at row scale \eqn{t_i}. For reported basis \eqn{B}, the
-#' coefficient covariance is \eqn{t_i^2 BGB^T}. Report the SDs and correlations
+#' coefficient covariance is \eqn{t_i^2 BGB^T}, where \eqn{B} adds a row for each lower-order
+#' term that the formula leaves out. Report the SDs and correlations
 #' of the contrasts that `BayesTools::bt_random_coefficients()` lists and the
 #' fraction of parent variance assigned to each child.
 #' The common anchor is \eqn{\sqrt{\overline{t_i^2}}}.
@@ -1744,19 +1745,16 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
 #' @section Derivation:
 #' 1. Pass `plan` and block `draws` to `BayesTools::bt_covariance_at()`
 #'    for the unique entries of \eqn{G} and relative SDs. Use identity for
-#'    standardized coefficients or `BayesTools::bt_basis()` for raw units.
-#'    With `at_mean`, keep the diagonal of this basis, which is the basis with the centers
-#'    \eqn{c} set to zero. The coefficients are then those of \eqn{x-c}, so that the
+#'    standardized coefficients or the basis of `BayesTools::bt_original_designs()` for original units.
+#'    With `at_mean`, keep the entries of this basis between the same coefficients, which is the basis with
+#'    the centers \eqn{c} set to zero. The coefficients are then those of \eqn{x-c}, so that the
 #'    intercept is at the mean of centered predictors.
-#'    For an incomplete hierarchy expand each \eqn{(x-c)/s=x/s-c/s}
-#'    in each product and retain the coefficients of declared monomials.
 #' 2. For rows \eqn{l,r} of `basis` use symmetry in `.covariance_product()`.
 #'    \deqn{l^T G r=\sum_{i\le j}G_{ij}(l_i r_j+1\{i\ne j\}l_j r_i).}
 #'    `BayesTools::bt_random_values()` uses it for the weights `left` and
 #'    `right` of each quantity. Multiply a squared SD by the mean squared
 #'    scale over the applicable rows (indicator cell if populated, all
-#'    rows otherwise). The SD of a centered factor is missing if its levels
-#'    have different SDs in original units.
+#'    rows otherwise). The levels of a centered factor can have different SDs in original units.
 #'    For a structured block with one correlation parameter, report
 #'    that parameter on its defined rows. For example, an AR(1) block
 #'    reports the lag-one parameter, even for designs with longer lags.
@@ -1771,7 +1769,7 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
 #'
 #' @section Decisions:
 #' * `2026-10-26-one-predictor-scale-per-summary`
-#' * `2026-10-26-unavailable-original-units-are-missing`
+#' * `2027-01-01-formula-parsing-changes-treatment-factors-only`
 #' * `2027-01-01-two-modes-of-factor-summaries`
 #' * `2027-01-01-adjusted-heterogeneity-at-the-mean`
 #'
@@ -1797,19 +1795,8 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
   result <- if (heterogeneous) {
     list(tau_common = sqrt(common), tau2_common = common)
   } else list(tau = sqrt(common), tau2 = common)
-  p <- length(plan$labels)
-  basis <- if (!standardized && !is.null(plan$design)) .random_basis(plan$design)
-  # The centers enter only off the diagonal
-  if (at_mean && !is.null(basis)) basis <- diag(diag(basis), p)
-  quantities <- .plan_quantities(plan, standardized, coding, if (at_mean) basis)
+  quantities <- .plan_quantities(plan, standardized, coding, if (at_mean && !is.null(plan$design)) .mean_basis(plan))
   covariance <- function(x, y) .covariance_product(law$weights, plan$pairs, x, y)
-  missing <- rep(NA_real_, nrow(tau))
-  if (NROW(basis) > p && all_coordinates) {
-    derived <- covariance(basis[p + 1L, ], basis[p + 1L, ])
-    if (any(derived < 0)) .numeric_error("Negative variance of a derived random intercept.")
-    result[["tau(intercept)"]] <- sqrt(common * derived)
-    result[["tau2(intercept)"]] <- common * derived
-  }
   indicator <- .is_independent_cell_plan(plan)
   label <- function(name, j) paste0(name, "(", .sd_labels(plan)[j], ")")
   columns <- .sd_columns(plan)
@@ -1825,12 +1812,6 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
       if (!length(rows)) rows <- seq_len(ncol(tau))
       rowMeans(tau[, rows, drop = FALSE]^2) * relative
     })
-    # The levels of a factor can have different SDs in original units.
-    omitted <- grep("^tau", attr(quantities, "omitted"), value = TRUE)
-    if (length(omitted)) {
-      variances[omitted] <- list(missing)
-      variances <- variances[paste0("tau(", .sd_labels(plan), ")")]
-    }
     if (all_coordinates || heterogeneous || length(.sd_labels(plan)) < 2L) {
       result[names(variances)] <- lapply(variances, sqrt)
       result[sub("^tau", "tau2", names(variances))] <- variances
@@ -1849,7 +1830,6 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
       rho[!defined] <- NA_real_
       result[[quantity]] <- rho
     }
-    for (quantity in grep("^rho", attr(quantities, "omitted"), value = TRUE)) result[[quantity]] <- missing
   }
   if (heterogeneous && (indicator || all_coordinates)) {
     for (j in seq_along(columns)) result[[label("tau_mult", j)]] <- law$sd[,columns[j]]
@@ -1862,7 +1842,6 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
       result[[label("tau2_prop", j)]] <- share
     }
   }
-  attr(result, "omitted") <- attr(quantities, "omitted")
   result
 }
 
@@ -2404,9 +2383,6 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), compon
 
   fn <- character(0)
   undefined <- vapply(measures, function(x) sum(is.na(x)), integer(1L))
-  different <- intersect(param_names, attr(measures, "omitted"))
-  undefined[different] <- 0L
-  if (length(different)) fn <- .omitted_note(different)
   if (any(undefined > 0L)) {
     ids <- names(undefined)[undefined > 0L]
     reason <- ifelse(grepl("^[IH]2", ids), "of models with as many coefficients as estimates.", paste0(omitted, "."))
@@ -2585,29 +2561,4 @@ as.data.frame.summary_heterogeneity.brma_list <- function(x, row.names = NULL, o
 .heterogeneity_absent <- function(a) {
   law <- a$priors[["tau"]]
   !is.null(law) && !inherits(law, "bt_mixture") && law$distribution == "point" && law$lower == 0 && is.null(a$nulls[["tau"]])
-}
-
-# For an incomplete interaction hierarchy the full original-scale model
-# requires extra lower-order terms. Retain the coefficients of the declared
-# monomials by expanding each product directly. No missing row is treated as
-# an intercept, and fitted predictions always use the full training design.
-# Model and estimand in `.random_measures()`.
-.random_basis <- function(design) {
-  tryCatch(bt_basis(design), BayesTools_design_basis_unavailable = function(e) {
-    columns <- design$columns
-    n <- nrow(columns)
-    result <- matrix(1, n, n)
-    for (v in design$variables) {
-      ranks <- columns[, v]
-      # one column, or several of a transformation such as poly()
-      own <- design$numeric[[v]]
-      if (!length(own) || !all(own %in% names(design$center))) {
-        result <- result * outer(ranks, ranks, "==")
-      } else {
-        H <- rbind(c(1, -design$center[own] / design$scale[own]), cbind(0, diag(1 / design$scale[own], length(own))))
-        result <- result * H[ranks + 1L, ranks + 1L, drop = FALSE]
-      }
-    }
-    result
-  })
 }

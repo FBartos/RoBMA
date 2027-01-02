@@ -1,38 +1,9 @@
+# The random effects of summary(), or with `include_auxiliary` also the quantities of summary_heterogeneity()
 .public_random_draws <- function(a, include_auxiliary, standardized = FALSE, coding = "effects") {
   draws <- .random_quantities(a, standardized, public = TRUE, coding = coding)
   if (include_auxiliary) return(draws)
-  # A single coefficient block reports its independent SDs or its
-  # allocation, never both. Projection to levels conceals the arbitrary
-  # choice of contrast coordinates in the fitted graph.
-  plan <- a$mv$structure
-  if (length(plan$units)) {
-    labels <- .sd_labels(plan)
-    cor <- .projected_labels(plan, coding)
-    visible <- if (length(plan$axis_ids) || length(labels)==1L) {
-      # The overall SD accompanies an SD that differs between the levels.
-      sds <- .sd_names(plan, coding)
-      c(if (!standardized && any(sds %in% .omitted_quantities(a, coding))) c("tau","tau_common"),sds,cor)
-    } else c(cor,"tau_common",paste0("tau2_prop(",labels,")"))
-    return(draws[,intersect(visible,colnames(draws)),drop=FALSE])
-  }
-  # Show variance shares on the fitted coefficient basis and variance
-  # multipliers for indexed SDs. The complementary coordinates and absolute
-  # variances are auxiliary views of the same sampled population.
-  keys <- .component_labels(a$mv, names(a$mv$blocks))
-  names <- colnames(draws)
-  owners <- .random_owners(a)
-  labels <- vapply(names, function(name) .format_parameter_ref(.parse_parameter_ref(name, blocks = owners), include_owner = FALSE), "")
-  visible <- !grepl("^tau2($|[(]|_common$|_total$)|^tau_mult[(]|^tau2_mult[(]", labels)
-  for (j in seq_along(keys)) {
-    plan <- .effect_plan(a, j)
-    if (is.null(plan)) next
-    if (.is_independent_cell_plan(plan)) {
-      prefix <- if (length(keys) > 1L) paste0(keys[j], ": ") else ""
-      visible[names %in% paste0(prefix, "tau2_mult(", .sd_labels(plan), ")")] <- TRUE
-      visible[names %in% paste0(prefix, "tau2_prop(", .sd_labels(plan), ")")] <- FALSE
-    }
-  }
-  draws[, visible, drop = FALSE]
+  shown <- unlist(lapply(.random_rows(a, colnames(draws), standardized, coding), function(rows) c(rows$sd, rows$cor)))
+  draws[, as.character(shown), drop = FALSE]
 }
 
 # The fitted layout supplies public variables. The row plan supplies chain

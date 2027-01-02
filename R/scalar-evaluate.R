@@ -92,7 +92,7 @@
 # A random slope can have the name of its block. Then tau(name) is the SD of
 # the slope, as in summary(), and 'name: tau' the SD of the block.
 .names_coefficient <- function(a, label) {
-  sub("^tau2", "tau", label) %in% paste0("tau(", .sd_labels(a$mv$structure), ")", recycle0 = TRUE)
+  sub("^tau2", "tau", label) %in% .sd_fields(a$mv$structure)
 }
 
 # The name of the SD of an only block in the tables.
@@ -364,7 +364,7 @@
       !is.null(a$mv$component_plan) && is.null(.allocation_axis(a))) {
     .unsupported("The total across gated nested variance splits")
   }
-  if (component %in% c("mods", "location") && label %in% a$design$terms) return(NULL)
+  if (component %in% c("mods", "location") && label %in% .term_names(a)) return(NULL)
   if (!label %in% .scalar_catalog(a)) {
     root <- .component_total(a, label)
     if (is.null(root)) return(NULL)
@@ -379,15 +379,18 @@
       return(.scale_total_target(a, label, if (sole && component == "scale") "auto" else component))
     }
   }
-  if (!is.null(a$mv$structure) && label %in% .projected_labels(a$mv$structure)) {
-    if (!component %in% c("auto", "random")) .invalid("Use the random component for a correlation.")
-    return(.projected_target(a, a$mv$structure, label, label, standardized))
-  }
   if (label %in% .rotation_labels(a)) {
     if (!component %in% c("auto", "random")) .invalid("Use the random component for a correlation.")
     if (!standardized) return(.rotated_correlation(a, label, FALSE))
     if (!is.null(a$mv$structure$cor_id)) return(NULL)
     label <- names(.cpc_labels(a$mv$structure))[1L]
+  }
+  if (!is.null(a$mv$structure)) {
+    label <- .pair_label(a$mv$structure, label)
+    if (.is_projected(a$mv$structure, label, standardized)) {
+      if (!component %in% c("auto", "random")) .invalid("Use the random component for a correlation.")
+      return(.projected_target(a, a$mv$structure, label, label, standardized))
+    }
   }
   if (!is.null(a$scale) && label %in% c("tau", "log_tau_intercept", "exp(intercept)")) {
     if (!component %in% c("auto", "scale")) .invalid("The named quantity belongs to the scale model.")
@@ -458,7 +461,9 @@
   share <- key == "tau2_prop"
   total <- key %in% c("tau_total", "tau2_total") || label %in% c("tau", "tau2")
   labels <- if (!is.null(plan)) .sd_labels(plan) else if (length(blocks)) blocks else c("within", "between")
-  j <- if (identical(label, key)) NA_integer_ else match(argument, labels)
+  source <- if (!is.null(plan) && key %in% c("tau", "tau2") && !identical(label, key)) .sd_source(plan, label, standardized)
+  j <- if (identical(label, key)) NA_integer_ else if (is.null(source)) match(argument, labels) else
+    if (is.null(source$component)) NA_integer_ else source$component
   root <- a$priors$tau
   proportion <- NULL
   multiplier <- 1
@@ -471,7 +476,7 @@
     }
   } else {
     if (!is.na(j) && !is.null(plan)) {
-      if (!share && !endsWith(key, "_mult")) multiplier <- .sd_multiple(plan, j, standardized)
+      if (!is.null(source)) multiplier <- source$multiplier
       if (.mean_variance_anchor(a)) {
         ids <- paste0("share", seq_len(length(labels) - 1L))
         alpha <- vapply(a$priors[ids], function(law) law$parameters$alpha, 0)
@@ -546,6 +551,9 @@
       if (m < 1) add("tau", a$nulls$tau, if (!is.null(a$events)) !a$events[, "tau"], 1 - m, FALSE,
                      slope = multiplier, split = proportion)
     }
+  }
+  if (!is.null(source) && is.null(source$component)) {
+    branches <- .converted_cases(branches, plan, source$quantity, .projected_values(a, 1L, sub("^tau2", "tau", label), standardized))
   }
   pub_gate <- if (component_type == "random" && !is.null(a$mv)) .component_coordinate(a$mv, label, public = TRUE) else label
   list(weights = setNames(1, label), gate = pub_gate, term = label, component = component_type,
@@ -1150,6 +1158,7 @@
   y <- threshold / w
   if (isTRUE(target$logged)) y <- exp(y)
   branches <- .scalar_prior_cases(target, conditional, expand_scale_shift = TRUE)
+  if (y == 0 && need != "probability") .refuse_converted_zero(branches, target$term)
   probability <- vapply(branches, function(x) x$probability, 0)
   values <- vapply(branches, function(s) {
     raw_val <- .scalar_raw_point_value(s)

@@ -328,6 +328,7 @@
     }
     if (root$id %in% names(priors)) .invalid("Use distinct normalized names for random blocks.")
     root$design <- bt_design(~1, data, prefix = paste0("log_", root$id), scale = FALSE)
+    root$original <- .original_record(root$design, data)
     root$ids <- root$groups <- character()
     roots[[sub("^tau_", "", root$id)]] <- root
     if (!length(root$axis_ids)) priors[[root$id]] <- laws[[j]]
@@ -408,6 +409,7 @@
     plan <- .scale_plan(f, source, multiplier, slope_inputs, standardize, contrast, averaged,
                         prefix = paste0("log_", root$id))
     root$design <- plan$design
+    root$original <- plan$original
     root$ids <- root$design$ids[-1L]
     root$groups <- if (length(root$ids)) paste0(root$prefix, root$design$terms[-1L]) else character()
     roots[[j]] <- root
@@ -491,7 +493,7 @@
 .scale_reference <- function(a, label) {
   # study:x is the interaction if the moderators have one, and tau(x) the SD
   # of the slope of x if there is one
-  if (label %in% a$design$terms || .names_coefficient(a, label)) return(NULL)
+  if (label %in% .term_names(a) || .names_coefficient(a, label)) return(NULL)
   for (root in a$component_scale$roots) {
     if (length(root$axis_ids)) next
     # '<block>: tau' is the SD of the block: with predictors, at the intercept.
@@ -502,7 +504,7 @@
     # tau(block) is the realized SD of a block of an allocation, not its total.
     lbl_variants <- if (isTRUE(root$allocated)) root$label else
       unique(c(root$label, pub_lbl, if (length(root$blocks) == 1L) root$blocks[1L]))
-    for (term in unique(root$design$terms)) {
+    for (term in .term_names(a, root$design)) {
       intercept <- term == "intercept"
       key <- if (intercept) root$id else paste0(root$prefix, term)
       display <- if (intercept) "exp(intercept)" else term
@@ -556,11 +558,11 @@
 }
 
 # The printed name f[dif: b] of the cell f[b] of a scale formula
-.scale_cell <- function(d, label) {
+.scale_cell <- function(a, d, label) {
   term <- gsub("\\[[^]]*\\]", "", label)
-  if (term == label || !term %in% setdiff(d$terms, "intercept")) return(label)
-  cells <- .term_cells(d, term)
-  index <- if (!is.null(cells)) tryCatch(BayesTools::bt_resolve_cell(label, cells$cells, aliases = TRUE), BayesTools_cell_error = function(e) NULL)
+  if (term == label || !term %in% setdiff(.term_names(a, d), "intercept")) return(label)
+  cells <- .term_cells(a$original[[d$prefix]]$design, term)
+  index <- if (!is.null(cells)) tryCatch(BayesTools::bt_resolve_cell(label, cells$cells), BayesTools_cell_error = function(e) NULL)
   if (length(index) == 1L) cells$labels[index] else label
 }
 
@@ -584,24 +586,24 @@
   }
   roots <- Filter(function(root) !length(root$axis_ids) && length(root$ids) > 0L, a$component_scale$roots)
   if (!length(roots) || component != "scale" && (component != "auto" || label %in% names(.printed_coefficients(a, scales = FALSE)))) return(label)
-  if (component == "auto" && gsub("\\[[^]]*\\]", "", label) %in% a$design$terms) return(label)
+  if (component == "auto" && gsub("\\[[^]]*\\]", "", label) %in% .term_names(a)) return(label)
   cell <- .split_component_scale_prefix(a, label)
-  if (!is.null(cell) && (named <- .scale_cell(cell$root$design, cell$rest)) != cell$rest) {
+  if (!is.null(cell) && (named <- .scale_cell(a, cell$root$design, cell$rest)) != cell$rest) {
     return(paste0(.scale_root_label(a, cell$root), ": ", named))
   }
-  cells <- vapply(roots, function(root) .scale_cell(root$design, label), "")
+  cells <- vapply(roots, function(root) .scale_cell(a, root$design, label), "")
   own <- mapply(function(root, label) {
-    label == "exp(intercept)" || label %in% c(names(.printed_terms(root$design)), setdiff(root$design$terms, "intercept"))
+    label == "exp(intercept)" || label %in% c(names(.printed_terms(a, root$design)), setdiff(.term_names(a, root$design), "intercept"))
   }, roots, cells)
   if (!any(own)) {
     # year:x is the scale coefficient x of year, also next to that interaction
     # of the moderators, but not if a scale formula has the interaction
     term <- gsub("\\[[^]]*\\]", "", label)
-    if (component == "scale" && !any(vapply(roots, function(root) term %in% root$design$terms, NA))) {
+    if (component == "scale" && !any(vapply(roots, function(root) term %in% .term_names(a, root$design), NA))) {
       for (root in roots) {
         owner <- paste0(sub("^tau_", "", root$id), ":")
         rest <- trimws(substring(label, nchar(owner) + 1L))
-        known <- c(names(.printed_terms(root$design)), setdiff(root$design$terms, "intercept"))
+        known <- c(names(.printed_terms(a, root$design)), setdiff(.term_names(a, root$design), "intercept"))
         if (startsWith(label, owner) && (rest %in% known || gsub("\\[[^]]*\\]", "", rest) %in% known)) {
           return(paste0(.scale_root_label(a, root), ": ", rest))
         }
@@ -662,10 +664,7 @@
 #'
 #' @section Derivation:
 #' 1. Retain the SD `sd` separately. Transform \eqn{(0,\gamma^\top)^\top}
-#'    by the coefficient map from `BayesTools::bt_basis()` for design
-#'    `d` when returning to original predictors. If centering makes this
-#'    map nonunique, `.report_standardized()` selects the fitted basis
-#'    and the display records the root label.
+#'    by the coefficient map of `.reporting()` for the requested units.
 #' 2. If the transformed vector is \eqn{a}, the transformed linear predictor
 #'    has constant \eqn{a_1}. Thus `Z` has first entry \eqn{t\exp(a_1)}
 #'    and remaining entries \eqn{a_{-1}}. Map each term to its displayed
@@ -695,22 +694,17 @@
     Z <- a$draws[, c(root$id, root$ids), drop = FALSE]
     sd <- Z[, 1L]
     Z[, 1L] <- 0
-    use_fitted <- .report_standardized(d, standardized)
-    if (!use_fitted) Z <- Z %*% t(bt_basis(d))
-    if (use_fitted && !standardized) {
-      attr(result, "standardized") <- c(attr(result, "standardized", exact = TRUE), pub_lbl)
-    }
-    Z[sd == 0, 1L] <- 0
-    Z[, 1L] <- sd * exp(Z[, 1L])
+    Z <- Z %*% t(.reporting(a, d, standardized)$basis[1L, , drop = FALSE])
+    Z[, 1L] <- ifelse(sd == 0, 0, sd * exp(Z[, 1L]))
     if (any(!is.finite(Z))) .intercept_sd_range()
-    terms <- c(list(intercept = list(values = Z[, 1L, drop = FALSE], labels = "exp(intercept)", role = "sd")),
-               .reported_terms(a, d, use_fitted, coding))
+    terms <- c(list(intercept = list(values = Z, labels = "exp(intercept)", role = "sd")),
+               .reported_terms(a, d, standardized, coding))
     for (term in names(terms)) {
       key <- if (term == "intercept") root$id else paste0(root$prefix, term)
       own <- terms[[term]]
       result[[key]] <- list(values = own$values, labels = paste0(pub_lbl, ": ", own$labels), clean_labels = own$labels,
                             role = own$role, axes = own$axes,
-                            event = a$events[, key], section = "scale",
+                            event = if (term == "intercept") a$events[, key] else own$event, defined = own$defined, section = "scale",
                             root_id = root$id, root_label = pub_lbl,
                             root_targeted = isTRUE(root$targeted) && length(root$ids) > 0L,
                             root_blocks = root$blocks, term = term)
