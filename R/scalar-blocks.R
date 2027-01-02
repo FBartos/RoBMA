@@ -261,7 +261,7 @@
   if (sd && is.null(source$component)) {
     values <- .projected_values(a, block$index, sub("^tau2", "tau", block$field), standardized)
     return(list(weights = setNames(1, name), gate = pub_gate, term = name, component = "random",
-                cases = .converted_cases(cases, plan, source$quantity, values), power = if (key == "tau2") 2L else 1L, offset = 0,
+                cases = .converted_cases(cases, a, block$index, plan, source$quantity, values), power = if (key == "tau2") 2L else 1L, offset = 0,
                 condition_text = cond_text))
   }
   multiplier <- if (sd) source$multiplier else 1

@@ -75,7 +75,7 @@
     return(list(.prior_component(prior("point", list(round(value(matrix(0, 1L, 0L)), 9))))))
   }
   stopped <- function(e) .density_stop(paste0("The prior of this quantity is unavailable. ", conditionMessage(e)), kind = "method")
-  integrate <- function(draws) BayesTools::bt_derived_law(value, laws, draws = draws)
+  integrate <- function(draws) BayesTools::bt_with_seed(1L, BayesTools::bt_derived_law(value, laws, draws = draws))
   curve <- tryCatch(integrate(8192L), BayesTools_prior_improper = stopped, BayesTools_linear_target_unavailable = stopped)
   nodes <- attr(curve, "nodes")
   constant <- if (sd) nodes$value[nodes$atom] else round(nodes$value[nodes$atom], 9)
@@ -83,15 +83,22 @@
   parts <- Map(function(at, mass) .prior_component(prior("point", list(at)), mass), as.numeric(names(points)), as.numeric(points))
   rest <- nodes[!nodes$atom, , drop = FALSE]
   if (!nrow(rest)) return(parts)
-  limits <- if (sd) c(0, Inf) else if (quantity$type == "total") c(0, 1) else {
-    # Without a fitted correlation the centers give all draws one sign
-    c(if (min(rest$value) >= 0) 0 else -1, if (max(rest$value) <= 0) 0 else 1)
-  }
+  limits <- quantity$support
   drawn <- new.env(parent = emptyenv())
   drawn$integrate <- integrate
   law <- list(distribution = "derived", curve = curve, drawn = drawn, points = as.numeric(names(points)), point_mass = as.numeric(points), nodes = rest$value,
-              lower = limits[1L], upper = limits[2L], sd = sd, label = "derived from the priors of the random effects")
+              # the density of the square at zero, where the SD has the order of a common SD
+              zero_square = if (sd && !is.null(base)) .law_variance_zero_density(base),
+              lower = limits[1L], upper = limits[2L], sd = sd, behind = if (sd) .fitted_sds(plan, quantity, !is.null(base)), label = "derived from the priors of the random effects")
   c(parts, list(.prior_component(law, sum(rest$mass))))
+}
+
+# The fitted SDs that an SD in original units combines, and whether they divide a common one
+# Model and estimand in `.converted_parts()`.
+.fitted_sds <- function(plan, quantity, shared) {
+  used <- colSums(quantity$left != 0) > 0 & !.zero_effects(plan)
+  index <- if (is.null(plan$sd_index)) seq_along(used) else plan$sd_index
+  list(names = paste0("tau(", .sd_labels(plan)[unique(index[used])], ")"), shared = shared)
 }
 
 # The continuous part of a derived law: its density and the probabilities of both sides
@@ -142,9 +149,9 @@
 # The prior components of a correlation
 # Model and estimand in `.converted_parts()`.
 .projected_prior <- function(plan, label, standardized) {
-  quantity <- .plan_quantities(plan, standardized)[[label]]
+  quantity <- .any_quantities(plan, standardized)[[label]]
   if (is.null(quantity)) .invalid(paste0("The random effects have no correlation '", label, "'", if (standardized) " in standardized units", "."))
-  law <- BayesTools::bt_random_law(quantity, plan)
+  law <- BayesTools::bt_random_law(quantity, plan, .zero_effects(plan))
   if (is.null(law)) return(.converted_parts(plan, quantity))
   limits <- if (quantity$type == "total") c(0, 1) else c(-1, 1)
   if (law$law$distribution == "point") {
@@ -187,7 +194,7 @@
 # Model and estimand in `.converted_parts()`.
 .projected_values <- function(a, block, field, standardized) {
   if (is.null(a$draws)) return(numeric())
-  values <- .random_quantities(a, standardized)
+  values <- .random_quantities(a, standardized, coding = if (grepl("{", field, fixed = TRUE)) "raw" else "effects")
   column <- paste0(if (length(a$mv$blocks) > 1L) paste0(names(a$mv$blocks)[block], ": "), field)
   if (!column %in% colnames(values)) {
     .density_stop(paste0("The random effects have no ", field, " in ", if (standardized) "standardized" else "original",
@@ -196,11 +203,24 @@
   values[, column]
 }
 
-# The cases of the common SD of a block turned into those of an SD that mixes the SDs of several coefficients
-# Model and estimand in `.converted_parts()`.
-.converted_cases <- function(cases, plan, quantity, values) {
+# The cases of the common SD of a block turned into those of an SD that mixes the SDs of several coefficients.
+# If the moderators divide the total with the common SD, its prior and the shares behind the SD can depend on
+# the same parameters, and both are taken at the same draws.
+# Model and estimand in `.converted_parts()` and `.divided_part()`.
+.converted_cases <- function(cases, a, block, plan, quantity, values) {
   do.call(c, lapply(cases, function(s) {
     if (s$fixed && s$shift == 0) return(list(s))
+    if (inherits(s$law, "budget_law") && identical(s$law$id, a$budget$id)) {
+      ids <- if (length(a$mv$components)) a$mv$component_plan$ids[[block]] else setNames(nm = names(plan$laws))
+      s <- .divided_unit_part(s, a, unname(ids), function(draws) {
+        own <- matrix(draws[, unname(ids)], nrow(draws), length(ids), dimnames = list(NULL, names(ids)))
+        weights <- BayesTools::bt_covariance_at(plan, own)$weights
+        log(BayesTools::bt_random_values(quantity, function(left, right) .covariance_product(weights, plan$pairs, left, right)))
+      })
+      info <- list(law = s$law, slope = s$slope, shift = 0, root = FALSE, limits = c(0, Inf), multiplier = s$slope, behind = .fitted_sds(plan, quantity, TRUE))
+      return(list(list(id = NULL, law = s$law, rows = s$rows & is.finite(values), probability = s$probability, include = s$include,
+                       fixed = FALSE, projected = list(info = info, values = values))))
+    }
     if (!is.null(s$scale_shift) || s$shift != 0 && s$slope != 0) .unsupported("The prior of this random-effect SD")
     splits <- Filter(Negate(is.null), c(list(s$split, s$secondary), s$additional))
     fractions <- lapply(splits, function(part) if (isTRUE(part$reverse)) .complement_fraction(part$law) else part$law)
@@ -232,9 +252,12 @@
 # density of this prior is not resolved there.
 # Model and estimand in `.converted_parts()`.
 .refuse_converted_zero <- function(cases, label) {
-  mixed <- vapply(cases, function(s) isTRUE(s$projected$info$derived$sd), NA)
+  behind <- lapply(cases, function(s) if (is.null(s$projected$info$derived)) s$projected$info$behind else s$projected$info$derived$behind)
+  mixed <- lengths(behind) > 0L
   absent <- vapply(cases, function(s) s$slope == 0 && s$shift == 0 && is.null(s$projected), NA)
   if (!any(mixed) || any(absent)) return(invisible())
-  .density_stop(paste0(label, " combines the SDs of several random coefficients and has no test against zero. ",
-                       "Test the coefficients behind it with standardized_coefficients = TRUE."), kind = "method")
+  behind <- behind[[which(mixed)[1L]]]
+  .density_stop(paste0(label, " is zero in original units only if all of ", paste(behind$names, collapse = ", "), " are zero in the units of the fit. ",
+                       if (behind$shared) "These SDs divide the heterogeneity of the random effect. Compare the models with and without the random effect instead." else
+                         "Test these with standardized_coefficients = TRUE."), kind = "method")
 }

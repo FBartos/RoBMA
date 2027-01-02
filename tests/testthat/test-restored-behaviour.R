@@ -1011,7 +1011,7 @@ test_that("tests and plots of a name select the quantity that the tables give it
   # an interaction with the name of a random effect
   years <- mv(mods = ~ year * x, random = list(year = ~ 1 | year, study = ~ 1 | study), scale = list(year = ~ x))
   draws <- unclass(as_draws_matrix(years, standardized_coefficients = TRUE))
-  expect_equal(above(years, "year:x", .1, standardized_coefficients = TRUE), mean(draws[, "mu_year__xXx__x"] > .1))
+  expect_equal(above(years, "year:x", .1, standardized_coefficients = TRUE), mean(draws[, "mu_year:x"] > .1))
   expect_equal(above(years, "year: x", .1, standardized_coefficients = TRUE), mean(draws[, "log_tau_year_x"] > .1))
   expect_identical(curves(years, "posterior", "year:x"), "year:x")
   expect_identical(curves(years, "posterior", "year: x"), "year: x")
@@ -1076,7 +1076,8 @@ test_that("tests and plots of a name select the quantity that the tables give it
   names <- paste0("tau(poly(x, 2, raw = TRUE)[", 1:2, "]:f)")
   slopes <- mv(mods = ~ f, random = ~ id(0 + poly(x, 2, raw = TRUE):f | study), prior_heterogeneity = prior("point", list(.3)), set_contrast_factor_predictors = "meandif")
   expect_equal(as.data.frame(summary_heterogeneity(slopes))$Mean, c(.3, .3^2))
-  expect_true("tau" %in% as.data.frame(summary(slopes))$parameter)
+  expect_true(all(names %in% as.data.frame(summary(slopes))$parameter))
+  expect_true("tau" %in% as.data.frame(summary(slopes, standardized_coefficients = TRUE))$parameter)
   expected <- .3 / c(stats::sd(d$x), stats::sd(d$x^2))
   expect_equal(unname(draws_of(slopes)[1L, names]), expected)
   for (type in c("prior", "posterior")) for (i in 1:2) {

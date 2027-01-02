@@ -333,7 +333,7 @@
 #' @noRd
 .scalar_plan <- function(a, projection, rows, method, variance_scale = FALSE, at = NULL) {
   if (any(vapply(projection$branches, function(s) !is.null(s$projected), logical(1)))) {
-    .density_stop("A projected correlation has no single conditional coordinate. Use 'density_method = \"KDE\"'.",
+    .density_stop("This quantity has no single conditional coordinate. Use 'density_method = \"KDE\"'.",
                   kind = "method")
   }
   draws <- a$draws[rows, , drop = FALSE]

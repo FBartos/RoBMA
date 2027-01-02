@@ -1210,11 +1210,11 @@
   if (inherits(law, "bt_law")) return(.law_variance_zero_density(law))
   switch(law$distribution,
          beta_product_scale = law$zero_d2,
-         derived = {
-           # The SDs behind it have a density that falls at least linearly to zero
+         derived = if (is.null(law$zero_square) || is.finite(law$zero_square) && law$zero_square > 0) {
+           # The density of several independent SDs together falls at least linearly to zero
            at <- unname(stats::quantile(law$nodes, .01))
            .derived_values(law, at)$density / (2 * at)
-         },
+         } else law$zero_square,
          integrated = if (!is.null(law$split)) {
            zero <- .allocated_zero_density(law, 2L)
            if (!is.na(zero)) zero

@@ -106,7 +106,8 @@ Use \code{standardized_coefficients = TRUE} to test the fitted correlation.
 Other SDs and correlations that depend on the origin of the predictors, such as those next to
 several random slopes, have a prior that is computed numerically from the priors of the fitted
 parameters. Test a point with \code{density_method = "KDE"}. An SD that is a sum of several fitted ones
-has no test at zero. Test its terms with \code{standardized_coefficients = TRUE} instead.
+has no test at zero. Test its terms with \code{standardized_coefficients = TRUE} or, if they
+divide one total, compare the models with and without the random effect instead.
 
 Explicit independent SD declarations retain the separate SD law on
 every coefficient axis. For independent half-Normal SDs with a common

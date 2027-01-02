@@ -1,4 +1,4 @@
-(* .unit_law: k = 2, p = 5, eta = 1. Start with independent vine
+(* .converted_parts: k = 2, p = 5, eta = 1. Start with independent vine
    coordinates, whose density exponents are 3/2 and 1. *)
 assumptions = -1 < x < 1 && -1 < y < 1;
 projection = {x, y Sqrt[1 - x^2]};

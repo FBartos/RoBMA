@@ -2309,7 +2309,8 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), compon
   measures <- list(tau = sqrt(total), tau2 = total)
   if (!is.null(a$cluster)) {
     rho <- a$draws[, "rho"]
-    measures <- list(tau = sqrt(total), rho = rho,
+    # Without heterogeneity there is nothing to divide
+    measures <- list(tau = sqrt(total), rho = replace(rho, !.tau_positive_event(a), NA_real_),
                      "tau [within]" = sqrt(total * (1 - rho)), "tau [between]" = sqrt(total * rho),
                      tau2 = total, "tau2 [within]" = total * (1 - rho), "tau2 [between]" = total * rho)
   }

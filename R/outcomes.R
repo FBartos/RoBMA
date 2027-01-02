@@ -480,7 +480,7 @@ NULL
   if (attr(stats::terms(formula), "intercept") == 0L) {
     terms <- paste(attr(stats::terms(formula), "term.labels"), collapse = " + ")
     .invalid(paste0("The scale formula needs its intercept, which is the SD without scale predictors. Use scale = ~ ", terms,
-                    ". For a separate SD of each level of a factor f, use random = ~ diag(0 + f | study)."))
+                    ". For a separate SD of each level of a factor f, use random = ~ diag(f | study)."))
   }
   .refuse_r2(get_arg("prior_scale"))
   supplied <- .mark_spikes(get_arg("prior_scale"))

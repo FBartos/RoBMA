@@ -136,9 +136,10 @@
   s
 }
 
-# The same if the unit variance depends on other parameters, by their prior draws
+# The same if the unit variance depends on other parameters, by their prior draws. `log_relative` is the
+# logarithm of a further factor, which depends on the parameters `relative_ids`.
 # Model and estimand in .divided_part().
-.divided_unit_part <- function(s, a) {
+.divided_unit_part <- function(s, a, relative_ids = character(), log_relative = NULL) {
   ids <- a$budget$unit_variance$ids
   splits <- Filter(Negate(is.null), c(list(s$split, s$secondary), s$additional))
   if (any(setdiff(ids, names(s$scale_shift$weights)) %in% intersect(names(a$nulls), "rho"))) {
@@ -154,9 +155,9 @@
       log_share <- log_share + log(value)
     }
     if (length(weights)) log_share <- log_share + 2 * drop(draws[, names(weights), drop = FALSE] %*% weights)
-    list(draws = draws, log_factor = log_share / 2)
+    list(draws = draws, log_factor = log_share / 2 + if (is.null(log_relative)) 0 else log_relative(draws))
   }
-  parameters <- unique(c(unlist(lapply(splits, function(split) split$id)), names(weights)))
+  parameters <- unique(c(unlist(lapply(splits, function(split) split$id)), names(weights), relative_ids))
   s$law <- BayesTools::bt_total_budget_part(a$model, part, parameters)
   s$split <- s$secondary <- s$additional <- s$scale_shift <- NULL
   s

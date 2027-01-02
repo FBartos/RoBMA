@@ -308,9 +308,10 @@
     if (is.null(plan)) {
       sd <- utils::head(intersect(c(paste0("tau(", name, ")"), "tau"), labels), 1L)
     } else if (length(own) > 1L || !own %in% c("intercept", "")) {
-      # cs(), ar(), car() and id() have one SD without the name of a coefficient
-      sd <- if (plan$type %in% c("us", "diag", "hcs", "har")) paste0(prefix, .sd_names(plan, coding, standardized)) else paste0(prefix, "tau")
-      scaled <- scaled && !plan$type %in% c("us", "diag", "hcs", "har")
+      # cs(), ar(), car() and id() have one SD without the name of a coefficient, unless the units of the coefficients differ
+      several <- plan$type %in% c("us", "diag", "hcs", "har") || plan$type == "id" && !is.null(plan$design) && .unequal_effects(plan, standardized, coding)
+      sd <- paste0(prefix, if (several) .sd_names(plan, coding, standardized) else "tau")
+      scaled <- scaled && !several
     } else {
       sd <- paste0(prefix, "tau")
     }
@@ -399,8 +400,11 @@
     }
     if ("rho" %in% names(a$priors)) {
       values <- a$draws[, "rho", drop = FALSE]
+      defined <- .correlation_defined(a, "rho")
+      values[!defined] <- NA_real_
       blocks$rho <- list(values = values, labels = "rho",
-                         event = .cluster_allocation_event(a), section = "common", role = "correlation")
+                         event = .cluster_allocation_event(a), section = "common", variance = !all(defined),
+                         population = "draws with positive heterogeneity.", role = "correlation")
     }
   } else {
     # The rows of each component scale formula have their own table
@@ -680,7 +684,9 @@ coef.brma <- function(object, standardized_coefficients = FALSE, coefficient_cod
         for (k in which(partial)) {
           lbl_k <- block$labels[k]
           r_k <- .infer_param_role(lbl_k, if (is.null(block$role)) "estimate" else block$role, owners)
-          pop_desc <- if (identical(r_k, "share")) {
+          pop_desc <- if (!is.null(block$population)) {
+            block$population
+          } else if (identical(r_k, "share")) {
             "draws with positive total heterogeneity."
           } else if (identical(r_k, "correlation")) {
             "draws with both random-effect SDs positive."
@@ -1067,9 +1073,8 @@ NULL
 #' declared gates and the mutually exclusive publication bias
 #' branches. Gates are independent unless a prior on the inclusion probability or
 #' a dilution joins them, or `prior_mods = prior_R2()` divides the total heterogeneity.
-#' With such a division models without heterogeneity have no moderators, and the tables
-#' compare moderators among the models with heterogeneity, while [coef()] gives their
-#' inclusion probability among all models.
+#' With such a division models without heterogeneity have no moderators, and the tables and [coef()]
+#' compare moderators among the models with heterogeneity.
 #'
 #' The inclusion Bayes factor divides posterior odds by prior odds. When all
 #' draws agree on the state and at least two draws are available, the table
@@ -1322,6 +1327,10 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
     c(text, .coefficient_notes(a, design, standardized_coefficients, prefix))
   }
   location_note <- .coefficient_notes(a, a$design, standardized_coefficients)
+  random_note <- if (!standardized_coefficients) unlist(lapply(seq_along(a$mv$blocks), function(j) {
+    note <- .effect_plan(a, j)$original$note
+    if (length(a$mv$blocks) > 1L) sub("The random effects", paste("The random effects of", .component_labels(a$mv, names(a$mv$blocks)[j])), note, fixed = TRUE) else note
+  }))
 
   build_section <- function(section, title, id, comp, given = FALSE, footnotes = character(0)) {
     if (given && !conditional) return(NULL)
@@ -1357,8 +1366,8 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
     "inclusion scale"    = .inclusion_bt_table(scale_rows, "Scale Inclusion", diagnostics,
                                                "inclusion scale", "inclusion scale", logBF, BF01,
                                                footnotes = if (length(scale_rows)) .dependent_note(a, setdiff(names(mass), "rho"), "The inclusion of a scale predictor is")),
-    "common"             = build_section("common", common_title, "common", "common", FALSE),
-    "conditional common" = build_section("common", common_title, "conditional common", "conditional common", TRUE),
+    "common"             = build_section("common", common_title, "common", "common", FALSE, as.character(random_note)),
+    "conditional common" = build_section("common", common_title, "conditional common", "conditional common", TRUE, as.character(random_note)),
     "location"           = build_section("location", loc_title, "location", "location", FALSE, location_note),
     "conditional location" = build_section("location", loc_title, "conditional location", "conditional location", TRUE, location_note)
   )

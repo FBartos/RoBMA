@@ -237,7 +237,7 @@ test_that("posterior draws have the scale and the conditioning of the summary", 
   draws <- unclass(as_draws_matrix(crossed))
   fitted <- unclass(as_draws_matrix(crossed, standardized_coefficients = TRUE))
   expect_setequal(setdiff(colnames(draws), colnames(fitted)), c("mu_x", "mu_row"))
-  slope <- fitted[, "mu_x__xXx__row"] / (sd(d$x) * sd(d$row))
+  slope <- fitted[, "mu_x:row"] / (sd(d$x) * sd(d$row))
   expect_equal(draws[, "mu_x"], -mean(d$row) * slope, ignore_attr = TRUE)
   expect_equal(draws[, "mu_intercept"], fitted[, "mu_intercept"] + mean(d$x) * mean(d$row) * slope, ignore_attr = TRUE)
 })
@@ -252,6 +252,14 @@ test_that("the conditional allocation of clusters needs heterogeneity in tables,
   on <- as.numeric(draws[, "tau_indicator"]) == 2
   rho <- as.numeric(draws[, "rho"])
   expect_true(any(on) && any(!on))
+  # Without heterogeneity there is nothing to divide.
+  expect_identical(is.na(rho), !on)
+  expect_equal(coef(fit)[["rho"]], mean(rho[on]))
+  heterogeneity <- as.data.frame(summary_heterogeneity(fit))
+  expect_equal(heterogeneity$Mean[heterogeneity$parameter == "rho"], mean(rho[on]))
+  expect_match(paste(capture.output(print(summary(fit))), collapse = " "), "draws with positive heterogeneity", fixed = TRUE)
+  table <- as.data.frame(summary(fit))
+  expect_equal(table$Mean[table$parameter == "rho"], mean(rho[on]))
   table <- as.data.frame(summary(fit, conditional = TRUE)$estimates_conditional)
   expect_equal(table$Mean[table$parameter == "rho"], mean(rho[on]))
   expect_equal(mean(as_draws_matrix(fit, conditional = TRUE)[, "rho"], na.rm = TRUE), mean(rho[on]))
@@ -259,8 +267,8 @@ test_that("the conditional allocation of clusters needs heterogeneity in tables,
   expect_equal(region$posterior_prob_alt, mean(rho[on] > .6))
   expect_match(capture.output(print(region)), "rho: conditional on inclusion of tau (posterior probability", fixed = TRUE, all = FALSE)
   expect_equal(prepare_plot(fit, "posterior", "rho", conditional = TRUE)$payload$retained, sum(on))
-  expect_equal(prepare_plot(fit, "posterior", "rho")$payload$retained, length(on))
-  expect_equal(hypothesis(fit, "rho > 0.6", include_probabilities = TRUE, conditional = FALSE)$posterior_prob_alt, mean(rho > .6))
+  expect_equal(prepare_plot(fit, "posterior", "rho")$payload$retained, sum(on))
+  expect_equal(hypothesis(fit, "rho > 0.6", include_probabilities = TRUE, conditional = FALSE)$posterior_prob_alt, mean(rho[on] > .6))
 
   # without a model of zero heterogeneity, every draw has an allocation
   always <- do.call(BMA, c(settings, list(prior_heterogeneity_null = NULL)))

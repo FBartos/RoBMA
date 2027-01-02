@@ -107,9 +107,8 @@ different set of draws for each term. The model probabilities use the
 declared gates and the mutually exclusive publication bias
 branches. Gates are independent unless a prior on the inclusion probability or
 a dilution joins them, or \code{prior_mods = prior_R2()} divides the total heterogeneity.
-With such a division models without heterogeneity have no moderators, and the tables
-compare moderators among the models with heterogeneity, while \code{\link[=coef]{coef()}} gives their
-inclusion probability among all models.
+With such a division models without heterogeneity have no moderators, and the tables and \code{\link[=coef]{coef()}}
+compare moderators among the models with heterogeneity.
 
 The inclusion Bayes factor divides posterior odds by prior odds. When all
 draws agree on the state and at least two draws are available, the table

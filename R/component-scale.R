@@ -357,6 +357,7 @@
   sentinel <- new.env(parent = emptyenv())
   supplied <- get_arg("prior_heterogeneity", sentinel)
   disabled <- is.null(supplied) || identical(supplied, FALSE)
+  common_prior <- !identical(supplied, sentinel) || !identical(get_arg("prior_heterogeneity_null", sentinel), sentinel)
   enabled <- !disabled && !identical(supplied, sentinel) &&
     (!inherits(supplied,"bt_random") || !is.null(mv$root))
   claimed <- logical(length(roots))
@@ -371,7 +372,8 @@
     }
     claimed[j] <- "intercept" %in% names(input)
     intercept <- if (claimed[j]) input$intercept else base_sd
-    null <- base_null
+    # A stated intercept is the whole prior, as with one scale formula.
+    null <- if (!claimed[j] || common_prior) base_null
     if (claimed[j] && !averaged) {
       split <- .split_spike(intercept)
       intercept <- split$law

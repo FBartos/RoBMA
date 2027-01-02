@@ -553,7 +553,7 @@
     }
   }
   if (!is.null(source) && is.null(source$component)) {
-    branches <- .converted_cases(branches, plan, source$quantity, .projected_values(a, 1L, sub("^tau2", "tau", label), standardized))
+    branches <- .converted_cases(branches, a, 1L, plan, source$quantity, .projected_values(a, 1L, sub("^tau2", "tau", label), standardized))
   }
   pub_gate <- if (component_type == "random" && !is.null(a$mv)) .component_coordinate(a$mv, label, public = TRUE) else label
   list(weights = setNames(1, label), gate = pub_gate, term = label, component = component_type,

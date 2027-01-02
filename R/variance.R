@@ -278,8 +278,10 @@
   if (!is.name(parsed$expr) && length(attr(stats::terms(formula), "term.labels")) > 1L || !length(.formula_factors(formula, data)) ||
       !identical(.formula_factors(formula, data), deparse1(parsed$expr))) {
     text <- deparse1(parsed$expr)
-    .invalid(sprintf("%s(%s | %s) needs one factor and has one SD for each of its levels. Use %s(1 + %s | %s) for an intercept and coefficients, or convert a numeric predictor to a factor.",
-                     parsed$wrapper, text, deparse1(parsed$grouping), parsed$wrapper, text, deparse1(parsed$grouping)))
+    .invalid(sprintf(paste0("%s(%s | %s) needs one factor and has %s. Use %s(1 + %s | %s) for an intercept and coefficients",
+                            if (!length(.formula_factors(formula, data))) ", or convert a numeric predictor to a factor", "."),
+                     parsed$wrapper, text, deparse1(parsed$grouping), if (parsed$wrapper == "id") "a random effect of each level with one common SD" else "one SD for each of its levels",
+                     parsed$wrapper, text, deparse1(parsed$grouping)))
   }
   parsed$expr <- call("+", 0, parsed$expr)
   parsed$levels <- TRUE
@@ -657,8 +659,8 @@
 #' the second component is between clusters.
 #'
 #' @section Derivation:
-#' 1. Attach the slope laws to the SD intercept. The ordinary
-#'    averaged scale regression removes a zero intercept spike.
+#' 1. Attach the slope laws to the SD intercept. Under averaging the
+#'    intercept keeps its null of zero heterogeneity, in which the slopes have no effect.
 #'    A known covariance with no random block fixes `tau` at zero.
 #' 2. Attach the share `rho` for clusters or the simple two-block
 #'    plan. `.split_spike()` separates a single-model spike and

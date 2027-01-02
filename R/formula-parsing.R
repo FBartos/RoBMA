@@ -111,9 +111,10 @@
     Filter(function(law) inherits(law, c("bt_law", "bt_gate")),
            lapply(stats::setNames(nm = intersect(axes, terms)), .formula_term_prior, input = input, terms = terms))
   })
-  tryCatch(BayesTools::bt_factor_contrasts(axes, setting, stated), BayesTools_contrast_conflict = function(e) {
-    stop(errorCondition(conditionMessage(e), class = c("RoBMA_prior_contrast_conflict", "RoBMA_prior_error", "RoBMA_input_error", class(e)), call = NULL))
-  }, BayesTools_design_error = function(e) .invalid(paste0(conditionMessage(e), " See set_contrast_factor_predictors.")))
+  tryCatch(BayesTools::bt_factor_contrasts(axes, setting, stated), BayesTools_design_error = function(e) {
+    if (!inherits(e, "BayesTools_contrast_conflict")) .invalid(paste0(conditionMessage(e), " See set_contrast_factor_predictors."))
+    stop(errorCondition(conditionMessage(e), class = unique(c("RoBMA_prior_contrast_conflict", "RoBMA_prior_error", "RoBMA_input_error", "RoBMA_error", class(e))), call = NULL))
+  })
 }
 
 # The categorical predictors of a formula, also those made by a function, as factor(x)
@@ -185,9 +186,9 @@
 # model have none.
 .restriction_note <- function(design, scale, random, component_scale, priors, nulls, parsing) {
   zero <- function(law) is.null(law) || (identical(law$distribution, "point") && law$lower == 0)
-  cases <- function(d, where = "", block = NULL, correlated = TRUE) {
+  cases <- function(d, where = "", block = NULL, correlated = TRUE, others = list()) {
     if (is.null(d)) return(NULL)
-    found <- BayesTools::bt_restrictions(d, block, correlated, parsing == "declared", "standardize_continuous_predictors = FALSE")
+    found <- BayesTools::bt_restrictions(d, block, correlated, parsing == "declared", "standardize_continuous_predictors = FALSE", others)
     if (is.null(block)) {
       keep <- vapply(found$term, function(term) {
         ids <- c(term, d$ids[d$terms == term])
@@ -202,12 +203,15 @@
   plans <- if (length(random$components)) random$components else list(random$structure)
   blocks <- names(random$blocks)
   labels <- .component_labels(random, blocks)
+  # Terms of one grouping factor complete each other.
+  groups <- lapply(blocks, function(block) random$prediction_groups[[block]]$columns)
   scales <- if (isTRUE(component_scale$explicit)) list() else component_scale$roots
   all <- do.call(rbind, c(
     list(cases(design), cases(scale, "Scale formula: ")),
     lapply(unname(scales), function(root) cases(root$design, paste0("Scale formula of ", root$label, ": "))),
     lapply(seq_len(min(length(blocks), length(plans))), function(j) {
-      cases(plans[[j]]$design, block = labels[j], correlated = plans[[j]]$type == "us")
+      same <- vapply(seq_along(plans), function(k) k != j && !is.null(plans[[k]]$design) && identical(groups[[j]], groups[[k]]), NA)
+      cases(plans[[j]]$design, block = labels[j], correlated = plans[[j]]$type == "us", others = lapply(plans[same], `[[`, "design"))
     })))
   if (is.null(all)) return(invisible())
   message(structure(class = c("RoBMA_formula_restriction", "BayesTools_formula_restriction", "message", "condition"),

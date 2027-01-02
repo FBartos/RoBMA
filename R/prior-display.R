@@ -225,7 +225,11 @@
   row <- .printed_coefficients(a, object)[[parameter]]
   parsed_sel <- if (is.null(row) || !grepl("(", parameter, fixed = TRUE) && !inherits(object, "marginal_means.brma") || parameter %in% c(.term_names(a), .term_names(a, a$scale))) {
     cell <- .parse_cell(parameter, c(.term_names(a), .term_names(a, a$scale)))
-    if (is.null(cell)) list(name = parameter) else list(name = cell$name, level = cell$cell)
+    if (is.null(cell)) list(name = parameter) else {
+      # The prefix of a cell, as in log_tau_f[b], names the formula
+      if (component == "auto" && cell$name != cell$term) component <- if (startsWith(cell$name, "mu_")) "mods" else "scale"
+      list(name = cell$term, level = cell$cell)
+    }
   } else list(name = row$term, level = row$label)
   if (component == "auto") {
     in_scale <- parsed_sel$name %in% setdiff(.term_names(a, a$scale), "intercept")

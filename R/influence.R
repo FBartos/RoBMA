@@ -1105,14 +1105,15 @@ dffits.brma <- function(model, ...) {
 
 # The SDs with priors of their own, under their names in the summary
 # See `.coefficient_block()`.
-.explicit_sds <- function(a, standardized) {
-  X <- .random_quantities(a, standardized, public = TRUE)
+.explicit_sds <- function(a, standardized, coding = NULL) {
+  X <- .random_quantities(a, standardized, public = TRUE, coding = if (is.null(coding)) "effects" else coding)
   several <- length(a$mv$blocks) > 1L
   sds <- do.call(cbind, unname(lapply(a$component_scale$roots, function(root) {
     label <- .scale_root_label(a, root)
     if (length(root$axis_ids)) {
       shape <- .block_shape(a$mv, match(root$blocks, names(a$mv$blocks)))
-      return(X[, paste0(if (several) paste0(label, ": "), "tau(", .sd_labels(shape), ")"), drop = FALSE])
+      own <- if (is.null(coding)) paste0("tau(", .sd_labels(shape), ")") else .sd_names(shape, coding, standardized)
+      return(X[, paste0(if (several) paste0(label, ": "), own), drop = FALSE])
     }
     matrix(a$draws[, root$id], ncol = 1L, dimnames = list(NULL, if (several) paste0("tau(", label, ")") else "tau"))
   })))
@@ -1172,8 +1173,12 @@ dffits.brma <- function(model, ...) {
     return(.named_coefficient_matrix(.bias_blocks(a)))
   }
   if (type == "scale") {
-    if (isTRUE(a$component_scale$explicit)) return(.explicit_sds(a, standardized))
-    if (is.null(coding)) return(a$draws[, c("tau", a$scale$ids[-1L], unlist(lapply(a$component_scale$roots, function(root) c(root$id, root$ids)), use.names = FALSE)), drop = FALSE])
+    if (isTRUE(a$component_scale$explicit)) return(.explicit_sds(a, standardized, coding))
+    if (is.null(coding)) {
+      ids <- if (is.null(a$component_scale)) c("tau", a$scale$ids[-1L]) else
+        unlist(lapply(a$component_scale$roots, function(root) c(root$id, root$ids)), use.names = FALSE)
+      return(a$draws[, ids, drop = FALSE])
+    }
     if (!is.null(a$component_scale)) return(.named_coefficient_matrix(.component_scale_display(a, standardized, coding)))
     if (is.null(a$scale)) return(a$draws[, "tau", drop = FALSE])
     return(.named_coefficient_matrix(.scale_display(a, standardized, coding)))
@@ -1223,9 +1228,9 @@ dffits.brma <- function(model, ...) {
 #' @param type Use `"mods"` or `"location"`, `"scale"`, `"bias"` or `"random"`.
 #'
 #' @param standardized_coefficients Report coefficients on the fitted predictor
-#' basis. Set this to `TRUE` if centering an interaction with a missing
-#' lower-order term makes the original location coefficients unavailable
-#' (`BayesTools_design_basis_unavailable`). The standard deviations of random
+#' basis. In original units, the coefficients of a term that the formula leaves out can
+#' follow from an interaction of centered predictors. They have columns of their own, whose
+#' influence is that of the interaction. The standard deviations of random
 #' effects with a scale formula are those of [summary_heterogeneity()] on either basis,
 #' except those of the coefficients next to random slopes, such as `tau(intercept)`.
 #'

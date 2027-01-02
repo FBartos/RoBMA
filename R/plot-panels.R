@@ -30,7 +30,7 @@
       return(list(term = .plot_selector(a, label, component = component), level = NULL))
     }
   }
-  # poly(x, 2)1 and poly(x, 2)1:f[b] are not cells of a factor
+  # poly(x, 2)[1] and poly(x, 2)[1]:f[b] are not cells of a factor
   row <- .printed_coefficients(a)[[label]]
   if (!is.null(row) && !label %in% c(.term_names(a), .term_names(a, a$scale)) && grepl("(", label, fixed = TRUE)) {
     term <- .plot_selector(a, row$term, component = component)
@@ -156,6 +156,9 @@
     ids <- paste0(term, ":", seq_along(targets))
     current <- match(states[, term], axes[[term]]$states)
     active <- outer(categories[current], targets, "==")
+    # The first draw of a model without heterogeneity has an arbitrary allocation.
+    rows <- .dependent_rows(fit, term)
+    if (!is.null(rows)) active[!rows[first], ] <- FALSE
     colnames(active) <- ids
     occupied <- cbind(occupied, active)
     member_labels <- c(member_labels, setNames(targets, ids))

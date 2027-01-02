@@ -23,8 +23,8 @@ Standalone draws represent one scalar with the supplied prior.
 
 1. For a fitted term, `.target()` supplies the coefficient map from
    [`.term_matrix()`](dot-term_matrix.md). For a named cell or printed row, extract its row
-   with `.contrast_row()`. A brace index selects the corresponding
-   coordinate of the map of `.reporting()` before cell expansion.
+   with `.contrast_row()`. For the name of a design column, `.column_target()` takes the
+   row of the map of `.reporting()` before cell expansion.
    For a marginal object take the selected grid row instead.
 2. For a derived quantity retain its branch declarations. These cover
    SDs, variances, log SDs, allocations, multipliers, correlations and

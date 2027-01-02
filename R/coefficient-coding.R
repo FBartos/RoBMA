@@ -101,6 +101,14 @@
   setNames(quantities, vapply(quantities, name, ""))
 }
 
+# The quantities of both codings by name, as tests and plots accept them. Those of the design columns have braces.
+.any_quantities <- function(plan, standardized = TRUE) {
+  effects <- .plan_quantities(plan, standardized)
+  if (is.null(plan$design)) return(effects)
+  raw <- .plan_quantities(plan, standardized, "raw")
+  c(effects, raw[setdiff(names(raw), names(effects))])
+}
+
 # The units of the predictors with the origin of the fitted model. The basis has the centers off its diagonal.
 .mean_basis <- function(plan) {
   own <- match(plan$design$ids, rownames(plan$original$basis))
@@ -126,22 +134,36 @@
 # `.sd_labels()`. Without `component` it mixes several of them.
 .sd_source <- function(plan, label, standardized) {
   label <- sub("^tau2", "tau", label)
-  quantity <- .plan_quantities(plan, standardized)[[label]]
+  quantity <- .any_quantities(plan, standardized)[[label]]
   if (is.null(quantity)) {
     other <- grep("^tau[(]", names(.plan_quantities(plan, standardized)), value = TRUE)
-    converted <- !is.null(plan$design) && label %in% names(.plan_quantities(plan, !standardized))
+    converted <- !is.null(plan$design) && label %in% names(.any_quantities(plan, !standardized))
     .density_stop(paste0("The random effects have no ", label, " in ", if (standardized) "standardized" else "original", " units. Use ",
                          if (converted) paste0("standardized_coefficients = ", !standardized, " or "), "one of ",
                          paste(other, collapse = ", "), "."), kind = "method")
   }
   if (is.null(plan$design)) return(list(quantity = quantity, component = quantity$own[[1L]], multiplier = 1))
-  c(list(quantity = quantity), BayesTools::bt_random_law(quantity, plan)[c("component", "multiplier")])
+  c(list(quantity = quantity), BayesTools::bt_random_law(quantity, plan, .zero_effects(plan))[c("component", "multiplier")])
+}
+
+# The coefficients whose own SD is zero in every model
+.zero_effects <- function(plan) {
+  p <- length(plan$labels)
+  if (!length(plan$axis_ids)) return(logical(p))
+  zero <- vapply(plan$laws[plan$axis_ids], function(law) identical(law$distribution, "point") && law$lower == 0, NA)
+  unname(zero)[if (is.null(plan$sd_index)) seq_len(p) else plan$sd_index]
+}
+
+# Whether the coefficients of id() have SDs that differ from its common one
+.unequal_effects <- function(plan, standardized, coding) {
+  sds <- Filter(function(quantity) quantity$type == "sd", .plan_quantities(plan, standardized, coding))
+  any(abs(vapply(sds, function(quantity) sum(quantity$left^2), 0) - 1) > 1e-8)
 }
 
 # The names of all SDs of a block, in the units of the fit and in original ones
 .sd_fields <- function(plan, fields = "tau") {
   if (is.null(plan)) return(character())
-  own <- c(paste0("tau(", .sd_labels(plan), ")"), if (!is.null(plan$design)) .sd_names(plan, standardized = FALSE))
+  own <- c(paste0("tau(", .sd_labels(plan), ")"), if (!is.null(plan$design)) grep("^tau[(]", names(.any_quantities(plan, FALSE)), value = TRUE))
   unlist(lapply(fields, function(field) sub("^tau", field, unique(own))))
 }
 
@@ -149,7 +171,7 @@
 # of coefficients that a change of units mixes
 .projected_labels <- function(plan, standardized) {
   if (is.null(plan$design)) return(character())
-  quantities <- Filter(function(quantity) quantity$type != "sd", .plan_quantities(plan, standardized))
+  quantities <- Filter(function(quantity) quantity$type != "sd", .any_quantities(plan, standardized))
   if (!length(plan$units) && plan$type == "us") {
     # The others are the correlations of two fitted coefficients
     own <- c(names(.cpc_labels(plan)), if (!is.null(plan$cor_id)) .pair_label(plan, plan$cor_label))
@@ -196,14 +218,19 @@
     if (!startsWith(parts[3L], "tau") || !effects %in% c("1", "intercept")) return(label)
     return(if (length(keys) > 1L) paste0(parts[3L], "(", keys[j], ")") else parts[3L])
   }
-  short <- function(x) gsub("dif:", "", gsub("\\s", "", x), fixed = TRUE)
+  # Spaces outside levels and the mark of a deviation can be left out.
+  short <- function(x) gsub("\\[\\s*(dif:)?\\s*", "[", gsub("\\s+(?![^\\[]*\\])", "", x, perl = TRUE), perl = TRUE)
   type <- switch(parts[3L], rho = "cor", rho_total = "total", "sd")
-  known <- c(.plan_quantities(plan), if (!is.null(plan$design)) .plan_quantities(plan, FALSE))
-  for (quantity in Filter(function(quantity) quantity$type == type, known)) {
-    term <- quantity$term
-    names <- expand.grid(lapply(term, function(x) if (x == "intercept") c(x, "1") else x), stringsAsFactors = FALSE)
-    names <- c(do.call(paste, c(names, sep = ",")), do.call(paste, c(rev(names), sep = ",")))
-    if (short(effects) %in% short(names)) return(paste0(prefix, parts[3L], "(", paste(term, collapse = ","), ")"))
-  }
-  label
+  known <- c(.any_quantities(plan), if (!is.null(plan$design)) .any_quantities(plan, FALSE))
+  spelled <- lapply(Filter(function(quantity) quantity$type == type, known), function(quantity) {
+    names <- expand.grid(lapply(quantity$term, function(x) if (x == "intercept") c(x, "1") else x), stringsAsFactors = FALSE)
+    c(do.call(paste, c(names, sep = ",")), do.call(paste, c(rev(names), sep = ",")))
+  })
+  spelled <- spelled[!duplicated(lapply(spelled, `[`, 1L))]
+  hit <- Filter(function(names) gsub(", ", ",", effects, fixed = TRUE) %in% names, spelled)
+  if (!length(hit)) hit <- Filter(function(names) short(effects) %in% short(names), spelled)
+  if (!length(hit)) return(label)
+  own <- paste0(prefix, parts[3L], "(", vapply(hit, `[[`, "", 1L), ")")
+  if (length(own) > 1L) .invalid(paste0("'", label, "' can be ", paste(own, collapse = " or "), ". Write its full name."))
+  own
 }

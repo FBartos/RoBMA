@@ -1778,7 +1778,8 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
   roots <- spec$component_scale$roots
   root_ids <- vapply(roots, function(root) root$id, "")
   for (j in seq_along(ids)) {
-    label <- ids[j]
+    # The names of the summary, with x:z for an interaction
+    label <- gsub("__xXx__", ":", ids[j], fixed = TRUE)
     if (j == length(spec$design$ids) + 1L && length(spec$random_monitors)) {
       for (id in names(spec$random_monitors)) {
         layout[[length(layout) + 1L]] <- list(name = id, key = id, gate = FALSE, auxiliary = TRUE)
@@ -1796,8 +1797,8 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
       if (log_sd) label <- root$design$ids[1L]
     }
     if (label == "tau" && length(spec$mv$switches)) label <- "tau_slab"
-    if (label %in% names(spec$mv$gate_labels)) {
-      for (key in .gate_label(spec$mv, label)) {
+    if (ids[j] %in% names(spec$mv$gate_labels)) {
+      for (key in .gate_label(spec$mv, ids[j])) {
         layout[[length(layout) + 1L]] <- list(name = paste0("tau(", key, ")_indicator"),
                                               key = keys[j], gate = TRUE)
       }
@@ -1814,6 +1815,9 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
       (unscaled || ids[j] %in% c("rho", names(spec$mv$structure$laws), names(spec$mv$component_plan$laws)))
     layout[[length(layout) + 1L]] <- list(name = label, key = ids[j], gate = FALSE,
                                           auxiliary = primitive, log_sd = log_sd)
+    if (ids[j] %in% root_ids && root$targeted && !log_sd && !zero && length(root$ids)) {
+      layout[[length(layout) + 1L]] <- list(name = root$design$ids[1L], key = ids[j], gate = FALSE, auxiliary = FALSE, log_sd = TRUE)
+    }
   }
   for (id in setdiff(names(model$bindings), c(ids,names(spec$random_monitors)))) {
     layout[[length(layout) + 1L]] <- list(name = id, key = id, gate = FALSE,

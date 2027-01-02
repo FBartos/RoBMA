@@ -345,7 +345,7 @@
   parts <- lapply(cases, function(s) {
     mass <- s$probability / denominator
     if (s$fixed) return(.prior_component(prior("point", list(s$shift)), mass))
-    if (!is.null(s$projected)) return(.prior_component(s$law, mass, if (is.null(s$projected$info$derived)) 1 else s$projected$info$multiplier))
+    if (!is.null(s$projected)) return(.prior_component(s$law, mass, if (is.null(s$projected$info$multiplier)) 1 else s$projected$info$multiplier))
     if (s$slope == 0) {
       source <- prior("point", list(s$shift))
       factor <- 1

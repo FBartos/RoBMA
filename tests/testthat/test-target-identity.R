@@ -8,9 +8,9 @@ test_that("a shifted main effect keeps its own gate while a level difference can
   x <- as.matrix(as_draws_matrix(fit))
   on <- x[, "mu_z_indicator"] == 2
   fitted <- as.matrix(as_draws_matrix(fit, standardized_coefficients = TRUE))
-  original <- (fitted[, "mu_z"] - mean(d$x) / sd(d$x) * fitted[, "mu_x__xXx__z"]) / sd(d$z)
+  original <- (fitted[, "mu_z"] - mean(d$x) / sd(d$x) * fitted[, "mu_x:z"]) / sd(d$z)
   expect_equal(unname(x[, "mu_z"]), unname(original))
-  expect_true(any(!on & x[, "mu_x__xXx__z_indicator"] == 2))
+  expect_true(any(!on & x[, "mu_x:z_indicator"] == 2))
   p <- mean(original[on] > 0)
   expect_equal(hypothesis(fit, "z > 0", density_method = "KDE")$BF, p / (1 - p), tolerance = 1e-5)
   expect_equal(prepare_plot(fit, "posterior", "z", conditional = TRUE)$payload$retained, sum(on))

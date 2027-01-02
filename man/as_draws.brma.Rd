@@ -128,8 +128,8 @@ next. The array axes are iteration, chain and variable.
 
 When centered predictors imply coefficients that the formula omits, the
 draws in original units include them, as \code{mu_intercept} of \code{~ 0 + x}.
-The coefficients of a scale formula are missing in draws without
-heterogeneity.
+The coefficients of a scale formula, and \code{rho} of a model with
+\code{cluster}, are missing in draws without heterogeneity.
 
 Coefficients have the names of \code{\link[=summary.brma]{summary.brma()}} after \code{mu_} or \code{log_tau_}, as
 \code{mu_f[dif: a]} or, with \code{coefficient_coding = "raw"}, \verb{mu_f\{1\}}. The raw
@@ -138,8 +138,8 @@ the requested scale and the sampled shares \code{mu_o[share: b]} of the steps on
 the fitted scale. In an interaction with a centered predictor, the shares do
 not divide the total in original units. Shares remain defined when the total
 is zero. Fixed allocations do not create sampled shares.
-Use \code{include_auxiliary = TRUE} to retain the
-underlying increments and monitored coordinates. With a scale formula, the
+On the fitted scale, the product of the total and a share is the step of this level.
+Use \code{include_auxiliary = TRUE} to retain the monitored coordinates. With a scale formula, the
 standard deviations, variances and variance shares of formula random effects
 are the adjusted ones of \code{\link{summary_heterogeneity}} for both values of
 \code{standardized_coefficients}. Continuous predictors are at their mean if the

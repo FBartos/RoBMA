@@ -19,8 +19,8 @@ the second component is between clusters.
 
 ## Derivation
 
-1. Attach the slope laws to the SD intercept. The ordinary
-   averaged scale regression removes a zero intercept spike.
+1. Attach the slope laws to the SD intercept. Under averaging the
+   intercept keeps its null of zero heterogeneity, in which the slopes have no effect.
    A known covariance with no random block fixes `tau` at zero.
 2. Attach the share `rho` for clusters or the simple two-block
    plan. `.split_spike()` separates a single-model spike and

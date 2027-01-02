@@ -22,9 +22,9 @@ estimate-level result of \code{add_loo()}.}
 \item{type}{Use \code{"mods"} or \code{"location"}, \code{"scale"}, \code{"bias"} or \code{"random"}.}
 
 \item{standardized_coefficients}{Report coefficients on the fitted predictor
-basis. Set this to \code{TRUE} if centering an interaction with a missing
-lower-order term makes the original location coefficients unavailable
-(\code{BayesTools_design_basis_unavailable}). The standard deviations of random
+basis. In original units, the coefficients of a term that the formula leaves out can
+follow from an interaction of centered predictors. They have columns of their own, whose
+influence is that of the interaction. The standard deviations of random
 effects with a scale formula are those of \code{\link[=summary_heterogeneity]{summary_heterogeneity()}} on either basis,
 except those of the coefficients next to random slopes, such as \code{tau(intercept)}.}
 

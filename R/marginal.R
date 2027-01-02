@@ -6,7 +6,12 @@
   if (!is.character(parameter) || length(parameter) != 1L || is.na(parameter)) .invalid("Select a single term.")
   if (parameter %in% c("mu", "mu_intercept", "effect")) parameter <- "intercept"
   if (parameter == "heterogeneity") parameter <- "tau"
-  if (!parameter %in% c(.term_names(a), "tau")) .invalid(paste("Unknown term", parameter))
+  if (!parameter %in% c(.term_names(a), "tau")) {
+    # lm() and earlier versions name the second column of poly(x, 2) poly(x, 2)2
+    term <- sub("[0-9]+$", "", parameter)
+    columns <- if (term != parameter && sum(a$design$terms == term) > 1L) BayesTools::bt_coefficients(.reporting(a, a$design, FALSE)$design, "raw")
+    .invalid(paste0("Unknown term ", parameter, if (!is.null(columns)) paste0(". The columns of ", term, " are ", paste(columns$labels[columns$terms == term], collapse = ", "), ".")))
+  }
   parameter
 }
 
@@ -234,7 +239,7 @@
   axes <- strsplit(term, ":", fixed = TRUE)[[1L]]
   factors <- intersect(axes, names(d$levels))
   if (!length(factors)) {
-    # poly(x, 2) has the coefficients poly(x, 2)1 and poly(x, 2)2
+    # poly(x, 2) has the coefficients poly(x, 2)[1] and poly(x, 2)[2]
     if (sum(d$terms == term) < 2L) return(NULL)
     tc <- BayesTools::bt_term_cells(d, term, keep_reference = keep_reference)
     return(list(block = tc$block, labels = tc$labels, level = tc$labels, cells = tc$cells, rows = tc$rows))
@@ -246,7 +251,7 @@
     sub <- sub[order(sub$axis), , drop = FALSE]
     paste(sub$level, collapse = ",")
   }, character(1L))
-  # f[b]:poly(x, 2)1 and f[b]:poly(x, 2)2 have the same level
+  # f[b]:poly(x, 2)[1] and f[b]:poly(x, 2)[2] have the same level
   if (anyDuplicated(lv_per_row)) lv_per_row <- tc$labels
   list(block = tc$block, labels = tc$labels, level = lv_per_row, cells = tc$cells, rows = tc$rows)
 }
@@ -362,7 +367,7 @@
 
 .axis_correlation_event <- function(a, plan, field = NULL) {
   ids <- plan$axis_ids
-  quantity <- if (!is.null(field)) .plan_quantities(plan, field %in% names(.plan_quantities(plan)))[[.pair_label(plan, field)]]
+  quantity <- if (!is.null(field)) .any_quantities(plan, field %in% names(.any_quantities(plan)))[[.pair_label(plan, field)]]
   if (!is.null(quantity) && quantity$type != "sd") {
     # Both effects vary, each through at least one of the SDs behind it
     return(Reduce("&", lapply(list(quantity$left, quantity$right), function(weights) {
@@ -393,6 +398,8 @@
 }
 
 .correlation_defined <- function(a, id) {
+  # the allocation between and within clusters has no value without heterogeneity
+  if (identical(id, "rho") && is.null(a$mv) && !is.null(a$cluster) && !is.null(a$events)) return(.tau_positive_event(a))
   if (identical(id, "rho") && length(a$mv$blocks) == 2L) {
     if (length(a$mv$switches)) {
       return(.tau_positive_event(a) &

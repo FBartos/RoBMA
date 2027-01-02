@@ -709,7 +709,7 @@ testthat::test_that("Assink bPET and bPET.mv models", {
   ### Basic fit plots ----
   scenario_plot("bPET-posterior-rho", {
     plot(fit_bPET_cluster, "rho", prior = TRUE)
-    lines(fit_bPET_cluster, "rho", density_method = "IWMDE", lty = 2)
+    lines(fit_bPET_cluster, "rho", density_method = "IWMDE", lty = 2, density_control = list(samples = 2000))
     lines(fit_bPET.mv, "tau2_prop(study)", col = "blue")
     lines(fit_bPET.mv, "tau2_prop(study)", density_method = "qCMDE", col = "blue", lty = 2)
   })

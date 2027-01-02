@@ -55,7 +55,7 @@
 }
 
 # The coefficients by the names that the tables print, such as
-# poly(x, 2)1:f[b], or x[0SD] for the marginal means of log(x).
+# poly(x, 2)[1]:f[b], or x[0SD] for the marginal means of log(x).
 .printed_coefficients <- function(a, object = NULL, scales = TRUE) {
   if (inherits(object, "marginal_means.brma")) {
     return(.printed_rows(object$terms, function(term) if (is.null(object$levels)) .grid(a, term)$labels else object$levels, all = TRUE))
@@ -105,7 +105,7 @@
     outer(c("(mu) ", "(log_tau) ", "scale:", "mu_", "log_tau_"), printed, paste0))
 }
 
-# scale:poly(x, 2)1 and mu_poly(x, 2)1 are coefficients of a term, unless the
+# scale:poly(x, 2)[1] and mu_poly(x, 2)[1] are coefficients of a term, unless the
 # model gives the name another meaning: mu_f[b] can be a level of a factor mu_f.
 .operand <- function(object, label, standardized, component) {
   tryCatch(.declared_operand(object, label, standardized, component), RoBMA_input_error = function(e) {
@@ -121,6 +121,48 @@
     if (is.null(row) || gsub('\\[("([^"\\\\]|\\\\.)*"|[^]"])*\\]', "", bare) == row$term || !component %in% c("auto", own, if (own == "mods") "location")) stop(e)
     .printed_target(object, paste0(if (own == "scale") "scale:", row$term), row$label, standardized, own)
   })
+}
+
+# The coefficient of one design column: f{1} or f{1}:h{2}, with the axes in any order, or f:x{2} for
+# the second column of a term. NULL if the name has no column.
+# Model and estimand in `.declared_operand()`.
+.column_target <- function(object, a, label, standardized, component) {
+  column <- "\\{[1-9][0-9]*\\}$"
+  tokens <- function(x) trimws(BayesTools::bt_tokens(x, ":", outside = TRUE)$terms)
+  owner <- .split_component_scale_prefix(a, label)
+  prefix <- if (!is.null(owner)) owner$prefix else if (startsWith(label, "scale:")) "scale:" else ""
+  axes <- tokens(substring(label, nchar(prefix) + 1L))
+  if (!any(grepl(column, axes))) return(NULL)
+  # The axes have no order, and the first one can have a prefix, as in mu_f{1}.
+  written <- sub(column, "", axes)
+  designs <- c(list(a$design), if (!is.null(a$scale)) list(a$scale), lapply(a$component_scale$roots, `[[`, "design"))
+  leads <- unlist(lapply(unique(unlist(lapply(designs, function(d) .term_names(a, d)))), function(term) {
+    own <- tokens(term)
+    first <- setdiff(own, written[-1L])
+    lead <- if (length(own) == length(written) && length(first) == 1L && endsWith(written[1L], first)) substr(written[1L], 1L, nchar(written[1L]) - nchar(first))
+    if (!is.null(lead) && grepl("^$|_$", lead)) stats::setNames(lead, term)
+  }))
+  name <- if (length(leads)) paste0(leads, names(leads))[which.min(nchar(leads))] else paste(written, collapse = ":")
+  target <- .target(object, paste0(prefix, name), standardized, component = component)
+  design <- if (!is.null(target$design)) target$design else if (target$component == "scale") a$scale else a$design
+  reporting <- .reporting(a, design, standardized)
+  rows <- which(reporting$design$terms == target$term)
+  labels <- BayesTools::bt_coefficients(reporting$design, "raw")$labels[rows]
+  hit <- which(vapply(labels, function(name) {
+    own <- tokens(name)
+    first <- setdiff(own, axes[-1L])
+    length(own) == length(axes) && length(first) == 1L && endsWith(axes[1L], first)
+  }, NA))
+  if (!length(hit) && !any(grepl(column, axes[-length(axes)]))) {
+    hit <- as.numeric(sub("^.*\\{([0-9]+)\\}$", "\\1", label))
+    if (hit > length(rows)) hit <- integer()
+  }
+  if (length(hit) != 1L) .invalid(paste0("Unknown coefficient '", label, "'. The columns of ", target$term, " are ", paste(labels, collapse = ", "), "."))
+  weights <- reporting$basis[rows[hit], , drop = FALSE]
+  if (!standardized && identical(design, a$design)) weights <- .map_contributions(a, weights, if (target$term %in% design$terms) target$term)$weights
+  target$weights <- .contrast_row(weights, 1L)[colnames(target$weights)]
+  target$offset <- 0
+  target
 }
 
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
@@ -140,8 +182,8 @@
 #' @section Derivation:
 #' 1. For a fitted term, `.target()` supplies the coefficient map from
 #'    `.term_matrix()`. For a named cell or printed row, extract its row
-#'    with `.contrast_row()`. A brace index selects the corresponding
-#'    coordinate of the map of `.reporting()` before cell expansion.
+#'    with `.contrast_row()`. For the name of a design column, `.column_target()` takes the
+#'    row of the map of `.reporting()` before cell expansion.
 #'    For a marginal object take the selected grid row instead.
 #' 2. For a derived quantity retain its branch declarations. These cover
 #'    SDs, variances, log SDs, allocations, multipliers, correlations and
@@ -205,21 +247,11 @@
     target$offset <- 0
     return(target)
   }
-  if (grepl("\\{[1-9][0-9]*\\}$", label) && !inherits(object, "marginal_means.brma")) {
-    name <- sub("\\{.*$", "", label)
-    target <- .target(object, name, standardized, component = component)
-    design <- if (!is.null(target$design)) target$design else if (target$component == "scale") a$scale else a$design
-    reporting <- .reporting(a, design, standardized)
-    rows <- which(reporting$design$terms == target$term)
-    position <- as.numeric(sub("^.*\\{([0-9]+)\\}$", "\\1", label))
-    if (position > length(rows)) .invalid("Contrast coordinate is outside the declared term.")
-    weights <- reporting$basis[rows[position], , drop = FALSE]
-    if (!standardized && identical(design, a$design)) weights <- .map_contributions(a, weights, if (target$term %in% design$terms) target$term)$weights
-    target$weights <- .contrast_row(weights, 1L)[colnames(target$weights)]
-    target$offset <- 0
-    return(target)
-  }
   printed <- .printed_coefficients(a, object)
+  if (!inherits(object, "marginal_means.brma") && !label %in% names(printed)) {
+    column <- .column_target(object, a, label, standardized, component)
+    if (!is.null(column)) return(column)
+  }
   if (label %in% names(printed) && !label %in% c(.term_names(a), .term_names(a, a$scale))) {
     # Two functions of x can have rows at different values with one rounded label.
     rows <- printed[names(printed) == label]
@@ -494,7 +526,7 @@
   if (conditional && !is.null(target$given)) valid <- if (is.null(valid)) target$given else valid & target$given
   if (!is.null(valid) && !all(valid)) {
     keep <- valid[result$event]
-    if (!any(keep)) .density_stop("No defined conditional correlation rows.", kind = "method")
+    if (!any(keep)) .density_stop(paste0("No posterior draw has a value of ", target$term, ", which needs a positive heterogeneity SD."), kind = "method")
     result$event <- result$event & valid
     result$atom <- result$atom[keep, , drop = FALSE]
     result$values <- result$values[keep, , drop = FALSE]
