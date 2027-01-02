@@ -91,6 +91,17 @@ test_that("cluster comparison checks partitions and retains both score caches", 
   expect_equal(dim(loo_weights(a, unit = "cluster")), c(300L, 3L))
   expect_equal(attr(loo(a, unit = "cluster"), "RoBMA_target")$partition, rep(1:3, each = 2L))
   expect_error(loo_compare(a, b, unit = "cluster"), "partition")
+  # clusters of one estimate
+  single <- loo(a)
+  cluster <- single
+  target <- attr(single, "RoBMA_target")
+  attr(cluster, "RoBMA_target")[c("unit", "target", "partition", "cluster_partition")] <- list("cluster", "cluster_joint", seq_len(target$n), as.list(seq_len(target$n)))
+  attr(cluster, "RoBMA_target")$sampling_deletion_policy <- NULL
+  expect_equal(nrow(loo_compare(single, cluster)), 2L)
+  # other labels of the same clusters
+  score <- loo(a, unit = "cluster")
+  attr(score, "RoBMA_target")$targets <- LETTERS[1:3]
+  expect_equal(nrow(loo_compare(score, loo(a, unit = "cluster"))), 2L)
   expect_error(loo_compare(loo(a, unit = "cluster"), loo(a)), "same outcome data")
 })
 
@@ -109,13 +120,18 @@ test_that("comparison metadata tracks the deletion target, not a Gaussian backen
   weights <- loo_model_weights(x = a, other = b, r_eff_list = list(1, 1))
   expect_identical(names(weights), c("x", "other"))
   expect_equal(sum(weights), 1)
-  # Sampled and averaged random effects give the same LOO but not the same WAIC.
+  # Scores at sampled random effects give the same LOO but not the same WAIC.
   tamper <- function(x) {
-    attr(x, "RoBMA_target")$retained_random_context <- "other"
+    attr(x, "RoBMA_target")$sampled_effects <- "study"
     x
   }
-  expect_equal(nrow(loo_compare(sa, tamper(sb))), 2L)
-  expect_error(suppressWarnings(loo_compare(waic(a), tamper(waic(b)))), "retained context")
+  expect_no_warning(loo_compare(sa, tamper(sb)))
+  expect_warning(compare <- loo_compare(waic(a), tamper(waic(b))), "(study)", fixed = TRUE, class = "RoBMA_waic_warning")
+  expect_equal(compare, loo_compare(waic(a), waic(b)))
+  # WAIC of older versions does not say whether it uses sampled effects
+  old <- waic(a)
+  attr(old, "RoBMA_target")$sampled_effects <- NULL
+  expect_error(loo_compare(old, waic(b)), "Compute WAIC again")
 })
 
 test_that("stacking is stable for very small joint predictive densities", {
@@ -154,11 +170,13 @@ test_that("product and best selection can be compared by LOO", {
   target <- attr(log_lik(best), "RoBMA_target")
   # Scores that average over all effects do not depend on how the model declares them.
   expect_identical(target, attr(log_lik(fit("best", condition = "integrate")), "RoBMA_target"))
-  # Publications across clusters keep the effects of the other clusters at their sampled values.
+  # Publications across clusters keep the effects of the other clusters at their sampled values, not those of the deleted estimates.
   crossed <- fit("best", group = "other")
-  expect_false(identical(target, attr(log_lik(crossed), "RoBMA_target")))
+  expect_identical(target, attr(log_lik(crossed), "RoBMA_target"))
   expect_equal(nrow(suppressWarnings(loo_compare(add_loo(product), add_loo(crossed)))), 2L)
-  expect_error(suppressWarnings(loo_compare(waic(product), waic(crossed))), "retained context")
+  scores <- suppressWarnings(list(waic(product), waic(crossed)))
+  expect_no_warning(compare <- loo_compare(scores[[1L]], scores[[2L]]), class = "RoBMA_waic_warning")
+  expect_equal(nrow(compare), 2L)
 })
 
 test_that("evidence generics are shared between the paired packages", {
