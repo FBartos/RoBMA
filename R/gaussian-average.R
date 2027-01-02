@@ -1,32 +1,5 @@
-# Within a bias mixture, the unadjusted, PET and PEESE branches share
-# one Gaussian likelihood. The ordinary graph updates still run.
-# MODEL AND ESTIMAND: ask the maintainer before changing them.
-# Record the decision in BayesToolsVerse (.agents/decisions/).
-#' Gaussian branches of a clustered bias average
-#'
-#' Selects an additional conditional update without changing the observation graph.
-#'
-#' @section Model and estimand of the Gaussian labels:
-#' Given a label in \eqn{\{1,8,9\}}, use the normal sampling model
-#' \eqn{y=X\beta+bs+Zu+\epsilon}, with a zero, PET or PEESE contribution
-#' \eqn{bs}, Gaussian random effects and known sampling errors.
-#'
-#' @section Derivation:
-#' 1. Require `.default_bias_set()` and the independent switched normals
-#'    of `.average_location()`.
-#' 2. Bind `.average_bias_nodes()` and `.average_scale_nodes()`.
-#' 3. Use `.average_layout()` only when the complete marginal covariance
-#'    and predictor have one of the supported forms.
-#'
-#' @section What must not change:
-#' Labels outside this conditional set still have their graph updates. A missing declaration leaves all original transitions in place.
-#'
-#' @section Decisions:
-#' None recorded
-#'
-#' @section Checks:
-#' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
-#' @noRd
+# Assemble the extra update for the unadjusted, PET and PEESE labels
+# only when every part of the fitted graph has a matching declaration.
 .gaussian_average <- function(spec, working) {
   if (!.default_bias_set(spec)) return(NULL)
   g <- .average_location(spec)
@@ -67,7 +40,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+#' `tests/testthat/test-gaussian-average.R`.
 #' @noRd
 .average_bias_nodes <- function(spec) {
   positive <- function(branch) {
@@ -105,7 +78,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+#' `tests/testthat/test-gaussian-average.R`.
 #' @noRd
 .average_scale_nodes <- function(spec, location) {
   model <- spec$model
@@ -343,7 +316,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+#' `tests/testthat/test-gaussian-average.R`.
 #' @noRd
 .average_resolved <- function(y, X, low) {
   n <- length(y)
@@ -381,7 +354,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+#' `tests/testthat/test-gaussian-average.R`.
 #' @noRd
 .average_blocks <- function(V, group, rotate = FALSE) {
   if (is.null(V) || any(V[outer(group, group, "!=")] != 0)) return(NULL)

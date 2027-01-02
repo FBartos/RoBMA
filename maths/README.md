@@ -214,7 +214,6 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 
 | Name | Computes |
 | --- | --- |
-| [`.gaussian_average()`](functions/dot-gaussian_average.md) | Gaussian branches of a clustered bias average |
 | [`.average_bias_nodes()`](functions/dot-average_bias_nodes.md) | Labels and slopes of the Gaussian mixture |
 | [`.average_scale_nodes()`](functions/dot-average_scale_nodes.md) | Heterogeneity switches of the Gaussian mixture |
 | [`.average_layout()`](functions/dot-average_layout.md) | Sampling coordinates of a Gaussian average |

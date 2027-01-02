@@ -27,7 +27,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+#' `tests/testthat/test-gaussian-joint.R`.
 #' @noRd
 .gaussian_joint_plan <- function(spec) {
   model <- spec$model
@@ -87,7 +87,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+#' `tests/testthat/test-gaussian-joint.R`.
 #' @noRd
 .gaussian_location <- function(spec, slope = NULL) {
   model <- spec$model
@@ -180,7 +180,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+#' `tests/testthat/test-gaussian-average.R`.
 #' @noRd
 .default_bias_set <- function(spec) {
   if (!identical(spec$family, "normal") || !isTRUE(spec$averaged) ||
@@ -219,7 +219,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+#' `tests/testthat/test-gaussian-average.R`.
 #' @noRd
 .average_location <- function(spec) {
   g <- .gaussian_location(spec)
