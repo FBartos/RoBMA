@@ -1,11 +1,12 @@
 // Directions of the random effects of deleted estimates
-#include <R.h>
-#include <Rinternals.h>
-#include <BayesTools_cpp20.hpp>
 #include <algorithm>
 #include <cmath>
 #include <limits>
 #include <vector>
+#include <BayesTools_cpp20.hpp>
+#define R_NO_REMAP
+#include <R.h>
+#include <Rinternals.h>
 
 namespace {
 constexpr double eps = std::numeric_limits<double>::epsilon();
