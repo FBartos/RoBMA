@@ -488,7 +488,7 @@
   w <- target$weights
   result <- bt_project(a$fit, matrix(w, nrow = 1L, dimnames = list(NULL, names(w))),
                        conditional = conditional, event = target$gate)
-  result$contributors <- .contributors(target, result$contributors)
+  result$contributors <- .contributors(a, target, result$contributors)
   valid <- target$defined
   # A condition beyond the inclusion of the tested coefficient
   if (conditional && !is.null(target$given)) valid <- if (is.null(valid)) target$given else valid & target$given
@@ -503,8 +503,9 @@
 }
 
 # The notes of a test name a random-effect quantity as the tables do
-.contributors <- function(target, groups) {
-  if (identical(target$component, "random") && length(groups[[1L]]) == 1L) list(target$term) else groups
+.contributors <- function(a, target, groups) {
+  if (!identical(target$component, "random") || length(groups[[1L]]) != 1L) return(groups)
+  list(.component_coordinate(a$mv, target$term, public = TRUE))
 }
 
 .prior_at <- function(a, target, threshold, conditional, need = "all") {

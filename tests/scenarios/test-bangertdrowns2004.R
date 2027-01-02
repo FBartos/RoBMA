@@ -228,9 +228,9 @@ testthat::test_that("Bangertdrowns location-scale models", {
     return(tmp)
   })
 
-  # condition on an active effect; heterogeneity is active in every model
+  # condition on an active effect and heterogeneity
   models_BMA <- summary_models(fit_BMA, type = "individual")[["individual"]]
-  probs_BMA  <- models_BMA[["post_prob"]][models_BMA[["Effect"]] != "Spike(0)"]
+  probs_BMA  <- models_BMA[["post_prob"]][models_BMA[["Effect"]] != "Spike(0)" & models_BMA[["Heterogeneity"]] != "Spike(0)"]
   probs_BMA  <- probs_BMA / sum(probs_BMA)
   scenario_text("fit_BMA_probability_comparison", {data.frame(
     BMA     = probs_BMA,

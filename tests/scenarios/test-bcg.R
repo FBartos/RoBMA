@@ -607,8 +607,8 @@ testthat::test_that("BCG Meta-Regression", {
   ### interaction hypothesis tests ----
   # Compare the interaction estimates across allocation groups.
   set.seed(1)
-  fit_reg3_hypotheses       <- scenario_time("fit_reg3_hypotheses" , hypothesis(fit_reg3, hypothesis = c("alloc:ablat[random] < 0", "alloc:ablat[random] = 0", "alloc:ablat[random] < alloc:ablat[systematic]")))
-  fit_reg3_hypotheses_IWMDE <- scenario_time("fit_reg3_hypotheses_IWMDE" , hypothesis(fit_reg3, hypothesis = c("alloc:ablat[random] < 0", "alloc:ablat[random] = 0", "alloc:ablat[random] < alloc:ablat[systematic]"), density_method = "IWMDE"))
+  fit_reg3_hypotheses       <- scenario_time("fit_reg3_hypotheses" , hypothesis(fit_reg3, hypothesis = c("alloc[random]:ablat < 0", "alloc[random]:ablat = 0", "alloc[random]:ablat < alloc[systematic]:ablat")))
+  fit_reg3_hypotheses_IWMDE <- scenario_time("fit_reg3_hypotheses_IWMDE" , hypothesis(fit_reg3, hypothesis = c("alloc[random]:ablat < 0", "alloc[random]:ablat = 0", "alloc[random]:ablat < alloc[systematic]:ablat"), density_method = "IWMDE"))
   scenario_text("fit_reg3_interaction_hypotheses", data.frame(
     Alternative = fit_reg3_hypotheses[["Alternative"]],
     Null = fit_reg3_hypotheses[["Null"]],

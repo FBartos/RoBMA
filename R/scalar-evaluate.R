@@ -1276,7 +1276,7 @@
   report <- if (isTRUE(target$logged)) log(y[keep]) else y[keep]^target$power
   values <- unname(target$weights[1L]) * report
   list(event = keep, atom = matrix(atom[keep]), values = matrix(values), raw = y[keep],
-       index = index, branches = branches, contributors = .contributors(target, list(target$gate)))
+       index = index, branches = branches, contributors = .contributors(a, target, list(target$gate)))
 }
 
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
