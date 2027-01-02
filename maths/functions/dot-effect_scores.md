@@ -42,9 +42,11 @@ intercept and slope the effects of two estimates with different values of the pr
 
 ## Derivation
 
-**Step 1.** Write $`x_D=M_D z`$ with $`M_D`$ from a Cholesky factor of $`R_{DD}`$ without its zero pivots. For every row $`j`$,
-$`x_j=M_j z+c_j`$ with $`M_j=\mathrm{Cov}(x_j,z)`$, and $`c=x-Mz`$ is independent of $`z`$. `.effect_directions()`
-evaluates $`c`$ at the sampled effects. A single estimate needs one direction, $`M_j=R_{ji}/\sqrt{R_{ii}}`$.
+**Step 1.** Write $`x=Au`$ with independent standard normal coefficients $`u`$ and the loadings $`A`$ from `.source_loadings()`, the design
+times a root of the covariance of the coefficients. An orthonormal basis $`Q`$ of the rows $`A_D`$ gives $`z=Q^\top u`$ and
+$`x_D=M_Dz`$ with $`M=AQ`$. For every row $`j`$, $`x_j=M_jz+c_j`$, and $`c=x-Mz`$ is independent of $`z`$.
+`.effect_directions()` evaluates $`c`$ at the sampled effects. The loadings keep a small contrast between two deleted rows, which
+the covariance $`R_{DD}=A_DA_D^\top`$ loses by rounding. A direction below $`10^{-13}`$ of the length of its row is rounding error. A single estimate needs one direction, $`M_j=R_{ji}/\sqrt{R_{ii}}`$.
 
 **Step 2.** The sampled $`c`$ has its posterior distribution given all data. For every such context Bayes' formula gives
 
@@ -82,8 +84,8 @@ others. One dimension uses this law. Several dimensions add the publication weig
 $`g=C^{-\top}C^{-1}(y_e-m_e-x_e)`$ and $`h_i=(C^{-\top}C^{-1})_{ii}`$, and the rest of the change is the weights. Both integrals then have their own nodes, and one integral over one dimension has common nodes.
 
 **Step 7.** The effect given the other rows has a density proportional to $`\varphi(z)\prod_e L_{e,-D}`$. `.effect_moments()` averages the
-predictive law of one new estimate over it: the logarithms of both tails, of the positive and the negative part of the mean and
-of the second moment.
+predictive law of one new estimate over it: the logarithms of both tails, of $`\sqrt{1+m^2}\pm m`$ for the mean $`m`$, whose
+difference is $`2m`$, and of the second moment.
 
 **Step 8.** At draws with equal publication weights the events have normal laws given $`z`$, and `.normal_scores()` needs no nodes.
 With the residual $`g_i-d_iz`$ and the variance $`V_i`$ of row $`i`$ given its event, and its power $`w_i`$, $`z`$ has
@@ -107,4 +109,5 @@ has no power.
 * `tests/testthat/test-cluster.R`
 * `tests/testthat/test-loo-effects.R`
 * `tests/testthat/test-loo-units.R`
+* `tests/testthat/test-loo-random-effects.R`
 * `tests/testthat/test-selection-weights.R`

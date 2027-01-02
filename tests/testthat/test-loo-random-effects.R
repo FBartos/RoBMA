@@ -511,9 +511,9 @@ test_that("effects that change the publication of a result only together are ave
 })
 
 test_that("a small contrast between deleted estimates keeps no sampled slope", {
-  # Two estimates of a study are a minute apart. Their slope changes them little, and the other estimates of the lab much.
+  # Two estimates of a study are a second apart. Their slope changes them little, and the other estimates of the lab much.
   point <- function(x) prior("point", list(x))
-  d <- data.frame(study = rep(1:4, each = 2), lab = rep(1:2, each = 4), days = c(0, 1 / 1440, 80, 90, 0, 1, 60, 90), y = c(.12, .2, .39, .45, .11, .14, -.04, .2))
+  d <- data.frame(study = rep(1:4, each = 2), lab = rep(1:2, each = 4), days = c(0, 1 / 86400, 80, 90, 0, 1, 60, 90), y = c(.12, .2, .39, .45, .11, .14, -.04, .2))
   fit <- bselmodel.mv(yi = y, V = diag(.08^2, 8), random = list(~ 1 | study, ~ 1 | lab, slope = ~ 0 + days | lab), standardize_continuous_predictors = FALSE, data = d,
     measure = "SMD", effect_direction = "positive", prior_effect = point(.1),
     prior_heterogeneity = prior_random(study = random_block(sd = point(.15)), lab = random_block(sd = point(.2)), slope = random_block(sd = point(.003))),
@@ -526,7 +526,7 @@ test_that("a small contrast between deleted estimates keeps no sampled slope", {
   density <- function(i, x) stats::dnorm(d$y[i], .1 + x, .08) * (if (d$y[i] > stats::qnorm(.95) * .08) 1 else .05) / (.05 + .95 * stats::pnorm((.1 + x) / .08 - stats::qnorm(.95)))
   common <- .25 * z[[1]]
   slope <- .003 * z[[2]]
-  deleted <- density(1, common) * density(2, common + slope / 1440)
+  deleted <- density(1, common) * density(2, common + slope / 86400)
   exact <- vapply(rest, function(x) {
     weight <- stats::dnorm(z[[1]]) * stats::dnorm(z[[2]]) * density(3, x + .64 * common + 80 * slope) * density(4, x + .64 * common + 90 * slope)
     log(sum(weight * deleted) / sum(weight))
