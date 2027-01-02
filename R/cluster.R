@@ -55,8 +55,8 @@
 #' 6. `BayesTools::bt_averaged_loglik()` places the nodes of each draw with a normal law. The normal part of the rows has the event covariance
 #'    \eqn{G_e=CC^\top}, which gives independent rows \eqn{C^{-1}(y_e-m_e-M_ez)}. With the deleted rows last in \eqn{C}, the first rows are the law of the
 #'    others. One dimension uses this law. For given weights the density of a whole event is an exponential family in its location, so that its logarithm is concave and has one peak. The density of the remaining
-#'    estimates of an event with \eqn{m} deleted ones is a concave function plus at most \eqn{m\log(\omega_{\max}/\omega_{\min})} (`.partial_gain()`). The nodes stop where the integrand is
-#'    below \eqn{e^{-20}} of its maximum, so that a separate peak farther outside is negligible unless the sum \eqn{\Gamma} of these gains is large. Draws with \eqn{\Gamma>10} search for separate peaks, and
+#'    estimates of an event with \eqn{m} deleted ones is a concave function plus at most \eqn{m\log(\omega_{\max}/\omega_{\min})} (`.partial_gain()`), or twice as much with correlated errors in the event. The nodes stop where the
+#'    integrand is below \eqn{e^{-20}} of its maximum, so that a separate peak farther outside is negligible unless the sum \eqn{\Gamma} of these gains is large. Draws with \eqn{\Gamma>10} search for separate peaks, and
 #'    those with several dimensions if \eqn{\Gamma>0}. Several dimensions add the publication weights by `BayesTools::bt_effect_law()` in
 #'    `.effect_sites()`: moving the location of row \eqn{i} of an event by \eqn{\delta} changes the normal part by \eqn{g_i\delta-h_i\delta^2/2} with
 #'    \eqn{g=C^{-\top}C^{-1}(y_e-m_e-x_e)} and \eqn{h_i=(C^{-\top}C^{-1})_{ii}}, and the rest of the change is the weights. Both integrals then have their own nodes, and one integral over one dimension has common nodes.

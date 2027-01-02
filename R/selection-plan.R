@@ -315,7 +315,12 @@
         if (!is.null(ch)) {
           Z <- unname(plan_j$Z)
           rounding <- attr(plan_j, "rounding")
-          rounding <- if (is.null(rounding)) 0 * Z else unname(rounding)
+          if (is.null(rounding)) {
+            # Only whole numbers have no rounding error.
+            if (any(Z != round(Z))) .invalid("This fit does not have the rounding errors of its random-effect predictors. Fit the model again.")
+            rounding <- 0 * Z
+          }
+          rounding <- unname(rounding)
           p <- ncol(Z)
           pairs <- plan_j$pairs
           C_basis <- lapply(seq_len(nrow(pairs)), function(q) {
