@@ -126,8 +126,7 @@ test_that("comparison metadata tracks the deletion target, not a Gaussian backen
     x
   }
   expect_no_warning(loo_compare(sa, tamper(sb)))
-  expect_warning(compare <- loo_compare(waic(a), tamper(waic(b))), "(study)", fixed = TRUE, class = "RoBMA_waic_warning")
-  expect_equal(compare, loo_compare(waic(a), waic(b)))
+  expect_error(loo_compare(waic(a), tamper(waic(b))), "Compute WAIC again")
   # WAIC of older versions does not say whether it uses sampled effects
   old <- waic(a)
   attr(old, "RoBMA_target")$sampled_effects <- NULL
@@ -175,7 +174,7 @@ test_that("product and best selection can be compared by LOO", {
   expect_identical(target, attr(log_lik(crossed), "RoBMA_target"))
   expect_equal(nrow(suppressWarnings(loo_compare(add_loo(product), add_loo(crossed)))), 2L)
   scores <- suppressWarnings(list(waic(product), waic(crossed)))
-  expect_no_warning(compare <- loo_compare(scores[[1L]], scores[[2L]]), class = "RoBMA_waic_warning")
+  expect_no_warning(compare <- loo_compare(scores[[1L]], scores[[2L]]))
   expect_equal(nrow(compare), 2L)
 })
 

@@ -208,7 +208,7 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
   if (errors) context <- "remaining_data_and_remaining_sampling_errors"
   target <- list(version = 1L, data_hash = .outcome_id(a), unit = unit, partition = group,
     retained_context = context, target = if (unit == "cluster") "cluster_joint" else "estimate_log_score",
-    sampled_effects = as.character(attr(values, "sampled", exact = TRUE)),
+    sampled_effects = character(),
     n = length(labels), targets = labels)
   if (unit == "cluster") {
     target$cluster_partition <- unname(split(seq_along(group), group))
@@ -572,9 +572,8 @@ check_loo.brma <- function(object, unit = "estimate", ...) {
   })
   targets <- lapply(scores, function(x) attr(x, "RoBMA_target", exact = TRUE))
   waic <- vapply(scores, inherits, logical(1), "waic")
-  sampled <- lapply(targets, `[[`, "sampled_effects")
-  if (any(waic & vapply(sampled, is.null, NA))) .invalid("Compute WAIC again with this version of RoBMA.")
-  sampled <- unique(unlist(sampled))
+  # Scores of earlier versions can use sampled effects of the deleted estimates, which makes WAIC too high.
+  if (any(waic & !vapply(targets, function(x) identical(x$sampled_effects, character()), NA))) .invalid("Compute WAIC again with this version of RoBMA.")
   targets <- lapply(targets, .compared_target)
   first <- targets[[1L]]
   if (!identical(first$version, 1L) || is.null(first$data_hash) || is.null(first$retained_context) ||
@@ -586,10 +585,6 @@ check_loo.brma <- function(object, unit = "estimate", ...) {
     .invalid("Compare scores on the same outcome data, deletion unit, partition and retained context.")
   }
   if (any(waic) && !all(waic)) .invalid("LOO and WAIC scores require separate comparisons.")
-  if (any(waic) && length(sampled)) {
-    warning(warningCondition(paste0("WAIC is too high for models whose scores use fitted random effects of the deleted estimates (",
-      paste(sampled, collapse = ", "), "). Compare these models by LOO."), class = "RoBMA_waic_warning", call = NULL))
-  }
   scores
 }
 

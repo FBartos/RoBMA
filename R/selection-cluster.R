@@ -370,63 +370,54 @@
 #' `.effect_scores()` serves all other selection models.
 #'
 #' @section Model and estimand of selected cluster scores:
-#' For a cluster \eqn{g}, the target at a draw is
-#' \eqn{\log p(y_g|y_{-g},\text{retained context})}. Conditional random
-#' effects shift the mean. Integrated within and shared effects contribute
-#' their respective terms to the Gaussian covariance:
-#' \deqn{G_{ij}=\tau_i\tau_j[(1-\rho)1_{i=j}+\rho 1_{g_i=g_j}].}
-#' Include only integrated terms. Remove the errors in the deleted cluster.
+#' For a cluster \eqn{g} the target at a draw is \eqn{\log p(y_g|y_{-g},c)}, averaged over the sampling errors of its estimates and over
+#' all their random effects, on which publication is conditioned or not. `.sampling_scores()` has the model and the context \eqn{c}.
 #'
 #' @section Derivation:
-#' 1. Classify each draw before splitting events.
-#'    If selection is inactive, all bin weights agree or all eligible
-#'    integrated variances vanish, `.cluster_terms()` integrates both random
-#'    effects, including those the help says to hold fixed. Otherwise
-#'    `.cluster_sampling_score()` retains the declared random context.
-#'    The attribute `sampled` records this for WAIC. It follows from the declared bias models, not from the
-#'    ones that the draws visited.
-#' 2. Independence makes joint log scores additive over the events.
+#' 1. At draws in which publication does not depend on the results, `.cluster_terms()` has the normal law without random effects and errors.
+#' 2. If estimates share effects on which publication is conditioned, `.set_scores()` averages over them, the errors and the
+#'    effects of single estimates together.
+#' 3. Otherwise the scores add over the events, because all shared effects are in the covariance \eqn{G} of an event.
+#'    `.cluster_sampling_score()` integrates the errors. Effects of single estimates are part of these errors.
 #'
 #' @section What must not change:
-#' Delete the whole cluster jointly. Preserve the outside publication event,
-#' the distinction between retained and integrated effects, and the separate
-#' ordinary cluster route. A sum of estimate deletion scores generally differs.
+#' Delete the whole cluster jointly. Preserve the outside publication event. A sum of estimate deletion scores generally differs.
 #'
 #' @section Decisions:
-#' None recorded
+#' `2027-01-01-loo-averages-over-effects`
 #'
 #' @section Checks:
-#' `tests/testthat/test-cluster.R`.
+#' * `tests/testthat/test-cluster.R`
+#' * `tests/testthat/test-loo-random-effects.R`
 #'
 #' @param a Prepared clustered analysis with conditioned sampling errors.
 #' @return A matrix of joint log scores by draw and cluster.
 #' @noRd
 .selection_cluster_score <- function(a) {
-  clusters <- unname(split(seq_along(a$cluster), a$cluster))
-  s <- a$selection
-  design <- .cluster_designs(s$control)
   frame <- .selection_frame(a, a$draws, .location(a), .tau_draws(a))
-  out <- matrix(0, nrow(a$draws), length(clusters))
-  # With no variable publication tilt the ordinary Gaussian deletion
-  # law integrates every random source and sampling error.
-  tilt <- .selection_tilt(a, frame)
-  ordinary <- !tilt$draws
-  if (any(ordinary)) out[ordinary, ] <- .cluster_terms(a, "cluster", TRUE, a$draws[ordinary, , drop = FALSE])
-  for (event in s$partition) for (g in unique(a$cluster[event])) {
-    rows <- intersect(event, clusters[[g]])
-    for (i in which(!ordinary)) {
-      score <- .cluster_sampling_score(a, frame, i, event, rows, design)
-      if (!is.finite(score)) .cluster_selection_error("A cluster selection score is not finite.")
-      out[i, g] <- out[i, g] + score
-    }
+  out <- matrix(0, nrow(a$draws), max(a$cluster))
+  tilted <- .selection_tilt(a, frame)
+  if (any(!tilted)) out[!tilted, ] <- .cluster_terms(a, "cluster", TRUE, a$draws[!tilted, , drop = FALSE])
+  if (!any(tilted)) return(out)
+  a <- .at_rows(a, tilted)
+  frame <- .selection_frame(a, a$draws, .location(a), .tau_draws(a))
+  sources <- .sampling_sources(a, frame)
+  if (length(sources$shared)) {
+    out[tilted, ] <- .set_scores(.sampling_law(a, frame, sources), a$cluster)
+    return(out)
   }
-  if (tilt$active) {
-    attr(out, "sampled") <- .conditioned_effects(a, frame)
+  frame$mean <- frame$mean - sources$effect
+  design <- .cluster_designs(a$selection$control)
+  for (event in a$selection$partition) for (g in unique(a$cluster[event])) {
+    rows <- event[a$cluster[event] == g]
+    score <- vapply(seq_len(nrow(a$draws)), function(i) .cluster_sampling_score(a, frame, i, event, rows, design, sources$variance), 0)
+    if (!all(is.finite(score))) .cluster_selection_error("A cluster selection score is not finite.")
+    out[tilted, g] <- out[tilted, g] + score
   }
   out
 }
 
-# The draws in which publication depends on the results, and whether the model has such draws. It does not with equal weights
+# The draws in which publication depends on the results. It does not with equal weights
 # or, if it is conditioned on sampling errors, without variance that is integrated.
 .selection_tilt <- function(a, frame = .selection_frame(a, a$draws, .location(a), .tau_draws(a))) {
   selection <- a$bias$kind[a$draws[, "bias_indicator"]] == "selection"
@@ -434,18 +425,6 @@
   flat <- apply(weights, 1L, function(w) all(w == w[1L]))
   still <- if (!a$selection$sampling) logical(nrow(a$draws)) else
     vapply(seq_len(nrow(a$draws)), function(i) all(diag(frame$G[[i]])[!a$bias$exempt] == 0), logical(1))
-  # without draws of a selection model its weights are unknown
-  list(draws = selection & !flat & !still, active = any(a$bias$kind == "selection") && !all(still) && !(any(selection) && all((flat | still)[selection])))
+  selection & !flat & !still
 }
 
-# The random effects with a positive variance on which selection is conditioned, for `.score_target()`
-.conditioned_effects <- function(a, frame = .selection_frame(a, a$draws, .location(a), .tau_draws(a))) {
-  s <- a$selection
-  cov <- frame$retained_cov
-  owner <- s$owner[s$owner %in% s$retained]
-  used <- vapply(s$retained, function(j) {
-    at <- which(owner == j)
-    any(rowSums(cov$weights[, at, drop = FALSE] > 0) > 0 & rowSums(cov$roots[[cov$index[at[1L]]]] > 0) > 0)
-  }, TRUE)
-  s$keys[s$retained][used]
-}

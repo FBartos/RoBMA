@@ -651,6 +651,7 @@
   frame <- .loo_predictive_normal(a)
   if (isTRUE(frame$integrated)) {
     if (!identical(y,a$y)) frame <- .selection_deletion(a,y)
+    if (anyNA(frame$log_score)) .unsupported("The density of a deleted estimate averaged over cluster effects")
     return(exp(frame$log_score))
   }
   sd <- sqrt(frame$variance)
@@ -737,7 +738,6 @@ log_lik.brma <- function(object, unit = "estimate", ...) {
       ll <- ll + .selection_parts(a,a$draws,frame$mean,sd,conditional_weights = frame$conditional_weights)
       if (!is.null(a$weights)) ll <- sweep(ll, 2L, a$weights, "*")
     }
-    if (selection$sampling) attr(ll, "sampled") <- .conditioned_effects(a)
   } else if (a$family != "normal") {
     ll <- .count_scores(a)
   } else if (a$multilevel) {
@@ -755,6 +755,5 @@ log_lik.brma <- function(object, unit = "estimate", ...) {
     attr(ll, "retained_context") <- if (unit == "cluster") "new_cluster" else "other_estimates"
   }
   attr(ll, "RoBMA_target") <- .score_target(a, ll, deleted)
-  attr(ll, "sampled") <- NULL
   ll
 }

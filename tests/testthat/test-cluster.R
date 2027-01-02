@@ -105,23 +105,27 @@ test_that("cluster scores integrate the shared Normal effect before publication"
 })
 
 test_that("a sampling-conditioned shared effect resolves a deterministic conditional residual", {
-  fit <- .cluster_selection_fit(selection_model(other_random_effects = "integrate",
-    known_sampling_variance = "condition"), rho = 1)
+  # Effects of single estimates on which publication is conditioned belong to their errors.
+  for (rho in c(1, .5)) {
+  fit <- .cluster_selection_fit(selection_model(estimate_random_effects = "condition", other_random_effects = "integrate",
+    known_sampling_variance = "condition"), rho = rho)
+  shared <- .15 * sqrt(rho)
+  error <- sqrt(.2^2 + .15^2 * (1 - rho))
   a <- .analysis(fit)
   y <- a$y[1:2]
   upper <- .2 * qnorm(.975)
   weight <- function(y) ifelse(y > upper, 1, .7)
   norm <- function(e1, e2) {
-    p1 <- pnorm(.05 + e1 - upper, sd = .15)
-    p2 <- pnorm(.05 + e2 - upper, sd = .15)
+    p1 <- pnorm(.05 + e1 - upper, sd = shared)
+    p2 <- pnorm(.05 + e2 - upper, sd = shared)
     .49 + .21*(p1+p2) + .09*pmin(p1,p2)
   }
   # The observed other row and its retained sampling error determine
   # the shared effect. The held-out error has a tilted Gaussian law.
   frame <- .selection_frame(a, a$draws, .location(a), .tau_draws(a))
-  e2 <- frame$sampled_error[1, 2]
+  e2 <- frame$sampled_error[1, 2] + frame$retained_blocks$estimate[1, 2]
   fixed <- y[2] - e2
-  integrand <- function(e) dnorm(e, 0, .2) * weight(fixed + e) / norm(e, e2)
+  integrand <- function(e) dnorm(e, 0, error) * weight(fixed + e) / norm(e, e2)
   knots <- sort(unique(c(-Inf, e2, upper - fixed, y[1]-fixed, Inf)))
   moment <- function(k, end = Inf) {
     intervals <- knots[knots <= end]
@@ -140,13 +144,14 @@ test_that("a sampling-conditioned shared effect resolves a deterministic conditi
 
   # For the whole cluster, U | y is Normal under the unselected model.
   # Integrate the reciprocal normalizer over that one-dimensional law.
-  v <- 1/(1/.15^2 + 2/.2^2)
-  m <- v*sum(y - .05)/.2^2
+  v <- 1/(1/shared^2 + 2/error^2)
+  m <- v*sum(y - .05)/error^2
   correction <- integrate(function(u) dnorm(u, m, sqrt(v))/norm(y[1] - .05 - u, y[2] - .05 - u),
                           -Inf, Inf, rel.tol = 1e-9)
-  density <- dnorm((sum(y)-.1)/sqrt(2), sd = sqrt(.2^2+2*.15^2)) * dnorm(diff(y)/sqrt(2), sd = .2)
+  density <- dnorm((sum(y)-.1)/sqrt(2), sd = sqrt(error^2 + 2*shared^2)) * dnorm(diff(y)/sqrt(2), sd = error)
   truth <- log(density * prod(weight(y)) * correction$value)
   expect_lt(max(abs(log_lik(fit, unit = "cluster")[,1] - truth)), 1e-5)
+  }
 })
 
 test_that("a cluster deleting part of a best event integrates only the deleted errors", {
@@ -198,7 +203,7 @@ test_that("a multirow best event integrates sampled errors using the fitted budg
                class = "RoBMA_cluster_integration_error")
 })
 
-test_that("an ordinary branch retains context for estimates and integrates it for a cluster", {
+test_that("an ordinary branch averages over the effects of estimates and clusters", {
   d <- data.frame(y = c(.22, -.07, .19, .12), se = c(.1, .23, .25, .16), group = c(1,1,2,2))
   point <- function(x) prior("point", list(x))
   model <- selection_model(known_sampling_variance = "condition")
@@ -211,7 +216,6 @@ test_that("an ordinary branch retains context for estimates and integrates it fo
   a <- .analysis(fit)
   ordinary <- a$bias$kind[a$draws[, "bias_indicator"]] == "none"
   expect_true(any(ordinary) && any(!ordinary))
-  loc <- .selection_frame(a, a$draws, .location(a), .tau_draws(a))$mean
   estimate <- log_lik(fit)
   cluster <- log_lik(fit, unit = "cluster")
   for (j in 1:2) {
@@ -220,12 +224,11 @@ test_that("an ordinary branch retains context for estimates and integrates it fo
     r <- d$y[rows] - .1
     joint <- -.5 * (2*log(2*pi) + as.numeric(determinant(V)$modulus) + sum(r*solve(V,r)))
     expect_lt(max(abs(cluster[ordinary,j] - joint)), 1e-5)
-    for (i in rows) {
-      conditional <- dnorm(d$y[i], loc[ordinary,i], sqrt(d$se[i]^2 + .5*.2^2), log = TRUE)
-      expect_lt(max(abs(estimate[ordinary,i] - conditional)), 1e-5)
+    for (i in 1:2) {
+      conditional <- joint - dnorm(r[3 - i], 0, sqrt(V[3 - i, 3 - i]), log = TRUE)
+      expect_lt(max(abs(estimate[ordinary,rows[i]] - conditional)), 1e-5)
     }
   }
-  # WAIC describes the branches and not the draws that visited them.
   other <- as.list.environment(a)
   other$draws <- a$draws[24:1, , drop = FALSE]
   reversed <- .selection_cluster_score(other)

@@ -63,21 +63,23 @@
 # retains its point mass. Singular components never acquire extra noise.
 # See `.sampling_deletion()` for the model and derivation.
 .condition_one <- function(K, r, j) {
-  part <- .regression_one(K, j)
+  part <- .regression(K, j)
   c(sum(part$coefficient * r[-j]), part$variance)
 }
 
-# Regression of row j on the others
+# Regression of the rows j on the others
 # See `.sampling_deletion()` for the model and derivation.
-.regression_one <- function(K, j) {
-  if (nrow(K) == 1L || all(K[j,-j] == 0)) return(list(coefficient = numeric(nrow(K) - 1L), variance = K[j,j]))
+.regression <- function(K, j) {
+  if (nrow(K) == length(j) || all(K[j,-j] == 0)) return(list(coefficient = matrix(0, length(j), nrow(K) - length(j)), variance = K[j,j,drop = FALSE]))
   E <- eigen(K[-j,-j,drop = FALSE], symmetric = TRUE)
   keep <- E$values > max(E$values) * nrow(K) * .Machine$double.eps * 10
   Q <- E$vectors[,keep,drop = FALSE]
-  coef <- drop(Q %*% (drop(crossprod(Q, K[-j,j])) / E$values[keep]))
-  v <- K[j,j] - sum(coef * K[-j,j])
-  if (abs(v) <= K[j,j] * 64 * nrow(K) * .Machine$double.eps) v <- 0
-  if (v < 0) .invalid("Negative conditional variance on the retained subspace.")
+  coef <- (K[j,-j,drop = FALSE] %*% Q) %*% (t(Q) / E$values[keep])
+  v <- K[j,j,drop = FALSE] - coef %*% K[-j,j,drop = FALSE]
+  v <- (v + t(v)) / 2
+  zero <- abs(diag(v)) <= diag(K)[j] * 64 * nrow(K) * .Machine$double.eps
+  v[zero,] <- v[,zero] <- 0
+  if (any(diag(v) < 0)) .invalid("Negative conditional variance on the retained subspace.")
   list(coefficient = coef, variance = v)
 }
 
@@ -410,13 +412,11 @@
 #' @param a,source Analysis and frame from `.selection_frame()`.
 #' @param values Candidate values, one substitution at a time.
 #' @param score_only Skip unneeded moments and tails.
+#' @param sources Retained effects of single estimates from `.sampling_sources()`. They belong to the errors.
 #' @return Per-draw log scores with optional predictive summaries by estimate.
 #' @noRd
-.sampling_deletion <- function(a, source, values = a$y, score_only = FALSE) {
-  law <- .sampling_law(a, source)
-  if (length(law$sources)) return(.averaged_sampling_deletion(law, values, score_only))
-  # Each other estimate has separate random effects. They belong to the errors of the deleted one.
-  source$mean <- source$mean - law$effect
+.sampling_deletion <- function(a, source, values = a$y, score_only = FALSE, sources = .sampling_sources(a, source)) {
+  source$mean <- source$mean - sources$effect
   b <- a$bias
   s <- a$selection
   n <- nrow(a$draws)
@@ -435,7 +435,7 @@
     for (i in seq_len(n)) {
       e <- source$sampled_error[i,h]
       G <- .covariance_slice(source$G, i, h)
-      error <- .condition_one(s$known[h,h,drop=FALSE], e, j) + c(0, law$extra[i,column])
+      error <- .condition_one(s$known[h,h,drop=FALSE], e, j) + c(0, sources$variance[i,column])
       residual <- a$y[h] - source$location[i,h]
       effect <- .condition_one(G, residual, j)
       m <- source$mean[i,column] + effect[1L]
@@ -534,9 +534,7 @@
   batches <- .selection_batches(a, nrow(a$draws))
   if (length(batches)) {
     parts <- lapply(batches, function(ix) {
-      view <- if (is.environment(a)) as.list.environment(a, all.names = TRUE) else a
-      view$draws <- a$draws[ix,,drop=FALSE]
-      .selection_deletion(view, values, score_only)
+      .selection_deletion(.at_rows(a, ix), values, score_only)
     })
     bind <- function(key) do.call(rbind, unname(lapply(parts, "[[", key)))
     if (a$selection$sampling) {
@@ -548,7 +546,6 @@
     })
     return(list(mean=bind("mean"), variance=bind("variance"), conditional_weights=weights))
   }
-  source <- .selection_frame(a, a$draws, .location(a), .tau_draws(a))
-  if (a$selection$sampling) return(.sampling_deletion(a, source, values, score_only))
-  .selection_conditional(a, source)
+  if (a$selection$sampling) return(.sampling_scores(a, values, score_only))
+  .selection_conditional(a, .selection_frame(a, a$draws, .location(a), .tau_draws(a)))
 }

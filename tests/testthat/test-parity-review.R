@@ -34,14 +34,13 @@ test_that("estimate deletion retains other errors even when the selection tilt c
     a <- .analysis(f)
     if (mode=="condition") {
       retained <- d$y[2] - .25*a$draws[,"context1[2]"]
-      shift <- .25*a$draws[,"context1[1]"]
     } else {
       e <- a$draws[,paste0("samplingContext[",1:2,"]")] %*% chol(V)
       u <- .25*a$draws[,paste0("samplingContext[",3:4,"]")]
       retained <- (e+(matrix(d$y,20,2,byrow=TRUE)-e-u)%*%solve(V+diag(.25^2,2))%*%V)[,2]
-      shift <- 0
     }
-    truth <- dnorm(d$y[1], shift+.018/.09*retained, sqrt(.04-.018^2/.09+.25^2*(mode=="integrate")), log=TRUE)
+    # The effect of the deleted estimate is averaged, on which publication is conditioned or not.
+    truth <- dnorm(d$y[1], .018/.09*retained, sqrt(.04-.018^2/.09+.25^2), log=TRUE)
     expect_lt(max(abs(log_lik(f)[,1]-truth)),1e-5)
   }
 })

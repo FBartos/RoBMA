@@ -233,24 +233,102 @@ test_that("LOO-PIT resolves estimates that are much more precise than the random
   expect_equal(rstudent(selected)$z[1L], qnorm(cdf), tolerance = 1e-4)
 })
 
-test_that("WAIC comparisons warn if scores with conditioned sampling errors use the effects of the deleted clusters", {
+# Five estimates in two clusters with fixed parameters and publication conditioned on the cluster effects and the sampling errors
+.conditioned_data <- data.frame(y = c(.38, .05, .31, .12, .29), se = c(.15, .18, .16, .2, .17), g = c(1, 1, 1, 2, 2))
+
+.conditioned_fit <- function(...) {
   point <- function(x) prior("point", list(x))
-  fit <- function(rho, bias = prior_weightfunction("one-sided", .05, wf_fixed(c(1, .3)), model = selection_model(known_sampling_variance = "condition"))) {
-    args <- list(yi = c(.3, .1, .4, .2), sei = rep(.2, 4L), cluster = c(1, 1, 2, 2), measure = "SMD", effect_direction = "positive", prior_effect = point(.1),
-                 prior_heterogeneity = point(.18), prior_heterogeneity_allocation = point(rho), chains = 1L, sample = 20L, burnin = 20L, adapt = 100L, seed = 1L,
-                 silent = TRUE, convergence_checks = NULL)
-    if (is.null(bias)) do.call(brma, args[names(args) != "effect_direction"]) else do.call(bselmodel, c(args, list(prior_bias = bias)))
+  bselmodel(yi = y, sei = se, data = .conditioned_data, cluster = g, measure = "SMD", effect_direction = "positive", prior_effect = point(.1),
+    prior_heterogeneity = point(.25), prior_heterogeneity_allocation = point(.5),
+    prior_bias = prior_weightfunction("one-sided", .025, wf_fixed(c(1, .2)), model = selection_model(known_sampling_variance = "condition", ...)),
+    chains = 1L, sample = 6L, burnin = 50L, adapt = 100L, seed = 3L, silent = TRUE, convergence_checks = NULL)
+}
+
+test_that("scores with conditioned sampling errors average over the cluster effects", {
+  d <- .conditioned_data
+  a <- .analysis(fit <- .conditioned_fit())
+  within <- .25 / sqrt(2)
+  cut <- d$se * qnorm(.975)
+  grid <- seq(-7, 7, length.out = 701)
+  x <- within * seq(-6, 6, length.out = 121)
+  prior <- dnorm(x, 0, within) * diff(x)[1L]
+  # The likelihood of an estimate given the cluster effect, averaged over its error
+  likelihood <- function(i, y) vapply(x, function(x) {
+    v <- 1 / (1 / d$se[i]^2 + 1 / within^2)
+    e <- v * (y - .1 - x) / within^2 + sqrt(v) * grid
+    published <- .2 + .8 * pnorm(cut[i], .1 + x + e, within, lower.tail = FALSE)
+    dnorm(y, .1 + x, sqrt(d$se[i]^2 + within^2)) * (if (y >= cut[i]) 1 else .2) * sum(dnorm(grid) / published) * diff(grid)[1L]
+  }, 0)
+  given <- sapply(1:5, function(i) likelihood(i, d$y[i]))
+  score <- log_lik(fit)
+  cluster <- log_lik(fit, unit = "cluster")
+  moments <- .loo_predictive_normal(a)
+  expect_lt(diff(range(score[, 1L])), 1e-10)
+  for (g in 1:2) expect_lt(max(abs(cluster[, g] - log(sum(prior * apply(given[, d$g == g], 1L, prod))))), 1e-4)
+  outcome <- seq(-1.5, 2, length.out = 701)
+  for (i in 1:5) {
+    rest <- prior * apply(given[, d$g == d$g[i] & 1:5 != i, drop = FALSE], 1L, prod)
+    rest <- rest / sum(rest)
+    expect_lt(max(abs(score[, i] - log(sum(rest * given[, i])))), 1e-4)
+    if (i != 4L) next
+    density <- vapply(outcome, function(y) sum(rest * likelihood(i, y)), 0)
+    density <- density / sum(density)
+    mean <- sum(density * outcome)
+    expect_lt(max(abs(moments$mean[, i] - mean)), .002)
+    expect_lt(max(abs(moments$variance[, i] - sum(density * (outcome - mean)^2))), .001)
   }
-  score <- function(x) suppressWarnings(waic(x, unit = "cluster"))
-  averaged <- score(fit(1))
-  sampled <- score(fit(.5))
-  # Without heterogeneity within clusters selection does not change the density of the estimates.
-  ordinary <- score(fit(1, bias = NULL))
-  expect_equal(averaged$pointwise, ordinary$pointwise, tolerance = 1e-10)
-  expect_no_warning(loo_compare(averaged, ordinary, unit = "cluster"), class = "RoBMA_waic_warning")
-  expect_identical(attr(sampled, "RoBMA_target")$sampled_effects, "cluster")
-  expect_warning(compared <- loo_compare(averaged, sampled, unit = "cluster"), "(cluster)", fixed = TRUE, class = "RoBMA_waic_warning")
-  expect_equal(compared[2L, "elpd_diff"], -abs(sum(averaged$pointwise[, 1L] - sampled$pointwise[, 1L])))
+})
+
+test_that("scores of a best-result study with conditioned sampling errors keep the errors of the other estimates only", {
+  d <- .conditioned_data
+  a <- .analysis(fit <- .conditioned_fit(weight_rule = "best", group = "g"))
+  error <- .selection_frame(a, a$draws, .location(a), .tau_draws(a))$sampled_error
+  score <- log_lik(fit)
+  cluster <- log_lik(fit, unit = "cluster")
+  within <- .25 / sqrt(2)
+  cut <- d$se * qnorm(.975)
+  z <- seq(-6, 6, length.out = 121)
+  p <- dnorm(z) * .1
+  outcome <- seq(-1.5, 2, length.out = 351)
+  for (s in 1:2) for (i in 4:5) {
+    o <- 9L - i
+    location <- .1 + outer(within * z, d$se[i] * z, "+")
+    other <- .1 + within * z + error[s, o]
+    base <- outer(p, p) * dnorm(d$y[o], other, within) / (1 - .8 * pnorm(cut[i], location, within) * pnorm(cut[o], other, within))
+    density <- function(y) sum(base * dnorm(y, location, within)) * if (y >= cut[i] || d$y[o] >= cut[o]) 1 else .2
+    truth <- log(density(d$y[i]) / sum(vapply(outcome, density, 0)) / diff(outcome)[1L])
+    expect_lt(abs(score[s, i] - truth), .03)
+  }
+  # Both errors of a deleted cluster are averaged.
+  joint <- vapply(within * z, function(x) {
+    part <- lapply(4:5, function(i) list(density = p * dnorm(d$y[i], .1 + x + d$se[i] * z, within), below = pnorm(cut[i], .1 + x + d$se[i] * z, within)))
+    sum(outer(part[[1L]]$density, part[[2L]]$density) / (1 - .8 * outer(part[[1L]]$below, part[[2L]]$below)))
+  }, 0)
+  expect_lt(max(abs(cluster[, 2L] - log(sum(p * joint) * if (any((d$y >= cut)[4:5])) 1 else .2))), .03)
+})
+
+test_that("correlated sampling errors of a deleted estimate have their law given the others", {
+  point <- function(x) prior("point", list(x))
+  d <- data.frame(y = c(.38, .05, .22), study = c(1, 1, 2), id = 1:3)
+  V <- diag(c(.03, .04, .05))
+  V[1, 2] <- V[2, 1] <- .02
+  fit <- bselmodel.mv(y, V, data = d, random = list(~ 1 | study, ~ 1 | id), measure = "SMD", effect_direction = "positive", prior_effect = point(.1),
+    prior_heterogeneity = list(study = point(.2), id = point(.15)),
+    prior_bias = prior_weightfunction("one-sided", .025, wf_fixed(c(1, .2)), model = selection_model(known_sampling_variance = "condition")),
+    chains = 1L, sample = 4L, burnin = 50L, adapt = 100L, seed = 3L, silent = TRUE, convergence_checks = NULL)
+  a <- .analysis(fit)
+  error <- .selection_frame(a, a$draws, .location(a), .tau_draws(a))$sampled_error
+  score <- log_lik(fit)
+  cut <- sqrt(diag(V)) * qnorm(.975)
+  z <- seq(-6, 6, length.out = 121)
+  p <- dnorm(z) * .1
+  factor <- function(i, y, location) dnorm(y, location, .15) * (if (y >= cut[i]) 1 else .2) / (1 - .8 * pnorm(cut[i], location, .15))
+  for (s in 1:2) for (i in 1:2) {
+    o <- 3L - i
+    location <- .1 + outer(.2 * z, V[1, 2] / V[o, o] * error[s, o] + sqrt(V[i, i] - V[1, 2]^2 / V[o, o]) * z, "+")
+    rest <- p * factor(o, d$y[o], .1 + .2 * z + error[s, o])
+    expect_lt(abs(score[s, i] - log(sum(outer(rest, p) * factor(i, d$y[i], location)) / sum(rest))), .03)
+  }
 })
 
 # Eight estimates in four clusters for models with fixed parameters
@@ -276,29 +354,10 @@ test_that("WAIC does not condition on effects without variance", {
     none <- quiet(fit(NULL))
     zero <- quiet(fit(0))
     expect_equal(zero$pointwise, none$pointwise, tolerance = 1e-10)
-    expect_no_warning(loo_compare(zero, none), class = "RoBMA_waic_warning")
-    # Models with other random effects can be compared. The effect of a deleted estimate is averaged unless publication is also conditioned on the errors.
-    compare <- function() loo_compare(zero, quiet(fit(.65)))
-    if (sampling) expect_warning(compare(), class = "RoBMA_waic_warning") else expect_no_warning(compare(), class = "RoBMA_waic_warning")
+    expect_no_warning(loo_compare(zero, none))
+    # Models with other random effects can be compared, because the effects of a deleted estimate are averaged.
+    expect_no_warning(loo_compare(zero, quiet(fit(.65))))
   }
-})
-
-test_that("the effects that scores condition on do not depend on the visited bias models", {
-  point <- function(x) prior("point", list(x))
-  fit <- RoBMA(yi = .cluster_data$y, sei = .cluster_data$se, cluster = .cluster_data$cluster, measure = "SMD", effect_direction = "positive",
-    prior_effect = point(.1), prior_effect_null = NULL, prior_heterogeneity = point(.2), prior_heterogeneity_null = NULL,
-    prior_heterogeneity_allocation = point(.5), prior_bias_null = prior_none(), prior_bias = .cluster_bias(known_sampling_variance = "condition"),
-    chains = 1L, sample = 60L, burnin = 50L, adapt = 100L, seed = 1L, silent = TRUE, convergence_checks = NULL)
-  a <- as.list.environment(.analysis(fit), all.names = TRUE)
-  selected <- a$bias$kind[a$draws[, "bias_indicator"]] == "selection"
-  expect_true(any(selected) && !all(selected))
-  context <- function(use) {
-    part <- a
-    part$draws <- a$draws[use, , drop = FALSE]
-    part$chain <- a$chain[use]
-    .score_target(part, .selection_cluster_score(part), .deletion_unit(a, "cluster"))$sampled_effects
-  }
-  for (use in list(selected, !selected, rep(TRUE, 60L))) expect_identical(context(use), "cluster")
 })
 
 test_that("the score of a draw does not depend on effects of other draws", {
@@ -434,7 +493,7 @@ test_that("the effects of a study with many estimates that is published by its b
   expect_lt(max(abs(sweep(unclass(score), 2L, exact))), .03)
   expect_lt(max(abs(colMeans(score) - exact)), .005)
   waic <- lapply(list(conditioned, fit()), function(x) suppressWarnings(waic(x, unit = "study")))
-  expect_no_warning(loo_compare(waic[[1L]], waic[[2L]]), class = "RoBMA_waic_warning")
+  expect_no_warning(loo_compare(waic[[1L]], waic[[2L]]))
 })
 
 test_that("a deleted study averages over the effects of many other factors", {
@@ -534,4 +593,81 @@ test_that("a small contrast between deleted estimates keeps no sampled slope", {
   error <- log_lik(fit, unit = "study")[, 1] - exact
   expect_lt(abs(mean(error)), .005)
   expect_lt(max(abs(error)), .06)
+})
+
+test_that("rounding decides neither which slopes are averaged nor their sampled rest", {
+  # Without selection the score of a study is a normal regression on the rest of its lab.
+  point <- function(x) prior("point", list(x))
+  check <- function(time, power, standardize) {
+    time <- c(time, .9, 1) / max(time, 1)
+    m <- length(time)
+    d <- data.frame(study = rep(1:4, rep(c(m - 2, 2), 2)), lab = rep(1:2, each = m), time = time, y = .1 + .2 * sin(seq_len(2 * m)))
+    for (k in 2:3) d[[paste0("time", k)]] <- d$time^k
+    terms <- c("time", "time2", "time3")[seq_len(power)]
+    random <- c(list(~ 1 | study, ~ 1 | lab), stats::setNames(lapply(terms, function(x) stats::as.formula(paste("~ 0 +", x, "| lab"))), paste0("slope", seq_len(power))))
+    sds <- c(list(study = random_block(sd = point(.15)), lab = random_block(sd = point(.2))),
+             stats::setNames(rep(list(random_block(sd = point(.2))), power), paste0("slope", seq_len(power))))
+    fit <- bselmodel.mv(yi = y, V = diag(.08^2, nrow(d)), random = random, standardize_continuous_predictors = standardize, data = d, measure = "SMD", effect_direction = "positive",
+      prior_effect = point(.1), prior_heterogeneity = do.call(prior_random, sds), prior_bias = prior_weightfunction("one-sided", .05, wf_fixed(c(1, 1 - 1e-8))),
+      chains = 1L, sample = 20L, burnin = 100L, adapt = 100L, seed = 10L, silent = TRUE, convergence_checks = NULL)
+    sources <- .effect_law(.analysis(fit))$sources
+    # The estimates of the first study determine the slopes and the sum of both intercepts. The rest of the other intercept sum is independent.
+    rest <- sources$study$effect[, m] + sources$lab$effect[, 1] - .64 * (sources$study$effect[, 1] + sources$lab$effect[, 1])
+    own <- seq_len(m - 2)
+    W <- cbind(.25 * replace(rep(1, m), m - 1:0, .64), .2 * vapply(sources[-(1:2)], function(x) x$coefficients$Z[seq_len(m), 1], numeric(m)))
+    normal <- function(use) {
+      factor <- chol((tcrossprod(W) + diag(.08^2, m))[use, use])
+      left <- d$y[use] - .1 - outer(as.numeric(use > m - 2), rest)
+      -.5 * length(use) * log(2 * pi) - sum(log(diag(factor))) - .5 * colSums(backsolve(factor, left, transpose = TRUE)^2)
+    }
+    score <- log_lik(fit, unit = "study")[, 1]
+    expect_lt(max(abs(score - normal(seq_len(m)) + normal(m - 1:0))), 1e-3)
+    # the directions reproduce the sampled effects and their covariance
+    law <- .effect_law(.analysis(fit))
+    directions <- .effect_directions(law, law$sources, own, seq_len(m))
+    expect_identical(dim(directions$loadings)[3L], as.integer(power + 1))
+    expect_lt(max(abs(directions$base[, own] - .1)), 1e-12)
+    expect_lt(max(abs(tcrossprod(directions$loadings[1, , ]) - tcrossprod(W))), 1e-12)
+  }
+  for (standardize in c(TRUE, FALSE)) {
+    check(1:10, 1, standardize)
+    check(c(0, 1, 365), 1, standardize)
+    check(c(0, 10 / 1440, 365), 1, standardize)
+  }
+  # minutes and seconds in ten years
+  minute <- 1 / (1440 * 365 * 10)
+  check(c(0, 1, 2) * minute, 2, FALSE)
+  check(c(0, 1, 2) * minute / 60, 2, FALSE)
+  check(0:3 * 30 * minute, 3, FALSE)
+  check(c(0, 2e-15), 1, FALSE)
+})
+
+test_that("the region in which no result of a study is significant is not missed", {
+  # Four precise results of one study share their drug effects with unselected estimates. Its publication depends on the best result.
+  point <- function(x) prior("point", list(x))
+  y <- c(.19, .28, .15, .33)
+  sd <- .3
+  other <- sd / 1.35
+  d <- data.frame(y = c(y, 3.2, .12, rep(.19, 4)), se = c(rep(.02, 4), 1, .1, rep(other, 4)), study = rep(1:3, c(4, 2, 4)), drug = c(1:6, 1:4), pub = c(rep(1, 5), 2:6))
+  fit <- bselmodel.mv(yi = y, V = diag(d$se^2), random = list(~ 1 | study, ~ 1 | drug), data = d, bias_exempt = d$study == 3, measure = "SMD", effect_direction = "positive",
+    prior_effect = point(.19), prior_heterogeneity = prior_random(study = random_block(sd = point(0)), drug = random_block(sd = point(sd))),
+    prior_bias = prior_weightfunction("one-sided", .001, wf_fixed(c(1, .001)), model = selection_model(weight_rule = "best", group = "pub")),
+    chains = 1L, sample = 100L, burnin = 100L, adapt = 100L, seed = 1L, silent = TRUE, convergence_checks = NULL)
+  # The integrand is 1 / (1 - b prod(p)), a geometric series of products of one-dimensional integrals.
+  cut <- stats::qnorm(.999)
+  b <- .999 * stats::pnorm(cut - .effect_law(.analysis(fit))$location[, 5])
+  z <- seq(-8, 8, by = .01)
+  location <- .19 + sd * z / sqrt(1 + (sd / other)^2)
+  below <- stats::pnorm(cut - location / .02)
+  all <- stats::dnorm(z) * .01 * cbind(vapply(y, function(x) stats::dnorm(x, location, .02), numeric(length(z))), 1)
+  full <- rest <- 0
+  for (j in 0:ceiling(log(1e-9) / log(max(b)))) {
+    sums <- colSums(all)
+    full <- full + b^j * prod(sums[1:4])
+    rest <- rest + b^j * sums[5]^4
+    all  <- all * below
+  }
+  score <- log_lik(fit, unit = "study")[, 1]
+  expect_lt(max(abs(score - log(full / rest))), .05)
+  expect_lt(abs(mean(score - log(full / rest))), .003)
 })

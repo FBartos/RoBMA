@@ -340,6 +340,7 @@ extern "C" SEXP rm_pair_scores(SEXP mean, SEXP sd, SEXP data, SEXP prior, SEXP r
 extern "C" SEXP rm_selection_batch(SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP rm_selection_eval_block(SEXP, SEXP, SEXP);
 extern "C" SEXP rm_reconstruct_retained(SEXP, SEXP, SEXP, SEXP, SEXP);
+extern "C" SEXP rm_effect_basis(SEXP, SEXP, SEXP);
 extern "C" SEXP rm_reconstruct_sampling(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP rm_selection_snapshot(SEXP);
 extern "C" SEXP rm_selection_cache(SEXP, SEXP);
@@ -392,6 +393,7 @@ static const R_CallMethodDef routines[] = {
   {"rm_selection_batch", reinterpret_cast<DL_FUNC>(&rm_selection_batch), 4},
   {"rm_selection_eval_block", reinterpret_cast<DL_FUNC>(&rm_selection_eval_block), 3},
   {"rm_reconstruct_retained", reinterpret_cast<DL_FUNC>(&rm_reconstruct_retained), 5},
+  {"rm_effect_basis", reinterpret_cast<DL_FUNC>(&rm_effect_basis), 3},
   {"rm_reconstruct_sampling", reinterpret_cast<DL_FUNC>(&rm_reconstruct_sampling), 10},
   {"rm_selection_snapshot", reinterpret_cast<DL_FUNC>(&rm_selection_snapshot), 1},
   {"rm_selection_cache", reinterpret_cast<DL_FUNC>(&rm_selection_cache), 2},
