@@ -1,3 +1,3 @@
   rho density_brma_BF density_brma_error_percent density_mv_diag_BF density_mv_diag_error_percent marglik_brma_BF marglik_mv_diag_BF
-1   0    2.122415e+13                   8.396777       2.231195e+13                       8.26726    2.038359e+13       2.042239e+13
-2   1    7.621323e+16                  14.705503       6.322173e+16                      19.28203              NA       7.304518e+16
+1   0    1.948224e+18                   23.04254       2.111366e+13                      5.059167    2.055301e+13       2.048594e+13
+2   1    8.010399e+19                   82.75578       8.146090e+16                     16.089018              NA       7.285193e+16

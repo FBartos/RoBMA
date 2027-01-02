@@ -2,7 +2,7 @@
 Bayesian Multivariate Random-Effects Model (k = 186)
 
 Estimates
-            Mean    SD 0.025   0.5 0.975
-mu         0.175 0.036 0.105 0.175 0.246
-study: tau 0.186 0.034 0.129 0.183 0.259
+     Mean    SD 0.025   0.5 0.975
+mu  0.176 0.035 0.108 0.175 0.247
+tau 0.188 0.034 0.130 0.185 0.261
 

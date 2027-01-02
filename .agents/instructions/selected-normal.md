@@ -8,8 +8,26 @@ penalty that simulates replicate outcomes requires a distribution with a
 sampling law. For likelihood-only nodes, verify observed deviance with
 `rjags::jags.samples(..., stat = "deviance", summary = "mean")`.
 
-See [maintainer decisions](decision-rationale.md) for why loose requests retain
-the deterministic calibration cap and why this does not certify QMC accuracy.
+The maintainer's private record `2026-10-26-loose-tolerances-keep-selection-accurate`
+explains the calibration cap of the earlier deterministic rules, described below, which the
+current integration rules do not have. Randomized integration is not certified either way.
+
+## Exchange corrections
+
+Use exchange only in corrected normal models with unit case weights,
+integrated sampling error and a product selection branch. Require a dense
+sampling block of five to eight rows with at most diagonal integrated
+variation. Any larger block keeps the whole fit on ordinary integration.
+Eligible dense siblings of three or four rows share the correction.
+Moment matching changes only the proposal, independently of the integration
+budget. Check both endpoints and retain the full likelihood for fallback.
+
+Count an attempted simulation once per sweep correction, including mixed
+or capped corrections. Exclude these from the 50 ordinary corrections used
+for adaptation. Keep all sampling corrections in the acceptance diagnostic
+and report both counts. Apply the 1,000-proposal minimum and the
+per-direction cutoff for the low-acceptance warning only to ordinary
+corrections, both overall and per sampler.
 
 ## Dense three-outcome normalizers
 
@@ -108,7 +126,8 @@ Weightfunction priors carry `selection_model()` with these defaults:
 `group = NULL`. Each source field accepts `"condition"` or `"integrate"`;
 the other weight rule is `"best"`. Constructors take one
 `selection = selection_model(...)` input for generated weightfunction priors.
-Explicit priors retain their own complete model.
+Explicit priors retain their own complete model; a non-default `selection` that
+disagrees with one of them is an input error.
 
 Omitted or NULL `random` in any .mv constructor means a fixed-effect model:
 there is no implicit `tau` or random-effects mixture, and both random-effect
@@ -176,13 +195,13 @@ Non-unit observation `weights` require sampling `integrate` and the supported
 independent-product weighted path. Unit weights are identical to omission and
 remain valid with sampling `condition`.
 
-Fitted integrated latent prediction uses the normalized powered Gaussian
-augmentation documented in the predictive-target contract, conditional on the
-unchanged supplied global and retained-source posterior row. Publication weights
-at the observed response are constant in that conditional; likelihood powers
-instead change its conditioning variance to `sei²/weights`. Population response
-sampling keeps the raw variance and existing PET/PEESE direction. Existing
-weighted admission refusals remain authoritative.
+Fitted integrated latent prediction conditions one repetition of the estimate on
+its observed response, given the unchanged supplied global and retained-source
+posterior row. Publication weights at the observed response are constant in that
+conditional, and it uses the original `sei²` whatever the likelihood weight.
+Population response sampling keeps the raw variance and existing PET/PEESE
+direction. Non-unit weights are refused with integrated random effects other
+than the estimate-level effects, also if every group has a single estimate.
 
 Publication grouping is active only for `weight_rule = "best"`. Product
 branches ignore `group`, do not bind its column or check its partition, and
@@ -239,7 +258,10 @@ labels are not selection specifications: inspect each call's explicit settings
 and current defaults. Old scenario evidence does not certify a changed target.
 Changed roles/workloads require new evidence before equivalence claims.
 Integration diagnostics remain separate from model sensitivity. Relative
-weights identify neither absolute publication probability nor missing count.
+weights do not identify an absolute publication probability. The z-plot assumes
+that the reference bin has weight one: at marginal depth its
+EDR and Missing N describe all conducted studies in every selection model, and
+estimates published together go missing together (`.z_conducted()`).
 
 Dense product normalizers may use common/group factor quadrature with a checked
 covariance approximation. Monotone weights permit covariance-order bounds;

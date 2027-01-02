@@ -1,2 +1,2 @@
   bridge_BF  qCMDE_BF qCMDE_error_percent
-1 0.5756661 0.5352982            6.898075
+1 0.5913001 0.6067228            9.147642

@@ -8,17 +8,18 @@ standardization is a separate choice.
 Use this guide for model constructors, random-effect prior completion,
 parameter metadata, summaries, selectors, and public result interfaces.
 
-See [maintainer decisions](decision-rationale.md) for the reasons behind the
-Cook's distance, posterior VIF, and pooled-heterogeneity conventions below.
+The maintainer's private records `2026-10-26-cooks-distance-is-not-divided-by-rank`,
+`2026-10-26-vif-averages-over-posterior-draws` and
+`2026-10-25-pooled-heterogeneity-is-the-mean-sd` have the reasons for these conventions.
 
 RoBMA fits and extends through `BayesTools::JAGS_fit()` and
 `BayesTools::JAGS_extend()` using the JAGS 5 backend. The `brma` object's
 `fit` component holds a `BayesTools_fit`. Use its coda methods for draws,
 preserving within-chain timing and chain-major row order. BayesTools owns
-the chain states, model reconstruction, adaptation and worker lifecycle.
+the chain states, model reconstruction, adaptation and the threads of parallel chains.
 RoBMA forwards the JASP progress flag and subgroup label to BayesTools.
 Progress ticks within a sampling run share its adaptation and its selection
-sampler report, including when chains run on parallel workers.
+sampler report, including when chains run in parallel.
 
 ## Formula ownership
 
@@ -185,6 +186,31 @@ independent SD roots; allocations split within each component and unscaled
 components retain their own base SD. A global total prior applies only to
 the shared architecture without component-specific scale roots.
 
+## Jeffreys priors
+
+`prior_jeffreys("scale")` of the heterogeneity keeps the BayesTools law `reciprocal`
+(`1 / tau`) in the metadata. Its density is `h / tau` with
+`h^2 = tr[(M^-1 T)^2] / rank(T)` (`src/jeffreys.h`). `h` goes to one for a large
+`tau`, so the constant is the same for all shares, correlations and models of the
+same estimates. The factor `h` is in the JAGS distributions `drmjeffreys()` and
+`drmjeffreyscov()`, passed as `improper` to `bt_regression()`, in the likelihood of the
+bridge (`.jeffreys_factor()`) and, as the change from the retained draw, in
+`.conditional_loglik()`. Never read the law alone as the prior of `tau`. The rank is that
+of the state: an allocation of 0 or 1 with a prior probability has its own
+(`.jeffreys_rank()`). The bridge records the columns of flat coefficients as the
+units of their priors, so that `bf()` refuses other units or codings.
+The prior depends on the shares, the correlations and the scale coefficients:
+samplers that take the priors of `tau` and these parameters one by one are off
+(`.declare_samplers()`, `.random_effect_moves()`).
+`.check_improper()` refuses what has no exact prior or certainly has an improper posterior,
+as listed in `man/priors.Rd`, and gives a warning (`RoBMA_improper_warning`) for models where
+simple conditions do not show a proper one. Do not derive exact conditions for unusual combinations. `.check_point_null()` refuses point nulls at the
+limits of allocations and correlations, where the rank of the random effects can be lower,
+and scale nulls with uninformed heterogeneity. It must not depend on posterior draws. The constant is arbitrary: improper
+parameters have no null prior and no hypothesis tests, and the bridge records them, so
+that model comparisons need the same ones.
+Publication bias models use the prior of the model before the selection.
+
 ## Parameter metadata and naming
 
 BayesTools stores one versioned `parameter_map()` with linked coordinate,
@@ -286,8 +312,9 @@ For mean-variance allocations among random intercept and slope coefficients,
 default tables and draws show the fitted-basis variance shares `tau2_prop(j)`,
 defined exactly where the common block variance is positive. Keep undefined
 draws aligned in exports, and use the recorded `positive_block_variance`
-declaration for summaries and defined-sample notes. Explicit variance and
-SD multiplier selectors remain unconditional. For level-specific SDs (HAR,
+declaration for summaries and defined-sample notes. Variance and SD
+multipliers are defined in every draw; conditional results use the draws
+that include the random effect. For level-specific SDs (HAR,
 HCS and independent factor cells in US/DIAG blocks), compact tables and
 draws show variance multipliers; detailed tables show SD then variance
 multipliers. Both displays accept explicit share and multiplier selections.
@@ -459,17 +486,14 @@ prior point masses keep their existing classification.
   inverted (`prediction_mixture`), with no simulated predictive draws, so
   printed intervals are reproducible.
 - `predict()` is a specific design point. `summary()` and
-  `summary_heterogeneity()` report the parameters, as the root mean square over
-  the observed design, which the funnel plots also use (`plotting.md`). The
-  pooled functions need not match them.
+  `summary_heterogeneity()` report the parameters. Without predictors of the
+  scale these are the root mean square over the observed design. With them
+  tables, tests, posterior plots and `as_draws()` show the SD at the scale
+  intercept (record `2026-12-29-heterogeneity-at-the-scale-intercept`). The
+  pooled functions and `summary_R2()` need not match them. For funnel plots
+  see `plotting.md`.
 - The composite random-design average of `brma.mv()` stays: the pooled tau of
   a random-formula fit evaluates the average expanded random design (random
   slopes as `q' G q`), with the scale sources entering it arithmetically.
   `predict(newdata = TRUE, type = "terms.scale")` returns the same component
   result as `pooled_heterogeneity(component = "all")`.
-- History: 4.0.0 used the arithmetic mean; `5268ea2b` (2026-07-10) changed it to
-  the root mean square; `e5d3e63f` (2026-08-11) evaluated tau at the average
-  design; the release-surface review finding R13-02 (2026-10-25) returned it to
-  the arithmetic mean, except that the `brma.mv()` random-formula scale sources
-  were averaged geometrically; the maintainer decision of 2026-10-25 (final
-  review 22, F22-R-02) makes them arithmetic as well.

@@ -1,4 +1,4 @@
        coefficient  marglik hypothesis
-1            scale 1.103336   1.162831
-2 scale | location 2.385958   2.050704
-3 location | scale 2.007829   1.773737
+1            scale 1.110013   1.202183
+2 scale | location 2.385038   2.212581
+3 location | scale 2.016884   2.014525

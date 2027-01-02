@@ -1,7 +1,7 @@
               model implementation intercept study_tau observation_tau tau_total
 1 study+observation        metafor 0.1572631 0.1237238       0.2548147 0.2832634
-2 study+observation          RoBMA 0.1583719 0.1322635       0.2517232 0.2870457
+2 study+observation          RoBMA 0.1581148 0.1317904       0.2517582 0.2869709
 3             study        metafor 0.1759748 0.1821559              NA 0.1821559
-4             study          RoBMA 0.1750401 0.1863706              NA 0.1863706
+4             study          RoBMA 0.1755695 0.1875804              NA 0.1875804
 5       observation        metafor 0.1346785        NA       0.2843674 0.2843674
-6       observation          RoBMA 0.1343663        NA       0.2841260 0.2841260
+6       observation          RoBMA 0.1347094        NA       0.2842637 0.2842637

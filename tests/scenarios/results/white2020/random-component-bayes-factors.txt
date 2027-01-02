@@ -1,3 +1,3 @@
   omitted_component     qCMDE_BF    bridge_BF
-1             study 3.509789e+00 3.315486e+00
-2       observation 8.320077e+36 2.949780e+36
+1             study 3.420811e+00 3.341263e+00
+2       observation 4.703118e+36 2.967643e+36

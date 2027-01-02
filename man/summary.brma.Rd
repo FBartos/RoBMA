@@ -2,9 +2,11 @@
 % Please edit documentation in R/summary.R
 \name{summary.brma}
 \alias{summary.brma}
+\alias{$.summary.brma}
+\alias{[[.summary.brma}
 \alias{print.summary.brma}
 \alias{print.brma}
-\title{Summarize brma Object}
+\title{Summarize posterior estimates and inclusion probabilities}
 \usage{
 \method{summary}{brma}(
   object,
@@ -17,108 +19,133 @@
   ...
 )
 
-\method{print}{summary.brma}(x, ...)
+\method{$}{summary.brma}(x, name)
 
-\method{print}{brma}(x, ...)
+\method{[[}{summary.brma}(x, i, ...)
+
+\method{print}{summary.brma}(x, digits = NULL, scientific = TRUE, ...)
+
+\method{print}{brma}(x, digits = NULL, scientific = TRUE, ...)
 }
 \arguments{
-\item{object}{a fitted brma object}
+\item{object}{A fitted analysis. Conditional estimates require a
+model-averaged analysis.}
 
-\item{probs}{quantiles of the posterior samples to be displayed.
-Defaults to \code{c(.025, .50, .975)}}
+\item{probs}{Distinct posterior quantile probabilities in the interval from
+zero to one. Quantiles use the default type 7 interpolation of
+\code{stats::quantile()}.}
 
-\item{include_mcmc_diagnostics}{whether to include MCMC diagnostics in the output.
-Defaults to \code{TRUE}.}
+\item{include_mcmc_diagnostics}{Include chain diagnostics for estimates and
+approximate Monte Carlo errors for inclusion Bayes factors.}
 
-\item{standardized_coefficients}{whether to show standardized formula
-coefficients. Defaults to \code{FALSE}. When set to \code{TRUE},
-meta-regression coefficients and random-component summaries are returned on
-the standardized scale on which prior distributions are specified by default
-(i.e., \code{standardize_continuous_predictors = TRUE}). A random-effect row whose
-original-scale value the fitted random block cannot represent (for example the
-intercept of a block with factor-specific slopes of a standardized predictor)
-is \code{NA} in the default original-scale table, with a footnote; its value on the
-fitted scale is shown with \code{standardized_coefficients = TRUE}. When
-BayesTools cannot transform the fitted coefficients of a formula to the
-original predictor scale at all (for example those of \code{mods = ~ g:x}
-without the lower-order term \code{g}), the summary reports that formula on the
-standardized scale and the other formulas on the original scale; the
-random-effect quantities follow the location formula, with which BayesTools
-transforms them. Each table that shows a standardized formula carries a
-note that names it and the reason, printed below the table: the attribute
-\code{warnings} of the table holds the note and the attribute
-\code{original_scale_unavailable} the reasons BayesTools gives. The same applies
-to the summary stored with the fit, which \code{\link[=coef]{coef()}} reads, and the data
-frame of \code{\link[=as.data.frame.brma]{as.data.frame.brma()}} keeps the notes in its attribute
-\code{original_scale_unavailable} and signals them with a warning of class
-\code{RoBMA_original_scale_unavailable}.}
+\item{standardized_coefficients}{Report the fitted predictor scale. The
+default returns coefficients on the original predictor scale.}
 
-\item{conditional}{whether to include conditional estimates for RoBMA
-product-space objects. Defaults to \code{FALSE}.}
+\item{conditional}{Include additional estimates given each term's inclusion.
+Available for model-averaged analyses.}
 
-\item{logBF}{whether to show inclusion Bayes factors on the log scale.
-Defaults to \code{FALSE}.}
+\item{logBF}{Display and export Bayes factors on the natural log scale.}
 
-\item{BF01}{whether to show inverse inclusion Bayes factors. Defaults to
-\code{FALSE}.}
+\item{BF01}{Report the reciprocal of each inclusion Bayes factor.}
 
-\item{...}{unused additional arguments. Supplied arguments trigger a warning.}
+\item{...}{Table display arguments for printing, such as \code{na.print}. Pass
+summary options to \code{summary()} before printing. Leave empty when computing the
+summary.}
 
-\item{x}{a \code{summary.brma} or fitted \code{brma} object.}
+\item{x}{A fitted analysis or one of its summaries.}
+
+\item{name}{Name of a summary field.}
+
+\item{i}{Field name or list index.}
+
+\item{digits}{Number of decimal places for printed values.
+The default uses three places and adapts Bayes factor precision to magnitude.}
+
+\item{scientific}{Use \code{1.234 x 10^6} notation for Bayes factors with
+magnitude at least \code{1e5}. Bayes factors below one print as \code{1/x}.}
 }
 \value{
-A list of class \code{summary.brma} with model name, optional RoBMA
-inclusion tables, common estimates, moderator estimates, scale estimates,
-publication-bias estimates, and optional conditional estimates.
-\code{known_v_backend} records the known-sampling-covariance backend.
-\code{inclusion_random} contains random-effect inclusion tables;
-\code{selection_model}, \code{selection_sampling}, and
-\code{selection_sensitivity_diagnostics} retain selection-target metadata
-and optional sensitivity diagnostics. The printed
-form displays the non-empty tables. Objects created with \code{only_data = TRUE}
-return the resolved data, and objects created with \code{only_priors = TRUE}
-return a \code{summary.brma} object that prints only the model title, as at 4.0.0,
-and holds the resolved prior list in its \code{priors} element, because neither
-carries a posterior.
-Intercept-only multivariate location
-models label their sole coefficient \code{mu}, consistently with ordinary
-meta-analysis models. Once location moderators are present, the coefficient
-is labeled \code{intercept}; an intercept fixed at zero is omitted.
-Multivariate models without \code{mods} or \code{scale} display location and random
-estimates together in one \code{Estimates} table. With predictors, random estimates
-join \verb{Common Estimates}, location coefficients appear in \code{Meta-Regression}
-(or \code{Location} when \code{scale} is present), and scale coefficients appear in
-\code{Scale}. Without location moderators, \code{mu} remains in the common table.
-Conditional estimates follow the same layout. Data-frame conversion follows
-these displayed sections; the returned list retains its separate raw tables.
-Scale tables label the baseline SD as \code{exp(intercept)}; its estimates are
-already exponentiated. Other scale coefficients remain on the log-SD scale.
-Multivariate scale rows identify their targeted random-effect heterogeneity
-(\code{tau}), total heterogeneity (\code{tau_total}), or mean-variance allocation scale
-(\code{tau_common}). The baseline
-corresponds to zero non-intercept design columns under the fitted contrasts
-and the requested predictor standardization.
-The random table reports variance shares for intercept/slope allocations
-and variance multipliers for index-level or independent factor-cell SDs.
-Use \code{\link[=summary_heterogeneity]{summary_heterogeneity()}} for aggregate variances, component SDs and
-variances, and the corresponding detailed allocation table.
-This reporting rule is the same for \code{brma.mv()} and \code{BMA.mv()}: component
-\code{tau} values derived from a variance allocation appear only in
-\code{\link[=summary_heterogeneity]{summary_heterogeneity()}}.
-Optional selection-conditioning comparisons are inspected explicitly with
-\code{\link[=selection_sensitivity_diagnostics]{selection_sensitivity_diagnostics()}}. Printing a model or its summary does
-not emit sensitivity notifications.
-Fitted objects store their default summary, so \code{print()} and \code{summary()}
-without further arguments return it without recomputation; \code{\link[=update.brma]{update()}} and
-\code{\link[=add_selection_sensitivity_diagnostics]{add_selection_sensitivity_diagnostics()}} store it again.
+A \code{summary.brma} table set with inclusion, common, location, scale,
+bias and conditional tables as applicable. Access individual fields by name,
+for example \code{estimates}, \code{inclusion_components} and \code{known_v_backend}. The
+latter records whether sampling covariance was supplied, the requested
+parameterization and the effective backend. Use \code{inclusion_mods} and
+\code{inclusion_scale} for regression tests and \code{estimates_mods},
+\code{estimates_scale} and \code{estimates_bias} for the corresponding estimates.
+Append \verb{_conditional} to an estimates field for its conditional table.
+Multiple scale targets give a list of tables. For a selection fit,
+\code{selection_model} gives the common reporting declaration or a list of
+branch declarations if they differ. Inspect \code{known_sampling_variance}
+in the declaration for the treatment of sampling error.
+\code{selection_sampling} is the sampler activity data frame returned by
+\code{selection_sampler_info(fit = object)}. Printing returns its input
+invisibly.
+
+A prior-only object has no posterior summary. Inspect it with \code{\link[=print_prior]{print_prior()}}.
 }
 \description{
-\code{summary.brma} creates summary tables for a
-brma object. For RoBMA objects, inclusion summaries are printed before
-parameter estimates. Random-effect inclusion rows are included in
-\verb{Component Inclusion}, immediately before \verb{Publication Bias} when present.
-Their labels prefix the corresponding SD quantity with \verb{Heterogeneity:}, retaining
-component names where needed. Data-frame exports use the same layout.
+Summarize a fitted meta-analysis. For model averaging, inspect
+component inclusion and optionally summarize parameters conditional on
+inclusion.
+}
+\details{
+Each inclusion probability is the fraction of retained draws in the
+corresponding state. A factor's level coefficients share one term event.
+Conditional regression estimates use just that event. Conditional PET, PEESE
+and selection-weight estimates use their respective mechanisms. In a
+fit without model averaging, a single two-sided weight function reports its
+two-sided p-value intervals once each. Model-averaged fits use the common
+one-sided p-value grid, even with one weight function. Empty events
+give missing estimates. The default estimates average over sampled models,
+including any point mass under exclusion. Undefined variance quantities use
+only draws where they are defined. A conditional table can therefore use a
+different set of draws for each term. The model probabilities use the
+declared gates and the mutually exclusive publication bias
+branches. Gates are independent unless a prior on the inclusion probability or
+a dilution joins them, or \code{prior_mods = prior_R2()} divides the total heterogeneity.
+With such a division models without heterogeneity have no moderators, and the tables
+compare moderators among the models with heterogeneity, while \code{\link[=coef]{coef()}} gives their
+inclusion probability among all models.
+
+The inclusion Bayes factor divides posterior odds by prior odds. When all
+draws agree on the state and at least two draws are available, the table
+reports a bound using one draw in the opposite state. For example, with
+equal prior odds and all N draws in favor, the displayed inclusion Bayes
+factor exceeds N - 1. For a bound,
+\code{\link[BayesTools]{bt_table_cells}} gives its operator, numerator and
+denominator, and \code{as.data.frame()} exports the operator in a companion
+\code{*_bound_operator} column. Reported posterior probabilities remain the
+actual frequencies. The tables of \code{summary()} and
+\code{summary_models()} use the same bounds. Odds comparisons are undefined
+for components fixed a priori.
+
+Monte Carlo standard errors and effective sample sizes use the retained chains
+and the time-series estimates of \pkg{coda}. The Gelman--Rubin diagnostic uses
+all retained draws without a second burn-in. The relative Monte Carlo error of
+a Bayes factor is approximated by dividing the standard error of its posterior
+inclusion probability by the product of the inclusion and exclusion
+probabilities, expressed as a percentage. The error is unavailable at the
+boundaries. Conditional subsets are not treated as MCMC chains. Diagnostics
+that cannot be assessed are reported as \code{NA}. Convergence warnings follow
+the checks supplied when fitting or updating the analysis.
+
+When a formula cannot be represented in the original predictor units, inspect
+the warnings and the \code{original_scale_unavailable} entry in the metadata. Use
+\code{standardized_coefficients = TRUE} to request the fitted scale. Use
+\code{\link[=summary_heterogeneity]{summary_heterogeneity()}} for detailed variances and allocations.
+
+Scale tables report the baseline SD as \code{exp(intercept)}. The other
+coefficients are changes in log SD. Exponentiate them to obtain SD
+multipliers. With several scale formulas, each table names its target. The
+common table can include random-effect correlations, variance shares for
+slopes and variance multipliers for indexed levels. Separate allocations
+spanning several random blocks report the realized total SD (\code{tau_total})
+and each block's variance proportion (\code{tau2_prop}) under the allocation
+name. Conditional proportions for a gated split require inclusion of the
+component and a competitor in the split, with a positive parent scale.
+
+For a selection fit, \code{\link[=selection_sensitivity_diagnostics]{selection_sensitivity_diagnostics()}} retrieves any
+stored comparison separately.
 }
 \examples{
 \dontrun{
@@ -137,9 +164,7 @@ if (requireNamespace("metadat", quietly = TRUE)) {
   summary(fit)
 }
 }
-
-
 }
 \seealso{
-\code{\link[=brma]{brma()}}, \code{\link[=brma.glmm]{brma.glmm()}}
+\code{\link[=coef.brma]{coef.brma()}}, \code{\link[=as.data.frame.brma]{as.data.frame.brma()}}, \code{\link[=summary_models]{summary_models()}}
 }

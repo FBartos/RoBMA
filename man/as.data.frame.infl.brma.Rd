@@ -13,23 +13,19 @@
 )
 }
 \arguments{
-\item{x}{an \code{infl.brma} object.}
+\item{x}{The \code{infl.brma} diagnostic result.}
 
-\item{row.names}{\code{NULL} or a character vector giving the row names.}
+\item{row.names}{Optional row names.}
 
-\item{optional}{logical; passed to the final data-frame coercion.}
+\item{optional}{Accepted for compatibility.}
 
-\item{stringsAsFactors}{accepted for compatibility with \code{data.frame()}.}
+\item{stringsAsFactors}{Convert character columns to factors.}
 
-\item{...}{unused additional arguments.}
+\item{...}{Unused.}
 }
 \value{
 A plain \code{data.frame} with leading \code{component} and
-\code{parameter} columns. The note of DFBETAS reported for the coefficients
-of the standardized predictors because their original-scale transformation
-is unavailable is kept in the attribute \code{original_scale_unavailable}
-and signalled once with a warning of class
-\code{RoBMA_original_scale_unavailable}.
+\code{parameter} columns.
 }
 \description{
 Converts the influence and DFBETAS tables displayed by an

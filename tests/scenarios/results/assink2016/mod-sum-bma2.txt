@@ -1,12 +1,11 @@
 
 Individual Models
- Effect          Random: study Random: study:esid Prior prob. Post. prob. Inclusion BF error%(Inclusion BF)
- Spike(0)             Excluded           Excluded       0.125       0.000        0.000                   NA
- Normal(0, 0.71)      Excluded           Excluded       0.125       0.000        0.000                   NA
- Spike(0)             Included           Excluded       0.125       0.000        0.000                   NA
- Normal(0, 0.71)      Included           Excluded       0.125       0.000        0.000                   NA
- Spike(0)             Excluded           Included       0.125       0.000        0.000                   NA
- Normal(0, 0.71)      Excluded           Included       0.125       0.072        0.540               13.694
- Spike(0)             Included           Included       0.125       0.016        0.112                7.343
- Normal(0, 0.71)      Included           Included       0.125       0.913       73.030               10.805
-
+        Effect          Random: study Random: study:esid Prior prob. Post. prob. Inclusion BF error%(Inclusion BF)
+model 1 Spike(0)        Excluded      Excluded                 0.125       0.000      <1/2142                    -
+model 2 Normal(0, 0.71) Excluded      Excluded                 0.125       0.000      <1/2142                    -
+model 3 Spike(0)        Included      Excluded                 0.125       0.000      <1/2142                    -
+model 4 Normal(0, 0.71) Included      Excluded                 0.125       0.000      <1/2142                    -
+model 5 Spike(0)        Excluded      Included                 0.125       0.000       1/2143              100.007
+model 6 Normal(0, 0.71) Excluded      Included                 0.125       0.067      1/1.994                3.745
+model 7 Spike(0)        Included      Included                 0.125       0.015      1/9.339                8.343
+model 8 Normal(0, 0.71) Included      Included                 0.125       0.918        78.37                3.394

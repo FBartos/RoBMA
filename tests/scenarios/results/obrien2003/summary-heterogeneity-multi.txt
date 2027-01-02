@@ -1,18 +1,17 @@
 
-Heterogeneity Estimates (study/grp):
-                       Mean Median 0.025  0.975
-tau_total             3.198  3.126 2.355  4.452
-tau2_total           10.519  9.775 5.544 19.822
-tau2_prop(grp_study)  0.296  0.283 0.119  0.544
-tau2_prop(study)      0.704  0.717 0.456  0.881
+Heterogeneity Estimates (study/grp)
+                       Mean    SD 0.025   0.5  0.975
+tau_total             3.203 0.549 2.352 3.135  4.457
+tau2_total           10.562 3.866 5.532 9.828 19.869
+tau2_prop(study:grp)  0.295 0.110 0.118 0.281  0.544
+tau2_prop(study)      0.705 0.110 0.456 0.719  0.882
 
-Heterogeneity Estimates (grp_study):
-      Mean Median 0.025 0.975
-tau  1.678  1.647 1.204 2.312
-tau2 2.896  2.712 1.450 5.345
+Heterogeneity Estimates (study:grp)
+      Mean    SD 0.025   0.5 0.975
+tau  1.678 0.283 1.206 1.646 2.322
+tau2 2.895 1.008 1.456 2.708 5.392
 
-Heterogeneity Estimates (study):
-      Mean Median 0.025  0.975
-tau  2.693  2.614 1.737  4.089
-tau2 7.623  6.834 3.018 16.716
-
+Heterogeneity Estimates (study)
+      Mean    SD 0.025   0.5  0.975
+tau  2.700 0.614 1.728 2.625  4.109
+tau2 7.667 3.734 2.987 6.891 16.881

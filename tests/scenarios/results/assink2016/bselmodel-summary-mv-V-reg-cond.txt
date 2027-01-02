@@ -3,19 +3,19 @@ Bayesian Multivariate Mixed-Effect Selection Model (k = 100)
 
 Common Estimates
                        Mean    SD 0.025   0.5 0.975 error(MCMC) error(MCMC)/SD  ESS R-hat
-tau_total             0.433 0.055 0.343 0.427 0.557     0.00091          0.016 3727 1.002
-tau2_prop(esid_study) 0.747 0.141 0.446 0.759 0.976     0.00281          0.020 2530 1.002
-tau2_prop(study)      0.253 0.141 0.024 0.241 0.554     0.00281          0.020 2530 1.002
+tau_total             0.434 0.056 0.344 0.428 0.564     0.00067          0.012 7128 1.002
+tau2_prop(study:esid) 0.745 0.143 0.436 0.757 0.976     0.00201          0.014 5062 1.001
+tau2_prop(study)      0.255 0.143 0.024 0.243 0.564     0.00201          0.014 5062 1.001
 
 Meta-Regression
                    Mean    SD  0.025    0.5 0.975 error(MCMC) error(MCMC)/SD  ESS R-hat
-intercept        -0.219 0.183 -0.572 -0.223 0.151     0.00205          0.011 8048 1.000
-deltype[general]  0.423 0.164  0.097  0.425 0.742     0.00179          0.011 8591 1.000
-deltype[overt]    0.269 0.187 -0.101  0.271 0.631     0.00197          0.011 8951 1.000
+intercept        -0.221 0.186 -0.574 -0.224 0.156     0.00238          0.013 6134 1.000
+deltype[general]  0.427 0.166  0.093  0.429 0.745     0.00236          0.014 4928 1.000
+deltype[overt]    0.268 0.188 -0.105  0.270 0.628     0.00234          0.012 6497 1.001
 
 Publication Bias
                 Mean    SD 0.025   0.5 0.975 error(MCMC) error(MCMC)/SD  ESS R-hat
-omega[0,0.025] 1.000 0.000 1.000 1.000 1.000          NA             NA   NA    NA
-omega[0.025,1] 0.511 0.125 0.305 0.497 0.797     0.00163          0.013 6122 1.001
+omega[0,0.025] 1.000 0.000 1.000 1.000 1.000           -              -    -     -
+omega[0.025,1] 0.510 0.124 0.303 0.497 0.790     0.00158          0.013 6204 1.000
 P-value intervals for publication bias weights omega correspond to one-sided p-values.
 

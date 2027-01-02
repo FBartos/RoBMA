@@ -1,18 +1,17 @@
 
-Heterogeneity Estimates (study/esid):
-                       Mean Median 0.025 0.975
-tau_total             0.480  0.472 0.370 0.641
-tau2_total            0.236  0.223 0.137 0.411
-tau2_prop(esid_study) 0.457  0.455 0.238 0.692
-tau2_prop(study)      0.543  0.545 0.308 0.762
+Heterogeneity Estimates (study/esid)
+                       Mean    SD 0.025   0.5 0.975
+tau_total             0.479 0.067 0.369 0.471 0.636
+tau2_total            0.234 0.068 0.136 0.222 0.404
+tau2_prop(study:esid) 0.456 0.115 0.240 0.454 0.685
+tau2_prop(study)      0.544 0.115 0.315 0.546 0.760
 
-Heterogeneity Estimates (esid_study):
-      Mean Median 0.025 0.975
-tau  0.319  0.317 0.242 0.406
-tau2 0.103  0.100 0.059 0.165
+Heterogeneity Estimates (study:esid)
+      Mean    SD 0.025   0.5 0.975
+tau  0.317 0.041 0.243 0.316 0.402
+tau2 0.102 0.026 0.059 0.100 0.161
 
-Heterogeneity Estimates (study):
-      Mean Median 0.025 0.975
-tau  0.355  0.344 0.227 0.544
-tau2 0.132  0.118 0.052 0.296
-
+Heterogeneity Estimates (study)
+      Mean    SD 0.025   0.5 0.975
+tau  0.354 0.079 0.228 0.344 0.538
+tau2 0.132 0.061 0.052 0.118 0.289

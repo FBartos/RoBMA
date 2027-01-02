@@ -1,807 +1,1387 @@
-# ============================================================================ #
-# hypothesis.R
-# ============================================================================ #
-#
-# User-facing hypothesis Bayes factors for brma objects and their marginal
-# means. The statements are planned and evaluated by the hypothesis engine of
-# BayesTools (BayesTools::hypothesis_BF_model()); RoBMA describes its models to
-# it in hypothesis-provider.R and provides the likelihood-aware posterior
-# ordinates qCMDE and IWMDE in hypothesis-backends.R.
-#
-# ============================================================================ #
-
-
-#' @title Hypothesis Bayes Factors
-#'
-#' @description Computes Bayes factors for scalar hypotheses written as
-#' expressions, for example \code{"mu = 0"}, \code{"year > 0"}, or
-#' \code{"mu_alloc[alternate] > mu_alloc[random]"}.
-#'
-#' @details For a continuous focal parameter \eqn{\theta}, nuisance parameters
-#' \eqn{\xi}, and an unnormalized joint posterior kernel
-#' \eqn{q(\theta,\xi)}, qCMDE estimates the posterior ordinate as
-#' \deqn{\widehat{p}_{Q}(\theta^{*}\mid y)=\frac{1}{S}\sum_{i=1}^{S}
-#' \frac{q(\theta^{*},\xi_{i})}{\int_{\Theta} q(t,\xi_{i})\,dt}.}
-#' Each row is therefore normalized over the focal-parameter support before the
-#' conditional densities are averaged. IWMDE instead uses
-#' \deqn{\widehat{p}_{I}(\theta^{*}\mid y)=\frac{1}{S}\sum_{i=1}^{S}
-#' w(\theta_{i}\mid\xi_{i})\frac{q(\theta^{*},\xi_{i})}
-#' {q(\theta_{i},\xi_{i})},}
-#' where \eqn{w(\theta\mid\xi)} is a normalized, fitted conditional weight.
-#' For half-bounded targets, IWMDE fits the distance from the declared boundary
-#' and normalizes a Normal weight over its central 95 percent positive-tail
-#' interval, using the actual computed endpoints. A draw outside that compact
-#' interval contributes zero while retaining its original row and chain. The
-#' same compact family is used when conditional fitting is unavailable.
-#' Compact focal support does not certify a finite joint second moment or
-#' MCMC long-run variance; reported uncertainty is conditional on the fitted
-#' proposal and does not include uncertainty from learning it on the same draws.
-#' Spike-mixture and product-space results additionally retain the posterior
-#' mass of the continuous active branch. These estimators build on conditional
-#' marginal density estimation and importance-weighted marginal density
-#' estimation \insertCite{gelfand1992bayesian,chen1994importance}{RoBMA}.
-#'
-#' qCMDE is the preferred likelihood-aware method when it is supported and its
-#' additional numerical normalization cost is acceptable. IWMDE can be faster,
-#' but is more sensitive to the adequacy and concentration of its fitted
-#' conditional weights. The normal approximation is useful as a rough check for
-#' near-normal interior ordinates; it is not a validation reference for skewed
-#' tails, bounded parameters, or one-sided support boundaries.
-#' Selected weightfunction models near zero cumulative ordered effects can take
-#' more than 10 minutes with qCMDE or IWMDE.
-#' qCMDE is the default for fitted \code{brma} objects. Use \code{"KDE"},
-#' \code{"normal"}, or \code{"IWMDE"} explicitly to select another route.
-#' For binomial and Poisson GLMMs, the nuisance state includes the sampled
-#' estimate-level heterogeneity effects and baserates or log-rates. Averaging
-#' the normalized row-conditional focal densities over the posterior draws of
-#' this nuisance state targets the marginal posterior density by an exact
-#' identity; the estimate approximates that expectation with the posterior
-#' draws and numerical normalization, subject to the reported diagnostics.
-#' IWMDE is unavailable for GLMM density estimation because its
-#' high-dimensional conditional weights did not meet bridge-sampling
-#' certification. GLMM density curves and point-null hypotheses require qCMDE.
-#' qCMDE and IWMDE evaluate one scale formula: they are unavailable for
-#' \code{brma.mv()} models with component-specific scale formulas (a named
-#' \code{scale} list, e.g. one scale formula per random component), whose
-#' point-null hypotheses use \code{density_method = "KDE"}.
-#'
-#' For an unrestricted alternative against \eqn{\theta=\theta_0}, the
-#' Savage-Dickey identity \insertCite{dickey1971weighted,wagenmakers2010bayesian}{RoBMA}
-#' gives
-#' \eqn{BF_{10}=p(\theta_0\mid H_1)/p(\theta_0\mid y,H_1)} only when the null
-#' model's nuisance-parameter prior is the conditional prior induced by the
-#' unrestricted model at \eqn{\theta_0}. Otherwise, fit the constrained model
-#' separately and compare marginal likelihoods, for example by bridge sampling.
-#'
-#' @param object a fitted \code{brma}, \code{BMA}, \code{RoBMA}, or a posterior
-#' object accepted by \code{BayesTools::hypothesis_BF()}.
-#' @param ... additional arguments passed to methods. For fitted \code{brma}
-#' objects, unused arguments trigger a warning.
-#'
-#' @return A \code{BayesTools_hypothesis_BF} BayesTools table.
-#'
-#' @examples \dontrun{
-#' fit <- brma(
-#'   yi      = c(0.12, 0.20, 0.05, 0.33, 0.18),
-#'   sei     = c(0.10, 0.12, 0.09, 0.15, 0.11),
-#'   measure = "GEN"
-#' )
-#'
-#' # Average-effect hypotheses
-#' hypothesis(fit, "mu != 0 vs mu = 0")
-#' hypothesis(fit, "mu > 0 vs mu = 0")
-#' hypothesis(fit, "mu > 0 vs mu < 0")
-#' hypothesis(fit, "-0.1 <= mu <= 0.1", include_probabilities = TRUE)
-#' hypothesis(fit, "mu = 0", include_densities = TRUE, include_method = TRUE)
-#'
-#' # More than two hypotheses: each against the others, and every pair
-#' hypothesis(fit, "mu < 0 vs mu = 0 vs mu > 0", include_pairwise = TRUE)
-#'
-#' # Heterogeneity hypothesis
-#' hypothesis(fit, "tau = 0 vs tau > 0", component = "scale")
-#'
-#' dat <- data.frame(
-#'   yi    = c(0.12, 0.20, 0.05, 0.33, 0.18, 0.41),
-#'   sei   = c(0.10, 0.12, 0.09, 0.15, 0.11, 0.14),
-#'   group = factor(c("A", "A", "A", "B", "B", "B"))
-#' )
-#' fit_mod <- brma(
-#'   yi      = yi,
-#'   sei     = sei,
-#'   mods    = ~ group,
-#'   data    = dat,
-#'   measure = "GEN"
-#' )
-#'
-#' # Marginal-mean hypothesis for a factor level
-#' emm <- marginal_means(fit_mod, density_method = "qCMDE")
-#' hypothesis(emm, "group[B] > 0 vs group[B] = 0")
-#' hypothesis(emm, "unconstrained vs -0.1 <= group[B] <= 0.1",
-#'            include_probabilities = TRUE)
-#' }
-#'
-#' @references
-#' \insertAllCited{}
-#'
-#' @seealso [density_diagnostics()], [marginal_means()], [plot.brma()],
-#' [bridge_sampler.brma()]
-#' @export
-hypothesis <- function(object, ...) {
-
-  UseMethod("hypothesis")
-}
-
-
-#' @rdname hypothesis
-#' @export
-hypothesis.default <- function(object, hypothesis, ...) {
-
-  BayesTools::hypothesis_BF(posterior = object, hypothesis = hypothesis, ...)
-}
-
-
-#' @rdname hypothesis
-#'
-#' @param hypothesis character vector with scalar hypothesis statements. For
-#' \code{marginal_means.brma} objects, constants are specified on the fitted
-#' linear-predictor scale, even when the object stores a display transformation.
-#' Separate statements may reference different model parameters, also the
-#' marginal means of different parameters of \code{marginal_means.brma}
-#' objects (unless \code{parameter} is set); each statement itself must
-#' resolve to one scalar model target.
-#' @param component parameter component. Defaults to \code{"auto"}, which
-#' infers the component when possible. Use \code{"mods"} (alias
-#' \code{"location"}), \code{"scale"}, or \code{"random"} to disambiguate
-#' terms used in multiple model components. A statement whose references
-#' still name several model parameters stops with an error of class
-#' \code{BayesTools_hypothesis_ambiguous}, with the parent class
-#' \code{BayesTools_hypothesis_statement}: the statement or \code{component} needs
-#' to change, the test itself is not unavailable. An ambiguous reference that
-#' BayesTools refuses with the class \code{BayesTools_parameter_ambiguous}
-#' (for example the contrast coefficient \code{"g{1}"} of a factor term in
-#' the location and the scale formula) has these classes too, before its
-#' BayesTools classes. A statement whose parameters belong to another
-#' component than \code{component}, including a name that is known only
-#' outside \code{component} next to references of \code{component} (with or
-#' without factor levels, e.g. \code{"log_tau_g[a] > mu_g[a]"} with
-#' \code{component = "mods"}), stops with the classes
-#' \code{BayesTools_hypothesis_statement} and
-#' \code{BayesTools_hypothesis_component_mismatch} ([plot.brma()] stops with
-#' \code{RoBMA_component_mismatch} for its own component mismatches). The
-#' exception is
-#' the alias of a factor term of both the location and the scale formula
-#' (for example \code{g} for \code{mods = ~ g, scale = ~ g}) next to a name
-#' that is unknown within \code{component}, such as a name of the other
-#' component or a display label (for example \code{"g > log_tau_intercept"}
-#' with \code{component = "mods"}): the statement is resolved without
-#' \code{component}, where the alias is ambiguous, and stops with
-#' \code{BayesTools_hypothesis_statement} followed by the classes of the
-#' BayesTools refusal of its first unresolved reference, the ambiguity of the
-#' alias (\code{BayesTools_parameter_ambiguous}, without
-#' \code{BayesTools_hypothesis_ambiguous}, as \code{component} is set already) or
-#' the unknown name (\code{BayesTools_parameter_not_found}, for example in
-#' \code{"log_tau_intercept < g"} or, with a level of the alias, in
-#' \code{"g[a] > log_tau_intercept"}). The display labels
-#' of the summary tables (for example \code{"(mu) intercept"},
-#' \code{"exp(intercept)"}, or \code{"(mu) g[a]"}) name the parameters they
-#' label, with and without \code{component}. A summary label that places the
-#' level of a coefficient inside an interaction term (for example
-#' \code{"g[a]:x"}, the slope of level \code{a} in \code{g:x}, or the level cell
-#' \code{"g[b]:h[v]"}) is refused with an error of class
-#' \code{RoBMA_hypothesis_label} (parent class
-#' \code{BayesTools_hypothesis_statement}). It gives a selector of the
-#' coefficient that \code{hypothesis()} is verified to test as that
-#' coefficient: by its term and level (\code{"g:x[a]"},
-#' \code{"g:h[g=b, h=v]"}), or, for a term of several formulas, by its formula
-#' parameter (\code{"log_tau_id_g__xXx__x[a]"}); without such a selector (for
-#' example for a level with punctuation, such as \code{"a,b"}), it refers to
-#' [hypothesis_quantities()]. The random
-#' component supports point, interval, and directional hypotheses for
-#' semantic standard deviation, variance, correlation, and allocation
-#' quantities. Point-null
-#' hypotheses require a direct parameter reference, a factor level, or a
-#' linear combination of the levels of one factor term (for example
-#' \code{"g[a] = g[b]"} or \code{"2 * g[a] = 0.1"}). Point hypotheses on a
-#' random-effect variance are evaluated through its standard deviation, so
-#' that both give the same Bayes factor at positive variance values. At zero,
-#' the square map is singular: the variance is tested on its own scale and
-#' follows its own prior-ordinate eligibility rules. A statement comparing such a point
-#' with a region of the variance (for example
-#' \code{"tau2 = 0.09 vs tau2 > 0.09"}) evaluates the point through the
-#' standard deviation and the region on the variance draws. Certified
-#' \code{exp(affine)} fitted-scale hypotheses are available with KDE only for
-#' atom-free, unconditional scalar targets. Values at a prior point mass (for
-#' example, gated components at 0) have no Savage-Dickey Bayes factor; the
-#' Component Inclusion table compares the exclusion and inclusion of gated
-#' components. Point nulls at an exact support boundary (for example, a
-#' variance proportion at 0) use the one-sided prior ordinate when BayesTools
-#' classifies it as exact, finite, and positive. Publication-bias parameters
-#' are not supported (class \code{BayesTools_hypothesis_target}), including the
-#' quantities of the publication-bias prior such as the weight-function
-#' coordinates \code{"omega[0,0.025]"} and \code{"bias_indicator"}. Other
-#' quantities of the fitted model that are no tested model parameter, such as
-#' inclusion indicators (\code{"mu_x_indicator"}), the component inclusions
-#' of variance allocations (\code{"inclusion(study)"}), or latent cluster
-#' effects, are refused with the class \code{BayesTools_hypothesis_target} as
-#' well; [hypothesis_quantities()] lists the tested quantities.
-#' @param standardized_coefficients whether moderator and scale coefficients
-#' are tested on the standardized predictor scale. Defaults to \code{FALSE}.
-#' @param conditional whether to test each quantity within the models that
-#' include it. Defaults to \code{TRUE}: the hypotheses of a statement, a point
-#' or regions, then restrict the prior and posterior of the included quantity,
-#' as if the model had been specified with these hypotheses, and a line under
-#' the table names the conditioning event and its posterior probability. A
-#' large Bayes factor within the event says nothing about the event itself;
-#' the Component Inclusion table of \code{summary()} tests the inclusion. A
-#' quantity without a null component is always included (all quantities of a
-#' single model), and its test is the same with either value. \code{FALSE}
-#' describes the model-averaged prior and posterior as fitted: the null
-#' component then belongs to the hypothesis that contains its value, so the
-#' Bayes factor depends on the prior inclusion probability, and a point
-#' hypothesis at the null value stops with
-#' \code{BayesTools_point_mass_at_null}. When too few posterior draws include
-#' the quantity, refit the model without its null component (for a marginal
-#' mean with several model-averaged terms, draw more posterior samples).
-#' @param logBF whether to display the Bayes factor on the log scale.
-#' @param BF01 whether to display the inverse Bayes factor.
-#' @param seed optional seed used by BayesTools for sampled prior quantities.
-#' @param include_densities whether to show the prior and posterior densities at
-#' the tested point. Defaults to \code{FALSE}.
-#' @param include_probabilities whether to show the prior and posterior
-#' probabilities of the alternative and null regions. Defaults to \code{FALSE}.
-#' For example, \code{"-0.1 <= mu <= 0.1"} compares the interval with its
-#' complement. Use \code{"-0.1 <= mu <= 0.1 vs unconstrained"} to compare the
-#' interval with the full model under the selected conditioning, or reverse the
-#' two sides to report the reciprocal Bayes factor.
-#' @param include_method whether to show the Bayes factor method for each
-#' hypothesis, including the posterior density estimator for point tests.
-#' Defaults to \code{FALSE}.
-#' @param include_pairwise whether to add a second table with the Bayes factor
-#' of every pair of hypotheses of a statement with more than two hypotheses,
-#' such as \code{"mu < 0 vs mu = 0 vs mu > 0"}. The first table tests each
-#' hypothesis against the others with equal weights (see
-#' [BayesTools::hypothesis_BF()], More than two hypotheses). Defaults to
-#' \code{FALSE} and has no effect on other statements.
-#' @param density_method posterior density method. Defaults to \code{"qCMDE"}
-#' for fitted \code{brma} objects. \code{"KDE"} uses the standard BayesTools
-#' kernel density estimate. \code{"normal"} uses the
-#' BayesTools normal approximation for point-null hypotheses on fitted
-#' \code{brma} objects. \code{"qCMDE"} and \code{"IWMDE"} attach RoBMA
-#' likelihood-aware posterior ordinates for point-null hypotheses and
-#' propagate their \code{BF_error} estimates printed as \code{error\%(BF)}.
-#' \code{BF_error} is a Monte Carlo diagnostic for the computed posterior
-#' ordinate, not a complete standard error. For a subsampled mixed posterior it
-#' is a worst-correlation delta upper bound combining the selected active-row
-#' and complete indicator-chain components. It excludes uncertainty in the
-#' prior ordinate and, for IWMDE, uncertainty from estimating the conditional
-#' weight function. At a location that is also a posterior atom, qCMDE/IWMDE
-#' reports the continuous ordinate; the atom probability is a separate discrete
-#' mass. Use \code{density_diagnostics()} to inspect the attached computation and
-#' reliability diagnostics. For
-#' \code{marginal_means.brma} objects, \code{"normal"} is not supported. Their
-#' default \code{NULL} reuses the density method stored by
-#' \code{marginal_means()}; explicitly request \code{"KDE"} to override it.
-#' \code{"qCMDE"} and \code{"IWMDE"} compute missing point-null ordinates from
-#' the stored source model. Matching is case-insensitive. qCMDE/IWMDE ordinates
-#' use the exact fitted-to-original structural coefficient map and induced
-#' prior density stored by BayesTools. qCMDE/IWMDE supports exact linear maps:
-#' coefficients, factor levels of every contrast, and linear combinations of
-#' levels. For nonlinear joint maps, such as an exponentiated intercept that
-#' also depends on varying slopes, KDE point and directional hypotheses are
-#' available only when structural metadata certifies an atom-free,
-#' unconditional scalar target and the point is inside the open transformed
-#' support. Alternatively, use \code{standardized_coefficients = TRUE}.
-#'
-#' The statements are planned and evaluated by the hypothesis engine of
-#' BayesTools (\code{BayesTools::hypothesis_BF_model()}); RoBMA describes its
-#' models to it (\code{BayesTools::hypothesis_provider()}) and provides the
-#' density methods qCMDE and IWMDE (\code{BayesTools::hypothesis_density_backend()}).
-#' Every statement is planned before it is evaluated: the plan records the
-#' tested target (its weights on the fitted coefficients, its BayesTools
-#' prior density and declared atoms), the classification of each point value
-#' by \code{BayesTools::prior_ordinate_status()}, and whether each density
-#' method can evaluate it; [hypothesis_quantities()] renders the same plans.
-#' A point hypothesis whose prior ordinate is not exact, finite, and regular
-#' stops with the BayesTools condition class (for example
-#' \code{BayesTools_point_mass_at_null}, \code{BayesTools_infinite_ordinate},
-#' or \code{BayesTools_inexact_ordinate}). Other refusals of a test that
-#' cannot be computed have the class \code{BayesTools_hypothesis_unavailable} and
-#' one of \code{BayesTools_hypothesis_fixed} (the quantity is fixed by the fitted
-#' model), \code{BayesTools_hypothesis_target} (no supported target or prior
-#' density), or \code{BayesTools_hypothesis_method} (the density method is
-#' unavailable for the target); linear combinations that BayesTools cannot
-#' certify keep the class \code{BayesTools_linear_target_unavailable}. A
-#' method refusal because the fitted model does not support qCMDE/IWMDE also
-#' has the classes of the refusals of these requests by [plot.brma()] and
-#' [marginal_means()]:
-#' \code{RoBMA_density_method_unavailable} and one class naming the cause,
-#' \code{RoBMA_density_method_random_unknown_v} (\code{brma.mv()}
-#' random-formula models without known \code{V}),
-#' \code{RoBMA_density_method_scale_components} (component-specific scale
-#' formulas), or \code{RoBMA_density_method_glmm} (IWMDE for binomial and
-#' Poisson GLMMs). qCMDE/IWMDE refusals for a cause for which [plot.brma()]
-#' refuses these methods have its classes too:
-#' \code{RoBMA_density_method_conditional_random} (conditional random-effect
-#' statements), \code{RoBMA_density_method_random_target} (random-effect
-#' quantities without a supported scalar random-component coordinate), and
-#' \code{RoBMA_density_method_original_scale} (original-scale coefficients
-#' whose fitted map is nonlinear, such as \code{exp(affine)} targets). As in
-#' [plot.brma()], an original-scale allocated component SD that is a constant
-#' multiple `c` of its fitted SD (the slope of a predictor that enters the
-#' block only linearly has `c = 1 / sd(x)`, an interaction column `x:z` has
-#' `c = 1 / (sd(x) * sd(z))`; its variance uses `c^2`) is tested as its fitted
-#' SD in the original units when qCMDE/IWMDE support the fitted SD. An SD whose
-#' original-scale value combines several fitted SDs, such as the main-effect
-#' slope of a predictor that also enters an interaction in the block, or the
-#' intercept unless the predictor mean is exactly zero, has no original-scale
-#' prior density: its point hypotheses are refused with every density method,
-#' including KDE; use `standardized_coefficients = TRUE` or a region or
-#' directional hypothesis. As in
-#' [plot.brma()], the capability of the fitted model is checked before these
-#' causes and before other qCMDE/IWMDE refusals of the tested quantity: a
-#' request to which both apply stops with the capability refusal. A qCMDE/IWMDE
-#' ordinate that cannot be constructed stops with
-#' \code{RoBMA_density_ordinate_error}; when a fitted chain has no eligible row
-#' of the target, the error also has the class
-#' \code{RoBMA_density_chain_coverage} and its message names
-#' \code{density_method = "KDE"} and longer chains as remedies. The refusal for
-#' fewer than 20 continuous active samples of the target takes precedence over
-#' this diagnosis: such a target is refused for that reason alone, without the
-#' class \code{RoBMA_density_chain_coverage}, even when a fitted chain has none
-#' of its rows.
-#'
-#' Statements that need to be restated, or an argument that needs to change,
-#' stop with the class \code{BayesTools_hypothesis_statement} without
-#' \code{BayesTools_hypothesis_unavailable}: point expressions that are no direct
-#' reference (for example \code{"2 * mu = 0"}), nonlinear expressions of
-#' factor levels, several point values of a random-effect variance in one
-#' statement, one quantity named by several names in one statement (for
-#' example \code{"mu > 0 & intercept < 1"} or \code{"g[a] > mu_g[a]"}; use
-#' one name), statements with more than two hypotheses that overlap or
-#' restrict different quantities, ambiguous references
-#' (\code{BayesTools_hypothesis_ambiguous}, see \code{component}), references to
-#' parameters of another component (\code{BayesTools_hypothesis_component_mismatch}), marginal-means
-#' statements that refer to another parameter than \code{parameter}
-#' (\code{BayesTools_hypothesis_parameter_mismatch}), factor
-#' contrast coefficients such as \code{"g{1}"} (state the hypothesis on
-#' factor levels; a selector of a coefficient that is a level, such as
-#' \code{"g{1}"} of a treatment factor, also has the classes of the
-#' BayesTools refusal \code{BayesTools_selector_unavailable}, which names the
-#' level), references to unknown names or factor levels, and
-#' statements that reference no parameter (followed by the classes of the
-#' BayesTools refusal of such a statement,
-#' \code{BayesTools_hypothesis_no_parameters} and
-#' \code{BayesTools_parameter_resolution_error}, on fitted objects and on
-#' marginal means). An unknown name or
-#' level also has the classes
-#' \code{BayesTools_parameter_not_found} and
-#' \code{BayesTools_parameter_resolution_error}, with which BayesTools
-#' refuses it (on fitted objects and in linear combinations of
-#' marginal-means levels, the BayesTools condition itself with its fields
-#' \code{alias} and \code{available}). Every other refusal of a statement's
-#' references by BayesTools (class
-#' \code{BayesTools_parameter_resolution_error}) stops \code{hypothesis()}
-#' too, on fitted objects and on marginal means, as the BayesTools condition
-#' with its classes and fields after \code{BayesTools_hypothesis_statement}, also
-#' when BayesTools raises it only when it evaluates the statement (for
-#' example the whole factor term next to one of its levels,
-#' \code{"g[a] > mu_g"}, as an unknown quantity).
-#' Missing or unsupported fitted
-#' metadata of the tested target (a parameter catalog without RoBMA
-#' parameters, the coefficient transform, the fitted coordinates, or the
-#' linear weights of a factor level; a fit of an older RoBMA/BayesTools build)
-#' stop with the class \code{RoBMA_refit_required}: refit the model. Its parent
-#' \code{BayesTools_refit_required} is the class of every error of RoBMA and
-#' BayesTools that asks for a refit; BayesTools' own refit errors stop
-#' \code{hypothesis()} unconverted.
-#' @param density_control named list of qCMDE/IWMDE tuning settings. Supported
-#' entries are \code{n_points} (default \code{100}), \code{samples} (the fixed
-#' posterior-row sample size, default \code{500} for qCMDE and \code{1000} for
-#' IWMDE; use \code{Inf} for the eligible-row census),
-#' \code{target_relative_mcse} (default \code{0.05}),
-#' \code{normalization_points} (default \code{NULL}, resolved to
-#' \code{max(50, n_points)}), \code{normalization_prob} (default \code{0.999};
-#' lower than 1 for qCMDE),
-#' and \code{display_grid} (default \code{"adaptive"}).
-#' \code{integration_control} (default \code{NULL}) retains the fitted
-#' selection-integration settings. Supply a control created by
-#' [set_selection_likelihood_control()] to change those settings for this
-#' post-fit calculation, for example
-#' \code{list(integration_control = set_selection_likelihood_control(max_points_per_scramble = 32768))}.
-#' This entry is available for Gaussian selection models with a fitted integration plan.
-#' The fitted object and posterior draws are unchanged. The maximum point budget
-#' controls factor QMC fallback; analytic and deterministic quadrature rules
-#' remain unchanged. Point ordinates use one
-#' state-independent simple random sample selected before ordinate contributions
-#' are evaluated. Multiple direct scalar point ordinates for one target share
-#' the same conditional-normalization pass while retaining separate diagnostics.
-#' A finite estimate is returned independently of its sample diagnostics. If the
-#' fixed sample does not meet the precision target, a
-#' warning recommends increasing \code{samples} or using the census; if the
-#' census does not meet the target, obtain more posterior draws.
-#' \code{display_grid} is immaterial for point-only requests. qCMDE normalizes
-#' each posterior row's conditional density over a range covering at least its
-#' central \code{normalization_prob} mass, on \code{normalization_points} nodes
-#' and the nested grid of those nodes and their midpoints. The mass of a row
-#' left outside the range, its truncation \eqn{t}, is therefore at most
-#' \code{1 - normalization_prob}: zero for rows whose Gaussian likelihood
-#' kernel meets a normal prior and whose evaluated values are those of the
-#' resulting truncated normal (their normalizer is its closed-form mass, so no
-#' lattice decides it), exactly computed for such rows that keep the lattice
-#' normalizer, bounded for a Gaussian kernel with
-#' another proper scalar prior, and estimated from the tails (each tail
-#' extended until its estimate is at most \code{(1 - normalization_prob) / 2})
-#' otherwise. The tail extension has a limit, ends at values the joint density
-#' cannot evaluate, and cannot help a tail that does not decay, so the
-#' estimate for such a row can exceed that target and the bound below with it.
-#' A row normalizer missing the fraction \eqn{t} overstates that
-#' row's density by the factor \eqn{1 / (1 - t)}, so the ordinate is
-#' overstated by at most \eqn{t / (1 - t)} for the largest row truncation,
-#' which is at most \code{(1 - normalization_prob) / normalization_prob}; at
-#' the default \code{0.999} that is about 0.1 percent, and it is attained when
-#' all rows share one conditional law. [density_diagnostics()] report the
-#' largest row truncation (\code{normalization_truncation}), how it is known
-#' (\code{normalization_truncation_status}), and this bound
-#' (\code{truncation_ordinate_bound}), together with the change between the
-#' two nested grids (\code{ordinate_relative_change}), which estimates the
-#' discretization error of the lattice normalizers, and the contribution-share
-#' weighted lattice-resolution estimate (\code{lattice_resolution_relative_error}).
-#' The resolution estimate uses the Gaussian kernel width at the nested-grid
-#' maximum, or local log curvature when no kernel is available. Neither the
-#' resolution component nor the combined error estimate is a rigorous bound;
-#' a sharp prior core can be narrower than its likelihood kernel. Exact
-#' nonlattice normalizers have no lattice-resolution component. Set
-#' \code{normalization_prob} closer to 1 to reduce the truncation, and increase
-#' \code{normalization_points} to reduce the discretization. IWMDE checks its
-#' normalization mass on
-#' \code{normalization_points} points over the central \code{normalization_prob}
-#' quantile range of the target draws, widened by 10 percent on each side.
-#' A point ordinate warns at relative MCSE at least 5 percent,
-#' ESS below 100, maximum contribution share at least 20 percent, or fewer than
-#' 100 finite contributions. These same-sample diagnostics do not suppress a
-#' finite fixed-design estimate. The qCMDE ordinate error estimate (nested-grid
-#' change, lattice resolution and the tail-truncation bound) warns above
-#' 2.5 percent and is
-#' rejected above 5 percent; IWMDE normalization error warns above 5 percent and
-#' is rejected above 10 percent. For retained-location conditional normalizers,
-#' adaptive-quadrature sensitivity warns above 2.5 percent and is rejected above 5 percent.
-#' @param n_samples number of prior samples/grid points used by BayesTools for
-#' deterministic marginal prior densities.
-#'
-#' @export
-
-hypothesis.brma <- function(object, hypothesis,
-                            component = "auto",
-                            standardized_coefficients = FALSE,
-                            conditional = TRUE,
-                            logBF = FALSE, BF01 = FALSE, seed = NULL,
-                            density_method = "qCMDE",
-                            density_control = NULL,
-                            n_samples = 10000,
-                            include_densities = FALSE,
-                            include_probabilities = FALSE,
-                            include_method = FALSE,
-                            include_pairwise = FALSE, ...) {
-
-  if (is.null(object[["fit"]]) || length(object[["fit"]]) == 0L) {
-    stop("'hypothesis' requires a fitted brma object.", call. = FALSE)
-  }
-
-  BayesTools::check_char(hypothesis, "hypothesis", check_length = 0, allow_NA = FALSE)
-  BayesTools::check_bool(standardized_coefficients, "standardized_coefficients")
-  BayesTools::check_bool(conditional, "conditional")
-  BayesTools::check_bool(logBF, "logBF")
-  BayesTools::check_bool(BF01, "BF01")
-  BayesTools::check_real(seed, "seed", check_length = 1, allow_NULL = TRUE, allow_NA = FALSE)
-  BayesTools::check_bool(include_densities, "include_densities", allow_NA = FALSE)
-  BayesTools::check_bool(include_probabilities, "include_probabilities", allow_NA = FALSE)
-  BayesTools::check_bool(include_method, "include_method", allow_NA = FALSE)
-  BayesTools::check_bool(include_pairwise, "include_pairwise", allow_NA = FALSE)
-  BayesTools::check_int(n_samples, "n_samples", lower = 2)
-  .warn_unused_dots(
-    dots    = list(...),
-    allowed = character(),
-    caller  = "hypothesis()"
-  )
-  density_method <- .density_method_normalize(
-    density_method = density_method,
-    allow_normal   = TRUE
-  )
-  # The settings of the density method are validated before the engine reads
-  # the fitted metadata (the provider requests a refit for outdated metadata).
-  if (.density_method_uses_precomputed(density_method, allow_normal = TRUE) ||
-      !is.null(density_control)) {
-    .density_control_normalize(
-      density_method  = density_method,
-      density_control = density_control,
-      allow_normal    = TRUE,
-      purpose         = "ordinate"
+.level_selector <- function(name, level, labels, aliases = NULL, cells = NULL, raw_selector = NULL) {
+  if (!is.null(raw_selector) && raw_selector %in% labels) return(raw_selector)
+  if (!is.null(cells) && is.data.frame(cells) && nrow(cells)) {
+    cand <- if (!is.null(raw_selector) && nzchar(raw_selector)) raw_selector else paste0(name, "[", level, "]")
+    idx <- tryCatch(
+      BayesTools::bt_resolve_cell(cand, cells, aliases = TRUE),
+      BayesTools_cell_error = function(e) .invalid(conditionMessage(e))
     )
+    if (!is.na(idx) && idx >= 1L && idx <= length(labels)) return(labels[idx])
+    .invalid(paste("Unknown or ambiguous level", cand))
   }
-  # The engine would name its own argument ('namespace') in this message.
-  BayesTools::check_char(component, "component", check_length = 1, allow_NULL = TRUE, allow_NA = FALSE)
-  .hypothesis_brma_check_level_labels(object, hypothesis)
-
-  # on the original predictor scale unless 'standardized_coefficients'; on the
-  # standardized scale, with a note, where BayesTools' transformation to it is
-  # unavailable for a formula parameter (BayesTools evaluates the statements
-  # on one scale for all formula parameters)
-  fallback <- .with_original_scale_fallback(object, function(object, transform_scaled) {
-    BayesTools::hypothesis_BF_model(
-      object                = object,
-      apply_modifiers       = FALSE,
-      hypothesis            = hypothesis,
-      namespace             = component,
-      transform_scaled      = transform_scaled,
-      conditional           = conditional,
-      logBF                 = logBF,
-      BF01                  = BF01,
-      seed                  = seed,
-      density_method        = density_method,
-      density_control       = density_control,
-      n_samples             = n_samples,
-      include_densities     = include_densities,
-      include_probabilities = include_probabilities,
-      include_method        = include_method,
-      include_pairwise      = include_pairwise
-    )
-  }, original = !standardized_coefficients)
-
-  .attach_original_scale_note(fallback[["value"]], .original_scale_output_note(
-    object, fallback, shown = "the hypotheses are evaluated for the standardized predictors"
-  ))
+  parts <- trimws(strsplit(level, ",", fixed = TRUE)[[1L]])
+  if (length(parts) > 1L && all(grepl("=", parts, fixed = TRUE))) {
+    keys <- trimws(sub("=.*$", "", parts))
+    axes <- strsplit(name, ":", fixed = TRUE)[[1L]]
+    if (anyDuplicated(keys) || !all(keys %in% axes)) .invalid("Use one selector for each requested factor.")
+    values <- trimws(sub("^[^=]*=", "", parts))
+    level <- paste(values[match(intersect(axes, keys), keys)], collapse = ",")
+  }
+  selected <- paste0(name, "[", level, "]")
+  hit <- which(labels == selected)
+  if (!length(hit) && length(aliases) == length(labels)) {
+    hit <- which(aliases == selected)
+  }
+  if (length(hit) != 1L) .invalid(paste("Unknown or ambiguous level", if (!is.null(raw_selector)) raw_selector else selected))
+  labels[hit]
 }
 
-
-# BayesTools' hypothesis engine resolves the summary label of one coefficient
-# of a factor term that places the level inside the term (the slope 'g[a]:x'
-# of level 'a' in 'g:x', the level cell 'g[b]:h[v]' of 'g:h', also with the
-# formula prefix '(mu) ') to the whole term and loses the level: the
-# statement would test every coefficient of the term, or stop on another one.
-# Such a reference (a symbol without a level whose catalog aliases name only
-# coefficients of factor terms, not a term) is refused. The refusal suggests,
-# for each coefficient the label names, the selector by its term and level
-# ('g:x[a]', 'g:h[g=b, h=v]') or else by its formula parameter
-# ('log_tau_id_g__xXx__x[a]', for a term of several formulas) that
-# hypothesis() is verified to test as that coefficient
-# (.hypothesis_brma_selector_tests()); without such a selector for every
-# coefficient, it suggests none and refers to hypothesis_quantities().
-.hypothesis_brma_check_level_labels <- function(object, hypothesis) {
-
-  # the catalog the engine resolves the statement with
-  metadata <- BayesTools::hypothesis_provider(object)[["metadata"]]()
-  catalog  <- metadata[["catalog"]]
-  entries  <- metadata[["entries"]]
-  if (is.null(catalog) || is.null(entries[["member_quantity_ids"]])) {
-    return(invisible(TRUE))
+.split_component_scale_prefix <- function(a, label) {
+  if (is.null(a$component_scale) || isTRUE(a$component_scale$explicit) || !length(a$component_scale$roots)) {
+    return(NULL)
   }
-  # a statement that does not parse is reported by the engine
-  ast <- tryCatch(
-    BayesTools::hypothesis_parse(hypothesis, catalog = catalog, simplify_names = TRUE),
-    error = function(condition) NULL
-  )
-  if (is.null(ast)) {
-    return(invisible(TRUE))
-  }
-
-  aliases <- catalog[["aliases"]]
-  owner   <- unlist(lapply(seq_len(nrow(entries)), function(i) {
-    members <- entries[["member_quantity_ids"]][[i]]
-    stats::setNames(rep(i, length(members)), members)
-  }))
-  symbols <- BayesTools::hypothesis_symbols(ast, occurrences = TRUE)
-  for (label in unique(symbols[["parameter"]][is.na(symbols[["level"]])])) {
-    ids <- unique(aliases[["quantity_id"]][aliases[["alias"]] == label])
-    if (length(ids) == 0L || !all(ids %in% names(owner)) || any(ids %in% entries[["quantity_id"]])) {
-      next
+  for (root in a$component_scale$roots) {
+    suffix <- sub("^tau_", "", root$id)
+    pub_lbl <- .scale_root_label(a, root)
+    lbl_variants <- unique(c(as.character(root$label), pub_lbl))
+    prefixes <- unique(c(
+      paste0("log_", root$id, "_"),
+      root$prefix,
+      paste0("(log_", root$id, ") "),
+      paste0(lbl_variants, ": "),
+      paste0(suffix, ":")
+    ))
+    prefixes <- prefixes[order(nchar(prefixes), decreasing = TRUE)]
+    for (pref in prefixes) {
+      # study:f[b] is a cell of the interaction if the moderators have one
+      if (startsWith(label, pref) && !(pref == paste0(suffix, ":") && gsub("\\[[^]]*\\]", "", label) %in% a$design$terms)) {
+        rest <- trimws(substring(label, nchar(pref) + 1L))
+        if (nzchar(rest)) return(list(root = root, rest = rest, prefix = pref))
+      }
     }
-    term      <- entries[["term"]][[owner[[ids[[1L]]]]]]
-    selectors <- vapply(ids, function(id) {
-      named      <- aliases[["alias"]][aliases[["quantity_id"]] == id]
-      candidates <- c(
-        named[startsWith(named, paste0(entries[["term"]][[owner[[id]]]], "["))],
-        named[startsWith(named, paste0(entries[["parameter"]][[owner[[id]]]], "["))]
-      )
-      for (candidate in unique(candidates)) {
-        if (.hypothesis_brma_selector_tests(object, catalog, candidate, id)) {
-          return(candidate)
+  }
+  NULL
+}
+
+# The coefficients by the names that the tables print, such as
+# poly(x, 2)1:f[b], or x[0SD] for the marginal means of log(x).
+.printed_coefficients <- function(a, object = NULL, scales = TRUE) {
+  if (inherits(object, "marginal_means.brma")) {
+    return(.printed_rows(object$terms, function(term) if (is.null(object$levels)) .grid(a, term)$labels else object$levels, all = TRUE))
+  }
+  roots <- if (scales) unname(Filter(function(root) !length(root$axis_ids), a$component_scale$roots))
+  c(.printed_terms(a$design), if (scales && !is.null(a$scale)) .printed_terms(a$scale),
+    unlist(lapply(roots, function(root) {
+      c(.printed_terms(root$design, root$prefix), .printed_terms(root$design, root$prefix, paste0(.scale_root_label(a, root), ": ")))
+    }), recursive = FALSE))
+}
+
+.printed_target <- function(object, term, label, standardized, component) {
+  target <- .target(object, term, standardized, component = component, keep_reference = TRUE)
+  target$weights <- .contrast_row(target$weights, label)
+  target$dynamic <- target$dynamic[names(target$dynamic) %in% names(target$weights)[target$weights != 0]]
+  target$offset <- 0
+  target
+}
+
+.printed_terms <- function(d, prefix = "", shown = prefix) {
+  .printed_rows(unique(d$terms), function(term) {
+    cells <- .term_cells(d, term, keep_reference = TRUE)
+    if (is.null(cells)) term else cells$labels
+  }, prefix, shown)
+}
+
+.printed_rows <- function(terms, labels, prefix = "", shown = prefix, all = FALSE) {
+  unlist(lapply(setdiff(terms, if (!all) "intercept"), function(term) {
+    own <- labels(term)
+    setNames(lapply(own, function(label) list(term = paste0(prefix, term), label = label)), paste0(shown, own))
+  }), recursive = FALSE)
+}
+
+.cluster_names <- c("tau [within]", "tau [between]", "tau2 [within]", "tau2 [between]")
+
+# The names that a hypothesis can contain, also as coef() writes them, such as
+# (mu) x and (log_tau) study: x, and as the tables of a single scale do.
+.statement_names <- function(object) {
+  if (inherits(object, "scalar_posterior")) return(NULL)
+  a <- .analysis(object)
+  printed <- names(.printed_coefficients(a, object))
+  if (inherits(object, "marginal_means.brma")) return(printed)
+  within <- unlist(lapply(a$component_scale$roots, function(root) if (!length(root$axis_ids)) names(.printed_terms(root$design))))
+  roots <- vapply(a$component_scale$roots, function(root) .scale_root_label(a, root), "", USE.NAMES = FALSE)
+  intercepts <- c("exp(intercept)", if (length(roots)) paste0(roots, ": exp(intercept)"))
+  c(printed, within, intercepts, "(log_tau) exp(intercept)", .cluster_names,
+    outer(c("(mu) ", "(log_tau) ", "scale:", "mu_", "log_tau_"), printed, paste0))
+}
+
+# scale:poly(x, 2)1 and mu_poly(x, 2)1 are coefficients of a term, unless the
+# model gives the name another meaning: mu_f[b] can be a level of a factor mu_f.
+.operand <- function(object, label, standardized, component) {
+  tryCatch(.declared_operand(object, label, standardized, component), RoBMA_input_error = function(e) {
+    if (inherits(object, c("marginal_means.brma", "scalar_posterior"))) stop(e)
+    a <- .inference_context(object)
+    label <- sub("^\\(log_tau\\) ", "scale:", label)
+    prefix <- regmatches(label, regexpr("^(scale:|log_tau_|mu_)", label))
+    if (!length(prefix)) stop(e)
+    own <- if (prefix == "mu_") "mods" else "scale"
+    bare <- substring(label, nchar(prefix) + 1L)
+    row <- .printed_terms(if (own == "mods") a$design else a$scale)[[bare]]
+    # f[b] is no such coefficient, and mu_f[b] with an unknown level b stays an error
+    if (is.null(row) || gsub('\\[("([^"\\\\]|\\\\.)*"|[^]"])*\\]', "", bare) == row$term || !component %in% c("auto", own, if (own == "mods") "location")) stop(e)
+    .printed_target(object, paste0(if (own == "scale") "scale:", row$term), row$label, standardized, own)
+  })
+}
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Quantity named by a hypothesis
+#'
+#' Resolves one operand before arithmetic or selection of the test event.
+#'
+#' @section Model and estimand of a hypothesis operand:
+#' A named coefficient or level is a scalar \eqn{w^\top\beta} in the
+#' requested predictor units. The name `mu` (or `effect`) is the location intercept
+#' of the fitted design, and `intercept` is the one in the requested units. A marginal level is the entire fitted
+#' location \eqn{W(u)\gamma} from `.grid()`. A derived scalar has the
+#' law specified by `.scalar_target()` on the states where it is defined.
+#' Standalone draws represent one scalar with the supplied prior.
+#'
+#' @section Derivation:
+#' 1. For a fitted term, `.target()` supplies the coefficient map from
+#'    `.term_matrix()`. For a named cell or printed row, extract its row
+#'    with `.contrast_row()`. A brace index selects the corresponding
+#'    coordinate of the identity or `.original_basis()` before cell expansion.
+#'    For a marginal object take the selected grid row instead.
+#' 2. For a derived quantity retain its branch declarations. These cover
+#'    SDs, variances, log SDs, allocations, multipliers, correlations and
+#'    bias slopes. For example, an SD times the square root of a variance
+#'    share gives a component SD. Squaring gives its variance. An absent
+#'    PET or PEESE slope contributes zero to an averaged test.
+#' 3. `.scalar_hypothesis()` supplies one sample with prior weight one
+#'    and offset zero. For mixed discrete and continuous priors only the
+#'    prior calculation separates components, so the posterior density
+#'    estimate incorrectly includes spike draws.
+#'
+#' @section What must not change:
+#' Use the declared component and basis. `mu` and the names of an SD do not depend
+#' on `standardized`, so that they equal `summary_heterogeneity()`. Only the SDs of the
+#' coefficients next to random slopes follow it. Keep selection weights and the
+#' bias model indicator out of scalar tests.
+#'
+#' @section Decisions:
+#' * `2027-01-01-adjusted-heterogeneity-at-the-mean`
+#'
+#' @section Checks:
+#' `tests/testthat/test-restored-behaviour.R` and `tests/testthat/test-hypothesis-allocations.R`
+#' @noRd
+.declared_operand <- function(object, label, standardized, component) {
+  a <- .inference_context(object)
+  if (inherits(object, "scalar_posterior")) {
+    if (!identical(label, a$parameter)) .invalid("The named parameter does not match the scalar posterior.")
+    branch <- .scalar_case(label, a$law, rep(TRUE, nrow(a$draws)), 1)
+    return(list(weights = setNames(1, label), gate = label, term = label, component = "draws",
+                cases = list(branch), power = 1L, offset = 0))
+  }
+  if (.is_mean_effect(label)) standardized <- TRUE
+  if (startsWith(label, "(mu) ") && !grepl(": (tau|rho)", label)) {
+    if (!component %in% c("auto", "location", "mods")) .invalid("A location label needs the location component.")
+    label <- sub("^\\(mu\\) ", "", label)
+    component <- "mods"
+  } else if (startsWith(label, "(log_tau) ")) {
+    if (!component %in% c("auto", "scale")) .invalid("A scale label needs the scale component.")
+    rest_lt <- sub("^\\(log_tau\\) ", "", label)
+    label <- if (rest_lt == "exp(intercept)" || !is.null(.split_component_scale_prefix(a, rest_lt))) rest_lt else paste0("scale:", rest_lt)
+    component <- "scale"
+  }
+  if (!inherits(object, "marginal_means.brma")) {
+    label <- .scale_name(a, label, component)
+    if (grepl("^(omega|bias)($|\\[)", label) && !label %in% c(a$design$terms, a$scale$terms)) {
+      .invalid("Selection weights and the type of publication bias cannot be tested. See summary() for their estimates and inclusion.")
+    }
+    if (component == "auto" && label %in% a$design$terms &&
+        (!is.null(.random_id(a, label)) || (label == "rho" && .has_random_rho(a)) || label %in% .scalar_catalog(a))) {
+      stop(errorCondition(paste0("Ambiguous term '", label, "'. Specify component = 'mods' or component = 'random'."),
+                          call = NULL, class = c("BayesTools_hypothesis_ambiguous", "BayesTools_hypothesis_statement", "RoBMA_error")))
+    }
+    scalar <- .scalar_target(a, label, standardized, component)
+    if (!is.null(scalar)) return(scalar)
+  }
+  id <- .random_id(a, label)
+  if (!is.null(id)) {
+    target <- .target(object, label, standardized, component = component)
+    target$weights <- .contrast_row(target$weights, 1L)
+    target$offset <- 0
+    return(target)
+  }
+  if (grepl("\\{[1-9][0-9]*\\}$", label) && !inherits(object, "marginal_means.brma")) {
+    name <- sub("\\{.*$", "", label)
+    target <- .target(object, name, standardized, component = component)
+    design <- if (!is.null(target$design)) target$design else if (target$component == "scale") a$scale else a$design
+    rows <- which(design$terms == target$term)
+    position <- as.numeric(sub("^.*\\{([0-9]+)\\}$", "\\1", label))
+    if (position > length(rows)) .invalid("Contrast coordinate is outside the declared term.")
+    index <- rows[position]
+    basis <- if (standardized) {
+      m <- diag(length(design$ids))
+      dimnames(m) <- list(design$ids, design$ids)
+      m
+    } else .original_basis(design)
+    target$weights <- .contrast_row(basis, index)[colnames(target$weights)]
+    target$offset <- 0
+    return(target)
+  }
+  printed <- .printed_coefficients(a, object)
+  if (label %in% names(printed) && !label %in% c(a$design$terms, a$scale$terms)) {
+    # Two functions of x can have rows at different values with one rounded label.
+    rows <- printed[names(printed) == label]
+    own <- vapply(rows, function(row) identical(row$term, object$preferred), NA)
+    if (any(own)) rows <- rows[own]
+    if (inherits(object, "marginal_means.brma") && length(rows) > 1L) {
+      weights <- lapply(rows, function(row) .printed_target(object, row$term, row$label, standardized, component)$weights)
+      if (!all(vapply(weights[-1L], identical, NA, weights[[1L]]))) {
+        .invalid(paste0("The terms ", paste0("'", vapply(rows, `[[`, "", "term"), "'", collapse = ", "), " have different rows with the label '",
+                        label, "'. Select a term with 'parameter'."))
+      }
+    }
+    return(.printed_target(object, rows[[1L]]$term, rows[[1L]]$label, standardized, component))
+  }
+  level <- FALSE
+  level_name <- NULL
+  raw_sel <- NULL
+  name <- label
+  if (grepl("[", label, fixed = TRUE)) {
+    cs_split <- if (!inherits(object, "marginal_means.brma") && component %in% c("auto", "scale", "random")) {
+      .split_component_scale_prefix(a, label)
+    } else NULL
+    if (!is.null(cs_split)) {
+      root <- cs_split$root
+      body_lbl <- cs_split$rest
+      parsed_cell <- tryCatch(BayesTools::bt_parse_cell(body_lbl), BayesTools_cell_error = function(e) NULL)
+      if (!is.null(parsed_cell) && any(vapply(parsed_cell$axes, `[[`, logical(1L), "has_value"))) {
+        clean_axes <- vapply(parsed_cell$axes, `[[`, character(1L), "predictor")
+        all_terms <- unique(root$design$terms)
+        term_cand <- paste(clean_axes, collapse = ":")
+        if (!term_cand %in% all_terms && length(clean_axes) > 1L) {
+          hits_t <- all_terms[vapply(strsplit(all_terms, ":", fixed = TRUE),
+                                     function(ax) length(ax) == length(clean_axes) && setequal(ax, clean_axes),
+                                     logical(1L))]
+          if (length(hits_t) == 1L) term_cand <- hits_t
+        }
+        name <- paste0(root$prefix, term_cand)
+        raw_sel <- body_lbl
+        level <- TRUE
+        if (!is.null(parsed_cell$legacy)) {
+          level_name <- parsed_cell$legacy$raw_inner
+        } else {
+          has_sel <- vapply(parsed_cell$axes, `[[`, logical(1L), "has_value")
+          sel_vals <- vapply(parsed_cell$axes[has_sel], function(ax) as.character(ax$value), character(1L))
+          sel_axes <- clean_axes[has_sel]
+          level_name <- if (length(sel_axes) > 1L) paste(paste0(sel_axes, "=", sel_vals), collapse = ",") else sel_vals
         }
       }
-      NA_character_
-    }, character(1), USE.NAMES = FALSE)
-    if (anyNA(selectors)) {
-      selectors  <- character()
-      suggestion <- paste0(
-        "; no selector of it could be verified to select it alone: hypothesis_quantities() ",
-        "lists the quantities that hypothesis() tests."
-      )
-    } else if (length(selectors) == 1L) {
-      suggestion <- paste0(": use '", selectors, "'.")
     } else {
-      # the label of each coefficient with its formula parameter
-      shown <- vapply(ids, function(id) {
-        named <- aliases[["alias"]][aliases[["quantity_id"]] == id]
-        named <- named[startsWith(named, "(") & endsWith(named, paste0(") ", label))]
-        if (length(named) == 0L) label else named[[1L]]
-      }, character(1), USE.NAMES = FALSE)
-      listing    <- paste0("'", selectors, "' for '", shown, "'")
-      suggestion <- paste0(
-        ": use ", paste0(listing[-length(listing)], collapse = ", "), " or ", listing[[length(listing)]], "."
-      )
+      has_sc_pref <- startsWith(label, "scale:")
+      body_lbl <- if (has_sc_pref) substring(label, 7L) else label
+      parsed_cell <- tryCatch(BayesTools::bt_parse_cell(body_lbl), BayesTools_cell_error = function(e) NULL)
+      if (!is.null(parsed_cell) && any(vapply(parsed_cell$axes, `[[`, logical(1L), "has_value"))) {
+        axes <- vapply(parsed_cell$axes, `[[`, character(1L), "predictor")
+        clean_axes <- axes
+        pref_mod <- ""
+        all_terms <- unique(c(a$design$terms, if (!is.null(a$scale)) a$scale$terms))
+        matches_any_term <- function(cand_ax) {
+          tc <- paste(cand_ax, collapse = ":")
+          if (tc %in% all_terms) return(TRUE)
+          if (length(cand_ax) > 1L) {
+            return(any(vapply(strsplit(all_terms, ":", fixed = TRUE),
+                              function(ax) length(ax) == length(cand_ax) && setequal(ax, cand_ax),
+                              logical(1L))))
+          }
+          FALSE
+        }
+        if (!has_sc_pref && !matches_any_term(axes)) {
+          if (startsWith(axes[1L], "log_tau_")) {
+            cand1 <- c(substring(axes[1L], 9L), axes[-1L])
+            if (matches_any_term(cand1)) {
+              pref_mod <- "log_tau_"
+              clean_axes <- cand1
+            }
+          } else if (startsWith(axes[1L], "mu_")) {
+            cand1 <- c(substring(axes[1L], 4L), axes[-1L])
+            if (matches_any_term(cand1)) {
+              pref_mod <- "mu_"
+              clean_axes <- cand1
+            }
+          }
+        }
+        term_cand <- paste(clean_axes, collapse = ":")
+        if (!term_cand %in% all_terms && length(clean_axes) > 1L) {
+          hits_t <- all_terms[vapply(strsplit(all_terms, ":", fixed = TRUE),
+                                     function(ax) length(ax) == length(clean_axes) && setequal(ax, clean_axes),
+                                     logical(1L))]
+          if (length(hits_t) == 1L) term_cand <- hits_t
+        }
+        name <- paste0(if (has_sc_pref) "scale:" else pref_mod, term_cand)
+        raw_sel <- if (nzchar(pref_mod)) substring(body_lbl, nchar(pref_mod) + 1L) else body_lbl
+        level <- TRUE
+        if (!is.null(parsed_cell$legacy)) {
+          level_name <- parsed_cell$legacy$raw_inner
+        } else {
+          has_sel <- vapply(parsed_cell$axes, `[[`, logical(1L), "has_value")
+          sel_vals <- vapply(parsed_cell$axes[has_sel], function(ax) as.character(ax$value), character(1L))
+          sel_axes <- clean_axes[has_sel]
+          level_name <- if (length(sel_axes) > 1L) paste(paste0(sel_axes, "=", sel_vals), collapse = ",") else sel_vals
+        }
+      }
     }
-    stop(structure(
-      list(
-        message = paste0(
-          "Hypothesis names '", label, "', the summary label of ",
-          if (length(ids) == 1L) "one coefficient" else "a coefficient",
-          " of the term '", term, "'", if (length(ids) > 1L) " in several formulas",
-          ", which hypothesis() selects by the term and its level",
-          suggestion
-        ),
-        call      = NULL,
-        label     = label,
-        selectors = selectors
-      ),
-      class = c("RoBMA_hypothesis_label", "BayesTools_hypothesis_statement", "error", "condition")
-    ))
   }
-
-  invisible(TRUE)
-}
-
-
-# Whether hypothesis() tests the catalog quantity 'id' of 'object' as
-# 'selector': the resolver of BayesTools' hypothesis engine
-# (hypothesis_parse() and hypothesis_resolve() with the catalog 'catalog' and
-# no component, as hypothesis() resolves a statement) names that quantity
-# alone, and the engine evaluates the directional statement '<selector> > 0'
-# (it can refuse a resolved reference later, such as a level with
-# punctuation). The random-number state is kept.
-.hypothesis_brma_selector_tests <- function(object, catalog, selector, id) {
-
-  statement <- paste(selector, "> 0")
-  resolved  <- tryCatch(
-    BayesTools::hypothesis_resolve(
-      BayesTools::hypothesis_parse(statement, catalog = catalog, simplify_names = TRUE),
-      catalog        = catalog,
-      simplify_names = TRUE
-    ),
-    error = function(condition) NULL
-  )
-  if (is.null(resolved) || !identical(unique(resolved[["occurrences"]][["quantity_id"]]), id)) {
-    return(FALSE)
+  target <- .target(object, name, standardized, component = component, keep_reference = level)
+  map <- target$weights
+  if (level) {
+    matcher <- .level_selector(target$term, level_name, rownames(map), target$aliases,
+                               cells = target$cells, raw_selector = raw_sel)
+    target$weights <- .contrast_row(map, matcher)
+  } else {
+    if (nrow(map) != 1L) .invalid("Use a named factor level.")
+    target$weights <- .contrast_row(map, 1L)
   }
-
-  rng_state <- .rng_state()
-  on.exit(.rng_state_restore(rng_state), add = TRUE)
-  # as hypothesis() evaluates it (.with_original_scale_fallback())
-  tested <- tryCatch(
-    .with_original_scale_fallback(object, function(object, transform_scaled) {
-      BayesTools::hypothesis_BF_model(object = object, hypothesis = statement, transform_scaled = transform_scaled, apply_modifiers = FALSE)
-    })[["value"]],
-    error = function(condition) NULL
-  )
-
-  !is.null(tested)
+  target$dynamic <- target$dynamic[names(target$dynamic) %in% names(target$weights)[target$weights != 0]]
+  target$offset <- 0
+  target
 }
 
+# Accumulate the coefficient vector separately for each reported term.
+# Centering can make an interaction contribute to a slope without making
+# the interaction's gate part of the hypothesis on that slope.
+.affine_scale <- function(x, multiple) {
+  x$weights <- x$weights * multiple
+  x$parts <- lapply(x$parts, function(w) w * multiple)
+  if (!is.null(x$declared_base)) {
+    if (multiple == 0) {
+      x$declared_base <- numeric(0)
+      x$declared_scale <- 1
+    } else {
+      x$declared_scale <- x$declared_scale * multiple
+    }
+  }
+  x$offset <- x$offset * multiple
+  x
+}
 
+# Drop only arithmetic cancellation at the precision of the operands.
+# An isolated small coefficient remains a contributor on its own scale.
+.add_coordinates <- function(x, y) {
+  z <- x + y
+  cancel <- sign(x) != sign(y) & abs(z) <= 4 * .Machine$double.eps * pmax(abs(x), abs(y))
+  z[cancel] <- 0
+  z
+}
 
-#' @rdname hypothesis
+.affine_sum <- function(a, b) {
+  if (!length(a$weights)) {
+    b$offset <- BayesTools::bt_add_constants(b$offset, a$offset)
+    return(b)
+  }
+  if (!length(b$weights)) {
+    a$offset <- BayesTools::bt_add_constants(a$offset, b$offset)
+    return(a)
+  }
+  if (!identical(names(a$weights), names(b$weights))) .invalid("These targets use different coordinate systems.")
+  a$offset <- BayesTools::bt_add_constants(a$offset, b$offset)
+  if (!is.null(a$declared_base) && !is.null(b$declared_base)) {
+    if (!length(a$declared_base)) {
+      a$declared_base <- b$declared_base
+      a$declared_scale <- b$declared_scale
+    } else if (length(b$declared_base)) {
+      if (identical(a$declared_base, b$declared_base)) {
+        sc_sum <- a$declared_scale + b$declared_scale
+        if (abs(sc_sum) <= 4 * .Machine$double.eps * max(abs(a$declared_scale), abs(b$declared_scale))) {
+          a$declared_base <- numeric(0)
+          a$declared_scale <- 1
+        } else {
+          a$declared_scale <- sc_sum
+        }
+      } else {
+        keys <- union(names(a$declared_base), names(b$declared_base))
+        va <- setNames(numeric(length(keys)), keys)
+        va[names(a$declared_base)] <- a$declared_base * a$declared_scale
+        vb <- setNames(numeric(length(keys)), keys)
+        vb[names(b$declared_base)] <- b$declared_base * b$declared_scale
+        decl <- .add_coordinates(va, vb)
+        decl <- decl[decl != 0]
+        a$declared_base <- if (length(decl)) decl[order(names(decl))] else numeric(0)
+        a$declared_scale <- 1
+      }
+    }
+  } else {
+    a$declared_base <- NULL
+    a$declared_scale <- NULL
+  }
+  if (!length(a$parts) || !length(b$parts)) {
+    # Marginal levels use inclusion of the final projected coefficients.
+    a$dynamic <- c(a$dynamic, b$dynamic)
+    a$weights <- .add_coordinates(a$weights, b$weights)
+    return(a)
+  }
+  for (key in names(b$parts)) {
+    old <- a$parts[[key]]
+    a$parts[[key]] <- if (is.null(old)) b$parts[[key]] else .add_coordinates(old, b$parts[[key]])
+  }
+  a$weights <- Reduce(.add_coordinates, a$parts)
+  used <- names(a$parts)[vapply(a$parts, function(w) any(w != 0), logical(1))]
+  a$gate <- if (length(used) == 1L) used else NULL
+  a
+}
+
+# Parse the expression but never evaluate it in R. Only affine arithmetic
+# and literal scalar references can become target coordinates.
+# 'row' is the marginal mean that "." refers to
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Affine contrast and its inclusion event
 #'
-#' @param parameter optional marginal-means parameter/term used to disambiguate
-#' the hypothesis expression. Without it, each statement is tested on the
-#' marginal means of the parameter it names, so that separate statements may
-#' refer to different parameters (for example
-#' \code{c("g[a] > 0", "h[b] > 0")}); the rows are those of the statements
-#' tested one at a time, in the order of the statements. One statement must
-#' refer to the marginal means of one parameter: a statement that names
-#' several (for example \code{"g[a] > h[b]"}), or an alias that names several
-#' parameters, stops with an error of class
-#' \code{BayesTools_hypothesis_ambiguous}, with the parent class
-#' \code{BayesTools_hypothesis_statement}; \code{parameter} selects the parameter
-#' of an ambiguous alias. With \code{parameter}, every statement is tested on
-#' that parameter, and a statement that refers to the marginal means of
-#' another parameter stops with an error of class
-#' \code{BayesTools_hypothesis_parameter_mismatch}, with the parent class
-#' \code{BayesTools_hypothesis_statement}; for a statement that names several
-#' parameters (\code{"g[a] > h[b]"} with \code{parameter = "g"}) its message
-#' is the one given without \code{parameter}. A statement that references no
-#' marginal-means parameter stops with the class
-#' \code{BayesTools_hypothesis_statement}; for a statement without parameter
-#' symbols (for example \code{"1 > 0"}, also with \code{parameter}) also with
-#' \code{BayesTools_hypothesis_no_parameters} and
-#' \code{BayesTools_parameter_resolution_error}, and for an unknown name, or
-#' an unknown level of a factor term, also with
-#' \code{BayesTools_parameter_not_found} and
-#' \code{BayesTools_parameter_resolution_error}, as on fitted objects.
-#' @details Marginal-means hypotheses are specified on the fitted
-#' linear-predictor scale. Display transformations stored by
-#' \code{marginal_means()} do not transform hypothesis constants. As on fitted
-#' objects, \code{conditional} selects the posterior of the whole statement:
-#' the conditional marginal means (the default) or, with
-#' \code{conditional = FALSE}, the model-averaged ones. A marginal mean is
-#' conditioned on the inclusion of at least one of the terms that contribute
-#' to it; a term without a null component is always included, so such a
-#' marginal mean is the same in both settings, as are all marginal means of a
-#' single model. A statement that combines levels linearly, such as
-#' \code{"g[a] = g[b]"} or \code{"g[a] > g[b]"}, is conditioned on the terms
-#' that contribute to the combination (the intercept cancels in a difference
-#' of two levels) and gives the same test as the statement on the fitted
-#' object. A statement may compare a point with a region, and a call may hold
-#' point and region statements on several marginal means. On the
-#' model-averaged marginal means, a point hypothesis at a value with prior
-#' probability (all contributing terms excluded) stops with
-#' \code{BayesTools_point_mass_at_null}. Each statement refers to the marginal
-#' means of one parameter. Point hypotheses require the exact prior ordinate
-#' that BayesTools attaches to the marginal mean, as for fitted objects.
+#' Combines the two sides of a comparison in common coordinates.
 #'
-#' @export
+#' @section Model and estimand of a contrast:
+#' Under either the prior or posterior, each side is
+#' \eqn{c+w^\top\theta}, where \eqn{\theta} holds fitted coordinates
+#' or a single declared scalar. For relation \eqn{\mathcal R} between
+#' left and right, test
+#' \deqn{(w_L-w_R)^\top\theta\ \mathcal R\ (c_R-c_L).}
+#' For an interval subtract the middle expression's offset from both bounds.
+#' A conditional test concerns inclusion of the resulting quantity.
+#'
+#' @section Derivation:
+#' 1. `BayesTools::bt_affine()` uses the operand resolver `label`, including
+#'    the current marginal `row` for the dot. Store `weights`, `offset`
+#'    and, for named gates, separate coefficient vectors in `parts`.
+#'    Keep the declared operand identities and their multipliers in
+#'    `declared_base` and `declared_scale` to recognize changes of units.
+#' 2. `.affine_scale()` multiplies coefficients and offset by a scalar.
+#'    `.affine_sum()` adds offsets and combines like coordinates. In
+#'    `.add_coordinates()`, opposing terms cancel numerically if
+#'    \eqn{|x+y|\le 4\epsilon\max(|x|,|y|)} for machine precision
+#'    \eqn{\epsilon}. An isolated small coefficient remains.
+#' 3. Add `parts` within each term before summing across terms. If exactly
+#'    one named term remains, retain its `gate` even if changing the origin
+#'    added other coordinates. Otherwise let the final nonzero coordinates
+#'    determine contributors. Marginal cells use the final weights directly.
+#' 4. `.hypothesis_source()` subtracts the right side by scaling it by
+#'    minus one. It drops cancelled dynamic coordinates before checking
+#'    for products requiring a joint prior.
+#'
+#' @section What must not change:
+#' Subtract levels within the same joint draw. For two marginal rows with
+#' a common intercept, the intercept cancels and cannot open the event.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-target-identity.R` and `tests/testthat/test-maths-marginal-means.R`
+#' @noRd
+.affine <- function(text, object, standardized, component, row = NULL) {
+  label <- function(name) {
+    item <- if (name == "." && !is.null(row)) row else .operand(object, name, standardized, component)
+    if (!is.null(item$gate)) item$parts <- setNames(list(item$weights), item$gate)
+    leaf_id <- paste(
+      if (is.null(item$component)) "" else item$component,
+      paste(names(item$weights), sprintf("%.17g", unname(item$weights)), sep = "=", collapse = ","),
+      if (!is.null(item$cases)) paste0("scalar:", item$term) else "",
+      sep = "|"
+    )
+    item$declared_base <- setNames(1, leaf_id)
+    item$declared_scale <- 1
+    item
+  }
+  text <- trimws(text)
+  context <- .inference_context(object)
+  if (!inherits(object, c("scalar_posterior", "marginal_means.brma"))) text <- .scale_name(context, text, component)
+  if (!is.null(context$component_scale) && !is.null(.scale_reference(context, text))) return(label(text))
+  text_canon <- .component_coordinate(context$mv, text)
+  text_stripped <- .label_strip_mu(text_canon)
+  if (text_stripped %in% .scalar_catalog(context) ||
+      !is.null(.block_label(context, .block_sd_label(context, text_stripped))) ||
+      text %in% names(.component_scale_local_map(context)) ||
+      text_stripped %in% names(.component_scale_local_map(context)) ||
+      !is.null(.random_id(context, text))) {
+    return(label(text))
+  }
+  if (!inherits(object, "scalar_posterior")) {
+    text <- BayesTools::bt_quote_labels(text, c(.statement_names(object), .random_labels(text, context)))
+  }
+  has_arith <- length(tryCatch(BayesTools::bt_tokens(text, "[+\\-*/]", outside = TRUE)$op,
+                               error = function(e) character(0))) > 0L
+  if (!has_arith && grepl("^\\((mu|log_tau)\\) ", text)) return(label(text))
+  if (has_arith && grepl("\\((mu|log_tau)\\)\\s+", text)) {
+    br <- '\\[(?:"(?:\\\\.|[^"\\\\])*"|[^][])*\\]'
+    id_seg <- paste0('[[:alpha:]_.][[:alnum:]_.]*(?:', br, ')?')
+    pat <- paste0('(?<!`)\\((?:mu|log_tau)\\)\\s+', id_seg,
+                  '(?:\\s*:\\s*', id_seg, ')*(?:\\{[1-9][0-9]*\\})?')
+    at <- gregexpr(pat, text, perl = TRUE)
+    toks <- regmatches(text, at)[[1L]]
+    if (length(toks)) {
+      regmatches(text, at) <- list(paste0("\u0060", toks, "\u0060"))
+    }
+  }
+  tryCatch(BayesTools::bt_affine(text, label, .affine_scale, .affine_sum,
+    calls=c("tau","tau2","tau2_prop","tau_mult","tau2_mult","rho","rho_total")),
+    BayesTools_hypothesis_statement = function(e) {
+      # Only convert syntax failures from the shared parser. A condition
+      # raised by the domain resolver already identifies the target error.
+      if (inherits(e, "bt_error")) .invalid(conditionMessage(e))
+      stop(e)
+    })
+}
 
-hypothesis.marginal_means.brma <- function(object, hypothesis,
-                                           parameter = NULL,
-                                           conditional = TRUE,
-                                           logBF = FALSE, BF01 = FALSE,
-                                           seed = NULL,
-                                           density_method = NULL,
-                                           density_control = NULL,
-                                           include_densities = FALSE,
-                                           include_probabilities = FALSE,
-                                           include_method = FALSE,
-                                           include_pairwise = FALSE,
-                                           ...) {
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Prior and posterior of the same projected quantity
+#'
+#' Provides draws and single-threshold prior evaluations for inference.
+#'
+#' @section Model and estimand of an eligible contrast:
+#' Write \eqn{T=w^\top\theta} without its constant offset. Let \eqn{D}
+#' be the domain of the quantity and \eqn{I} its inclusion event.
+#' Use \eqn{E=D\cap I} for a conditional test and \eqn{E=D} otherwise.
+#' The target laws are \eqn{P(T\in A\mid E)} and
+#' \eqn{P(T\in A\mid E,y)}. Each retained draw has equal posterior weight.
+#'
+#' @section Derivation:
+#' 1. For linear targets pass `a$fit`, a one-row weight matrix,
+#'    `conditional` and `target$gate` to `BayesTools::bt_project()`.
+#'    A specified gate selects its inclusion event. Otherwise use the
+#'    union of contributing groups after cancellation. A constant without
+#'    a gate shifts the value without requiring inclusion. An ungated
+#'    continuous contributor keeps all rows.
+#' 2. Intersect the event with `defined` and, if conditional, `given`.
+#'    Apply the same restriction to the projected values and atom mask.
+#'    For direct correlations this removes zero-variation branches.
+#' 3. `.prior_at()` passes the model, weights, threshold, conditioning
+#'    flag and gate to `BayesTools::bt_linear_probability()` for the
+#'    density, strict tails and mass at the threshold. Additional domain
+#'    restrictions on nuisance states must leave that prior law intact.
+#' 4. For scalar branches `.scalar_projection()` and `.scalar_prior()`
+#'    use the same case selection. The former keeps the sampled rows of
+#'    eligible cases. The latter renormalizes their declared prior weights.
+#'
+#' @section What must not change:
+#' Membership is structural. A zero draw alone identifies neither exclusion
+#' nor an atom. Undefined rows never become zero observations.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-hypothesis-allocations.R` and `tests/testthat/test-mixture-membership.R`
+#' @noRd
+.project_target <- function(a, target, conditional) {
+  if (!is.null(target$cases)) return(.scalar_projection(a, target, conditional))
+  w <- target$weights
+  result <- bt_project(a$fit, matrix(w, nrow = 1L, dimnames = list(NULL, names(w))),
+                       conditional = conditional, event = target$gate)
+  valid <- target$defined
+  # A condition beyond the inclusion of the tested coefficient
+  if (conditional && !is.null(target$given)) valid <- if (is.null(valid)) target$given else valid & target$given
+  if (!is.null(valid) && !all(valid)) {
+    keep <- valid[result$event]
+    if (!any(keep)) .density_stop("No defined conditional correlation rows.", kind = "method")
+    result$event <- result$event & valid
+    result$atom <- result$atom[keep, , drop = FALSE]
+    result$values <- result$values[keep, , drop = FALSE]
+  }
+  result
+}
 
-  BayesTools::check_char(hypothesis, "hypothesis", check_length = 0, allow_NA = FALSE)
-  BayesTools::check_bool(conditional, "conditional")
-  BayesTools::check_bool(include_pairwise, "include_pairwise", allow_NA = FALSE)
-  BayesTools::check_bool(logBF, "logBF")
-  BayesTools::check_bool(BF01, "BF01")
-  BayesTools::check_real(seed, "seed", check_length = 1, allow_NULL = TRUE, allow_NA = FALSE)
-  BayesTools::check_bool(include_densities, "include_densities", allow_NA = FALSE)
-  BayesTools::check_bool(include_probabilities, "include_probabilities", allow_NA = FALSE)
-  BayesTools::check_bool(include_method, "include_method", allow_NA = FALSE)
-  .warn_unused_dots(
-    dots    = list(...),
-    allowed = character(),
-    caller  = "hypothesis.marginal_means()"
+.prior_at <- function(a, target, threshold, conditional, need = "all") {
+  if (!is.null(target$cases)) return(.scalar_prior(target, threshold, conditional, need = need))
+  BayesTools::bt_linear_probability(a$fit$model, target$weights, threshold, conditional, target$gate)
+}
+
+# One row per point with its total mass. Points that differ only by rounding,
+# as .1 * sqrt(.81) and .3 * sqrt(.09), are one.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Grouped spike masses for display
+#'
+#' @section Model and estimand of displayed atoms:
+#' Display each group \eqn{G} of nearby atoms as one spike of mass
+#' \eqn{\sum_{j\in G}m_j} at its smallest location. Distinct points can
+#' share a spike.
+#'
+#' @section Derivation:
+#' Group adjacent sorted locations separated by at most
+#' \eqn{10^{-12}\max_j |x_j|}, then sum `mass` at each group's first location.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-maths-marginal-means.R`
+#' @noRd
+.point_masses <- function(x, mass) {
+  sorted <- sort(unique(x))
+  first <- c(TRUE, diff(sorted) > 1e-12 * max(abs(sorted)))
+  x <- sorted[first][cumsum(first)[match(x, sorted)]]
+  points <- unique(x)
+  data.frame(x = points, mass = vapply(points, function(at) sum(mass[x == at]), 0))
+}
+
+# Partition probabilities on target's OWN raw scale at strictly increasing
+# thresholds t_1 < ... < t_m (no /pivot * pivot round-trip). Deterministic
+# scalar branches are evaluated forward in output coordinates without threshold
+# inversion. When separate_atoms = TRUE, continuous cells and discrete atoms
+# are returned separately so logical regions can test atoms per leaf.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Prior probabilities of intervals and boundary points
+#'
+#' Partitions the target in its own units for directional and logical tests.
+#'
+#' @section Model and estimand of a prior partition:
+#' For increasing thresholds \eqn{t_1,\ldots,t_m}, return the prior
+#' probabilities under the test event \eqn{E} of the ordered cells
+#' \deqn{(-\infty,t_1),\{t_1\},(t_1,t_2),\ldots,\{t_m\},(t_m,\infty).}
+#' A scalar case \eqn{k} has raw quantity \eqn{X_k}, prior weight
+#' \eqn{p_k} and target \eqn{T=w h(X_k)} with \eqn{h(x)=x},
+#' \eqn{x^2} for a nonnegative SD, or \eqn{\log x} for a positive SD.
+#'
+#' @section Derivation:
+#' 1. For a linear target `BayesTools::bt_linear_partition()` takes the
+#'    model, weights, thresholds, conditioning flag and gate, with optional
+#'    separate atoms and `eval_weights` for individual logical comparisons.
+#' 2. For scalar targets `.scalar_prior_cases()` supplies eligible cases,
+#'    expanding scale shifts. With `wt_vec` equal to
+#'    \eqn{\pi_k=p_k/\sum_{j\in E}p_j}, each cell \eqn{C} has mass
+#' \deqn{P(T\in C\mid E)=\sum_{k\in E}\pi_k P(w h(X_k)\in C\mid k).}
+#' 3. For a fixed case evaluate `.scalar_forward_value()` and use
+#'    `BayesTools::bt_on_bounds()` to resolve boundary roundoff.
+#'    For separate atoms retain the raw point and its probability so
+#'    each logical comparison evaluates that same point in its own units.
+#' 4. Otherwise put \eqn{y=t_i/w}. Use `.scalar_probability()` at
+#'    \eqn{y}, \eqn{\sqrt y} for nonnegative variance bounds, or
+#'    \eqn{\exp y} for log SD. A negative variance bound lies below
+#'    support. Swap strict tails when \eqn{w<0}, retaining equality mass.
+#'    `BayesTools::bt_partition_cells()` takes the below, above and atom
+#'    vectors. Sum its cells with weights \eqn{\pi_k}.
+#'
+#' @section What must not change:
+#' Keep endpoints separate until strictness is known. A probability needs
+#' no density Jacobian. With separate atoms the remaining cells alone
+#' need not sum to one.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-maths-marginal-means.R` and `tests/testthat/test-ordered-levels.R`
+#' @noRd
+.prior_partition_masses <- function(a, target, thresholds, conditional, separate_atoms = FALSE,
+                                    eval_weights = NULL) {
+  m_b <- length(thresholds)
+  if (m_b == 0L && !separate_atoms) return(1)
+  if (!is.null(target$cases)) {
+    branches <- .scalar_prior_cases(target, conditional, expand_scale_shift = TRUE)
+    probs <- vapply(branches, function(x) x$probability, 0)
+    wt_vec <- probs / sum(probs)
+    w <- unname(target$weights[1L])
+    pos_w <- w > 0
+    y_vec <- thresholds / w
+    if (isTRUE(target$logged)) y_vec <- exp(y_vec)
+    x_vec <- if (target$power == 2L) ifelse(y_vec >= 0, sqrt(pmax(0, y_vec)), y_vec) else y_vec
+    mass <- numeric(2L * m_b + 1L)
+    atoms <- list()
+    for (k in seq_along(branches)) {
+      s <- branches[[k]]
+      raw_val <- .scalar_raw_point_value(s)
+      if (!is.null(raw_val)) {
+        if (separate_atoms) {
+          atoms[[length(atoms) + 1L]] <- list(probability = wt_vec[k], raw_value = raw_val)
+        } else {
+          out_val <- BayesTools::bt_on_bounds(.scalar_forward_value(raw_val, target), thresholds)
+          mass <- mass + wt_vec[k] * BayesTools::bt_partition_cells(
+            as.numeric(out_val < thresholds),
+            as.numeric(out_val > thresholds),
+            as.numeric(out_val == thresholds)
+          )
+        }
+        next
+      }
+      if (m_b == 0L) {
+        mass[1L] <- mass[1L] + wt_vec[k]
+        next
+      }
+      bel_v <- abv_v <- atm_v <- numeric(m_b)
+      for (i in seq_len(m_b)) {
+        p <- .scalar_probability(s, x_vec[i], need = "probability")
+        bel_v[i] <- if (pos_w) p$below else p$above
+        abv_v[i] <- if (pos_w) p$above else p$below
+        atm_v[i] <- p$atom
+      }
+      mass <- mass + wt_vec[k] * BayesTools::bt_partition_cells(bel_v, abv_v, atm_v)
+    }
+    if (separate_atoms) return(list(continuous = mass, atoms = atoms))
+    return(mass)
+  }
+  BayesTools::bt_linear_partition(a$fit$model, target$weights, thresholds, conditional, target$gate,
+                                  separate_atoms = separate_atoms, eval_weights = eval_weights)
+}
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Evidence against a continuous point null
+#'
+#' Returns the log Bayes factor and both continuous heights in the units
+#' of the comparison.
+#'
+#' @section Model and estimand of a point comparison:
+#' Under the unrestricted model \eqn{M_1} and test event \eqn{E}, let
+#' \eqn{f} and \eqn{f_y} be the prior and posterior continuous densities
+#' of \eqn{T}. The null \eqn{M_0} sets \eqn{T=t} and takes the nuisance
+#' prior induced by \eqn{M_1} given \eqn{T=t,E}. The requested ratio is
+#' \eqn{BF_{10}=p(y\mid M_1,E)/p(y\mid M_0,E)}.
+#'
+#' @section Derivation:
+#' 1. Integrating the likelihood against that conditional prior gives
+#'    \eqn{p(y\mid M_0,E)=p(y\mid T=t,M_1,E)}. Bayes' rule gives
+#' \deqn{f_y(t)=\frac{p(y\mid M_0,E)}{p(y\mid M_1,E)}f(t),\qquad \log BF_{10}=\log f(t)-\log f_y(t).}
+#'    `.prior_at()` supplies `prior$density` in requested units.
+#'    Require a positive finite height and no prior atom at the null.
+#'    With `.total_division()` a moderator or the remaining SD at zero has no test.
+#'    Such a zero can come from the total, from the share or, for a term with several
+#'    coefficients, from its direction, and the null does not state which.
+#' 2. `.project_target()` supplies retained draws `z`. For linear targets
+#'    use their projected values and `jacobian` one. For a scalar
+#'    \eqn{T=w h(X)}, put \eqn{u=t/w}. The raw evaluation point
+#'    \eqn{x_*} and forward absolute derivative \eqn{J} are
+#' \deqn{(x_*,J)=(u,|w|),\quad(\sqrt u,2|w|\sqrt u),\quad(\exp u,|w|/\exp u)}
+#'    for identity, positive variance and log SD respectively.
+#'    At zero variance the square map is singular. Use the variance
+#'    coordinate itself with `variance_zero` and \eqn{J=|w|}.
+#'    Require continuous draws. `.check_point_null()` rejects improper
+#'    nulls under singular sampling covariance. With a Jeffreys prior on
+#'    heterogeneity, the data must still inform it under a scale restriction.
+#'    This prior rules out random-effect boundaries except zero correlation
+#'    and rank-preserving endpoints of a two-intercept allocation.
+#' 3. Let \eqn{A} denote continuous membership among eligible draws.
+#'    The required posterior height is
+#' \deqn{f_y(t)=P(A\mid E,y)\,f_{X\mid A,E,y}(x_*)/J.}
+#'    For KDE or a Normal approximation, `BayesTools::bt_draws_log_density()`
+#'    takes the active sample `x`, raw threshold, method and bounds.
+#'    KDE uses `.scalar_bounds()` or `BayesTools::bt_continuous_support()`.
+#'    The Normal approximation uses unbounded support. Add `log(mean(active))`.
+#'    If the support of a contrast has several parts, use the draws and limits of the part
+#'    with the point, times their fraction.
+#' 4. For qCMDE or IWMDE, `.ordinate_result()` passes the evaluation plan,
+#'    point, active row IDs, chains and eligible population to
+#'    `BayesTools::bt_ordinate()`. This height already includes the
+#'    continuous fraction. Divide the resulting height by `jacobian`
+#'    once and report the requested threshold and heights in diagnostics.
+#'
+#' @section What must not change:
+#' An atom elsewhere still affects the continuous fraction. Keep the
+#' boundary and precision warnings. A density ratio requires the induced
+#' null nuisance prior even after changing units.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-density.R`, `tests/testthat/test-jeffreys.R`,
+#' `tests/testthat/test-maths-marginal-means.R`, `tests/testthat/test-maths-marginal-means-jacobian.R`
+#' and `maths/checks/variance-jacobian.wl`
+#' @noRd
+.point_evidence <- function(a, target, threshold, conditional, method, control, label) {
+  prior <- .prior_at(a, target, threshold, conditional, need = "density")
+  if (prior$atom > 0) {
+    stop(errorCondition("A point mass at this null precludes a Savage-Dickey comparison. Resolve inclusion first.",
+      class = c("BayesTools_point_mass_at_null", "BayesTools_linear_target_unavailable", "BayesTools_hypothesis_ordinate",
+                "BayesTools_hypothesis_unavailable"), call = NULL))
+  }
+  at_zero <- if (is.null(target$cases)) is.na(prior$density) && any(names(target$weights) %in% a$budget$ids) else {
+    threshold == 0 && !isTRUE(target$logged) && any(vapply(target$cases, function(s) inherits(s$law, "budget_law") && s$law$id == a$budget$id, NA))
+  }
+  if (at_zero) {
+    stop(errorCondition(paste("Parts of the total heterogeneity have no Bayes factor of a point at zero, because a zero can come from the total, from the share of the part or from the direction of several coefficients.",
+                              "Compare models with and without the term by BMA(), or test a region."),
+      class = c("RoBMA_total_heterogeneity_point", "BayesTools_hypothesis_ordinate", "BayesTools_hypothesis_unavailable"), call = NULL))
+  }
+  if (is.infinite(prior$density)) {
+    stop(errorCondition("A point test needs a finite prior ordinate. Test an interior point or an interval.",
+      class = c("BayesTools_infinite_ordinate", "BayesTools_hypothesis_ordinate", "BayesTools_hypothesis_unavailable"), call = NULL))
+  }
+  if (!is.finite(prior$density) || prior$density <= 0) {
+    stop(errorCondition("The prior density must be finite and positive at this point.",
+      class = c("BayesTools_zero_ordinate", "BayesTools_hypothesis_ordinate", "BayesTools_hypothesis_unavailable"),
+      call = NULL))
+  }
+  z <- .project_target(a, target, conditional)
+  active <- !as.logical(z$atom)
+  requested <- threshold
+  jacobian <- 1
+  variance_zero <- FALSE
+  if (is.null(target$cases)) {
+    x <- as.numeric(z$values)[active]
+  } else {
+    x <- z$raw[active]
+    multiplier <- unname(target$weights[1L])
+    threshold <- threshold / multiplier
+    jacobian <- abs(multiplier)
+    if (isTRUE(target$logged)) {
+      threshold <- exp(threshold)
+      jacobian <- jacobian / threshold
+    }
+    if (target$power == 2L) {
+      if (threshold == 0) {
+        variance_zero <- TRUE
+        x <- x^2
+      } else {
+        threshold <- sqrt(threshold)
+        jacobian <- jacobian * 2 * threshold
+      }
+    }
+  }
+  if (!length(x)) .density_stop("No continuous draws under the requested event.")
+  .check_point_null(a, target, z, threshold)
+  diagnostics <- NULL
+  log_density <- NULL
+  warnings <- character()
+  if (method %in% c("qCMDE", "IWMDE")) {
+    estimate <- .ordinate_result(a, target, z, threshold, method, control, label,
+                                 variance_scale = variance_zero)
+    density <- estimate$density
+    diagnostics <- estimate$diagnostics
+  } else {
+    if (length(x) < 2L || !is.finite(stats::sd(x)) || stats::sd(x) == 0) {
+      .density_stop("Continuous density estimation requires varying draws.")
+    }
+    bounds <- if (!is.null(target$cases)) .scalar_bounds(z) else {
+      BayesTools::bt_continuous_support(a$fit$model, target$weights, conditional, target$gate, at = threshold)
+    }
+    share <- mean(active)
+    if (is.null(target$cases)) {
+      # Only the part of the support around the point contributes.
+      x <- BayesTools::bt_on_bounds(x, bounds)
+      inside <- x >= bounds[1L] & x <= bounds[2L]
+      if (sum(inside) < 2L) .density_stop("The posterior has no draws around the point.")
+      share <- share * mean(inside)
+      x <- x[inside]
+    }
+    if (variance_zero) bounds <- pmax(0, bounds)^2
+    x_range <- range(x)
+    null_at_boundary <- any(is.finite(bounds) & threshold == bounds)
+    if ((threshold < x_range[1L] || threshold > x_range[2L]) && !null_at_boundary) {
+      warnings <- c(warnings, paste0(
+        "Posterior samples do not span both sides of the null hypothesis. ",
+        "The Savage-Dickey density ratio is likely to be overestimated."
+      ))
+    }
+    if (method == "normal" && null_at_boundary) {
+      warnings <- c(warnings, paste0(
+        "The normal approximation can be inaccurate at a limit of the parameter. ",
+        if (inherits(a, "scalar_posterior")) "Use density_method = \"KDE\"." else "Use density_method = \"qCMDE\"."
+      ))
+    }
+    if (method == "KDE" && (threshold < bounds[1L] || threshold > bounds[2L])) {
+      .density_stop("The posterior density is unavailable at the point.")
+    }
+    log_density <- log(share) +
+      BayesTools::bt_draws_log_density(x, threshold, method, if (method == "KDE") bounds else c(-Inf, Inf))
+    if (!is.finite(log_density)) .density_stop("The posterior density is unavailable at the point.")
+    density <- exp(log_density)
+  }
+  if (jacobian <= 0) .density_stop("The point transformation is singular.", kind = "method")
+  density <- density / jacobian
+  log_density <- if (is.null(log_density)) log(density) else log_density - log(jacobian)
+  if (!is.null(diagnostics)) {
+    diagnostics$requested_value <- requested
+    diagnostics$ordinate <- density
+    diagnostics$log_ordinate <- log_density
+  }
+  list(log_bf = log(prior$density) - log_density, prior_density = prior$density,
+       posterior_density = density, diagnostics = diagnostics, warnings = warnings,
+       event = z$event, contributors = z$contributors[[1L]])
+}
+
+# Expand a whole factor through the same level selectors as an explicit
+# comparison. A structural reference row cannot support a point density,
+# but that does not remove any estimable sibling from the output.
+.factor_hypotheses <- function(object, statement, standardized, component) {
+  if (inherits(object, "scalar_posterior")) return(NULL)
+  a <- .analysis(object)
+  terms <- unique(c(a$design$terms, a$scale$terms))
+  factors <- union(names(a$design$levels), names(a$scale$levels))
+  if (!length(factors)) return(NULL)
+  terms <- terms[vapply(strsplit(terms, ":", fixed = TRUE), function(x) any(x %in% factors), logical(1))]
+  names <- .statement_names(object)
+  sides <- BayesTools::bt_tokens(statement, "\\s+vs\\s+", labels = names)$terms
+  operands <- lapply(sides, function(x) BayesTools::bt_tokens(x, "(<=|>=|==|!=|=|<|>)", labels = names))
+  bare <- unique(unlist(lapply(operands, function(x) x$terms), use.names = FALSE))
+  unquoted <- ifelse(startsWith(bare, "\u0060") & endsWith(bare, "\u0060") & nchar(bare) >= 2L,
+                     substr(bare, 2L, nchar(bare) - 1L), bare)
+  clean <- ifelse(unquoted %in% terms, unquoted,
+                  BayesTools::bt_term_label(sub("^(\\(mu\\) |\\(log_tau\\) |mu_|scale:|log_tau_)", "", unquoted)))
+  which_term <- which(clean %in% terms)
+  if (length(which_term) != 1L) return(NULL)
+  raw_name <- bare[which_term]
+  name <- unquoted[which_term]
+  quoted <- !identical(raw_name, name)
+  target_name <- name
+  target_component <- component
+  if (startsWith(target_name, "(mu) ")) {
+    if (!target_component %in% c("auto", "location", "mods")) .invalid("A location label needs the location component.")
+    target_name <- sub("^\\(mu\\) ", "", target_name)
+    target_component <- "mods"
+  } else if (startsWith(target_name, "(log_tau) ")) {
+    if (!target_component %in% c("auto", "scale")) .invalid("A scale label needs the scale component.")
+    target_name <- paste0("scale:", sub("^\\(log_tau\\) ", "", target_name))
+    target_component <- "scale"
+  }
+  requested <- .target(object, target_name, standardized, component = target_component, keep_reference = TRUE)
+  labels <- rownames(requested$weights)
+  if (!length(labels)) return(NULL)
+  prefix_str <- ""
+  if (startsWith(name, "(mu) ")) prefix_str <- "(mu) "
+  else if (startsWith(name, "(log_tau) ")) prefix_str <- "(log_tau) "
+  else if (startsWith(name, "scale:")) prefix_str <- "scale:"
+  else if (startsWith(name, "log_tau_") && !name %in% terms) prefix_str <- "log_tau_"
+  else if (startsWith(name, "mu_") && !name %in% terms) prefix_str <- "mu_"
+  replacement <- paste0(prefix_str, labels)
+  display_token <- if (quoted) paste0("\u0060", replacement, "\u0060") else replacement
+  values <- vapply(display_token, function(label) {
+    comparisons <- vapply(operands, function(part) {
+      tokens <- part$terms
+      tokens[tokens == raw_name] <- label
+      left <- paste(c(rbind(tokens[-length(tokens)], part$op)), collapse = " ")
+      trimws(paste(left, tokens[length(tokens)]))
+    }, "")
+    paste(comparisons, collapse = " vs ")
+  }, "", USE.NAMES = FALSE)
+  setNames(values, replacement)
+}
+
+.inference_context <- function(object) {
+  if (inherits(object, "scalar_posterior")) return(object)
+  .analysis(object)
+}
+
+# The prior and the posterior of the contrasts for the tests of BayesTools
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Point, region and multiple hypothesis comparisons
+#'
+#' Supplies one prior and posterior population to the hypothesis engine.
+#'
+#' @section Model and estimand of hypothesis evidence:
+#' For a scalar contrast \eqn{T} and common event \eqn{E} from
+#' `.project_target()`, write \eqn{P} and \eqn{Q} for its prior and
+#' posterior laws given \eqn{E}. A region \eqn{A} restricts the prior to
+#' \eqn{P(\cdot\mid A)}. A point has the induced nuisance prior of
+#' `.point_evidence()`. Relative to the unrestricted model, their
+#' marginal likelihood ratios are
+#' \deqn{S(A)=Q(A)/P(A),\qquad S(t)=f_y(t)/f(t),\qquad S(\mathrm{unconstrained})=1.}
+#' Use \eqn{BF_{10}=S(H_1)/S(H_0)}. Statements about marginal levels
+#' use the fitted linear predictor even when displayed in other units.
+#'
+#' @section Derivation:
+#' 1. `contrast` builds `.affine()` differences. For a region,
+#'    restricting the prior multiplies its density or mass by
+#'    \eqn{\mathbf{1}_A/P(A)}. Its posterior expectation gives
+#'    \eqn{S(A)}. `prior` supplies `.prior_partition_masses()` and
+#'    `draws` supplies projected values, atom flags, event and groups.
+#'    Thus \eqn{Q(A)} is estimated by the fraction of retained rows in
+#'    the region.
+#' 2. For directions and intervals, include a boundary atom only for a
+#'    closed end. Logical negation, intersection and union apply to the
+#'    same scalar. For separate atoms evaluate each leaf's own weights
+#'    before combining truth values. A lone region compares against its
+#'    complement, giving posterior odds divided by prior odds. Every
+#'    compared region, including that complement, needs positive prior mass.
+#' 3. `point` supplies `.point_evidence()`, the negative log of the
+#'    point score. A lone equality or inequality written with `!=`
+#'    tests the point as null against the unrestricted model. With
+#'    explicit `vs` the left side is the alternative. The complement
+#'    of an atom-free point has score one.
+#' 4. For \eqn{K>2} use disjoint points, directions or intervals on the
+#'    same contrast and event. Logical regions, `!=` and `unconstrained`
+#'    are excluded. Compare each to the equal mixture of the others and
+#'    optionally to each competitor separately.
+#' \deqn{BF_{i,-i}=\frac{(K-1)S_i}{\sum_{j\ne i} S_j},\qquad BF_{ij}=\frac{S_i}{S_j}.}
+#' 5. `BayesTools::bt_hypothesis_source()` binds callbacks, chain IDs and
+#'    labels. `.run_hypothesis()` passes this source, the statement and the
+#'    pairwise flag to `BayesTools::bt_hypothesis()`. An unsupported side
+#'    yields a warning and a ratio of zero or infinity. Two unsupported
+#'    sides yield a warning and `NA`.
+#' 6. For log ratios use weight \eqn{w_j=1} for the numerator and
+#'    \eqn{-1} for a single denominator, or minus each competitor's share
+#'    of their total score. For retained fraction \eqn{r}, sum over regions
+#'    with nonzero weight on each retained draw.
+#' \deqn{Z=\frac{1}{r}\sum_j w_j\left(\frac{\mathbf{1}_{A_j}}{\widehat Q(A_j)}-1\right).}
+#'    Set \eqn{Z=0} elsewhere. With exact prior masses, `BF_error` is 100
+#'    times the sum of the chain-aware MCSE of the mean of \eqn{Z} and
+#'    the relative point MCSEs weighted by \eqn{|w_j|}. A nonzero weight
+#'    on a region with no hits or a point without diagnostics gives `NA`.
+#'
+#' @section What must not change:
+#' Use the same event on both sides. Average competing model scores on the
+#' likelihood scale. Preserve point masses in region tests, including
+#' when a point test would be unavailable.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-region-precision.R` and `tests/testthat/test-maths-marginal-means.R`
+#' @noRd
+.hypothesis_source <- function(object, standardized, conditional, method, control, component, parameter, row = NULL) {
+  a <- .inference_context(object)
+  contrast <- function(left, right = NULL) {
+    target <- .affine(left, object, standardized, component, row)
+    label <- left
+    if (!is.null(right)) {
+      subtracted <- .affine(right, object, standardized, component, row)
+      if (length(subtracted$weights)) label <- if (length(target$weights)) paste(left, "-", right) else right
+      target <- .affine_sum(target, .affine_scale(subtracted, -1))
+    }
+    used <- names(target$weights)[target$weights != 0]
+    if (length(target$dynamic)) {
+      target$dynamic <- target$dynamic[names(target$dynamic) %in% used]
+      .require_affine(target)
+    }
+    if (length(used) && !is.null(parameter) && !identical(parameter, target$term)) {
+      .invalid("The hypothesis does not refer to the selected parameter.")
+    }
+    target$label <- label
+    target
+  }
+  prior <- function(target, bounds, contrasts = NULL) {
+    out <- .prior_partition_masses(a, target, bounds, conditional, separate_atoms = !is.null(contrasts),
+                                   eval_weights = if (is.null(target$cases)) lapply(contrasts, `[[`, "weights"))
+    if (!is.null(contrasts) && !is.null(target$cases)) out$atoms <- lapply(out$atoms, function(atom) {
+      list(probability = atom$probability, values = vapply(contrasts, function(x) .scalar_forward_value(atom$raw_value, x), 0))
+    })
+    out
+  }
+  draws <- function(target, bounds) {
+    z <- .project_target(a, target, conditional)
+    list(values = z$values, atom = z$atom, event = z$event, groups = z$contributors[[1L]])
+  }
+  point <- function(target, at, label) {
+    result <- .point_evidence(a, target, at, conditional, method, control, label)
+    c(result, list(groups = result$contributors, method = method))
+  }
+  BayesTools::bt_hypothesis_source(contrast, prior, draws, point, a$chain, .statement_names(object))
+}
+
+.run_hypothesis <- function(statement, source, pairwise = FALSE) {
+  tryCatch(BayesTools::bt_hypothesis(statement, source, pairwise), BayesTools_hypothesis_statement = function(e) {
+    stop(errorCondition(conditionMessage(e), class = unique(c("RoBMA_input_error", "RoBMA_error", setdiff(class(e), c("error", "condition")))), call = NULL))
+  })
+}
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Populations and orientation of hypothesis tables
+#'
+#' @section Model and estimand of the reported Bayes factor:
+#' Each statement compares the two models defined by `.hypothesis_source()`.
+#' Fitted and marginal tests default to the inclusion event of the contrast.
+#' Averaged tests, single-model spike mixtures and standalone samples retain
+#' all defined states. For canonical log evidence \eqn{b=\log BF_{10}},
+#' the displayed result is \eqn{\exp(s b)} or \eqn{s b} on the log scale,
+#' where \eqn{s=-1} for `BF01` and \eqn{s=1} otherwise.
+#'
+#' @section Derivation:
+#' 1. Resolve `conditional` before building a common source. Marginal tests
+#'    inherit the stored density method and controls unless overridden.
+#'    Standalone draws admit KDE and the Normal approximation.
+#' 2. `.factor_hypotheses()` substitutes each factor cell for the whole
+#'    term. Run one comparison per cell, retaining an unavailable row for
+#'    an untestable structural reference.
+#' 3. Pass the tests and pairs in statement order to
+#'    `BayesTools::bt_hypothesis_table()` with the conditioning, orientation,
+#'    log and detail flags. Display changes leave canonical evidence intact.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-marginal-method.R` and `tests/testthat/test-region-precision.R`
+#' @noRd
+.hypothesis_table <- function(object, statements, standardized, conditional, logBF, BF01, method,
+                              control, component, parameter, densities, probabilities, methods, pairwise) {
+  a <- .inference_context(object)
+  .flag(standardized, "standardized_coefficients")
+  .flag(conditional, "conditional")
+  if (.averages_spikes(a)) conditional <- FALSE
+  .flag(logBF, "logBF")
+  .flag(BF01, "BF01")
+  .flag(densities, "include_densities")
+  .flag(probabilities, "include_probabilities")
+  .flag(methods, "include_method")
+  .flag(pairwise, "include_pairwise")
+  if (!is.character(statements) || !length(statements) || anyNA(statements) || any(!nzchar(statements))) {
+    .invalid("Use one or more hypothesis strings.")
+  }
+  if (!is.character(component) || length(component) != 1L || !component %in% c("auto", "mods", "location", "scale", "random", "bias")) {
+    .unsupported("This hypothesis component")
+  }
+  method <- .density_method(method)
+  control <- .density_controls(method, control)
+  source <- .hypothesis_source(object, standardized, conditional, method, control, component, parameter)
+  run <- function(statement) .run_hypothesis(statement, source, pairwise)
+  batches <- list()
+  for (statement in statements) {
+    levels <- .factor_hypotheses(object, statement, standardized, component)
+    if (is.null(levels)) {
+      batches[[length(batches) + 1L]] <- run(statement)
+    } else for (j in seq_along(levels)) {
+      missing <- function(e) {
+        row <- list(parameter = names(levels)[j], component = component, warning = conditionMessage(e),
+                    alternative = levels[[j]], null = NA_character_, log_bf = NA_real_, method = "unavailable")
+        list(tests = list(row), pairs = list())
+      }
+      batches[[length(batches) + 1L]] <- tryCatch(run(levels[[j]]),
+        BayesTools_linear_target_unavailable = missing, BayesTools_hypothesis_ordinate = missing)
+    }
+  }
+  collect <- function(part) do.call(c, unname(lapply(batches, "[[", part)))
+  BayesTools::bt_hypothesis_table(collect("tests"), collect("pairs"), conditional, logBF, BF01,
+                                  densities, probabilities, methods)
+}
+
+hypothesis <- function(object, ...) UseMethod("hypothesis")
+hypothesis.default <- function(object, hypothesis, ...) {
+  .invalid("'hypothesis()' needs a fitted model or the result of 'marginal_means()'.")
+}
+
+# The test of one parameter from its draws and its declared prior
+
+.scalar_hypothesis <- function(object, hypothesis, prior = NULL, parameter = NULL,
+                               logBF = FALSE, BF01 = FALSE, seed = NULL, density_method = "KDE",
+                               include_densities = FALSE, include_probabilities = FALSE,
+                               include_method = FALSE, include_pairwise = FALSE, ...) {
+  .no_dots(...)
+  if (is.matrix(object) && ncol(object) == 1L) {
+    if (is.null(parameter)) parameter <- colnames(object)
+    object <- as.numeric(object)
+  }
+  if (!is.numeric(object) || !is.null(dim(object)) || length(object) < 2L || any(!is.finite(object)) ||
+      !inherits(prior, "bt_law") || inherits(prior, "structured_law")) {
+    .invalid("Supply numeric scalar posterior draws and a declared scalar prior.")
+  }
+  if (!is.character(parameter) || length(parameter) != 1L || is.na(parameter) || !nzchar(parameter)) {
+    .invalid("Name the scalar posterior using parameter.")
+  }
+  if (any(object < prior$lower | object > prior$upper)) .invalid("Posterior draws are outside the declared prior support.")
+  method <- .density_method(density_method)
+  if (!method %in% c("KDE", "normal")) .density_stop("Likelihood-aware density estimation needs a fitted model.", kind = "method")
+  target <- structure(list(draws = matrix(object, ncol = 1L, dimnames = list(NULL, parameter)),
+                           parameter = parameter, law = prior), class = "scalar_posterior")
+  .hypothesis_table(target, hypothesis, FALSE, FALSE, logBF, BF01, method, NULL, "auto", parameter,
+                    include_densities, include_probabilities, include_method, include_pairwise)
+}
+bf_hypothesis <- function(object, ...) hypothesis(object, ...)
+BF_hypothesis <- function(object, ...) hypothesis(object, ...)
+
+hypothesis.brma <- function(object, hypothesis, component = "auto", standardized_coefficients = FALSE,
+                            conditional = TRUE, logBF = FALSE, BF01 = FALSE, seed = NULL,
+                            density_method = RoBMA.get_option("default_density_method.hypothesis"),
+                            density_control = NULL, n_samples = 10000,
+                            include_densities = FALSE, include_probabilities = FALSE, include_method = FALSE,
+                            include_pairwise = FALSE, ...) {
+  .no_dots(...)
+  if (!.positive(n_samples) || n_samples < 2 || n_samples != floor(n_samples) || n_samples > .Machine$integer.max) {
+    .invalid("Use a whole number of at least two for 'n_samples'.")
+  }
+  if (!is.null(seed) && (!is.numeric(seed) || length(seed)!=1L || !is.finite(seed) ||
+                        seed<0 || seed!=floor(seed) || seed>.Machine$integer.max)) {
+    .invalid("Supply a nonnegative integer for 'seed'.")
+  }
+  .hypothesis_table(object, hypothesis, standardized_coefficients, conditional, logBF, BF01,
+                    density_method, density_control, component, NULL, include_densities,
+                    include_probabilities, include_method, include_pairwise)
+}
+
+hypothesis.marginal_means.brma <- function(object, hypothesis, parameter = NULL, conditional = TRUE,
+                                             logBF = FALSE, BF01 = FALSE, seed = NULL, density_method = NULL,
+                                             density_control = NULL, include_densities = FALSE,
+                                             include_probabilities = FALSE, include_method = FALSE,
+                                             include_pairwise = FALSE, ...) {
+  .inference_context(object)
+  .no_dots(...)
+  if (is.null(density_method)) {
+    density_method <- object$test$density_method
+    if (is.null(density_control)) density_control <- object$test$density_control
+  }
+  # A label can belong to rows of several terms. The other terms stay available for contrasts.
+  if (is.character(parameter) && length(parameter) == 1L && parameter %in% object$terms) {
+    fields <- as.list.environment(object)
+    fields$preferred <- parameter
+    object <- bt_record("marginal_means.brma", fields)
+  }
+  .hypothesis_table(object, hypothesis, FALSE, conditional, logBF, BF01, density_method,
+                    density_control, "mods", parameter, include_densities, include_probabilities,
+                    include_method, include_pairwise)
+}
+
+# Priors on several single values have regions to compare, but no density.
+# A test conditions on the inclusion of its target only.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Support checks for candidate hypotheses
+#'
+#' Screens declared priors for the catalogue from `hypothesis_quantities.brma()`.
+#'
+#' @section Model and estimand of a discrete candidate:
+#' A distribution on a finite set \eqn{S} with \eqn{|S|>1} can assign
+#' positive mass to both sides of a cut but has no continuous density.
+#' The catalogue reports candidate tests, before a threshold is supplied.
+#'
+#' @section Derivation:
+#' 1. For each contributing ID, collect the alternative and, where
+#'    averaged, null laws. Expand mixture components. If all are point
+#'    laws, count distinct support values. Return true when every count
+#'    is known and at least one exceeds one.
+#' 2. The catalogue separately probes each static contrast with
+#'    `BayesTools::bt_linear_probability()` at zero and
+#'    `BayesTools::bt_continuous_support()` with `conditional = TRUE`.
+#'    A row with continuous support and no atom at zero makes the term
+#'    a candidate if the target has defined draws. The actual test averages
+#'    over single-model spikes and can still refuse zero.
+#' 3. For additional scalars inspect included branches for continuous
+#'    variation, distinct fixed shifts and varying scale shifts. Improper
+#'    laws and unsupported density methods limit the tests listed.
+#'
+#' @section What must not change:
+#' These checks cannot establish a finite positive ordinate for a
+#' specific null. `.point_evidence()` checks the requested point.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-hypothesis-allocations.R` and `tests/testthat/test-jeffreys.R`
+#' @noRd
+.several_values <- function(a, ids, gate = NULL) {
+  counts <- vapply(ids, function(id) {
+    averaged <- .averages_spikes(a) || !a$fit$model$groups[[id]] %in% gate
+    laws <- c(a$priors[id], if (averaged) a$nulls[id])
+    laws <- unlist(lapply(laws, function(law) if (inherits(law, "bt_mixture")) law$laws else list(law)), recursive = FALSE)
+    laws <- Filter(Negate(is.null), laws)
+    if (!length(laws) || any(vapply(laws, function(law) law$distribution != "point", NA))) return(NA_integer_)
+    length(unique(vapply(laws, function(law) law$lower, 0)))
+  }, 0L)
+  !anyNA(counts) && any(counts > 1L)
+}
+
+hypothesis_quantities <- function(object, ...) UseMethod("hypothesis_quantities")
+hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
+  a <- .inference_context(object)
+  .no_dots(...)
+  if (is.null(transform_scaled)) transform_scaled <- TRUE
+  standardized <- !.flag(transform_scaled, "transform_scaled")
+  random <- intersect(c("rho", a$mv$structure$cor_id), names(a$fit$model$priors))
+  if (!standardized) random <- random[!vapply(random, function(id) .transformed_correlation(a, id), logical(1))]
+  component_ids <- unlist(lapply(a$component_scale$roots, function(root) {
+    unique(BayesTools::bt_term_label(sub("\\[[0-9]+\\]$", "", root$ids)))
+  }), use.names = FALSE)
+  scale_terms <- setdiff(unique(a$scale$terms), "intercept")
+  loc_terms <- unique(a$design$terms)
+  scalar_cat <- .scalar_catalog(a)
+  regions_only <- "Only regions are available for a prior on single values."
+  entries <- c(
+    if (!standardized && !is.null(.induced_intercept(a))) list(list(term = "intercept", alias = "intercept", comp = "mods", scale = FALSE)),
+    if (a$has_mods && "intercept" %in% loc_terms) list(list(term = "mu", alias = "mu", comp = "mods", scale = FALSE)),
+    lapply(loc_terms, function(t) {
+      al <- if (t == "intercept" && !a$has_mods) "mu"
+      else if (t %in% c(scale_terms, random, scalar_cat)) paste0("(mu) ", t)
+      else t
+      list(term = t, alias = al, comp = "mods", scale = FALSE)
+    }),
+    if (is.null(a$component_scale)) list(list(term = "tau", alias = "tau", comp = "auto", scale = FALSE)),
+    lapply(random, function(t) list(term = t, alias = t, comp = "random", scale = FALSE)),
+    lapply(component_ids, function(t) list(term = t, alias = t, comp = "scale", scale = TRUE)),
+    lapply(scale_terms, function(t) {
+      cand <- paste0("log_tau_", t)
+      al <- if (cand %in% c(loc_terms, scale_terms)) paste0("scale:", t) else cand
+      list(term = t, alias = al, comp = "scale", scale = TRUE)
+    })
   )
-
-  BayesTools::hypothesis_BF_model(
-    object                = object,
-    apply_modifiers       = FALSE,
-    hypothesis            = hypothesis,
-    parameter             = parameter,
-    conditional           = conditional,
-    logBF                 = logBF,
-    BF01                  = BF01,
-    seed                  = seed,
-    density_method        = density_method,
-    density_control       = density_control,
-    include_densities     = include_densities,
-    include_probabilities = include_probabilities,
-    include_method        = include_method,
-    include_pairwise      = include_pairwise
-  )
+  terms <- vapply(entries, function(e) e$alias, "", USE.NAMES = FALSE)
+  result <- lapply(entries, function(entry) {
+    term <- entry$term
+    alias <- entry$alias
+    scale <- entry$scale
+    tau_unavail <- NULL
+    if (identical(term, "tau") && !identical(entry$comp, "mods") && is.null(a$component_scale) &&
+        !is.null(.allocation_axis(a))) {
+      tau_unavail <- tryCatch({
+        .allocation_cases(a, .allocation_axis(a), "tau_total")
+        NULL
+      }, RoBMA_density_method_unavailable = function(e) conditionMessage(e), RoBMA_unavailable = function(e) NULL)
+    }
+    if (!is.null(tau_unavail)) {
+      return(data.frame(alias = alias, parameter = term, component = "random", term = term,
+                        bracket = FALSE, point_test = FALSE, direction_test = FALSE,
+                        contrast_test = NA, point_test_methods = "",
+                        contrast_test_methods = NA_character_, reason = tau_unavail))
+    }
+    target <- .target(object, term, standardized || .is_mean_effect(term), component = entry$comp)
+    design <- if (!is.null(target$design)) target$design else if (scale) a$scale else a$design
+    factors <- intersect(strsplit(target$term, ":", fixed = TRUE)[[1L]], names(design$levels))
+    bracket <- length(factors) > 0L
+    methods <- c("KDE", "normal", "qCMDE", if (identical(a$family, "normal")) "IWMDE")
+    map <- target$weights
+    available <- vapply(seq_len(nrow(map)), function(i) {
+      w <- .contrast_row(map, i)
+      if (any(names(w)[w != 0] %in% names(target$dynamic))) return(FALSE)
+      tryCatch({
+        law <- BayesTools::bt_linear_probability(a$fit$model, w, 0, TRUE, target$gate)
+        bounds <- BayesTools::bt_continuous_support(a$fit$model, w, TRUE, target$gate, connected = FALSE)
+        all(!is.na(bounds)) && law$atom == 0
+      }, error = function(e) FALSE)
+    }, logical(1))
+    point <- any(available) && (is.null(target$defined) || any(target$defined))
+    ids <- colnames(map)[colSums(map != 0) > 0]
+    regions <- !point && (is.null(target$defined) || any(target$defined)) && .several_values(a, ids, target$gate)
+    names <- paste(methods, collapse = ", ")
+    data.frame(alias = alias, parameter = if (term %in% c("tau", random) && !identical(entry$comp, "mods")) term else {
+      if (term == "mu" || term == "intercept" && !a$has_mods) "mu" else BayesTools::bt_term_id(target$term, design$prefix)
+    }, component = target$component, term = target$term, bracket = bracket, point_test = point,
+    direction_test = point || regions, contrast_test = if (bracket) point else NA,
+    point_test_methods = if (point) names else "",
+    contrast_test_methods = if (!bracket) NA_character_ else if (point) names else "",
+    reason = if (point && !all(available)) {
+      paste("Only available levels:", paste(rownames(map)[available], collapse = ", "))
+    } else if (point) "" else if (regions) regions_only else if (!is.null(target$defined) && !any(target$defined)) {
+      "The correlation is undefined in every retained state."
+    } else "No supported atom-free conditional law.")
+  })
+  roots <- a$component_scale$roots
+  totals <- if (length(roots) == 1L && !length(roots[[1L]]$axis_ids)) {
+    c("tau", "tau2", if (length(a$mv$blocks) > 1L) c("tau_total", "tau2_total"))
+  }
+  extra <- setdiff(c(totals, .scalar_catalog(a)), terms)
+  for (name in extra) {
+    t <- tryCatch(.scalar_target(a, if (name %in% totals) .scale_name(a, name) else name, standardized),
+                  RoBMA_density_method_unavailable = function(e) NULL,
+                  RoBMA_unavailable = function(e) NULL,
+                  BayesTools_linear_target_unavailable = function(e) NULL)
+    if (is.null(t)) next
+    cont <- any(vapply(t$cases, function(s) {
+      s$include && (!s$fixed || any(s$scale_shift$prior$sd > 0))
+    }, logical(1)))
+    counted <- Filter(function(s) s$include || .averages_spikes(a), t$cases)
+    improper <- any(vapply(t$cases, function(s) s$include && .improper_law(s$law), NA))
+    varies <- cont || length(unique(vapply(counted, function(s) s$shift, 0))) > 1L ||
+      any(vapply(counted, function(s) length(unique(s$scale_shift$prior$mean)) > 1L, NA))
+    methods <- c("KDE", "normal", "qCMDE", if (identical(a$family, "normal")) "IWMDE")
+    nested_nonbeta <- any(vapply(t$cases, function(s) {
+      length(s$additional) > 0L && is.null(.extract_beta_shapes(c(list(s$split, s$secondary), s$additional)))
+    }, logical(1)))
+    if (any(vapply(t$cases, function(s) !is.null(s$exchange), logical(1)))) {
+      methods <- c("KDE","normal")
+    }
+    cont <- cont && !improper
+    varies <- varies && !improper
+    point <- cont && !nested_nonbeta
+    pub_name <- .component_coordinate(a$mv, name, public = TRUE)
+    has_owner <- !is.null(.parse_parameter_ref(pub_name)$owner)
+    selector <- if (t$component == "random" && has_owner) paste0("(mu) ", pub_name) else pub_name
+    result[[length(result) + 1L]] <- data.frame(alias = pub_name, parameter = selector, component = t$component,
+      term = pub_name, bracket = FALSE, point_test = point, direction_test = varies, contrast_test = NA,
+      point_test_methods = if (point) paste(methods, collapse = ", ") else "",
+      contrast_test_methods = NA_character_, reason = if (improper) "The prior is improper." else if (nested_nonbeta) "Only regions are available for this nested variance allocation." else if (cont) "" else if (varies) regions_only else "The quantity is fixed.")
+  }
+  do.call(rbind, result)
 }
-
-
-
-#' @rdname hypothesis
-#' @export
-bf_hypothesis <- function(object, ...) {
-
-  hypothesis(object, ...)
-}
-
-
-#' @rdname hypothesis
-#' @export
-BF_hypothesis <- function(object, ...) {
-
-  hypothesis(object, ...)
-}
-
-
-#' @importFrom BayesTools hypothesis_quantities
-#' @export
-BayesTools::hypothesis_quantities

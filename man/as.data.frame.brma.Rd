@@ -22,35 +22,33 @@
 )
 }
 \arguments{
-\item{x}{a fitted \code{brma} or \code{summary.brma} object.}
+\item{x}{A fitted analysis or one of its summaries.}
 
-\item{row.names}{\code{NULL} or a character vector giving the row names.}
+\item{row.names}{Optional row names for the exported data frame.}
 
-\item{optional}{logical; passed to the final data-frame coercion.}
+\item{optional}{Logical flag for compatibility with the generic.}
 
-\item{stringsAsFactors}{accepted for compatibility with \code{data.frame()}.}
+\item{stringsAsFactors}{Convert character columns to factors.}
 
-\item{...}{for a fitted object, additional arguments passed to
-\code{summary.brma()}; otherwise unused.}
+\item{...}{Unused.}
 }
 \value{
-A plain \code{data.frame} containing all displayed summary rows.
-Notes of tables reported on the standardized scale because their
-original-scale coefficients are unavailable (see \code{\link[=summary.brma]{summary.brma()}}) are kept
-in the attribute \code{original_scale_unavailable}, named by component, and
-signalled once with a warning of class \code{RoBMA_original_scale_unavailable}.
-An object created with \code{only_data = TRUE} or \code{only_priors = TRUE}
-has no fitted model to export and stops with an error of class
-\code{RoBMA_unfitted_object} (also of class
-\code{RoBMA_unsupported_request}); \code{summary()} shows the data of an
-\code{only_data} object, and the summary of an \code{only_priors} object
-shows the priors in its \code{priors} element.
+An unrounded data frame of estimates and inclusion results. Converting
+a fit gives its default summary.
 }
 \description{
-Converts the non-empty tables displayed by a fitted
-\code{brma} object or its \code{summary.brma} result to one plain,
-long-form data frame. The leading
-\code{component} column identifies the summary section and
-\code{parameter} retains the displayed row label. Printed quantile labels
-are returned as syntactic \code{CI_} column names.
+Converts the non-empty tables displayed by a fitted \code{brma}
+object or its \code{summary.brma} result to one plain, long-form data frame.
+The leading \code{component} column identifies the summary section and
+\code{parameter} retains the displayed row label. Printed quantile labels are
+returned as syntactic \code{CI_} column names.
+}
+\details{
+When the original predictor scale is unavailable, the data frame
+carries an \code{original_scale_unavailable} attribute and signals a
+\code{RoBMA_original_scale_unavailable} warning. Bounds on Bayes factors have
+companion \verb{*_bound_operator} columns.
+}
+\seealso{
+\code{\link[=summary.brma]{summary.brma()}}
 }

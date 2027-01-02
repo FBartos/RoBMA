@@ -2,62 +2,52 @@
 % Please edit documentation in R/influence.R
 \name{influence.brma}
 \alias{influence.brma}
+\alias{print.dfbetas.brma}
+\alias{print.covratio.brma}
+\alias{print.infl.brma}
 \title{Measure Influence for brma Objects}
 \usage{
 \method{influence}{brma}(model, ...)
+
+\method{print}{dfbetas.brma}(x, digits = 3L, ...)
+
+\method{print}{covratio.brma}(x, digits = 3L, ...)
+
+\method{print}{infl.brma}(x, digits = 3, ...)
 }
 \arguments{
-\item{model}{a fitted brma object.}
+\item{model}{A fitted analysis. For deletion diagnostics, first store the
+estimate-level result of \code{add_loo()}.}
 
-\item{...}{additional arguments (currently ignored).}
+\item{...}{Display arguments for printing. Leave empty when computing
+diagnostics.}
+
+\item{x}{A diagnostic result.}
+
+\item{digits}{Number of digits for display.}
 }
 \value{
-An object of class \code{"infl.brma"}, which corresponds to the
-structure of \code{metafor::influence} objects. It is a list containing:
-\item{inf}{A data frame with columns: \code{rstudent}, \code{dffits},
-\code{cook.d}, \code{cov.r}, \code{tau.del}, and \code{hat}, where available.
-The \code{tau.del} column is the PSIS leave-one-out posterior mean of the
-root mean square of total row-level heterogeneity over the remaining
-scale-model rows after each deletion, the root mean square over the observed
-design that \code{\link{summary_heterogeneity}} reports. It differs from the
-arithmetic mean of the observation-specific tau that 4.0.0 used, which is never
-larger. It is not a pooled log-scale design prediction.}
-\item{dfbs}{A data frame with DFBETAS values for the model coefficients.}
-Undefined COVRATIO and coefficient DFBETAS values are reported as
-\code{NaN} with an explanatory note. DFFITS returns \code{NA} when its
-leave-one-out posterior fitted-value SD is zero, without a separate note.
-For binomial and Poisson GLMMs the \code{rstudent} component is the
-descriptive normal approximation of \code{\link{rstudent.brma}} (and the
-DFFITS, Cook's distance, and hat columns are not available).
-For \code{brma.mv()} objects, influence returns only components with
-implemented estimate-unit targets. DFFITS and Cook's distance report
-influence on fixed-location fitted values \eqn{\mu = X\beta}; \code{tau.del}
-is currently deferred.
-With correlated known-\code{V} data, the returned PSIS influence components
-use conditional estimate deletion rather than independent-study deletion.
+An \code{infl.brma} list with diagnostic table \code{inf} and coefficient
+changes \code{dfbs}. Print methods for this result, DFBETAS and COVRATIO return
+their inputs invisibly.
 }
 \description{
-Computes DFFITS, Cook's distance, COVRATIO, and other
-influence diagnostics for a fitted brma object.
+Collect estimate-level deletion diagnostics based on the stored
+PSIS weights.
 }
 \details{
-The \code{hat} column uses the design of each draw's member for ensembles
-whose members differ in their PET and PEESE terms, as described in
-\code{\link{hatvalues.brma}}.
-
-Selection \code{brma.mv()} models are currently unavailable through this
-aggregate diagnostic. Standalone DFFITS and Cook's distance are available
-for normal outcomes without a weightfunction component.
-
-For known-\code{V} models, the hat values require applying the inverse of
-the marginal covariance. DFFITS and Cook's distance use PSIS fixed-location
-moments and do not apply this inverse. A covariance that is too
-ill-conditioned for that (a reciprocal condition number of about \code{2e-10}
-or less in any posterior draw used) is unavailable: the call stops with an
-error of class \code{RoBMA_known_v_precision_unavailable}, whose parent class
-is \code{RoBMA_numerical_unavailable}, instead of returning a rounded number.
-The condition carries the draw positions (\code{rows}) and their
-\code{reciprocal_condition}.
+The table includes LOO-PIT (\code{rstudent}) and the covariance
+determinant ratio (\code{cov.r}). For Gaussian fits without selection it also
+includes \code{dffits}, \code{cook.d} and leverage (\code{hat}). Without a known covariance
+matrix, \code{tau.del} gives the deletion-weighted posterior mean of the root
+mean square heterogeneity over the remaining rows. With only one estimate,
+the calculation uses its SD. The covariance ratio uses unexpanded location
+coefficients on the fitted scale. The DFBETAS table uses displayed location
+effects on the original predictor scale. If those coefficients cannot be
+recovered, the combined diagnostic can raise
+\code{BayesTools_design_basis_unavailable}. For coefficient changes on the fitted
+scale, use \code{dfbetas(model, standardized_coefficients = TRUE)} separately.
+Inspect Pareto diagnostics before interpreting large changes.
 }
 \examples{
 \dontrun{
@@ -77,9 +67,7 @@ if (requireNamespace("metadat", quietly = TRUE)) {
   print(inf)
 }
 }
-
 }
 \seealso{
-\code{\link{dffits.brma}}, \code{\link{cooks.distance.brma}},
-\code{\link{covratio.brma}}, \code{\link{dfbetas.brma}}, \code{\link{hatvalues.brma}}
+\code{\link[=check_loo]{check_loo()}}, \code{\link[=dfbetas.brma]{dfbetas.brma()}}, \code{\link[=covratio.brma]{covratio.brma()}}, \code{\link[=dffits.brma]{dffits.brma()}}, \code{\link[=cooks.distance.brma]{cooks.distance.brma()}}
 }

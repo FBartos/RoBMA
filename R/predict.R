@@ -1,2680 +1,2244 @@
-#' @title Predict From brma Object
-#'
-#' @description \code{predict.brma} predicts values
-#'
-#' @inheritParams summary.brma
-#' @param probs quantiles of the posterior samples to be displayed when the
-#' returned `brma_samples` object is printed. Defaults to `c(.025, .975)`.
-#' @param newdata prediction data. Defaults to \code{NULL}, which predicts the
-#'   observed design rows. \code{TRUE} returns a single aggregated prediction at
-#'   the average fitted design (the scalar parameter for models without
-#'   moderators or scale predictors, otherwise the arithmetic mean across the
-#'   fitted rows of the location and of the observation-specific
-#'   heterogeneity): the pooled location (\code{type = "terms"}), the pooled
-#'   heterogeneity (\code{"terms.scale"}), a new true effect (\code{"estimate"}),
-#'   or a new cluster effect added to the pooled location (\code{"cluster"},
-#'   multilevel models only). It is the quantity reported by
-#'   \code{\link{pooled_effect}} and \code{\link{pooled_heterogeneity}} without
-#'   the prediction interval columns, requires marginal depth, and is not
-#'   available for \code{type = "response"}, which needs observation-level
-#'   sampling variance. Marginal new-effect predictions may use an explicit data frame or
-#'   named list with one row per target effect and every variable used by the
-#'   requested fixed, scale, and random-effect designs. Missing ordinary
-#'   grouping-only identifiers are synthesized as row-specific new levels;
-#'   known-\code{R} grouping identifiers must be supplied. Outcome columns are
-#'   optional for \code{type = "terms"} unless PET/PEESE bias terms are included
-#'   via \code{bias_adjusted = FALSE}. Missing values are rejected; prediction
-#'   never drops rows silently. Binomial GLMM response predictions require arm
-#'   totals \code{n1i} and \code{n2i}; supply the totals alone, optionally with
-#'   event counts \code{ai} and \code{ci}, or supply the four cell counts
-#'   \code{ai}, \code{bi}, \code{ci}, and \code{di}. Supplied cells and totals
-#'   must agree. Poisson GLMM response predictions require exposures \code{t1i}
-#'   and \code{t2i}; event counts \code{x1i} and \code{x2i} are optional. For
-#'   known-\code{V} \code{brma.mv()} response prediction, explicit
-#'   \code{newdata} also requires sampling covariance through \code{V_new}. Product-only
-#'   selection models require no publication-group column. Normal-outcome
-#'   response predictions require \code{sei} or \code{vi} in explicit
-#'   \code{newdata} (supplied through \code{V_new} for known-\code{V} models).
-#'   With \code{bias_adjusted = FALSE}, PET/PEESE location and latent
-#'   predictions (\code{type = "terms"} or \code{"estimate"}) and normal
-#'   selected latent predictions
-#'   (\code{type = "estimate"}) require them as well. Gaussian sampling SEs used in
-#'   prediction follow the ranges in \code{\link{data_input}}. Exactly zero
-#'   sampling SE is allowed where the prediction admits it. If an active
-#'   selection branch uses \code{weight_rule = "best"}, unadjusted selection
-#'   predictions also need its publication groups to be resolvable in the
-#'   prediction data, unless every predicted row is exempt from publication
-#'   bias.
-#'   Fitted-row predictions reuse their publication-bias exemptions. For
-#'   explicit new rows, supply a logical \code{bias_exempt} column when the
-#'   fit contains exempt rows and the requested prediction uses publication
-#'   bias (\code{bias_adjusted = FALSE}). For fits without exempt rows,
-#'   omission treats all new rows as susceptible to the fitted
-#'   publication-bias component.
-#' @param type type of prediction to be performed. Options are:
-#' \itemize{
-#'   \item \code{"terms"} (alias: \code{"marginal"}): fixed location
-#'   parameters only, \eqn{X\beta}.
-#'   \item \code{"estimate"} (alias: \code{"effect"}): latent true effects.
-#'   The random-effect distribution is selected by \code{conditioning_depth}.
-#'   \item \code{"response"} (alias: \code{"outcome"}): Predicted observed values (yi).
-#'   Adds the outcome sampling distribution to the corresponding latent-effect
-#'   target.
-#'   \item \code{"terms.scale"}: Scale parameter (tau), incorporating scale
-#'   regression if present. For \code{brma.mv()} random-formula models,
-#'   returns a named list of component-specific \code{brma_samples} matrices,
-#'   whether or not scale formulas are present.
-#' }
-#' The released \code{"cluster"} and \code{"blup"} spellings are retained as
-#' compatibility shortcuts for conditional location samples: they fix
-#' \code{conditioning_depth = "cluster"} and \code{"estimate"}, respectively.
-#' Use \code{fitted()} or \code{blup()} when conditional means are the intended
-#' quantity.
-#' @param conditioning_depth random-effect conditioning depth for
-#'   \code{type = "estimate"} and \code{"response"}. \code{"marginal"}
-#'   (default) predicts new latent effects, \code{"cluster"} conditions on the
-#'   fitted cluster effect and predicts a new estimate within that cluster, and
-#'   \code{"estimate"} predicts the fitted latent effect. Cluster depth is
-#'   available only for specialized multilevel models fitted with
-#'   \code{cluster}. Non-marginal prediction is
-#'   currently restricted to \code{newdata = NULL}, where fitted identities are
-#'   unambiguous.
-#' @param as_measure logical; whether to convert GLMM response predictions from
-#' simulated counts to continuity-corrected effect-size estimators (logOR for
-#' binomial, logIRR for Poisson). Defaults to \code{TRUE}. Only relevant for
-#' GLMM models with \code{type = "response"}. When \code{FALSE}, returns raw
-#' frequency data (counts). Use \code{type = "estimate"} for latent logOR/logIRR
-#' predictions.
-#' @param output_measure effect-size measure for location/effect predictions.
-#' Defaults to the fitted measure. Supported conversions are among \code{"SMD"},
-#' \code{"COR"}, \code{"ZCOR"}, and \code{"OR"}; \code{"RR"}, \code{"HR"},
-#' \code{"IRR"}, \code{"RD"}, and \code{"GEN"} can only be returned on their
-#' fitted measure. Use \code{transform = "EXP"} for ratio-scale output from
-#' log-scale measures.
-#' @param transform optional display transformation. Currently \code{"EXP"}
-#' exponentiates log-scale measures \code{"OR"}, \code{"RR"}, \code{"HR"},
-#' and \code{"IRR"}.
-#' @param bias_adjusted whether predictions should adjust for publication bias.
-#' Defaults to \code{TRUE}. When \code{TRUE}:
-#' \itemize{
-#'   \item PET/PEESE terms are NOT added to the mean parameter (mu), returning
-#'   the bias-corrected effect estimate.
-#'   \item For \code{type = "response"} with selection models, samples from
-#'   the ordinary normal predictive distribution instead of the selected-normal
-#'   distribution, simulating what would be observed without publication bias.
-#' }
-#' When \code{FALSE}:
-#' \itemize{
-#'   \item PET/PEESE terms ARE added to mu, returning predictions that include
-#'   the expected bias (i.e., what we expect to observe given publication bias).
-#'   \item For \code{type = "response"} with selection models, samples from
-#'   the selected-normal distribution reflecting the selective publishing
-#'   process.
-#' }
-#' For new outcomes, unadjusted selection predictions draw retained contexts
-#' from their original Gaussian law, then sample each full publication event
-#' conditional on that context. Selected latent predictions additionally
-#' reconstruct the integrated true effects conditional on the selected
-#' response. At estimate depth, response prediction is a new replication event
-#' conditional on the fitted latent true effects;
-#' LOO-PIT instead uses deletion within the original publication event.
-#' Retained estimate-level effects use their fitted posterior values at estimate
-#' depth and fresh Gaussian draws for a new estimate within a fitted cluster.
-#' The fitted selection specification and prediction conditioning depth are
-#' separate choices.
-#' @param conditional whether to return conditional posterior predictions for
-#' RoBMA product-space objects. For location predictions, samples are conditioned
-#' on the effect component; for \code{type = "terms.scale"}, samples are
-#' conditioned on the heterogeneity component. Conditional samples are flattened
-#' to one chain after subsetting posterior rows.
-#' @param quiet logical; whether to suppress the informational messages when
-#' conditional posterior samples are flattened to one chain and when an
-#' aggregated prediction (\code{newdata = TRUE}) averages over the moderator
-#' or scale model matrix.
-#' @param V_new optional sampling covariance for explicit
-#' \code{newdata} response or selected latent predictions from known-\code{V} \code{brma.mv()}
-#' models. Accepts a vector of diagonal variances, a square covariance matrix,
-#' a list of block covariance matrices, or a \code{\link{known_v_factor}}
-#' declaration. Its total dimension must match \code{nrow(newdata)}.
-#' It is required for explicit-newdata response predictions and unadjusted
-#' selected latent predictions. Cross-covariance with observed rows is not supported.
-#' Numerical symmetry is handled as for \code{V}: accepted off-diagonal pairs
-#' are averaged internally; the supplied object and diagonal are unchanged.
-#'
-#' @details
-#' Prediction has two independent axes. \code{type} selects the quantity:
-#' fixed location (\code{"terms"}), latent true effect (\code{"estimate"}), or
-#' observed outcome (\code{"response"}). \code{conditioning_depth} selects how
-#' much of the fitted random-effect hierarchy is retained. In the specialized
-#' multilevel model fitted with \code{cluster},
-#' \eqn{y_{ij} = X_{ij}\beta + u_j + v_{ij} + \epsilon_{ij}}, the targets are:
-#' \itemize{
-#'   \item \code{"marginal"}: condition on neither \eqn{u_j} nor \eqn{v_{ij}};
-#'   \item \code{"cluster"}: condition on fitted \eqn{u_j}, but draw a new
-#'   \eqn{v_{ij}};
-#'   \item \code{"estimate"}: draw the fitted latent effect from its posterior.
-#' }
-#' \code{type = "response"} adds \eqn{\epsilon} to the selected latent-effect
-#' target. For normal fitted effects this includes the conditional latent
-#' uncertainty, not only the BLUP mean. \code{blup()} and \code{fitted(...,
-#' conditioning_depth = "estimate")} remain the conditional-mean interfaces.
-#'
-#' For admitted weighted Gaussian selection models, reconstruction of fitted
-#' integrated true effects uses the normalized conditional kernel
-#' \eqn{N(u;0,\tau^2)N(y;c+u,s^2)^w}. Its conditioning variance is
-#' \eqn{s^2/w}; the fitted global posterior and retained latent contributions
-#' remain the supplied posterior. This post-fit augmentation does not assert
-#' that likelihood powering commutes with integrating a latent effect.
-#' Estimate-depth estimate and response targets record this policy and the
-#' row-aligned likelihood weights in \code{RoBMA_target$latent_augmentation}.
-#' Response replication adds the original sampling variance \eqn{s^2}.
-#'
-#' Ordinary independent Gaussian selection predictions use exact diagonal-cell
-#' chunk pricing after conservative fixed-geometry and output reserves. Other
-#' model structures retain the dense covariance charge under the same budget.
-#' The \code{RoBMA.known_v_covariance_max_bytes} option controls covariance
-#' chunk memory. Selected predictions are reproducible for a fixed seed and
-#' chunk budget, but changing this option can change the returned seeded draw
-#' sequence because chunking changes the order of random-number consumption.
-#'
-#' \code{newdata} supplies design values and grouping identities; it does not
-#' select an estimand. Consequently, marginal prediction has the same law for
-#' \code{newdata = NULL} and an equivalent explicit design. Matching fitted
-#' grouping labels retains the requested dependence among new marginal draws
-#' but does not reuse fitted random effects. Cluster- and estimate-depth
-#' predictions require fitted identities and therefore currently reject
-#' explicit \code{newdata}.
-#'
-#' For binomial and Poisson GLMM response predictions, estimate depth uses the
-#' fitted posterior nuisance base rate \eqn{\pi_i} or rate \eqn{\phi_i}.
-#' Marginal and cluster depths describe a new estimate and therefore draw a new
-#' nuisance rate independently from its model prior. Those predictions contain
-#' a prior-predictive nuisance-rate component, which can dominate their width
-#' when the nuisance prior is diffuse; fitted \eqn{\pi_i}/\eqn{\phi_i} values are
-#' never silently reused for a marginal or cluster target.
-#'
-#' For RoBMA product-space objects, conditional posterior predictions subset
-#' posterior rows according to model indicators. This removes the original
-#' chain structure, so returned \code{brma_samples} objects are intentionally
-#' stored as one flattened chain.
-#'
-#' Note that in contrast to \link[metafor]{predict}, the \code{type = "response"} produces
-#' predictions for the new effect size estimates. To obtain results corresponding to
-#' metafor's predict function, use \code{type = "terms"} for the mean effect size
-#' and \code{type = "estimate"} for true effects (prediction interval), with
-#' \code{bias_adjusted = FALSE} for PET/PEESE models.
-#'
-#' \strong{Likelihood weights:} If the model was fitted with \code{weights},
-#' the weights affect the posterior fit, log-likelihood, LOO/WAIC, and
-#' existing-data conditional diagnostics such as BLUP shrinkage and leverage.
-#' They do not change the observation-level sampling error used by
-#' \code{type = "response"} for normal models: response predictions simulate
-#' raw future effect-size estimates with the supplied \code{sei}, not
-#' \code{sei / sqrt(weight)}.
-#'
-#' For known-\code{V} \code{brma.mv()} models, explicit \code{newdata}
-#' response and unadjusted selected latent prediction require \code{V_new}.
-#' Random-formula models preserve
-#' the joint random-effect structure selected by \code{conditioning_depth} and
-#' then add \code{V} or \code{V_new} sampling noise. Cross-covariance with
-#' observed rows is not supported. Explicit
-#' \code{newdata} estimate/response predictions are not
-#' available for \code{brma.mv()} objects with marginalized known-\code{R}
-#' blocks, because their row multipliers are fitted-row metadata.
-#' \code{brma.mv()} prediction results carry a
-#' \code{brma_mv_prediction_target} attribute recording the formula,
-#' random-effect, and response-generation target used.
-#'
-#' For known-\code{V} models, the conditional random-effect predictions require
-#' applying the inverse of the marginal covariance. A covariance that is too
-#' ill-conditioned for that (a reciprocal condition number of about \code{2e-10}
-#' or less in any posterior draw used) is unavailable: the call stops with an
-#' error of class \code{RoBMA_known_v_precision_unavailable}, whose parent class
-#' is \code{RoBMA_numerical_unavailable}, instead of returning a rounded number.
-#' The condition carries the draw positions (\code{rows}) and their
-#' \code{reciprocal_condition}.
-#'
-#' @examples \dontrun{
-#' if (requireNamespace("metadat", quietly = TRUE) &&
-#'     requireNamespace("metafor", quietly = TRUE)) {
-#'   data(dat.bcg, package = "metadat")
-#'   dat <- metafor::escalc(
-#'     measure = "RR",
-#'     ai      = tpos,
-#'     bi      = tneg,
-#'     ci      = cpos,
-#'     di      = cneg,
-#'     data    = dat.bcg
-#'   )
-#'
-#'   fit <- brma(
-#'     yi      = yi,
-#'     vi      = vi,
-#'     mods    = ~ ablat + year,
-#'     data    = dat,
-#'     measure = "RR",
-#'     seed    = 1,
-#'     silent  = TRUE
-#'   )
-#'
-#'   predict(fit, type = "terms")
-#'   predict(fit, newdata = TRUE, type = "terms")
-#'   predict(fit, newdata = data.frame(ablat = 50, year = 1970),
-#'           type = "estimate")
-#'   predict(fit, type = "estimate")
-#' }
-#' }
-#'
-#' @return A \code{brma_samples} object containing posterior samples. For
-#' \code{brma.mv()} random-formula \code{type = "terms.scale"} predictions,
-#' returns a named list of component-specific \code{brma_samples} objects; with
-#' \code{newdata = TRUE} this component result is the \code{component = "all"}
-#' result of \code{\link{pooled_heterogeneity}} (a named list for several
-#' components, one \code{brma_samples} object for a single component), computed
-#' with the arithmetic mean of the observation-specific tau of a scale formula;
-#' its components are titled \dQuote{Pooled Heterogeneity (\verb{<block>})} and
-#' \dQuote{Total Pooled Heterogeneity}.
-#' When printed, each \code{brma_samples} object displays a summary table via
-#' \code{BayesTools::ensemble_estimates_table}. The underlying samples matrix
-#' can be accessed directly because the object inherits from matrix. For a
-#' single \code{brma_samples} object, use \code{summary()}, or
-#' \code{as.data.frame(summary(x))}, to obtain the summary table with component
-#' and parameter identifiers; \code{as.data.frame(x)} returns the posterior
-#' draws. A list of results (a \code{brma_samples_list}) coerces directly:
-#' \code{as.data.frame()} of the list gives the summary table, and
-#' \code{as.data.frame(format = "list")} retains separate tables. The samples
-#' can also be converted to \pkg{posterior} draws formats
-#' using \code{as_draws()} and related functions.
-#' @seealso [pooled_effect()], [pooled_heterogeneity()], [blup()]
-#' @export
-predict.brma <- function(object, newdata = NULL, type = "terms",
-                         as_measure = TRUE,
-                         output_measure = NULL,
-                         transform = NULL,
-                         probs = c(.025, .975),
-                         bias_adjusted = TRUE,
-                         quiet = FALSE,
-                         conditional = FALSE,
-                         V_new = NULL,
-                         conditioning_depth = "marginal",
-                         ...){
-
-  if (isTRUE(newdata)) {
-    return(.predict_brma_aggregate(
-      object             = object,
-      type               = type,
-      probs              = probs,
-      bias_adjusted      = bias_adjusted,
-      output_measure     = output_measure,
-      transform          = transform,
-      conditional        = conditional,
-      quiet              = quiet,
-      caller             = "predict.brma()",
-      dots               = list(...),
-      as_measure         = as_measure,
-      V_new              = V_new,
-      conditioning_depth = conditioning_depth
-    ))
-  }
-
-  conditioning_depth_specified <- !missing(conditioning_depth)
-
-  context <- .predict_brma_context(
-    object                       = object,
-    newdata                      = newdata,
-    V_new                        = V_new,
-    type                         = type,
-    conditioning_depth           = conditioning_depth,
-    conditioning_depth_specified = conditioning_depth_specified,
-    as_measure                   = as_measure,
-    output_measure               = output_measure,
-    transform                    = transform,
-    probs                        = probs,
-    bias_adjusted                = bias_adjusted,
-    quiet                        = quiet,
-    conditional                  = conditional,
-    dots                         = list(...)
-  )
-
-  .with_native_threads(object, .predict_brma_from_context(context))
-}
-
-
-.predict_brma_from_context <- function(context) {
-
-  type <- context[["type"]]
-  if (isTRUE(context[["is_joint_selection"]]) &&
-      !type %in% c("terms", "terms.scale")) {
-    chunks <- .predict_brma_covariance_chunks(context)
-    if (length(chunks) > 1L) {
-      samples <- matrix(NA_real_, nrow(context[["posterior_samples"]]), context[["K"]])
-      row_names <- NULL
-      for (rows in chunks) {
-        chunk <- context
-        chunk[["posterior_samples"]] <- context[["posterior_samples"]][rows, , drop = FALSE]
-        chunk[["return_raw_samples"]] <- TRUE
-        result <- .predict_brma_from_context(chunk)
-        samples[rows, ] <- result[["samples"]]
-        if (!is.null(rownames(result[["samples"]]))) {
-          if (is.null(row_names)) row_names <- character(nrow(samples))
-          row_names[rows] <- rownames(result[["samples"]])
-        }
+# Grouping variables and covariance axes are needed for marginal predictions
+# at a new design. Keep identifiers, never the formula evaluation environment.
+.mv_metadata <- function(forms, terms, data, R, Rscale, structure) {
+  groups <- list()
+  for (form in forms) {
+    variables <- all.vars(form$grouping)
+    for (j in seq_along(form$groups)) {
+      key <- names(form$groups)[j]
+      if (!length(variables)) .invalid("A random formula needs explicit grouping identifiers.")
+      scale <- if (is.null(R[[key]])) FALSE else if (is.null(names(Rscale))) Rscale[[1L]] else Rscale[[key]]
+      indexed <- form$kind %in% c("cs", "hcs", "ar", "har", "car")
+      axis <- if (indexed) all.vars(form$expr)
+      levels <- if (indexed) {
+        values <- .index_values(data, axis)
+        if (is.factor(values)) levels(values) else sort(unique(values))
       }
-      dimnames(samples) <- list(row_names, colnames(result[["samples"]]))
-      return(.predict_brma_finalize(
-        context, samples, result[["title"]], result[["parameters"]], result[["effect"]]
-      ))
+      # A combined label is for display only. Preserve the observed
+      # tuples so that a new combination such as ("a", "b.c") cannot
+      # impersonate a fitted ("a.b", "c") cell.
+      cells <- if (length(axis) > 1L) {
+        rows <- match(levels, as.character(values))
+        lapply(data[axis], function(x) if (is.factor(x)) as.character(x[rows]) else x[rows])
+      }
+      cols <- attr(form$groups[[j]], "group_columns", exact = TRUE)
+      if (is.null(cols)) cols <- variables[seq_len(length(variables) - j + 1L)]
+      fitted_tuples <- NULL
+      if (!is.null(R[[key]]) && length(cols) > 1L) {
+        g <- form$groups[[j]]
+        lvls <- levels(g)
+        rows_lvl <- match(lvls, as.character(g))
+        g_facs <- attr(g, "group_factors", exact = TRUE)
+        raw_cols <- if (!is.null(g_facs) && length(g_facs) == length(cols)) {
+          lapply(g_facs, function(f) as.character(f)[rows_lvl])
+        } else {
+          lapply(cols, function(nm) as.character(.group_factor(data[[nm]], nm))[rows_lvl])
+        }
+        # named by the row of the group in R
+        fitted_tuples <- setNames(do.call(paste, c(raw_cols, list(sep = "\x1f"))), .covariance_rows(g, rownames(R[[key]])))
+      }
+      groups[[key]] <- list(columns = cols,
+                            R = R[[key]], scaling = scale, axis = axis, levels = levels, cells = cells,
+                            fitted_tuples = fitted_tuples)
     }
   }
-
-  if (type == "terms") {
-    return(.predict_brma_terms(context))
-  }
-
-  scale_state <- .predict_brma_scale_state(context)
-  if (type == "terms.scale") {
-    return(.predict_brma_scale(context, scale_state))
-  }
-  location_state <- .predict_brma_location_state(context, scale_state)
-
-  if (type == "location") {
-    mu_samples <- location_state[["mu"]]
-    prefix <- if (context[["conditioning_depth"]] == "cluster") {
-      "mu_cluster"
-    } else {
-      "theta"
-    }
-    colnames(mu_samples) <- paste0(prefix, "[", seq_len(context[["K"]]), "]")
-
-    return(.predict_brma_finalize(
-      context    = context,
-      samples    = mu_samples,
-      title      = if (context[["conditioning_depth"]] == "cluster") {
-        "Cluster-Level Fitted Location:"
-      } else if (context[["outcome_type"]] == "norm") {
-        "True Effects (BLUP Means):"
-      } else {
-        "True Effect Posterior Draws:"
-      },
-      parameters = .conditional_effect_parameters(context[["object"]])
-    ))
-  }
-
-  if (type == "estimate") {
-    return(.predict_brma_estimate(context, location_state, scale_state))
-  }
-
-  ### create observed effects prediction
-  if (type == "response") {
-    return(.predict_brma_response(
-      context        = context,
-      location_state = location_state,
-      scale_state    = scale_state
-    ))
-  }
+  list(prediction_groups = groups)
 }
 
+.effect_plan <- function(a, j) {
+  if (!is.null(a$mv$components)) return(a$mv$components[[j]])
+  a$mv$structure
+}
 
-.predict_brma_context <- function(
-    object, newdata, V_new, type, conditioning_depth,
-    conditioning_depth_specified, as_measure, output_measure, transform,
-    probs, bias_adjusted, quiet, conditional, dots) {
+# A block whose SD is a share of that of a separate allocation.
+.is_allocated <- function(a, j) {
+  !is.null(a$component_scale) && isTRUE(a$component_scale$roots[[a$component_scale$block_root[j]]]$allocated)
+}
 
-  .warn_unused_dots(
-    dots    = dots,
-    allowed = c(".posterior_samples", ".bias_exempt"),
-    caller  = "predict.brma()"
-  )
+.block_owner <- function(a) {
+  if (!is.null(a$mv$owner)) return(a$mv$owner)
+  if (length(a$mv$blocks) == 1L) return(rep(1L, length(a$mv$kernel)))
+  seq_along(a$mv$blocks)
+}
 
-  type <- match.arg(type, c("terms", "marginal", "cluster", "estimate", "effect", "blup",
-                            "response", "outcome", "terms.scale"))
-  requested_type <- type
-  type <- switch(type,
-    "marginal" = "terms",
-    "effect"   = "estimate",
-    "cluster"  = "location",
-    "blup"     = "location",
-    "outcome"  = "response",
-    type  # default: keep as is
-  )
-  conditioning_depth <- .normalize_conditioning_depth(conditioning_depth)
-  if (requested_type == "cluster") {
-    if (conditioning_depth_specified && conditioning_depth != "cluster") {
-      stop(
-        "type = 'cluster' fixes conditioning_depth = 'cluster'.",
-        call. = FALSE
-      )
+# Model and estimand in `.prediction_geometry()`.
+.prediction_group <- function(spec, newdata) {
+  missing <- setdiff(spec$columns, names(newdata))
+  if (length(missing)) {
+    if (!is.null(spec$R)) .invalid(paste("Known R requires grouping identifiers", paste(missing, collapse = ", ")))
+    return(factor(seq_len(nrow(newdata))))
+  }
+  values <- lapply(spec$columns, function(name) .check_identifiers(newdata[[name]]))
+  absent <- Reduce(`|`, lapply(values, is.na))
+  if (any(absent)) {
+    if (!is.null(spec$R)) .invalid("Known R requires complete grouping identifiers.")
+    group <- integer(nrow(newdata))
+    group[absent] <- -seq_len(sum(absent))
+    group[!absent] <- as.integer(.nested_group_factor(Map(function(value, name) .group_factor(value[!absent], name), values, spec$columns)))
+    return(factor(group))
+  }
+  factors <- Map(.group_factor, values, spec$columns)
+  group <- .nested_group_factor(factors)
+  if (!is.null(spec$R) && !is.null(spec$fitted_tuples) && length(spec$columns) > 1L) {
+    if (isTRUE(attr(group, "ambiguous_dot_labels", exact = TRUE))) {
+      .invalid("Distinct nested grouping combinations collide under '.' labels for the group covariance.")
     }
-    conditioning_depth <- "cluster"
-  }
-  if (requested_type == "blup") {
-    if (conditioning_depth_specified && conditioning_depth != "estimate") {
-      stop(
-        "type = 'blup' fixes conditioning_depth = 'estimate'.",
-        call. = FALSE
-      )
+    raw_tuples <- do.call(paste, c(lapply(factors, as.character), list(sep = "\x1f")))
+    rows <- .covariance_rows(group, rownames(spec$R))[as.integer(group)]
+    if (any(raw_tuples != spec$fitted_tuples[match(rows, names(spec$fitted_tuples))], na.rm = TRUE)) {
+      .invalid("New nested grouping tuple collides with a fitted '.' label for the group covariance.")
     }
-    conditioning_depth <- "estimate"
   }
+  group
+}
 
-  # input validation
-  BayesTools::check_bool(as_measure, "as_measure")
-  BayesTools::check_bool(bias_adjusted, "bias_adjusted")
-  BayesTools::check_bool(conditional, "conditional")
-  BayesTools::check_bool(quiet, "quiet")
-  BayesTools::check_real(probs, "probs", lower = 0, upper = 1,
-                         check_length = 0, allow_NULL = TRUE, allow_NA = FALSE)
-  if (conditional && !.is_RoBMA(object)) {
-    stop("'conditional' predictions are available only for RoBMA objects.",
-         call. = FALSE)
-  }
-
-  is_brma_mv_object <- inherits(object, "brma.mv")
-  is_random_object  <- .is_random(object)
-  # check newdata: NULL or an explicit data.frame/list
-  if (!is.null(newdata)) {
-    if (!is.data.frame(newdata) && !is.list(newdata)) {
-      stop("'newdata' must be NULL, TRUE, a data.frame, or a named list.", call. = FALSE)
-    }
-    newdata <- .prepare_newdata_as_data_frame(newdata)
-  }
-
-  if (type %in% c("terms", "terms.scale") &&
-      conditioning_depth_specified && conditioning_depth != "marginal") {
-    stop(
-      "'conditioning_depth' is only available for type = 'estimate' or ",
-      "type = 'response'.",
-      call. = FALSE
-    )
-  }
-  if (!is.null(newdata) && conditioning_depth != "marginal" &&
-      type %in% c("location", "estimate", "response")) {
-    stop(
-      "Non-marginal predictions require fitted observation identities and ",
-      "are currently available only with newdata = NULL.",
-      call. = FALSE
-    )
-  }
-
-  selected_latent <- .is_selected_latent_prediction(object, type, bias_adjusted)
-  known_v_newdata_response <- .is_data_known_v(object[["data"]]) &&
-    !is.null(newdata) && (type == "response" || selected_latent)
-  known_V_new <- NULL
-  if (!is.null(V_new)) {
-    if (!known_v_newdata_response) {
-      stop(
-        "'V_new' is only available for known-V response or selected latent ",
-        "predictions with explicit 'newdata'.",
-        call. = FALSE
-      )
-    }
-    newdata_frame <- .prepare_newdata_as_data_frame(newdata)
-    known_V_new   <- .known_v_newdata_prepare(
-      V_new,
-      k = nrow(newdata_frame)
-    )
-    newdata <- .predict_known_v_newdata_add_vi(
-      newdata = newdata_frame,
-      V_new   = .known_v_diagonal(known_V_new),
-      measure = .measure(object)
-    )
-  }
-
-  # check incompatible options
-  if (.is_data_known_v(object[["data"]]) && !is.null(newdata) &&
-      (type == "response" || selected_latent) && is.null(known_V_new)) {
-    stop(
-      "Newdata response and selected latent predictions for known-V models require ",
-      "a supplied 'V_new' sampling covariance matrix.",
-      call. = FALSE
-    )
-  }
-  if (is_brma_mv_object &&
-      !is.null(newdata) &&
-      type %in% c("estimate", "response") &&
-      .data_has_marginalized_known_group_covariance(object[["data"]])) {
-    stop(
-      "Explicit prediction rows are not available for marginalized known-R ",
-      "blocks because their row multipliers are tied to the fitted layout. ",
-      "Support for a supplied 'R_new' is deferred.",
-      call. = FALSE
-    )
-  }
-
-  ### types of predictions
-  # terms:       fixed location
-  # location:    conditional location mean selected by conditioning depth
-  # terms.scale: fitted heterogeneity parameters
-  # estimate:    latent true-effect draws selected by conditioning depth
-  # response:    estimate target plus outcome sampling variability
-
-  ### dispatch between prediction on the current data vs. new data
-  if (is.null(newdata)) {
-
-    # existing data are used
-    same_data <- TRUE
-    new_data  <- object[["data"]]
-
+# Model and estimand in `.prediction_geometry()`.
+.prediction_design <- function(plan, spec, newdata) {
+  if (!is.null(plan$design)) return(bt_design_at(plan$design, newdata))
+  if (length(spec$axis) > 1L) {
+    if (!all(spec$axis %in% names(newdata))) .invalid("Supply every predictor of the random index.")
+    cell_key <- function(cols) do.call(paste, c(unname(cols), sep = ":"))
+    encode <- function(data) lapply(spec$axis, function(id) match(data[[id]], spec$cells[[id]]))
+    index <- match(cell_key(encode(newdata)), cell_key(encode(spec$cells)))
   } else {
-
-    # prepare newdata using the same settings as the original fit
-    same_data <- FALSE
-    new_data  <- .prepare_newdata(
-      object        = object,
-      newdata       = newdata,
-      type          = type,
-      bias_adjusted  = bias_adjusted,
-      include_scale  = type != "terms",
-      include_random = is_random_object && is_brma_mv_object &&
-        type %in% c("estimate", "response", "terms.scale"),
-      bias_exempt    = dots[[".bias_exempt"]]
-    )
-
+    index <- match(.index_values(newdata, spec$axis), spec$levels)
   }
-
-  ### extract priors and structural information about the model
-  priors             <- object[["priors"]]
-  is_mods            <- .is_mods(object)
-  is_multilevel      <- .is_multilevel(object)
-  is_scale           <- .is_scale(object)
-  is_random          <- is_random_object
-  is_PET             <- .is_PET(object)
-  is_PEESE           <- .is_PEESE(object)
-  is_weightfunction  <- .is_weightfunction(object)
-  is_joint_selection <- .is_data_joint_selection(object[["data"]])
-  is_weights         <- .is_weights(object)
-  is_known_v         <- .is_data_known_v(new_data) || !is.null(known_V_new)
-  outcome_type       <- .outcome_type(object)
-  effect_direction   <- .effect_direction(object)
-
-  if (type == "response" && outcome_type == "norm" && is_known_v &&
-      is_weightfunction && !is_joint_selection && !bias_adjusted) {
-    stop(
-      "Bias-unadjusted response predictions for known-V weightfunction ",
-      "models are not supported because selected-normal sampling does not ",
-      "support known-V covariance.",
-      call. = FALSE
-    )
+  if (length(index) != nrow(newdata) || anyNA(index)) {
+    .invalid(paste("Supply fitted levels of", paste(spec$axis, collapse = ", "), "for the indexed covariance."))
   }
-
-  if (conditioning_depth == "cluster" && !is_multilevel) {
-    if (requested_type == "cluster") {
-      stop(
-        "type = 'cluster' is only available for multilevel (3-level) models. ",
-        "Use type = 'terms' for non-multilevel models.",
-        call. = FALSE
-      )
-    }
-    stop(
-      "conditioning_depth = 'cluster' is only available for specialized ",
-      "multilevel models fitted with 'cluster'.",
-      call. = FALSE
-    )
-  }
-  if (conditioning_depth == "cluster" && is_brma_mv_object && is_random_object) {
-    stop(
-      "conditioning_depth = 'cluster' is unavailable for brma.mv() ",
-      "random-formula models because their hierarchy need not define one ",
-      "distinguished cluster level.",
-      call. = FALSE
-    )
-  }
-
-  posterior_samples <- .get_posterior_samples(object[["fit"]], dots[[".posterior_samples"]])
-  effect_transform  <- .effect_output_setup(
-    object         = object,
-    output_measure = output_measure,
-    transform      = transform
-  )
-
-  if (type == "terms.scale" && .effect_output_requested(effect_transform)) {
-    stop(
-      "'output_measure' and 'transform' are only available for effect-size ",
-      "predictions, not for type = 'terms.scale'.",
-      call. = FALSE
-    )
-  }
-  if (type == "response" && !isTRUE(as_measure) &&
-      .effect_output_requested(effect_transform)) {
-    stop(
-      "'output_measure' and 'transform' require type = 'response' predictions ",
-      "to be returned as effect-size measures (as_measure = TRUE).",
-      call. = FALSE
-    )
-  }
-
-  ### extract outcome data for convenience
-  outcome_data <- new_data[["outcome"]]
-
-  # outcome dimensions
-  K_original <- nrow(outcome_data)
-  K          <- K_original
-
-  ### extract MCMC chain info for brma_samples construction
-  chain_info <- .brma_samples_chain_info(
-    fit       = object[["fit"]],
-    n_samples = nrow(posterior_samples)
-  )
-  n_chains <- chain_info[["n_chains"]]
-  n_iter   <- chain_info[["n_iter"]]
-
-  random_mv <- is_brma_mv_object && is_random
-
-  list(
-    object              = object,
-    raw_newdata         = newdata,
-    type                = type,
-    requested_type      = requested_type,
-    conditioning_depth  = conditioning_depth,
-    as_measure          = as_measure,
-    probs               = probs,
-    bias_adjusted       = bias_adjusted,
-    quiet               = quiet,
-    conditional         = conditional,
-    same_data           = same_data,
-    new_data            = new_data,
-    known_V_new         = known_V_new,
-    priors              = priors,
-    is_mods             = is_mods,
-    is_multilevel       = is_multilevel,
-    is_scale            = is_scale,
-    is_random           = is_random,
-    is_PET              = is_PET,
-    is_PEESE            = is_PEESE,
-    is_weightfunction   = is_weightfunction,
-    is_joint_selection  = is_joint_selection,
-    is_weights          = is_weights,
-    is_known_v          = is_known_v,
-    outcome_type        = outcome_type,
-    effect_direction    = effect_direction,
-    posterior_samples   = posterior_samples,
-    effect_transform    = effect_transform,
-    outcome_data        = outcome_data,
-    K_original          = K_original,
-    K                   = K,
-    n_chains            = n_chains,
-    n_iter              = n_iter,
-    random_mv           = random_mv
-  )
+  diag(length(spec$levels))[index, , drop = FALSE]
 }
 
-
-.predict_brma_finalize <- function(
-    context, samples, title, parameters, effect = TRUE) {
-
-  if (isTRUE(context[["return_raw_samples"]])) {
-    return(list(samples = samples, title = title, parameters = parameters, effect = effect))
+# The kernel order and the (i,j) coefficient pairs are declared at fit
+# time. Preserve that order when evaluating a new design.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Random design and marginal SDs
+#'
+#' Builds covariance terms for scale prediction and `.prediction_random()`.
+#'
+#' @section Model and estimand of predictive random covariance:
+#' For a block, coefficients in groups \eqn{g,h} are jointly Gaussian with
+#' cross covariance \eqn{R_{gh}G}. Their row contributions are \eqn{u_i=t_i z_i^Tb_{g_i}}.
+#' Scale prediction returns the square root of the diagonal of the sum
+#' of the requested independent block covariances.
+#'
+#' @section Derivation:
+#' 1. Map grouping tuples to `group`. Form `R` from group identity or the
+#'    declared covariance. Obtain `Z` from `BayesTools::bt_design_at()`
+#'    on the fitted design and new rows, or select fitted indicator columns.
+#' 2. Expand \eqn{C_{ik}=t_i t_k R_{g_i g_k}z_i^TGz_k}. Each unique pair
+#'    \eqn{l\le r} contributes a `kernel`
+#'    \deqn{K_{lr,ik}=R_{g_i g_k}(z_{il}z_{kr}+1\{l\ne r\}z_{ir}z_{kl}).}
+#' 3. Multiply the kernel diagonals by their `weights`, then by `sd`
+#'    squared. Sum over group members before taking roots. Component
+#'    outputs condition on their own active block union.
+#'
+#' @section What must not change:
+#' Keep both cross terms and the fitted pair order. Allocation enters
+#' once, via weights or the component scales. Keep known group diagonals.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-prediction-parity.R`
+#'
+#' @param a Prepared analysis.
+#' @param newdata Prediction rows or NULL for fitted design.
+#' @return Grouping indices, kernels and block owners.
+#' @noRd
+.prediction_geometry <- function(a, newdata) {
+  mv <- a$mv
+  if (is.null(newdata)) return(list(groups = mv$terms, kernel = mv$kernel, owner = .block_owner(a)))
+  groups <- kernels <- list()
+  for (j in seq_along(mv$blocks)) {
+    key <- names(mv$blocks)[j]
+    spec <- mv$prediction_groups[[key]]
+    if (is.null(spec)) .invalid("A fitted grouping declaration is unavailable.")
+    group <- if (is.null(spec$R)) .prediction_group(spec, newdata) else .related_group(a, spec, newdata)
+    groups[[key]] <- group
+    if (!is.null(spec$R)) .check_group_rows(group, spec$R)
+    R <- .group_kernel(group, spec$R, spec$scaling, isTRUE(spec$scaled))
+    plan <- .effect_plan(a, j)
+    kernels <- c(kernels, .design_kernels(R, plan, if (!is.null(plan)) .prediction_design(plan, spec, newdata)))
   }
-  constructor <- if (effect) .new_effect_brma_samples else .new_brma_samples
-  component <- switch(
-    context[["type"]],
-    terms       = "location",
-    terms.scale = "scale",
-    location    = "location",
-    estimate    = "estimate",
-    response    = "response",
-    "result"
-  )
-  arguments   <- list(
-    samples   = samples,
-    n_chains  = context[["n_chains"]],
-    n_iter    = context[["n_iter"]],
-    title     = title,
-    component = component,
-    probs     = context[["probs"]],
-    data      = context[["new_data"]]
-  )
-  if (effect) {
-    arguments[["effect_transform"]] <- context[["effect_transform"]]
-  }
-  out <- do.call(constructor, arguments)
-  out <- .predict_brma_attach_mv_metadata(
-    samples            = out,
-    object             = context[["object"]],
-    type               = context[["type"]],
-    conditioning_depth = context[["conditioning_depth"]],
-    same_data          = context[["same_data"]],
-    random_mv          = context[["random_mv"]],
-    known_V_new        = context[["known_V_new"]]
-  )
+  owner <- .block_owner(a)
+  if (length(kernels) != length(owner)) .invalid("The fitted covariance basis is incomplete.")
+  list(groups = groups, kernel = kernels, owner = owner)
+}
 
-  out <- .condition_prediction_samples(
-    object            = context[["object"]],
-    samples           = out,
-    conditional       = context[["conditional"]],
-    parameters        = parameters,
-    posterior_samples = context[["posterior_samples"]],
-    quiet             = context[["quiet"]]
-  )
-  if (isTRUE(context[["is_joint_selection"]])) {
-    selected <- !context[["bias_adjusted"]] && context[["type"]] %in% c("estimate", "response")
-    event <- if (context[["type"]] == "terms") {
-      "fixed_location"
-    } else if (context[["conditioning_depth"]] == "estimate") {
-      if (context[["type"]] == "response") "fitted_truth_replication" else "fitted_latent_posterior"
-    } else if (selected) "new_publication" else "before_selection"
-    attr(out, "RoBMA_target") <- c(.selection_postfit_target_metadata(context[["object"]][["data"]]), list(
-      quantity = context[["type"]], conditioning_depth = context[["conditioning_depth"]],
-      population = if (event == "fitted_latent_posterior") "fitted_posterior" else
-        if (selected) "selected" else "unselected",
-      event = event
-    ))
-    target <- attr(out, "RoBMA_target")
-    target[["latent_augmentation"]] <- .prediction_latent_augmentation_metadata(context)
-    attr(out, "RoBMA_target") <- target
+# A common SD uses the fitted kernel weights, including their variance
+# allocations. Separate SD sources already include their allocations.
+# Never multiply an allocation twice.
+# Model and estimand in `.prediction_geometry()`.
+.prediction_scales <- function(a, newdata = NULL) {
+  if (is.null(a$component_scale)) return(.tau_draws(a, newdata))
+  .component_scales(a, a$draws, newdata)
+}
+
+.mv_row_scales <- function(tau, i) {
+  if (is.list(tau)) lapply(tau, function(x) x[i, ]) else tau[i, ]
+}
+
+.block_sd <- function(tau, j) if (is.list(tau)) tau[[j]] else tau
+
+# Canonical D6b parent formula labels (e.g. "study/obs", "nested", "site")
+# derived from formula-order grouping columns or explicit user names.
+.canonical_parent_names <- function(mv) {
+  if (is.null(mv) || !length(mv$component_names)) return(character(0))
+  keys <- names(mv$blocks)
+  owners <- if (!is.null(mv$component_plan$owners)) mv$component_plan$owners else NULL
+  raw_names <- as.character(mv$component_names)
+  out <- character(length(raw_names))
+  for (f in seq_along(raw_names)) {
+    raw <- raw_names[f]
+    if (!grepl("^component [0-9]+$", raw)) {
+      out[f] <- raw
+      next
+    }
+    sub_idx <- if (!is.null(owners)) which(owners == f) else if (length(raw_names) == length(keys)) f else integer(0)
+    if (length(sub_idx) == 1L) {
+      k <- keys[sub_idx]
+      cols <- if (!is.null(mv$prediction_groups[[k]])) mv$prediction_groups[[k]]$columns else NULL
+      out[f] <- if (length(cols)) paste(cols, collapse = ":") else k
+    } else if (length(sub_idx) > 1L) {
+      col_sets <- lapply(keys[sub_idx], function(k) {
+        if (!is.null(mv$prediction_groups[[k]])) mv$prediction_groups[[k]]$columns else NULL
+      })
+      lens <- lengths(col_sets)
+      best <- if (any(lens > 0L)) col_sets[[which.max(lens)]] else NULL
+      out[f] <- if (length(best) > 1L) paste(best, collapse = "/") else raw
+    } else {
+      out[f] <- raw
+    }
   }
   out
 }
 
-
-.predict_brma_terms <- function(context) {
-
-  object            <- context[["object"]]
-  new_data          <- context[["new_data"]]
-  priors            <- context[["priors"]]
-  posterior_samples <- context[["posterior_samples"]]
-  K                 <- context[["K"]]
-
-  mu_samples <- .evaluate.brma.mu(
-    fit               = .object_formula_fit(object),
-    outcome_data      = context[["outcome_data"]],
-    mods_data         = new_data[["mods"]],
-    mods_formula      = if (context[["is_mods"]]) {
-      .create_fit_formula_list(data = new_data, "mods")
-    } else {
-      NULL
-    },
-    mods_priors       = if (context[["is_random"]]) {
-      priors[["location"]]
-    } else {
-      priors[["mods"]]
-    },
-    is_mods           = context[["is_mods"]],
-    is_PET            = context[["is_PET"]],
-    is_PEESE          = context[["is_PEESE"]],
-    effect_direction  = context[["effect_direction"]],
-    bias_adjusted     = context[["bias_adjusted"]],
-    K                 = context[["K_original"]],
-    posterior_samples = posterior_samples,
-    priors            = priors
-  )
-  colnames(mu_samples) <- paste0("mu[", seq_len(K), "]")
-
-  .predict_brma_finalize(
-    context    = context,
-    samples    = mu_samples,
-    title      = "Location Term Posterior Prediction:",
-    parameters = .conditional_effect_parameters(object)
-  )
-}
-
-
-.predict_brma_scale_state <- function(context) {
-
-  posterior_samples <- context[["posterior_samples"]]
-  K                  <- context[["K_original"]]
-  if (context[["random_mv"]]) {
-    return(list(
-      within  = matrix(0, nrow = nrow(posterior_samples), ncol = K),
-      between = matrix(0, nrow = nrow(posterior_samples), ncol = K)
-    ))
-  }
-
-  new_data <- context[["new_data"]]
-  priors   <- context[["priors"]]
-  result   <- .evaluate.brma.tau(
-    fit               = .object_formula_fit(context[["object"]]),
-    scale_data        = new_data[["scale"]],
-    scale_formula     = if (context[["is_scale"]]) {
-      .create_fit_formula_list(data = new_data, "scale")
-    } else {
-      NULL
-    },
-    scale_priors      = priors[["scale"]],
-    is_scale          = context[["is_scale"]],
-    is_multilevel     = context[["is_multilevel"]],
-    is_random         = .is_random(context[["object"]]),
-    K                 = K,
-    posterior_samples = posterior_samples,
-    fixed_tau         = .fixed_tau_prior_value(priors),
-    fixed_rho         = .fixed_rho_prior_value(priors)
-  )
-
-  list(
-    within  = result[["tau_within"]],
-    between = result[["tau_between"]]
-  )
-}
-
-
-.predict_brma_scale <- function(context, scale_state) {
-
-  object            <- context[["object"]]
-  new_data          <- context[["new_data"]]
-  posterior_samples <- context[["posterior_samples"]]
-  if (context[["random_mv"]]) {
-    scale_samples <- .brma_mv_random_heterogeneity_components(
-      object                         = object,
-      posterior_samples              = posterior_samples,
-      K                              = context[["K_original"]],
-      data                           = new_data,
-      new_levels                     = if (context[["same_data"]]) NULL else "sample",
-      include_known_group_covariance = TRUE
-    )
-    scale_samples <- .predict_brma_random_scale_components(
-      object        = object,
-      scale_samples = scale_samples
-    )
-    scale_samples <- lapply(scale_samples, function(samples) {
-      colnames(samples) <- paste0("tau[", seq_len(ncol(samples)), "]")
-      samples
-    })
-    out <- lapply(names(scale_samples), function(component) {
-      .new_brma_samples(
-        samples   = scale_samples[[component]],
-        n_chains  = context[["n_chains"]],
-        n_iter    = context[["n_iter"]],
-        title     = paste0("Scale Term Posterior Prediction (", component, "):"),
-        component = paste("scale", component, sep = "/"),
-        probs     = context[["probs"]],
-        data      = new_data
-      )
-    })
-    names(out) <- names(scale_samples)
-    out <- .predict_brma_attach_mv_metadata(
-      samples            = out,
-      object             = object,
-      type               = context[["type"]],
-      conditioning_depth = context[["conditioning_depth"]],
-      same_data          = context[["same_data"]],
-      random_mv          = TRUE,
-      known_V_new        = context[["known_V_new"]]
-    )
-    out <- .new_brma_samples_list(out)
-    if (!context[["conditional"]]) {
-      return(out)
-    }
-
-    inclusion_parameters <- .random_component_conditioning_parameters(
-      object     = object,
-      components = names(out)
-    )
-    conditioned <- lapply(names(out), function(component) {
-      .condition_prediction_samples(
-        object            = object,
-        samples           = out[[component]],
-        conditional       = TRUE,
-        parameters        = inclusion_parameters[[component]],
-        posterior_samples = posterior_samples,
-        quiet             = context[["quiet"]]
-      )
-    })
-    names(conditioned) <- names(out)
-    conditioned <- .new_brma_samples_list(conditioned)
-    metadata <- attr(out, "brma_mv_prediction_target", exact = TRUE)
-    if (!is.null(metadata)) {
-      attr(conditioned, "brma_mv_prediction_target") <- metadata
-    }
-    return(conditioned)
-  }
-
-  tau_samples <- .root_sum_squares(
-    scale_state[["within"]],
-    scale_state[["between"]]
-  )
-  colnames(tau_samples) <- paste0("tau[", seq_len(context[["K"]]), "]")
-  .predict_brma_finalize(
-    context    = context,
-    samples    = tau_samples,
-    title      = "Scale Term Posterior Prediction:",
-    parameters = .conditional_heterogeneity_parameters(object),
-    effect     = FALSE
-  )
-}
-
-
-.predict_brma_location_state <- function(context, scale_state) {
-
-  object              <- context[["object"]]
-  conditioning_depth  <- context[["conditioning_depth"]]
-  same_data           <- context[["same_data"]]
-  new_data            <- context[["new_data"]]
-  known_V_new         <- context[["known_V_new"]]
-  priors              <- context[["priors"]]
-  is_mods             <- context[["is_mods"]]
-  is_multilevel       <- context[["is_multilevel"]]
-  is_random           <- context[["is_random"]]
-  is_PET              <- context[["is_PET"]]
-  is_PEESE            <- context[["is_PEESE"]]
-  is_weightfunction   <- context[["is_weightfunction"]]
-  is_joint_selection  <- isTRUE(context[["is_joint_selection"]])
-  is_weights          <- context[["is_weights"]]
-  is_known_v          <- context[["is_known_v"]]
-  outcome_type        <- context[["outcome_type"]]
-  effect_direction    <- context[["effect_direction"]]
-  posterior_samples   <- context[["posterior_samples"]]
-  outcome_data        <- context[["outcome_data"]]
-  K_original          <- context[["K_original"]]
-  K                   <- context[["K"]]
-  random_mv           <- context[["random_mv"]]
-  bias_adjusted       <- context[["bias_adjusted"]]
-  tau_within_samples  <- scale_state[["within"]]
-  tau_between_samples <- scale_state[["between"]]
-
-  fixed_mu <- .evaluate.brma.mu(
-    fit               = .object_formula_fit(object),
-    outcome_data      = outcome_data,
-    mods_data         = new_data[["mods"]],
-    mods_formula      = if (is_mods) {
-      .create_fit_formula_list(data = new_data, "mods")
-    } else {
-      NULL
-    },
-    mods_priors       = if (is_random) priors[["location"]] else priors[["mods"]],
-    is_mods           = is_mods,
-    is_PET            = is_PET,
-    is_PEESE          = is_PEESE,
-    effect_direction  = effect_direction,
-    bias_adjusted     = bias_adjusted,
-    K                 = K_original,
-    posterior_samples = posterior_samples,
-    priors            = priors
-  )
-
-  blup_vi <- NULL
-  if (outcome_type == "norm") {
-    blup_vi <- outcome_data[["sei"]]^2
-    if (!is.null(known_V_new)) {
-      blup_vi <- .known_v_residual_variance(known_V_new)
-    } else if (is_known_v) {
-      blup_vi <- .data_known_v_data(new_data)[["residual_variance"]]
-    }
-    if (is_weights) {
-      blup_vi <- blup_vi / outcome_data[["weights"]]
-    }
-  }
-
-  blup_bias_offset <- NULL
-  if (outcome_type == "norm" && same_data && bias_adjusted &&
-      (is_PET || is_PEESE)) {
-    blup_bias_offset <- .evaluate.brma.bias_offset(
-      fit               = object[["fit"]],
-      outcome_data      = outcome_data,
-      is_PET            = is_PET,
-      is_PEESE          = is_PEESE,
-      effect_direction  = effect_direction,
-      K                 = K,
-      posterior_samples = posterior_samples,
-      priors            = priors
-    )
-  }
-
-  if (is_joint_selection && same_data &&
-      conditioning_depth %in% c("cluster", "estimate")) {
-    parts <- .predict_joint_selection_gaussian_parts(
-      object = object, data = new_data, posterior_samples = posterior_samples,
-      fixed_mu = fixed_mu, within = tau_within_samples,
-      between = tau_between_samples, fitted_context = TRUE,
-      bias_offset = blup_bias_offset
-    )
-    cluster_mu <- fixed_mu
-    if (is_multilevel && conditioning_depth == "cluster") {
-      if (!is.null(parts[["posterior_sources"]])) {
-        cluster_sources <- if (context[["type"]] == "location") {
-          parts[["posterior_source_means"]]
-        } else parts[["posterior_sources"]]
-        cluster_mu <- fixed_mu + cluster_sources[["cluster"]]
-      } else if (.selection_retains_other_random(object[["data"]])) {
-        cluster_mu <- fixed_mu + parts[["random_mean"]] - parts[["estimate_mean"]]
+# Canonical D6b public component vocabulary derived from formula-order grouping
+# columns or explicit user names, working seamlessly on both new and cached fits.
+.canonical_component_map <- function(mv) {
+  map <- mv$component_map
+  if (is.null(map) || !nrow(map)) return(map)
+  if ("d6b" %in% names(map) && isTRUE(all(map$d6b))) return(map)
+  out <- map
+  out$legacy_id <- as.character(map$id)
+  out$legacy_label <- as.character(map$label)
+  raw_parents <- if (length(mv$component_names)) as.character(mv$component_names) else character(0)
+  canon_parents <- .canonical_parent_names(mv)
+  has_owner <- "owner" %in% names(out)
+  for (i in seq_len(nrow(out))) {
+    k <- as.character(out$key[i])
+    cur <- as.character(out$label[i])
+    cols <- if (!is.null(mv$prediction_groups[[k]])) mv$prediction_groups[[k]]$columns else NULL
+    col_lbl <- if (length(cols)) paste(cols, collapse = ":") else k
+    own <- if (has_owner) as.integer(out$owner[i]) else NA_integer_
+    n_sib <- if (has_owner && !is.na(own)) sum(out$owner == own) else 1L
+    raw_p <- if (!is.na(own) && length(raw_parents) >= own) raw_parents[own] else NA_character_
+    canon_p <- if (!is.na(own) && length(canon_parents) >= own) canon_parents[own] else NA_character_
+    is_named_parent <- !is.na(raw_p) && !grepl("^component [0-9]+$", raw_p)
+    rev_str <- if (length(cols) > 1L) paste(rev(cols), collapse = "_") else ""
+    is_gen <- grepl("^component [0-9]+($|: )", cur)
+    is_rev_nested <- (nzchar(rev_str) && (
+      identical(k, rev_str) ||
+      (is_named_parent && identical(k, paste0(raw_p, "_", rev_str))) ||
+      identical(cur, rev_str) ||
+      (is_named_parent && identical(cur, paste0(raw_p, ": ", rev_str)))
+    )) || (is_named_parent && n_sib > 1L && length(cols) >= 1L &&
+           identical(k, paste0(raw_p, "_", paste(rev(cols), collapse = "_"))))
+    if (is_gen || is_rev_nested) {
+      if (is_named_parent && n_sib > 1L) {
+        new_lbl <- paste0(raw_p, ": ", col_lbl)
+        out$id[i] <- new_lbl
+        out$label[i] <- new_lbl
       } else {
-        cluster_parts <- parts
-        S_draws <- nrow(posterior_samples)
-        between <- matrix(tau_between_samples, S_draws, K)
-        within <- matrix(tau_within_samples, S_draws, K)
-        cluster_blocks <- unname(lapply(
-          split(seq_len(K), outcome_data[["cluster"]]), as.integer
-        ))
-        cluster_parts[["random_covariance"]] <- .block_covariance(
-          blocks = cluster_blocks,
-          values = lapply(cluster_blocks, function(rows) {
-            n     <- length(rows)
-            value <- array(0, dim = c(S_draws, n, n))
-            for (column in seq_len(n)) {
-              for (row in seq_len(n)) {
-                value[, row, column] <-
-                  between[, rows[[row]]] * between[, rows[[column]]]
-              }
-            }
-            value
-          }),
-          S = S_draws, K = K
-        )
-        cluster_parts[["latent_means"]] <- fixed_mu
-        if (.selection_integrates_estimate(object[["data"]])) {
-          cluster_parts[["sampling_covariance"]] <- .block_covariance_add_diagonal(
-            cluster_parts[["sampling_covariance"]], within^2
-          )
-          # The augmented blocks own the conditioning noise; the original
-          # fixed sampling matrix no longer represents that covariance.
-          cluster_parts[["sampling_covariance_matrix"]] <- NULL
-        }
-        cluster_mu <- .predict_joint_selection_source_posterior(
-          cluster_parts, outcome_data[["yi"]],
-          draw = conditioning_depth == "cluster" && context[["type"]] != "location"
-        )
+        out$id[i] <- col_lbl
+        out$label[i] <- col_lbl
       }
     }
-    mu_samples <- if (conditioning_depth == "cluster") {
-      cluster_mu
-    } else if (context[["type"]] == "location") {
-      .predict_joint_selection_source_posterior(parts, outcome_data[["yi"]], draw = FALSE)
-    } else {
-      cluster_mu
-    }
-    return(list(
-      mu = mu_samples, fixed_mu = fixed_mu, cluster_mu = cluster_mu,
-      blup_vi = blup_vi, blup_bias_offset = blup_bias_offset,
-      multilevel_blup = NULL, use_known_v_blup = FALSE,
-      selection_parts = parts
+  }
+  out$d6b <- TRUE
+  out
+}
+
+# Resolve a parent formula selector (canonical name, parenthesized name, or
+# legacy "component 1" / "component_1") to its canonical parent name.
+.parent_component_name <- function(mv, selector) {
+  if (is.null(mv) || !length(mv$component_names)) return(NULL)
+  canon <- .canonical_parent_names(mv)
+  raw <- as.character(mv$component_names)
+  hits <- integer(0)
+  for (f in seq_along(canon)) {
+    aliases <- unique(c(
+      canon[f],
+      paste0("(", canon[f], ")"),
+      raw[f],
+      paste("component", f),
+      paste0("component_", f)
     ))
+    if (selector %in% aliases) hits <- c(hits, f)
   }
+  if (length(hits) == 1L) return(canon[hits])
+  NULL
+}
 
-  mu_samples       <- fixed_mu
-  cluster_mu       <- fixed_mu
-  multilevel_blup  <- NULL
-  use_known_v_blup <- outcome_type == "norm" && same_data && is_known_v &&
-    !random_mv
+# Match a public selector to the stored owner before evaluating its
+# variance. Retain internal keys and legacy generated labels as aliases.
+.component_key <- function(mv, selector) {
+  if (selector %in% c("all", "total")) return(selector)
+  map <- .canonical_component_map(mv)
+  if (is.null(map)) return(selector)
+  match_cols <- intersect(c("id", "label", "key", "legacy_id", "legacy_label"), names(map))
+  hit_mat <- matrix(
+    vapply(match_cols, function(col) as.character(map[[col]]) == selector, logical(nrow(map))),
+    nrow = nrow(map)
+  )
+  hits <- which(rowSums(hit_mat) > 0L)
+  if (length(hits) > 1L) .invalid("Ambiguous random component. Name the formulas explicitly.")
+  if (length(hits)) return(as.character(map$key[hits]))
+  parent <- .parent_component_name(mv, selector)
+  if (!is.null(parent)) return(parent)
+  selector
+}
 
-  needs_sampled_cluster <- is_multilevel &&
-    ((conditioning_depth == "cluster" && !is_joint_selection) ||
-     (conditioning_depth == "estimate" &&
-      (outcome_type != "norm" ||
-       (is_weightfunction && !is_joint_selection))))
-  if (needs_sampled_cluster) {
-    cluster_contribution <- .evaluate.brma.cluster_effects(
-      fit               = object[["fit"]],
-      tau_between       = tau_between_samples,
-      cluster           = outcome_data[["cluster"]],
-      same_data         = TRUE,
-      effect_direction  = effect_direction,
-      posterior_samples = posterior_samples
-    )
-    cluster_mu <- fixed_mu + cluster_contribution
+.component_labels <- function(mv, keys, field = "label") {
+  map <- .canonical_component_map(mv)
+  if (is.null(map)) return(keys)
+  index <- match(keys, map$key)
+  present <- !is.na(index)
+  keys[present] <- as.character(map[[field]][index[present]])
+  if (any(!present) && length(mv$component_names)) {
+    raw_p <- as.character(mv$component_names)
+    canon_p <- .canonical_parent_names(mv)
+    for (idx in which(!present)) {
+      p_hit <- match(keys[idx], raw_p)
+      if (!is.na(p_hit)) keys[idx] <- canon_p[p_hit]
+    }
   }
-  if (conditioning_depth == "cluster") {
-    mu_samples <- cluster_mu
-  }
+  keys
+}
 
-  if (conditioning_depth == "estimate") {
-    if (outcome_type == "norm" && context[["type"]] != "location") {
-      mu_samples <- cluster_mu
-    } else if (random_mv && outcome_type == "norm" && same_data && is_known_v) {
-      random_blup <- .predict_brma_mv_random_posterior(
-        object            = object,
-        mu_samples        = fixed_mu,
-        posterior_samples = posterior_samples,
-        bias_offset       = blup_bias_offset,
-        type              = "mean"
-      )
-      mu_samples <- fixed_mu + random_blup
-    } else if (is_multilevel && outcome_type == "norm" && same_data &&
-               !is_weightfunction) {
-      if (is.null(multilevel_blup)) {
-        multilevel_blup <- .evaluate.brma.multilevel_blup.norm(
-          mu_samples  = fixed_mu,
-          tau_within  = tau_within_samples,
-          tau_between = tau_between_samples,
-          yi          = outcome_data[["yi"]],
-          vi          = blup_vi,
-          cluster     = outcome_data[["cluster"]],
-          bias_offset = blup_bias_offset
-        )
-      }
-      mu_samples <- fixed_mu + multilevel_blup[["total"]]
+.scale_root_label <- function(a, root) {
+  lbl <- as.character(root$label)[1L]
+  blks <- root$blocks
+  if (!length(blks) || is.null(a$mv)) return(lbl)
+  if (length(blks) == 1L) {
+    canon <- .component_labels(a$mv, blks[1L])
+    cols <- a$mv$prediction_groups[[blks[1L]]]$columns
+    if (identical(lbl, blks[1L]) || grepl("^component [0-9]+$", lbl) ||
+        (length(cols) > 1L && identical(lbl, paste(rev(cols), collapse = "_")))) {
+      return(canon)
+    }
+    return(lbl)
+  }
+  if (grepl("^component [0-9]+$", lbl)) {
+    col_sets <- lapply(blks, function(k) {
+      if (!is.null(a$mv$prediction_groups[[k]])) a$mv$prediction_groups[[k]]$columns else NULL
+    })
+    lens <- lengths(col_sets)
+    best <- if (any(lens > 0L)) col_sets[[which.max(lens)]] else NULL
+    if (length(best) > 1L) return(paste(best, collapse = "/"))
+  }
+  lbl
+}
+
+# Model and estimand in `pooled_heterogeneity.brma()`.
+.scale_groups <- function(a) {
+  keys <- names(a$mv$blocks)
+  if (is.null(a$component_scale)) {
+    cnames <- .canonical_parent_names(a$mv)
+    if (length(cnames) > 1L && length(cnames) < length(keys)) {
+      owners <- a$mv$component_plan$owners
+      return(setNames(lapply(seq_along(cnames), function(j) keys[owners == j]), cnames))
+    }
+    return(setNames(as.list(keys), keys))
+  }
+  roots <- a$component_scale$roots
+  labels <- vapply(roots, function(root) {
+    if (length(root$blocks) == 1L) root$blocks[1L] else .scale_root_label(a, root)
+  }, "")
+  setNames(lapply(roots, function(root) root$blocks), labels)
+}
+
+# Inclusion of a block requires every switch between that block and its
+# root. A collection contributes if at least one of its blocks is active.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Inclusion and positive variance
+#'
+#' Defines populations for conditional scales, allocations, plots and posterior draws.
+#'
+#' @section Model and estimand of active random sources:
+#' Let \eqn{A_j} denote inclusion of block \eqn{j} and
+#' \eqn{A(B)=\bigcup_{j\in B}A_j}. For a gated share of \eqn{B} in split
+#' \eqn{S}, require \eqn{A(B)\cap A(S\setminus B)} and any applicable
+#' positive-root condition. One active competitor suffices. Use the
+#' enclosing split for a nested share and omit undefined ratios.
+#'
+#' @section Derivation:
+#' 1. Use the intersection of gates along each `path`, or the event
+#'    for the owning SD or switch. Form the union into `active`.
+#' 2. Distinguish inclusion from positive support. A mixture assigns mass
+#'    \eqn{\sum_k p_k 1\{U_k>0\}} to positive scales for its nonnegative
+#'    components with upper bounds \eqn{U_k}. Read the selected prior or null
+#'    branch and its component choices for the realized positive-root mask.
+#' 3. Cluster allocation combines its inclusion with positive common SD.
+#'    `.share_active()` checks positive common SD where applicable and
+#'    intersects the two unions for gated or component scales.
+#'
+#' @section What must not change:
+#' An included point zero and an excluded nonzero null are different events.
+#' Never classify inclusion by thresholding a posterior coefficient.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-draws.R`
+#' * `tests/testthat/test-component-scale.R`
+#' * `tests/testthat/test-prediction-parity.R`
+#'
+#' @param a Prepared analysis.
+#' @param keys Requested block keys.
+#' @return Logical mask over posterior draws.
+#' @noRd
+.block_active <- function(a, keys) {
+  n <- nrow(a$events)
+  if (!length(keys)) return(.heterogeneity_event(a))
+  if (!all(keys %in% names(a$mv$blocks))) .invalid("Unknown random block in conditional inference.")
+  active <- rep(FALSE, n)
+  if (.heterogeneity_absent(a)) return(active)
+  for (key in keys) {
+    if (length(a$mv$gate_paths)) {
+      path <- a$mv$gate_paths[[key]]
+      if (!length(path)) return(rep(TRUE, n))
+      active <- active | (rowSums(a$events[, path, drop = FALSE]) == length(path))
     } else {
-      mu_samples <- cluster_mu
-
-      if (outcome_type == "norm" && use_known_v_blup) {
-        mu_samples <- .evaluate.brma.known_v_blup.norm(
-          mu_samples  = mu_samples,
-          tau_within  = tau_within_samples,
-          yi          = outcome_data[["yi"]],
-          known_V     = .data_known_v_data(new_data),
-          bias_offset = blup_bias_offset
-        )
-      } else if (outcome_type == "norm") {
-        mu_samples <- .evaluate.brma.true_effects.norm(
-          mu_samples  = mu_samples,
-          tau_within  = tau_within_samples,
-          yi          = outcome_data[["yi"]],
-          sei         = sqrt(blup_vi),
-          same_data   = TRUE,
-          bias_offset = blup_bias_offset
-        )
-      } else {
-        mu_samples <- .evaluate.brma.true_effects.glmm(
-          fit               = object[["fit"]],
-          mu_samples        = mu_samples,
-          tau_within        = tau_within_samples,
-          same_data         = TRUE,
-          K                 = K,
-          posterior_samples = posterior_samples
-        )
-      }
+      id <- .scale_event(a, key)
+      if (!is.null(a$component_scale) && .law_positive_prob(a$priors[[id]]) == 0) next
+      active <- active | a$events[, id]
     }
   }
-
-
-  list(
-    mu               = mu_samples,
-    fixed_mu          = fixed_mu,
-    cluster_mu        = cluster_mu,
-    blup_vi          = blup_vi,
-    blup_bias_offset = blup_bias_offset,
-    multilevel_blup  = multilevel_blup,
-    use_known_v_blup = use_known_v_blup
-  )
+  active
 }
 
-
-.predict_brma_estimate <- function(context, location_state, scale_state) {
-
-  true_effects_samples <- .predict_brma_estimate_draws(
-    context        = context,
-    location_state = location_state,
-    scale_state    = scale_state
-  )
-  colnames(true_effects_samples) <- paste0(
-    "theta[", seq_len(context[["K"]]), "]"
-  )
-
-  .predict_brma_finalize(
-    context    = context,
-    samples    = true_effects_samples,
-    title      = "True Effect Posterior Prediction:",
-    parameters = .conditional_effect_parameters(context[["object"]])
-  )
+# Declared positive-SD probability of a scalar or bt_mixture prior/null law.
+# Model and estimand in `.block_active()`.
+.law_positive_prob <- function(law) {
+  if (is.null(law)) return(0)
+  if (inherits(law, "bt_mixture")) {
+    sum(law$probability[vapply(law$laws, function(l) l$upper > 0, logical(1L))])
+  } else if (law$upper > 0) 1 else 0
 }
 
-
-.predict_brma_random_scale_components <- function(object, scale_samples) {
-
-  terms <- .fitted_formula_design(
-    object,
-    "mu",
-    required = TRUE
-  )[["random_effects"]]
-  block_names <- vapply(terms, `[[`, character(1), "block_name")
-  if (!identical(names(scale_samples), block_names)) {
-    stop(
-      "Random-effect scale components do not match the fitted formula metadata.",
-      call. = FALSE
-    )
-  }
-  component_names   <- vapply(terms, `[[`, character(1), "component")
-  component_visible <- vapply(terms, function(term) {
-    visible <- term[["component_visible"]]
-    if (!is.logical(visible) || length(visible) != 1L || is.na(visible)) {
-      stop(
-        "Random-effect component visibility is unavailable in the fitted formula metadata.",
-        call. = FALSE
-      )
+# Declared positive-SD indicator for a root SD parameter (e.g., "tau" or a
+# component-scale root id), without reconstructing semantics from draws.
+# Model and estimand in `.block_active()`.
+.root_positive_event <- function(a, id) {
+  if (is.null(a$events)) return(logical())
+  n <- nrow(a$events)
+  ev <- if (id %in% colnames(a$events)) a$events[, id] else rep(TRUE, n)
+  out <- rep(TRUE, n)
+  check_law <- function(law, mask, branch) {
+    if (is.null(law)) return(invisible(NULL))
+    if (inherits(law, "bt_mixture")) {
+      z_idx <- which(vapply(law$laws, function(l) l$upper == 0, logical(1L)))
+      ch <- a$fit$choices[[id]][[branch]]
+      if (length(z_idx) && !is.null(ch)) out[mask & ch %in% z_idx] <<- FALSE
+    } else if (law$upper == 0) {
+      out[mask] <<- FALSE
     }
-    visible
-  }, logical(1))
-  if (anyNA(component_names) || any(!nzchar(component_names))) {
-    stop(
-      "Random-effect scale component names are unavailable in the fitted formula metadata.",
-      call. = FALSE
-    )
   }
+  check_law(a$priors[[id]], ev, "on")
+  check_law(a$nulls[[id]], !ev, "off")
+  out
+}
 
-  display_names <- ifelse(component_visible, component_names, block_names)
-  components <- unique(display_names)
-  out <- lapply(components, function(component) {
-    block_index <- which(display_names == component)
-    if (length(block_index) == 1L) {
-      return(scale_samples[[block_index]])
-    }
-    variance <- Reduce(
-      `+`,
-      lapply(scale_samples[block_index], function(samples) samples^2)
-    )
-    sqrt(variance)
+# Model and estimand in `.block_active()`.
+.tau_positive_event <- function(a) {
+  if (is.null(a$events)) return(logical())
+  if (!is.null(a$component_scale)) return(rep(TRUE, nrow(a$events)))
+  .root_positive_event(a, "tau")
+}
+
+# How the draws with positive heterogeneity are described. NULL if every
+# model has it.
+# Model and estimand in `.block_active()`.
+.tau_positive_text <- function(a) {
+  mass <- if ("tau" %in% names(a$model$inclusion)) a$model$inclusion[["tau"]] else 1
+  p_on <- .law_positive_prob(a$priors$tau)
+  p_off <- .law_positive_prob(a$nulls$tau)
+  on_zero <- mass > 0 && p_on < 1
+  off_zero <- (1 - mass) > 0 && p_off < 1
+  if (!on_zero && !off_zero) return(NULL)
+  if (!on_zero && p_off == 0) "inclusion of tau" else if (p_on == 0 && !off_zero) "exclusion of tau" else "positive tau"
+}
+
+# The allocation between and within clusters has no effect on the
+# observations without heterogeneity, as the variance shares of BMA.mv().
+# Model and estimand in `.block_active()`.
+.cluster_allocation_event <- function(a) a$events[, "rho"] & .tau_positive_event(a)
+
+# A variance proportion V(target_keys) / V(denom_keys) is non-degenerate in
+# (0, 1) iff the root SD is positive, target_keys has active variance, and at
+# least one competing block in denom_keys \ target_keys also has active variance.
+# Ungated shared-root splits depend only on positive root variance (not on
+# whether a nonzero heterogeneity null was selected).
+# Model and estimand in `.block_active()`.
+.share_active <- function(a, target_keys, denom_keys = names(a$mv$blocks)) {
+  n <- nrow(a$events)
+  other_keys <- setdiff(denom_keys, target_keys)
+  if (!length(target_keys) || !length(other_keys)) return(rep(FALSE, n))
+  ev <- .tau_positive_event(a)
+  if (length(a$mv$gate_paths) || length(a$mv$switches) || !is.null(a$component_scale)) {
+    ev <- ev & .block_active(a, target_keys) & .block_active(a, other_keys)
+  }
+  ev
+}
+
+# Declared check for whether competing blocks in the same split carry gates
+# outside every target block's gate set (so conditional shares restrict beyond
+# target inclusion alone).
+# Model and estimand in `.block_active()`.
+.share_has_competing_gate <- function(a, target_keys, denom_keys = names(a$mv$blocks)) {
+  other_keys <- setdiff(denom_keys, target_keys)
+  if (!length(target_keys) || !length(other_keys)) return(FALSE)
+  key_gates <- function(k) {
+    if (length(a$mv$gate_paths)) a$mv$gate_paths[[k]]
+    else if (k %in% names(a$mv$switches)) unname(a$mv$switches[[k]])
+    else character(0)
+  }
+  tgt_gates <- Reduce(intersect, lapply(target_keys, key_gates))
+  any(vapply(other_keys, function(k) length(setdiff(key_gates(k), tgt_gates)) > 0L, logical(1L)))
+}
+
+# Model and estimand in `.block_active()`.
+.scale_event <- function(a, keys) {
+  if (!is.null(a$component_scale) && length(keys)) {
+    roots <- Filter(function(root) any(root$blocks %in% keys), a$component_scale$roots)
+    return(unname(vapply(roots, function(root) root$id, "")))
+  }
+  if (length(keys) && all(keys %in% names(a$mv$switches))) return(unique(unname(a$mv$switches[keys])))
+  "tau"
+}
+
+# Model and estimand in `.prediction_geometry()`.
+.prediction_variances <- function(a, newdata, tau) {
+  geometry <- .prediction_geometry(a, newdata)
+  weights <- .mv_weights(a, a$draws)
+  keys <- names(a$mv$blocks)
+  out <- setNames(vector("list", length(keys)), keys)
+  for (j in seq_along(keys)) {
+    index <- which(geometry$owner == j)
+    sd <- .block_sd(tau, j)
+    diagonal <- matrix(unlist(lapply(geometry$kernel[index], diag), use.names = FALSE), nrow = ncol(sd))
+    shape <- weights[, index, drop = FALSE] %*% t(diagonal)
+    if (any(shape < 0)) .invalid("Negative variance at a random design.")
+    out[[j]] <- sd^2 * shape
+  }
+  out
+}
+
+# Model and estimand in `.prediction_geometry()`.
+.new_random_scale <- function(a, newdata, tau) {
+  if (!length(a$mv$blocks)) return(tau)
+  if (!is.null(a$component_scale)) tau <- .prediction_scales(a, newdata)
+  sqrt(Reduce("+", .prediction_variances(a, newdata, tau)))
+}
+
+# Model and estimand in `.prediction_geometry()`.
+.scale_predictions <- function(a, newdata, probs, conditional) {
+  variance <- .prediction_variances(a, newdata, .prediction_scales(a, newdata))
+  groups <- .scale_groups(a)
+  labels <- .component_labels(a$mv, names(groups))
+  parts <- lapply(seq_along(groups), function(i) {
+    keys <- groups[[i]]
+    value <- sqrt(Reduce("+", variance[keys]))
+    .estimate_result(a, value, sprintf("tau[%d]", seq_len(ncol(value))), paste0("scale/", labels[i]),
+                     paste0("Scale Term Posterior Prediction (", labels[i], ")"), probs, conditional,
+                     .block_active(a, keys))
   })
-  names(out) <- components
-
-  return(out)
+  .new_brma_samples_list(setNames(parts, labels))
 }
 
-
-.predict_brma_estimate_draws <- function(context, location_state, scale_state) {
-
-  object               <- context[["object"]]
-  conditioning_depth   <- context[["conditioning_depth"]]
-  new_data             <- context[["new_data"]]
-  outcome_data         <- context[["outcome_data"]]
-  outcome_type         <- context[["outcome_type"]]
-  posterior_samples    <- context[["posterior_samples"]]
-  K                    <- context[["K"]]
-  random_mv            <- context[["random_mv"]]
-  mu_samples           <- location_state[["mu"]]
-  fixed_mu             <- location_state[["fixed_mu"]]
-  blup_vi              <- location_state[["blup_vi"]]
-  blup_bias_offset     <- location_state[["blup_bias_offset"]]
-  tau_within_samples   <- scale_state[["within"]]
-  tau_between_samples  <- scale_state[["between"]]
-
-  if (isTRUE(context[["is_joint_selection"]]) &&
-      conditioning_depth == "estimate") {
-    parts <- location_state[["selection_parts"]]
-    if (is.null(parts)) {
-      parts <- .predict_joint_selection_gaussian_parts(
-        object = object, data = new_data, posterior_samples = posterior_samples,
-        fixed_mu = fixed_mu, within = tau_within_samples,
-        between = tau_between_samples, fitted_context = TRUE,
-        bias_offset = blup_bias_offset
-      )
-    }
-    return(.predict_joint_selection_source_posterior(
-      parts, outcome_data[["yi"]], draw = TRUE
-    ))
+# Draw every block afresh, with one shared value for repeated grouping
+# labels. A structured block can have a draw-specific covariance shape.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Joint Gaussian innovations
+#'
+#' Samples new random contributions and supplies Gaussian noise to prediction.
+#'
+#' @section Model and estimand of fresh Gaussian rows:
+#' Given a posterior draw and design, new independent blocks have laws
+#' \eqn{N(0,D_j M_j D_j)} with diagonal SD matrices \eqn{D_j} and
+#' \eqn{M_j=\sum_l h_{jl}K_{jl}} from `.prediction_geometry()`.
+#' The marginal contribution is their joint rowwise sum.
+#'
+#' @section Derivation:
+#' 1. For a single kernel take \eqn{\sqrt h} outside the draw. Otherwise
+#'    take an orthonormal basis \eqn{Q} of the column space of all rescaled
+#'    \eqn{K_{jl}} in each independent set of rows. Then
+#'    \eqn{M_j=Q(\sum_l h_{jl}Q^TK_{jl}Q)Q^T}, and `.weighted_rows()` factors the
+#'    inner matrix for all draws.
+#' 2. For `root` \eqn{L} with \eqn{L^TL=M}, a row \eqn{z} of independent standard
+#'    normals gives \eqn{\mathrm{Cov}((zL)^T)=L^TL}. Use diagonal SDs,
+#'    Cholesky or \eqn{L=\Lambda_+^{1/2}Q_+^T} on the positive eigenspace.
+#'    Multiply the result by `sd` and sum independent contributions.
+#' 3. The same construction draws sampling noise for a supplied `V_new`.
+#'    Variance vectors give diagonal matrices, lists give block diagonals
+#'    and a shared loading gives \eqn{\mathrm{diag}(d)+ll^T}. SEs are
+#'    the square roots of its diagonal.
+#'
+#' @section What must not change:
+#' Preserve singular directions, repeated labels and cross-row dependence.
+#' These draws never use the fitted effects. `.linked_effects()` does.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-prediction-parity.R`
+#'
+#' @param a Prepared analysis.
+#' @param geometry Group kernels and owners.
+#' @param tau Shared or component scales.
+#' @param sources Blocks to draw.
+#' @return A draw by prediction matrix.
+#' @noRd
+.prediction_random <- function(a, geometry, tau, sources = seq_along(geometry$groups)) {
+  weights <- .mv_weights(a, a$draws)
+  result <- 0 * .block_sd(tau, 1L)
+  for (j in sources) {
+    index <- which(geometry$owner == j)
+    result <- result + .block_innovation(geometry$kernel[index], weights[, index, drop = FALSE], .block_sd(tau, j))
   }
-  if (isTRUE(context[["is_joint_selection"]]) &&
-      !context[["bias_adjusted"]] && conditioning_depth != "estimate") {
-    parts <- .predict_joint_selection_response_setup(context, location_state, scale_state)
-    y <- .outcome_rng.selnorm_mvn(
-      mu_samples = parts[["means"]], covariance_samples = parts[["covariance"]],
-      sei = outcome_data[["sei"]], selection_context = parts[["selection_context"]],
-      dependency_blocks = parts[["dependency_blocks"]]
-    )
-    return(.predict_joint_selection_source_posterior(parts, y, draw = TRUE))
-  }
+  result
+}
 
-  if (conditioning_depth == "marginal") {
-    if (random_mv) {
-      true_effects_samples <- fixed_mu +
-        .predict_brma_mv_new_effect_random_draws(
-          object            = object,
-          data              = new_data,
-          posterior_samples = posterior_samples
-        )
+# One draw of the contribution of a block for each posterior draw.
+# Model and estimand in `.prediction_random()`.
+.block_innovation <- function(kernels, weights, sd) {
+  result <- 0 * sd
+  pattern <- Reduce("+", lapply(kernels, abs))
+  diagonal <- length(kernels) == 1L && all(pattern[row(pattern) != col(pattern)] == 0)
+  for (rows in if (diagonal) list(seq_len(ncol(sd))) else .dependency_blocks(pattern)) {
+    basis <- lapply(kernels, function(K) K[rows, rows, drop = FALSE])
+    if (all(unlist(basis) == 0)) next
+    if (length(kernels) == 1L) {
+      shape <- sqrt(weights[, 1L]) * .gaussian_rows(nrow(sd), basis[[1L]])
     } else {
-      effect_mean <- fixed_mu
-      if (context[["is_multilevel"]]) {
-        effect_mean <- effect_mean + .evaluate.brma.cluster_effects(
-          fit               = object[["fit"]],
-          tau_between       = tau_between_samples,
-          cluster           = outcome_data[["cluster"]],
-          same_data         = FALSE,
-          effect_direction  = context[["effect_direction"]],
-          posterior_samples = posterior_samples
-        )
-      }
-      true_effects_samples <- if (outcome_type == "norm") {
-        .evaluate.brma.true_effects.norm(
-          mu_samples  = effect_mean,
-          tau_within  = tau_within_samples,
-          yi          = outcome_data[["yi"]],
-          sei         = sqrt(blup_vi),
-          same_data   = FALSE
-        )
-      } else {
-        .evaluate.brma.true_effects.glmm(
-          fit               = object[["fit"]],
-          mu_samples        = effect_mean,
-          tau_within        = tau_within_samples,
-          same_data         = FALSE,
-          K                 = K,
-          posterior_samples = posterior_samples
-        )
-      }
+      # The kernels of a random slope have two dimensions for any number of rows.
+      # The units of the predictors must not decide which dimensions count.
+      space <- svd(do.call(cbind, lapply(basis, function(K) K / max(abs(K), .Machine$double.xmin))), nv = 0L)
+      axes <- space$u[, space$d > 1e-12 * space$d[1L], drop = FALSE]
+      shape <- tcrossprod(.weighted_rows(lapply(basis, function(K) crossprod(axes, K %*% axes)), weights), axes)
     }
-  } else if (conditioning_depth == "cluster") {
-    true_effects_samples <- if (outcome_type == "norm") {
-      .evaluate.brma.true_effects.norm(
-        mu_samples  = mu_samples,
-        tau_within  = tau_within_samples,
-        yi          = outcome_data[["yi"]],
-        sei         = sqrt(blup_vi),
-        same_data   = FALSE
-      )
-    } else {
-      .evaluate.brma.true_effects.glmm(
-        fit               = object[["fit"]],
-        mu_samples        = mu_samples,
-        tau_within        = tau_within_samples,
-        same_data         = FALSE,
-        K                 = K,
-        posterior_samples = posterior_samples
-      )
-    }
-  } else if (outcome_type != "norm") {
-    true_effects_samples <- mu_samples
-  } else if (random_mv) {
-    true_effects_samples <- fixed_mu +
-      .predict_brma_mv_random_posterior(
-        object            = object,
-        mu_samples        = fixed_mu,
-        posterior_samples = posterior_samples,
-        bias_offset       = blup_bias_offset
-      )
-  } else if (context[["is_multilevel"]] && !context[["is_weightfunction"]]) {
-    true_effects_samples <- fixed_mu +
-      .evaluate.brma.multilevel_posterior.norm(
-        mu_samples  = fixed_mu,
-        tau_within  = tau_within_samples,
-        tau_between = tau_between_samples,
-        yi          = outcome_data[["yi"]],
-        vi          = blup_vi,
-        cluster     = outcome_data[["cluster"]],
-        bias_offset = blup_bias_offset
-      )
-  } else if (context[["is_known_v"]]) {
-    true_effects_samples <- .evaluate.brma.known_v_posterior.norm(
-      mu_samples  = fixed_mu,
-      tau_within  = tau_within_samples,
-      yi          = outcome_data[["yi"]],
-      known_V     = .data_known_v_data(new_data),
-      bias_offset = blup_bias_offset
-    )
+    result[, rows] <- sd[, rows, drop = FALSE] * shape
+  }
+  result
+}
+
+# One Gaussian row per draw with covariance sum_j weights[draw, j] * kernels[[j]].
+# Runs the Cholesky factorization for all draws at once. Each draw starts with the coordinate
+# that has the largest remaining variance, which keeps singular covariances accurate.
+# Model and estimand in `.prediction_random()`.
+.weighted_rows <- function(kernels, weights) {
+  size <- ncol(kernels[[1L]])
+  n <- nrow(weights)
+  # Bound the memory of the covariances.
+  batch <- max(1, floor(2e7 / size^2))
+  if (n > batch) {
+    sets <- split(seq_len(n), ceiling(seq_len(n) / batch))
+    return(do.call(rbind, lapply(sets, function(i) .weighted_rows(kernels, weights[i, , drop = FALSE]))))
+  }
+  variance <- tcrossprod(weights, matrix(vapply(kernels, diag, numeric(size)), size))
+  root <- .pivoted_roots(variance, function(pivot) {
+    Reduce("+", Map(function(K, l) weights[, l] * K[pivot, , drop = FALSE], kernels, seq_along(kernels)))
+  }, drop(abs(weights) %*% vapply(kernels, function(K) max(abs(K)), numeric(1L))))
+  result <- matrix(0, n, size)
+  for (l in seq_len(size)) result <- result + root[, , l] * stats::rnorm(n)
+  result
+}
+
+# Pivoted Cholesky factors of one covariance matrix per draw, as a draw by coordinate by step array.
+# `row_of()` returns the row of each covariance that belongs to a vector of pivots, and `size` bounds its entries.
+# Without `size`, steps at the end that are zero in every draw are dropped.
+# Model and estimand in `.prediction_random()`.
+.pivoted_roots <- function(variance, row_of, size = NULL) {
+  n <- nrow(variance)
+  root <- array(0, c(n, ncol(variance), ncol(variance)))
+  # Rounding error of the entries of the covariance
+  limit <- 1e-12 * if (is.null(size)) apply(variance, 1L, max) else size
+  rank <- 0L
+  for (step in seq_len(ncol(variance))) {
+    if (any(variance < -100 * limit)) .invalid("Prediction covariance must be positive semidefinite.")
+    pivot <- max.col(variance, ties.method = "first")
+    largest <- variance[cbind(seq_len(n), pivot)]
+    if (all(largest <= limit)) break
+    column <- matrix(row_of(pivot), n)
+    for (l in seq_len(step - 1L)) column <- column - root[, , l] * root[cbind(seq_len(n), pivot, l)]
+    column <- column * ifelse(largest > limit, 1 / sqrt(abs(largest)), 0)
+    root[, , step] <- column
+    variance <- variance - column^2
+    rank <- step
+  }
+  if (is.null(size)) root[, , seq_len(rank), drop = FALSE] else root
+}
+
+# Matrix L returns jointly Gaussian rows Z %*% L with the requested
+# covariance, including deterministic coordinates of singular designs.
+# Model and estimand in `.prediction_random()`.
+.prediction_root <- function(M) {
+  k <- ncol(M)
+  if (!is.matrix(M) || !is.numeric(M) || nrow(M) != k || !k || any(!is.finite(M)) ||
+      any(diag(M) < 0)) .invalid("Supply a finite covariance matrix with nonnegative variances.")
+  if (any(abs(M - t(M)) > 1e-10 * max(diag(M)))) .invalid("Prediction covariance must be symmetric.")
+  M <- (M + t(M)) / 2
+  root <- tryCatch(chol(M), error = function(e) NULL)
+  if (!is.null(root)) return(root)
+  eig <- eigen(M, symmetric = TRUE)
+  if (min(eig$values) < -max(abs(eig$values)) * k * 10 * .Machine$double.eps) {
+    .invalid("Prediction covariance must be positive semidefinite.")
+  }
+  keep <- eig$values > 0
+  sqrt(eig$values[keep]) * t(eig$vectors[, keep, drop = FALSE])
+}
+
+# Model and estimand in `.prediction_random()`.
+.gaussian_rows <- function(n, M) {
+  if (all(M[row(M) != col(M)] == 0)) {
+    if (any(diag(M) < 0)) .invalid("Negative predictive sampling variance.")
+    return(sweep(matrix(stats::rnorm(n * ncol(M)), n), 2L, sqrt(diag(M)), "*"))
+  }
+  root <- .prediction_root(M)
+  matrix(stats::rnorm(n * nrow(root)), n) %*% root
+}
+
+# Model and estimand in `.prediction_random()`.
+.gaussian_sample <- function(cov) drop(.gaussian_rows(1L, cov))
+
+# Condition a diagonal random effect against a shared sampling error
+# without a dense solve per draw. Conditional on the common innovation
+# the effects are independent, with a second variance term for uncertainty
+# about that innovation.
+# Model and estimand in `.gaussian_update()`.
+.rank_one_conditional <- function(plan, tau, base, residual, simulate) {
+  scale <- t(tau)
+  G <- plan$kernel * scale^2
+  M <- plan$diagonal + G
+  score <- .rank_one_solve(plan, scale, t(residual))
+  center <- base + t(G * score)
+  gain <- G / M
+  independent <- gain * plan$diagonal
+  information <- 1 + colSums(plan$loading^2 / M)
+  shared <- sweep(plan$loading * gain, 2L, sqrt(information), "/")
+  if (!simulate) return(list(mean = center, variance = t(independent + shared^2)))
+  innovation <- t(shared) * stats::rnorm(nrow(base))
+  center <- center + innovation + sqrt(t(independent)) * stats::rnorm(length(base))
+  list(mean = center, variance = matrix(0, nrow(base), ncol(base)))
+}
+
+# Conditional Gaussian update used for known sampling covariance, retained
+# selection sources, and cluster effects. Keep the two uncertainty terms
+# separate to avoid subtracting nearly equal posterior variances.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Conditional Gaussian innovation
+#'
+#' Updates integrated effects for prediction and selection reconstruction.
+#'
+#' @section Model and estimand of conditional Gaussian effects:
+#' Let \eqn{r=u+e}, \eqn{u\sim N(0,G)} and \eqn{e\sim N(0,V)} independently.
+#' Return the mean and marginal variances of \eqn{u\mid r}, or a joint draw.
+#'
+#' @section Derivation:
+#' 1. Put \eqn{A=G(G+V)^{-1}} (`gain`). The innovation \eqn{u-Ar} has
+#'    covariance \eqn{G-A(G+V)=0} with \eqn{r}, hence is independent of it.
+#'    Its covariance is
+#'    \deqn{C=(I-A)G(I-A)^T+AVA^T=G-AG.}
+#' 2. Use `shift` \eqn{Ar} and compute the diagonal by rowwise inner products.
+#'    For simulation add \eqn{(I-A)u'-Ae'} from fresh independent draws.
+#'    The remaining variance is then zero.
+#' 3. For diagonal \eqn{G} and \eqn{V=\mathrm{diag}(d)+ll^T}, condition first
+#'    on the common standard normal error. With \eqn{M_i=G_{ii}+d_i},
+#'    its posterior precision is `information` \eqn{q=1+\sum_i l_i^2/M_i}.
+#'    At fixed common error the scalar gain is \eqn{k_i=G_{ii}/M_i} and
+#'    conditional variance \eqn{k_i d_i}. Integrating that error adds
+#'    \eqn{ss^T} with `shared` \eqn{s_i=k_i l_i/\sqrt q}. A common sign reversal
+#'    of this centered innovation preserves its joint law. The mean uses
+#'    the same solve as `.mv_random_shifts()`.
+#'
+#' @section What must not change:
+#' A single shared innovation per draw preserves conditional correlation.
+#' Keep both covariance terms even when one is small.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `maths/checks/prediction.wl`
+#' * `tests/testthat/test-maths-prediction.R`
+#' * `tests/testthat/test-prediction-parity.R`
+#'
+#' @param G,V Latent and sampling covariance.
+#' @param residual Observed minus expected outcome.
+#' @param draw Posterior index.
+#' @param simulate Generate a realization.
+#' @param error Optional independent sampling innovation.
+#' @return Shift and remaining marginal variances.
+#' @noRd
+.gaussian_update <- function(G, V, residual, draw, simulate, error = NULL) {
+  gain <- G %*% .precision(G + V, draw)
+  complement <- diag(ncol(G)) - gain
+  shift <- drop(gain %*% residual)
+  if (simulate) {
+    effect <- .gaussian_sample(G)
+    if (is.null(error)) error <- .gaussian_sample(V)
+    shift <- shift + drop(complement %*% effect - gain %*% error)
+    variance <- numeric(ncol(G))
   } else {
-    true_effects_samples <- .evaluate.brma.true_effects_posterior.norm(
-      mu_samples  = if (context[["is_multilevel"]]) mu_samples else fixed_mu,
-      tau_within  = tau_within_samples,
-      yi          = outcome_data[["yi"]],
-      sei         = sqrt(blup_vi),
-      bias_offset = blup_bias_offset
-    )
+    variance <- rowSums((gain %*% V) * gain) + rowSums((complement %*% G) * complement)
+    if (any(!is.finite(variance) | variance < 0)) .unsupported("Unresolved conditional variance")
   }
-
-  return(true_effects_samples)
+  list(shift = shift, variance = variance)
 }
 
-
-.predict_brma_response <- function(context, location_state, scale_state) {
-
-  object             <- context[["object"]]
-  as_measure         <- context[["as_measure"]]
-  bias_adjusted      <- context[["bias_adjusted"]]
-  conditioning_depth <- context[["conditioning_depth"]]
-  new_data           <- context[["new_data"]]
-  known_V_new        <- context[["known_V_new"]]
-  priors             <- context[["priors"]]
-  is_weightfunction  <- context[["is_weightfunction"]]
-  is_joint_selection <- isTRUE(context[["is_joint_selection"]])
-  is_known_v         <- context[["is_known_v"]]
-  outcome_type       <- context[["outcome_type"]]
-  posterior_samples  <- context[["posterior_samples"]]
-  outcome_data       <- context[["outcome_data"]]
-  K                  <- context[["K"]]
-  mu_samples         <- location_state[["mu"]]
-  tau_within_samples <- scale_state[["within"]]
-
-  # different model types have different output structures
-  if (is.element(outcome_type, c("bin", "pois"))) {
-
-    true_effects_samples <- .predict_brma_estimate_draws(
-      context        = context,
-      location_state = location_state,
-      scale_state    = scale_state
-    )
-
-    if (as_measure) {
-      .check_glmm_response_as_measure(outcome_type, outcome_data)
+# Condition on each draw's retained latent coordinates. For a known V,
+# add a joint Gaussian innovation to the conditional mean.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Latent uncertainty at fitted rows
+#'
+#' Constructs fitted true effects and new estimates in fitted clusters for prediction.
+#'
+#' @section Model and estimand of fitted truth:
+#' Given the posterior row and retained effects, write \eqn{y_i=c_i+u_i+e_i}
+#' with independent \eqn{u_i\sim N(0,h_i)} and sampling variance \eqn{s_i^2}.
+#' Estimate depth conditions on the fitted observation. Cluster depth
+#' predicts a fresh \eqn{u_i} with the fitted cluster contribution retained.
+#'
+#' @section Derivation:
+#' 1. After retaining the cluster, `within` is \eqn{\sqrt{h_i}}. For
+#'    cluster depth return this variance around `center`. For fitted
+#'    counts use the sampled standardized effect times `within`.
+#' 2. For Gaussian estimates, normalize
+#'    \eqn{N(u_i;0,h_i)N(y_i;c_i+u_i,s_i^2)} over \eqn{u_i}. A likelihood
+#'    weight repeats the pair \eqn{(u_i,e_i)}, so it does not enter here.
+#'    The exponent depends on \eqn{u_i} through
+#'    \deqn{-\frac{h_i+s_i^2}{2h_i s_i^2}\left[u_i-\frac{h_i(y_i-c_i)}{h_i+s_i^2}\right]^2.}
+#'    Thus `gain` is \eqn{h_i/(h_i+s_i^2)} and remaining variance is
+#'    `gain` times \eqn{s_i^2}, also valid at \eqn{h_i=0} by continuity.
+#' 3. For known covariance use the innovation of `.gaussian_update()` for all
+#'    draws at once through `.covariance_shift()`, its scalar or
+#'    shared-error form, or `C_rm_mv_cond_moments` for moments.
+#'    Selection uses `.reconstruct_selection()` or `.selection_cluster()`.
+#'    `.true_draws()` adds independent noise only for remaining variances.
+#'
+#' @section What must not change:
+#' Subtract the unadjusted center from observations. A conditional mean
+#' alone omits latent posterior uncertainty. The sampling variance is never
+#' divided by a likelihood weight.
+#'
+#' @section Decisions:
+#' 2026-12-31-weights-repeat-estimate-effects
+#'
+#' @section Checks:
+#' * `tests/testthat/test-prediction-parity.R`
+#' * `tests/testthat/test-selection-predictions.R`
+#' * `tests/testthat/test-maths-prediction.R`
+#'
+#' @param a Prepared analysis.
+#' @param bias_adjusted Remove regression bias in output.
+#' @param depth Estimate or cluster.
+#' @param simulate Sample correlated innovations.
+#' @return Centers and remaining marginal variances.
+#' @noRd
+.conditional_effect_moments <- function(a, bias_adjusted = FALSE, depth = "estimate", simulate = FALSE) {
+  if (!depth %in% c("estimate", "cluster")) .invalid("Expected estimate or cluster conditioning.")
+  if (depth == "cluster" && (!a$multilevel || !is.null(a$mv))) {
+    .invalid("Cluster depth requires a model fitted with cluster.")
+  }
+  if (!is.null(a$selection)) {
+    if (depth == "estimate") return(.fitted_selection(a, bias_adjusted, simulate))
+    cluster <- .selection_cluster(a, bias_adjusted, simulate)
+    cluster$variance <- cluster$variance + .within(a, a$draws, .tau_draws(a))^2
+    return(cluster)
+  }
+  tau <- .prediction_scales(a)
+  location <- .location(a)
+  observed <- .observed_location(a, location)
+  base <- if (bias_adjusted) location else observed
+  if (depth == "estimate" && !is.null(a$V) && !.selected(a)) {
+    weights <- .mv_weights(a, a$draws)
+    result <- base
+    variance <- matrix(0, nrow(base), ncol(base))
+    delta <- sweep(-observed, 2L, a$y, "+")
+    if (!length(a$mv$kernel)) return(list(mean = result, variance = variance))
+    if (!is.null(a$mv$rank_one)) return(.rank_one_conditional(a$mv$rank_one, .block_sd(tau, 1L), base, delta, simulate))
+    singleton <- lengths(a$mv$partition) == 1L
+    if (any(singleton)) {
+      rows <- unlist(a$mv$partition[singleton], use.names = FALSE)
+      latent <- .row_scale(a)[, rows, drop = FALSE]^2
+      sampling <- diag(a$V)[rows]
+      total <- sweep(latent, 2L, sampling, "+")
+      if (any(total <= 0)) .unsupported("A zero marginal variance for a fitted observation")
+      gain <- latent / total
+      result[, rows] <- base[, rows, drop = FALSE] + gain * delta[, rows, drop = FALSE]
+      variance[, rows] <- sweep(gain, 2L, sampling, "*")
     }
+    if (any(!singleton) && !simulate) {
+      storage.mode(base) <- "double"
+      storage.mode(delta) <- "double"
+      storage.mode(weights) <- "double"
+      owner <- if (is.list(tau)) as.integer(.block_owner(a)) else NULL
+      part_multi <- lapply(a$mv$partition[!singleton], as.integer)
+      res_cpp <- .Call(
+        C_rm_mv_cond_moments,
+        base, delta, a$V, a$mv$kernel, weights, tau, owner, part_multi
+      )
+      if (is.list(res_cpp) && !is.null(res_cpp$error)) {
+        if (identical(res_cpp$error, "precision")) .precision_unavailable(res_cpp$draw, res_cpp$value)
+        .unsupported("Unresolved conditional variance")
+      }
+      multi_rows <- unlist(a$mv$partition[!singleton], use.names = FALSE)
+      result[, multi_rows] <- res_cpp$mean[, multi_rows, drop = FALSE]
+      variance[, multi_rows] <- res_cpp$variance[, multi_rows, drop = FALSE]
+      return(list(mean = result, variance = variance))
+    }
+    if (any(!singleton)) {
+      parts <- a$mv$partition[!singleton]
+      rows <- unlist(parts, use.names = FALSE)
+      geometry <- .prediction_geometry(a, NULL)
+      geometry$kernel <- lapply(geometry$kernel, function(K) K[rows, rows, drop = FALSE])
+      scales <- if (is.list(tau)) lapply(tau, function(sd) sd[, rows, drop = FALSE]) else tau[, rows, drop = FALSE]
+      sds <- lapply(seq_along(geometry$groups), function(j) .block_sd(scales, j))
+      V <- a$V[rows, rows, drop = FALSE]
+      effect <- .prediction_random(a, geometry, scales)
+      residual <- delta[, rows, drop = FALSE] - effect - .gaussian_rows(nrow(base), V)
+      active <- which(Reduce("|", lapply(seq_along(geometry$owner), function(l) weights[, l] != 0 & rowSums(sds[[geometry$owner[l]]]) > 0)))
+      if (length(active)) {
+        effect[active, ] <- effect[active, , drop = FALSE] + .covariance_shift(
+          residual[active, , drop = FALSE], V, geometry$kernel, weights[active, , drop = FALSE],
+          lapply(sds, function(sd) sd[active, , drop = FALSE]), geometry$owner,
+          split(seq_along(rows), rep(seq_along(parts), lengths(parts))), active, seq_along(rows))
+      }
+      result[, rows] <- base[, rows, drop = FALSE] + effect
+    }
+    return(list(mean = result, variance = variance))
+  }
+  center <- .cluster_location(a, a$draws, base, tau)
+  within <- .within(a, a$draws, tau)
+  if (depth == "cluster") return(list(mean = center, variance = within^2))
+  if (a$family != "normal") {
+    truth <- center + within * a$draws[, .auxiliary_names(a, "theta"), drop = FALSE]
+    return(list(mean = truth, variance = 0 * truth))
+  }
+  variance <- a$se^2
+  gain <- within^2 / sweep(within^2, 2L, variance, "+")
+  residual <- sweep(-.cluster_location(a, a$draws, observed, tau), 2L, a$y, "+")
+  list(mean = center + gain * residual, variance = sweep(gain, 2L, variance, "*"))
+}
 
-    if (outcome_type == "bin") {
+# Model and estimand in `.conditional_effect_moments()`.
+.true_draws <- function(a, bias_adjusted = TRUE) {
+  result <- .conditional_effect_moments(a, bias_adjusted, simulate = TRUE)
+  if (all(result$variance == 0)) return(result$mean)
+  result$mean + sqrt(result$variance) * stats::rnorm(length(result$mean))
+}
 
-      if (conditioning_depth == "estimate") {
-        if (K != nrow(object[["data"]][["outcome"]])) {
-          stop("Existing-data GLMM response prediction has inconsistent K.",
-               call. = FALSE)
+# Resolve names at the same time as the reported quantity. Row labels
+# correspond to predictions, while pooled draws name a single quantity.
+# Model and estimand in `predict.brma()`.
+.prediction <- function(a, values, keep, probs, target, pooled, cluster, conditional, as_measure,
+                        output_measure, transform) {
+  type <- target$type
+  depth <- target$conditioning_depth
+  values <- values[keep, , drop = FALSE]
+  chains <- if (conditional) rep(1L, sum(keep)) else a$chain
+  component <- switch(type, terms = "location", scale = "scale", location = "location",
+                      estimate = "estimate", response = "response")
+  prefix <- switch(type, terms = "mu", scale = "tau", response = "yi", estimate = "theta",
+                   location = if (cluster) "mu_cluster" else if (depth == "estimate") "theta" else "mu")
+  title <- switch(type,
+    terms = "Location Term Posterior Prediction",
+    scale = "Scale Term Posterior Prediction",
+    location = if (cluster) {
+      if (pooled) "Cluster-Level Posterior Prediction" else "Cluster-Level Fitted Location"
+    } else if (depth != "estimate") "Location Term Posterior Prediction" else
+      "True Effects (BLUPs)",
+    estimate = "True Effect Posterior Prediction",
+    response = if (!is.null(a$selection) && depth == "estimate" && !target$new_rows) {
+      "Fitted True-Effect Replication Posterior Prediction"
+    } else if (a$family == "normal") "Observations Posterior Prediction" else
+      if (as_measure) "Observed Effect-Size Estimator Posterior Prediction" else "Observed Counts Posterior Prediction"
+  )
+  if (pooled) title <- paste("Aggregated", title)
+  if (as_measure && type != "scale") title <- .effect_title(title, a$measure, output_measure, transform)
+  if (conditional) title <- paste("Conditional", title)
+  # Raw arm draws already carry their alternating ai/ci or x1i/x2i names.
+  if (as_measure) colnames(values) <- if (pooled) prefix else paste0(prefix, "[", seq_len(ncol(values)), "]")
+  rownames(values) <- NULL
+  .new_brma_samples(values, chains, probs, component = component, title = title)
+}
+
+.prediction_data <- function(newdata) {
+  if (is.null(newdata) || isTRUE(newdata)) return(newdata)
+  if (!is.data.frame(newdata)) {
+    if (!is.list(newdata) || is.null(names(newdata)) || any(!nzchar(names(newdata))) ||
+        anyDuplicated(names(newdata))) .invalid("Supply a data frame or a named prediction list.")
+    size <- lengths(newdata)
+    if (!length(size) || any(!size %in% c(1L, max(size)))) .invalid("New data columns have incompatible sizes.")
+    newdata <- tryCatch(as.data.frame(newdata, optional = TRUE),
+                        error = function(e) .invalid("Supply one value per prediction row."))
+  }
+  if (!nrow(newdata) || anyDuplicated(names(newdata)) || anyNA(names(newdata)) ||
+      any(!nzchar(names(newdata)))) .invalid("Supply nonempty prediction data with distinct column names.")
+  newdata
+}
+
+# Model and estimand in `.prediction_random()`.
+.prediction_covariance <- function(value, n) {
+  if (inherits(value, "known_v_factor")) {
+    factor <- known_v_factor(value$diagonal, value$loading)
+    if (length(factor$diagonal) != n) .invalid("Invalid dimensions of V_new.")
+    value <- diag(factor$diagonal, n) + tcrossprod(factor$loading)
+  } else if (is.list(value)) {
+    if (!length(value) || !all(vapply(value, function(block) {
+      is.matrix(block) && is.numeric(block) && nrow(block) > 0L && nrow(block) == ncol(block)
+    }, logical(1)))) .invalid("Supply square numeric covariance blocks for V_new.")
+    sizes <- vapply(value, nrow, integer(1L))
+    if (sum(sizes) != n) .invalid("Invalid dimensions of V_new blocks.")
+    M <- matrix(0, n, n)
+    last <- 0L
+    for (j in seq_along(value)) {
+      rows <- last + seq_len(sizes[j])
+      M[rows, rows] <- value[[j]]
+      last <- last + sizes[j]
+    }
+    value <- M
+  } else if (is.numeric(value) && is.null(dim(value)) && length(value) == n) value <- diag(value, n)
+  if (!is.numeric(value) || !identical(dim(value), c(n, n))) .invalid("Invalid dimensions of V_new.")
+  M <- matrix(as.numeric(value), n, n)
+  .prediction_root(M)
+  (M + t(M)) / 2
+}
+
+# Model and estimand in `.prediction_random()`.
+.prediction_se <- function(data, V, measure) {
+  known <- if (!is.null(V)) diag(V)
+  .gaussian_domain(known, "diag(V_new)", measure, allow_zero = TRUE)
+  for (id in c("vi", "sei")) {
+    x <- data[[id]]
+    if (is.null(x)) next
+    if (!is.numeric(x) || !is.null(dim(x)) || length(x) != nrow(data)) {
+      .invalid("Supply one numeric sampling uncertainty per prediction row.")
+    }
+    .gaussian_domain(x, id, measure, allow_zero = TRUE)
+    if (!is.null(known)) {
+      reference <- if (id == "vi") known else sqrt(known)
+      if (anyNA(x) || any(abs(x - reference) > .Machine$double.eps * pmax(x, reference))) {
+        .invalid("New sampling errors must agree with diag(V_new).")
+      }
+    }
+  }
+  if (!is.null(known)) return(sqrt(known))
+  if (is.null(data[["vi"]]) && is.null(data[["sei"]])) .invalid("Supply newdata with sei or vi.")
+  se <- .gaussian_se(data[["vi"]], data[["sei"]])
+  if (anyNA(se)) .invalid("Supply sei or vi for every prediction row.")
+  se
+}
+
+# Model and estimand in `predict.brma()`.
+.prediction_context <- function(a, data, type, adjusted, V_new, fresh = TRUE, quiet = FALSE) {
+  explicit <- is.data.frame(data)
+  gaussian <- a$family == "normal"
+  response <- gaussian && type == "response"
+  selected <- !adjusted && .selected(a) && type %in% c("estimate", "response")
+  shift <- !adjusted && type != "scale" && any(a$bias$kind %in% c("PET", "PEESE"))
+  needs_error <- response || selected || shift
+  if (isTRUE(data) && type == "response") .invalid("Response prediction needs individual observation rows.")
+  if (isTRUE(data) && selected) .invalid("A selected prediction requires an observation-level sampling error.")
+  if (!is.null(V_new) && (!explicit || is.null(a$V) || !(response || selected))) {
+    .invalid("Use V_new only for explicit sampling-dependent predictions from known-V models.")
+  }
+  bias <- a$bias
+  se <- a$se
+  V <- if (!explicit && response) .sampling_cov(a)
+  if (explicit && gaussian && needs_error) {
+    n <- nrow(data)
+    if (selected || shift) {
+      exempt <- data[["bias_exempt"]]
+      if (is.null(exempt) && any(bias$exempt)) .invalid("Supply bias_exempt for each new prediction.")
+      if (is.null(exempt)) exempt <- rep(FALSE, n)
+      if (!is.logical(exempt) || !is.null(dim(exempt)) || anyNA(exempt) || length(exempt) != n) {
+        .invalid("Supply one logical bias_exempt flag per prediction.")
+      }
+      bias$exempt <- exempt
+    }
+    if (needs_error && !is.null(a$V) && (response || selected) && is.null(V_new)) {
+      .invalid("Supply V_new for the new known-V prediction rows.")
+    }
+    if (!is.null(V_new)) V <- .prediction_covariance(V_new, n)
+    se <- .prediction_se(data, V, a$measure)
+    if (!is.null(V)) {
+      # Only a declared covariance supplies both columns. A variance
+      # inferred from a single SE column cannot fill a missing moderator.
+      data$sei <- se
+      data$vi <- diag(V)
+    } else if (response || selected) V <- diag(se^2, n)
+    if (selected && any(se <= 0 & !bias$exempt)) .invalid("Selection requires positive sampling errors.")
+  }
+  if (explicit && selected && all(bias$exempt)) selected <- FALSE
+  joint <- selected && (!is.null(a$selection) || (explicit && !is.null(a$V)))
+  list(data = data, bias = bias, se = se, V = V, selected = selected, joint = joint, shift = shift,
+       fresh = fresh, quiet = quiet)
+}
+
+# Model and estimand in `predict.brma()`.
+.prediction_cluster <- function(a, data) {
+  if (is.null(data)) return(a$cluster)
+  if (!is.null(a$mv$between)) {
+    key <- names(a$mv$blocks)[a$mv$between]
+    return(as.integer(.prediction_group(a$mv$prediction_groups[[key]], data)))
+  }
+  ids <- .cluster_identifiers(a, data)
+  if (is.null(ids)) return(seq_len(nrow(data)))
+  group <- .prediction_group(list(columns = "cluster"), data.frame(cluster = ids))
+  match(group, unique(group))
+}
+
+# The fitted column, or the column `cluster` without it.
+# Model and estimand in `predict.brma()`.
+.cluster_identifiers <- function(a, data) {
+  ids <- if (!is.null(a$cluster_variable)) data[[a$cluster_variable]]
+  if (is.null(ids)) ids <- data[["cluster"]]
+  if (!is.null(ids) && (!is.atomic(ids) || !is.null(dim(ids)))) .invalid("Invalid cluster identifiers.")
+  ids
+}
+
+# Model and estimand in `.count_response()`.
+.new_count_sizes <- function(a, newdata) {
+  if (is.null(newdata)) return(a$counts[c("n1", "n2")])
+  n <- nrow(newdata)
+  bin <- a$family == "binomial"
+  sizes <- list()
+  for (j in 1:2) {
+    key <- if (bin) c("n1i", "n2i")[j] else c("t1i", "t2i")[j]
+    observed <- if (bin) c("ai", "ci")[j] else c("x1i", "x2i")[j]
+    complement <- c("bi", "di")[j]
+    size <- newdata[[key]]
+    events <- newdata[[observed]]
+    if (!is.null(events)) events <- .numeric_rows(events, n, observed, counts = TRUE)
+    if (bin && !is.null(newdata[[complement]])) {
+      other <- .numeric_rows(newdata[[complement]], n, complement, counts = TRUE)
+      if (is.null(events)) .invalid("Supply events with the corresponding non-events.")
+      if (is.null(size)) size <- events + other
+      if (!is.numeric(size) || anyNA(size) || any(size != events + other)) .invalid("Cell counts disagree with totals.")
+    }
+    size <- .numeric_rows(size, n, key, positive = TRUE, counts = bin)
+    if (bin && !is.null(events) && any(events > size)) .invalid("Events exceed the number of trials.")
+    sizes[[paste0("n", j)]] <- size
+  }
+  sizes
+}
+
+# Resolve the same retained and integrated Gaussian sources on new rows.
+# The publication identifier only links rows when a best-result rule is
+# active. An ordinary product rule needs no extra grouping column.
+# Model and estimand in `.selection_predict()`.
+.selection_for_prediction <- function(a, context, geometry = NULL) {
+  data <- context$data
+  if (is.null(data)) return(a)
+  n <- nrow(data)
+  target <- list(y = numeric(n), se = context$se, weights = NULL, bias = context$bias,
+                 raw_data = data, mv = a$mv, cluster = NULL, V = NULL)
+  event <- a$selection
+  if (is.null(event)) {
+    # A formerly diagonal sampling design can acquire joint dependence
+    # through V_new or through repeated grouping labels. Retain the
+    # fitted roles while resolving the new covariance graph.
+    event <- .selection_plan(a$bias, a$raw_data, a$V, a$se, a$mv, a$cluster,
+                             a$selection_control, NULL, force = TRUE,
+                             scale = a$scale, component_scale = a$component_scale,
+                             priors = a$priors, nulls = a$nulls)
+  }
+  event$known <- context$V
+  if (is.null(a$mv)) {
+    event$kernels <- list(diag(n))
+    if (a$multilevel) {
+      target$cluster <- if (is.null(geometry)) .prediction_cluster(a, data) else geometry$cluster
+      event$kernels[[2L]] <- outer(target$cluster, target$cluster, "==") * 1
+      if (!is.null(geometry)) event$kernels[[2L]] <- event$kernels[[2L]] * outer(!geometry$linked, !geometry$linked)
+      target$cluster_kernel <- event$kernels[[2L]]
+    }
+  } else {
+    target$V <- context$V
+    if (is.null(geometry)) geometry <- .prediction_geometry(a, data)
+    target$mv$terms <- geometry$groups
+    target$mv$kernel <- geometry$kernel
+    target$mv$blocks <- if (!is.null(geometry$blocks)) geometry$blocks else lapply(names(geometry$groups), function(key) {
+      spec <- a$mv$prediction_groups[[key]]
+      .group_kernel(geometry$groups[[key]], spec$R, spec$scaling, isTRUE(spec$scaled))
+    })
+    names(target$mv$blocks) <- names(geometry$groups)
+    network <- Reduce("+", lapply(geometry$kernel, abs), init = abs(context$V))
+    target$mv$partition <- .dependency_blocks(network)
+    event$kernels <- geometry$kernel
+  }
+  # A conditioned error may cross publication groups. It still has to
+  # be generated jointly before the publication event is sampled.
+  network <- Reduce("+", lapply(event$kernels[event$integrated], abs), init = matrix(0, n, n))
+  if (!event$sampling) network <- network + abs(context$V)
+  groups <- seq_len(n)
+  if (any(event$best) && any(!target$bias$exempt)) {
+    key <- event$publication_variable
+    if (!is.null(key)) {
+      ids <- data[[key]]
+      if (!is.atomic(ids) || !is.null(dim(ids)) || length(ids) != n || anyNA(ids)) {
+        .invalid(paste("Supply the publication grouping variable", key, "in newdata."))
+      }
+      groups <- match(ids, unique(ids))
+    } else if (a$multilevel) groups <- target$cluster
+    if (any(network[outer(groups, groups, "!=")] != 0)) {
+      .invalid("A covariance dependency crosses the new publication groups.")
+    }
+    network <- network + outer(groups, groups, "==")
+  }
+  event$publication_groups <- groups
+  event$partition <- .dependency_blocks(network + abs(context$V))
+  event$coef_factor <- NULL
+  event$retained_blocks <- NULL
+  target$selection <- event
+  target
+}
+
+# Conditional reconstruction is after selection. Given the realized y,
+# the selection probabilities cancel. Likelihood weights repeat the integrated
+# effects together with the sampling error, so V is never divided by them.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Reconstruction after publication
+#'
+#' Recovers fitted and simulated truth or individual block means after observing the response.
+#'
+#' @section Model and estimand of selection reconstruction:
+#' Condition on a posterior row and retained sources. Let \eqn{u\sim N(0,G)}
+#' be the sum of integrated effects and \eqn{y=c+u+e} with independent
+#' sampling error \eqn{e\sim N(0,V)}. Selection weights the joint law by
+#' \eqn{W(y)/E[W(Y)]}. The target is the law of the truth given \eqn{y}.
+#'
+#' @section Derivation:
+#' 1. At fixed \eqn{y} both weight and normalizer cancel from the conditional
+#'    ratio. Form `residual` \eqn{r=y-c} using `frame`'s observed location.
+#'    A retained sampling error is already in \eqn{c}, so the missing total
+#'    is exactly \eqn{r}, and \eqn{G^+} replaces \eqn{(G+V)^{-1}} in the blocks. Likelihood weights leave the law unchanged, as in
+#'    `.conditional_effect_moments()`.
+#' 2. For \eqn{G=\sum G_j}, the mean contribution of integrated block \eqn{j} is
+#'    \eqn{G_j(G+V)^{-1}r}. Add retained parts unchanged. The compiled scores
+#'    and moments use this same system on active rows. For the total
+#'    use `.gaussian_update()` with `base` set to the requested bias scale.
+#'    To sample the separate blocks, draw \eqn{u'_j\sim N(0,G_j)} and
+#'    \eqn{e'\sim N(0,V)} and use \eqn{u'_j+G_j(G+V)^{-1}(r-\sum_k u'_k-e')} as in
+#'    `.mv_random_shifts()`.
+#' 3. For cluster prediction retain a sampled cluster or project only its
+#'    covariance `C` against `N`, the remaining sampling and integrated
+#'    estimate covariance. When `N` vanishes the residual fixes the cluster.
+#'
+#' @section What must not change:
+#' Keep the supplied posterior rows. Never select again when reconstructing
+#' truth at a given response. Never divide `V` by a likelihood weight.
+#'
+#' @section Decisions:
+#' 2026-12-31-weights-repeat-estimate-effects
+#'
+#' @section Checks:
+#' * `tests/testthat/test-selection-predictions.R`
+#' * `tests/testthat/test-maths-prediction.R`
+#'
+#' @param a Prepared analysis.
+#' @param frame Conditional Gaussian sources.
+#' @param y Realized outcomes.
+#' @param adjusted Remove regression bias.
+#' @param simulate Sample latent uncertainty.
+#' @param decompose Return separate block contributions.
+#' @return Conditional moments or contributions.
+#' @noRd
+.reconstruct_selection <- function(a, frame, y, adjusted, simulate = FALSE,
+                                   decompose = FALSE) {
+  sampled_error <- frame$sampled_error
+  base <- if (adjusted) frame$latent_location else frame$mean
+  residual <- y - frame$location
+  variance <- matrix(0, nrow(base), ncol(base))
+  output <- base
+  if (decompose) {
+    keys <- a$selection$keys
+    parts <- setNames(lapply(keys, function(key) {
+      retained <- frame$retained_blocks[[key]]
+      if (is.null(retained)) variance else retained
+    }), keys)
+  }
+  if (!is.null(sampled_error) && !decompose) {
+    return(list(mean = base + residual, variance = variance))
+  }
+  V <- frame$V
+  if (!is.null(sampled_error)) V <- matrix(0, ncol(base), ncol(base))
+  if (decompose && simulate) {
+    # Shift one draw from the prior to the observed residual.
+    for (key in names(parts)) {
+      block <- frame$G_blocks[[key]]
+      if (is.null(block) || !length(block$kernels)) next
+      effect <- Reduce("+", lapply(unique(block$index), function(j) {
+        columns <- block$index == j
+        .block_innovation(block$kernels[columns], block$weights[, columns, drop = FALSE], block$roots[[j]])
+      }))
+      parts[[key]] <- effect
+      residual <- residual - effect
+    }
+    if (any(V != 0)) residual <- residual - .gaussian_rows(nrow(residual), V)
+  }
+  if (is.null(sampled_error) && (decompose || !simulate) && inherits(frame$G, "selection_covariances") &&
+      !is.null(a$selection$partition) && all(frame$G$fixed == 0)) {
+    g_sc <- frame$G
+    n_rows <- nrow(base)
+    active <- rep(FALSE, n_rows)
+    for (j in seq_along(g_sc$kernels)) {
+      if (!any(g_sc$kernels[[j]] != 0)) next
+      active <- active | (g_sc$weights[, j] != 0 & rowSums(g_sc$roots[[g_sc$index[j]]] != 0) > 0L)
+    }
+    active_i <- which(active)
+    if (!length(active_i)) {
+      return(if (decompose) parts else list(mean = output, variance = variance))
+    }
+    V_d <- V
+    storage.mode(V_d) <- "double"
+    kernels <- lapply(g_sc$kernels, function(km) { if (!is.double(km)) storage.mode(km) <- "double"; km })
+    w_sub <- g_sc$weights[active_i, , drop = FALSE]
+    storage.mode(w_sub) <- "double"
+    roots_sub <- lapply(g_sc$roots, function(rm) {
+      x <- rm[active_i, , drop = FALSE]
+      storage.mode(x) <- "double"
+      x
+    })
+    idx_i <- as.integer(g_sc$index)
+    if (decompose) {
+      for (rows in a$selection$partition) {
+        res_b <- residual[active_i, rows, drop = FALSE]
+        storage.mode(res_b) <- "double"
+        score_b <- .Call(
+          C_rm_mv_block_score,
+          res_b, V_d, kernels, w_sub, roots_sub, idx_i, as.integer(rows)
+        )
+        if (is.list(score_b) && identical(score_b$error, "precision")) {
+          .precision_unavailable(active_i[score_b$draw], score_b$value)
         }
-        logit_baserate <- .evaluate.brma.baserate(
-          fit               = object[["fit"]],
-          K                 = K,
-          posterior_samples = posterior_samples
-        )
-      } else {
-        logit_baserate <- .evaluate.brma.baserate_newdata(
-          prior_pi = priors[["outcome"]][["pi"]],
-          S        = nrow(mu_samples),
-          K        = K
-        )
-      }
-
-      ### sample outcome using RNG helper
-      outcome_samples <- .outcome_rng.binom(
-        mu_samples     = true_effects_samples,
-        logit_baserate = logit_baserate,
-        n1i            = outcome_data[["n1i"]],
-        n2i            = outcome_data[["n2i"]]
-      )
-
-    } else if (outcome_type == "pois") {
-
-      if (conditioning_depth == "estimate") {
-        if (K != nrow(object[["data"]][["outcome"]])) {
-          stop("Existing-data GLMM response prediction has inconsistent K.",
-               call. = FALSE)
-        }
-        log_phi <- .evaluate.brma.lograte(
-          fit               = object[["fit"]],
-          K                 = K,
-          posterior_samples = posterior_samples
-        )
-      } else {
-        log_phi <- .evaluate.brma.lograte_newdata(
-          prior_phi = priors[["outcome"]][["phi"]],
-          S         = nrow(mu_samples),
-          K         = K
-        )
-      }
-
-      ### sample outcome using RNG helper
-      outcome_samples <- .outcome_rng.pois(
-        mu_samples = true_effects_samples,
-        log_phi    = log_phi,
-        t1i        = outcome_data[["t1i"]],
-        t2i        = outcome_data[["t2i"]]
-      )
-
-    }
-
-    # convert to effect size measure if requested (default)
-    if (as_measure) {
-      outcome_samples <- .glmm_response_counts_to_measure(
-        outcome_samples = outcome_samples,
-        outcome_data    = outcome_data,
-        outcome_type    = outcome_type
-      )
-
-    }
-
-
-  } else if (outcome_type == "norm") {
-
-    if (is_joint_selection && !bias_adjusted) {
-
-      selected_response <- .predict_joint_selection_response_setup(
-        context        = context,
-        location_state = location_state,
-        scale_state    = scale_state
-      )
-      selection_context <- selected_response[["selection_context"]]
-      outcome_samples <- .outcome_rng.selnorm_mvn(
-        mu_samples         = selected_response[["means"]],
-        covariance_samples = selected_response[["covariance"]],
-        sei                = outcome_data[["sei"]],
-        selection_context  = selection_context,
-        dependency_blocks  = selected_response[["dependency_blocks"]]
-      )
-
-    } else if (bias_adjusted || !is_weightfunction) {
-
-      true_effects_samples <- .predict_brma_estimate_draws(
-        context        = context,
-        location_state = location_state,
-        scale_state    = scale_state
-      )
-
-      zero_tau <- matrix(
-        0,
-        nrow = nrow(true_effects_samples),
-        ncol = ncol(true_effects_samples)
-      )
-      if (is_known_v) {
-        outcome_samples <- .outcome_rng.norm_known_v(
-          mu_samples = true_effects_samples,
-          tau_within = zero_tau,
-          known_V    = if (!is.null(known_V_new)) known_V_new else .data_known_v_data(new_data)
-        )
-      } else {
-        outcome_samples <- .outcome_rng.norm(
-          mu_samples = true_effects_samples,
-          tau_within = zero_tau,
-          sei        = outcome_data[["sei"]]
-        )
-      }
-
-    } else {
-
-      response_mu  <- mu_samples
-      response_tau <- tau_within_samples
-      if (conditioning_depth == "marginal" && context[["is_multilevel"]]) {
-        response_mu <- response_mu + .evaluate.brma.cluster_effects(
-          fit               = object[["fit"]],
-          tau_between       = scale_state[["between"]],
-          cluster           = outcome_data[["cluster"]],
-          same_data         = FALSE,
-          effect_direction  = context[["effect_direction"]],
-          posterior_samples = posterior_samples
-        )
-      }
-      if (conditioning_depth == "estimate") {
-        true_effects_samples <- .predict_brma_estimate_draws(
-          context        = context,
-          location_state = location_state,
-          scale_state    = scale_state
-        )
-        response_mu  <- true_effects_samples
-        response_tau <- matrix(
-          0,
-          nrow = nrow(true_effects_samples),
-          ncol = ncol(true_effects_samples)
-        )
-      }
-
-      selection_context <- .selection_context(
-        object            = object,
-        posterior_samples = posterior_samples,
-        newdata           = new_data
-      )
-
-      outcome_samples <- .outcome_rng.selnorm(
-        mu_samples        = response_mu,
-        tau_within        = response_tau,
-        sei               = outcome_data[["sei"]],
-        selection_context = selection_context
-      )
-
-    }
-
-    # rename samples
-    colnames(outcome_samples) <- paste0("yi[", seq_len(K), "]")
-  }
-
-  return(.predict_brma_finalize(
-    context    = context,
-    samples    = outcome_samples,
-    title      = if (is_joint_selection && conditioning_depth == "estimate") {
-      "Fitted True-Effect Replication Posterior Prediction:"
-    } else .response_prediction_title(outcome_type, as_measure),
-    parameters = .conditional_effect_parameters(object),
-    effect     = !is.element(outcome_type, c("bin", "pois")) || as_measure
-  ))
-
-}
-
-
-.predict_brma_singleton_covariance_eligible <- function(context) {
-
-  if (!isTRUE(context[["same_data"]]) || !is.null(context[["raw_newdata"]]) ||
-      !isTRUE(context[["is_joint_selection"]]) ||
-      !identical(context[["outcome_type"]], "norm") ||
-      isTRUE(context[["is_random"]]) || isTRUE(context[["random_mv"]]) ||
-      isTRUE(context[["is_multilevel"]]) || isTRUE(context[["is_scale"]]) ||
-      isTRUE(context[["is_known_v"]]) || !is.null(context[["known_V_new"]])) return(FALSE)
-  object <- context[["object"]]
-  if (inherits(object, "brma.mv")) return(FALSE)
-  data <- object[["data"]]
-  model <- .data_selection_model(data)
-  plan <- .data_selection_execution_plan(data)
-  if (is.null(model) || is.null(plan) ||
-      !.selection_integrates_estimate(data) || .selection_retains_sampling(data) ||
-      .selection_retains_any_random(data) ||
-      !identical(model[["known_sampling_variance"]], "integrate")) return(FALSE)
-  active <- model[["branches"]][model[["active_branches"]]]
-  if (!length(active) || !all(vapply(active, function(branch) {
-    identical(branch[["weight_rule"]], "product")
-  }, logical(1L)))) return(FALSE)
-  sources <- model[["sources"]][["random"]]
-  if (length(sources) != 1L || !identical(sources[[1L]][["role"]], "estimate") ||
-      !identical(sources[[1L]][["retained"]], FALSE)) return(FALSE)
-  K <- context[["K"]]
-  if (length(plan[["row_blocks"]]) != K || !all(plan[["block_sizes"]] == 1L) ||
-      !identical(unname(unlist(plan[["row_blocks"]], use.names = FALSE)), seq_len(K)) ||
-      !is.null(plan[["random_covariance"]]) ||
-      ncol(plan[["sampling"]][["loading"]]) != 0L ||
-      length(plan[["sampling"]][["dense_rows"]]) != 0L) return(FALSE)
-  variance <- tryCatch(.predict_brma_conditioning_variance(data), error = function(error) NULL)
-  !is.null(variance) && length(variance) == K
-}
-
-
-.predict_brma_singleton_covariance_reserve <- function(S, K) {
-
-  S <- as.double(S)
-  K <- as.double(K)
-  64 * K^2 + 16 * S * K + 2048 * K
-}
-
-
-.predict_brma_singleton_covariance_chunks <- function(S, K, max_bytes = NULL) {
-
-  max_bytes <- .known_v_covariance_max_bytes(max_bytes)
-  reserve <- .predict_brma_singleton_covariance_reserve(S, K)
-  if (is.finite(max_bytes) && (!is.finite(reserve) || reserve >= max_bytes)) {
-    stop("Singleton prediction fixed/output reserve exhausts the configured covariance budget before Gaussian-parts construction. ",
-         "Increase option 'RoBMA.known_v_covariance_max_bytes'.",
-         call. = FALSE)
-  }
-  .known_v_covariance_cells_chunk_indices(S, as.double(K),
-    max_bytes = if (is.infinite(max_bytes)) max_bytes else (max_bytes - reserve) / 16)
-}
-
-
-.predict_brma_covariance_chunks <- function(context) {
-
-  S <- nrow(context[["posterior_samples"]])
-  K <- context[["K"]]
-  if (.predict_brma_singleton_covariance_eligible(context)) {
-    return(.predict_brma_singleton_covariance_chunks(S, K))
-  }
-  # Other covariance consumers retain their conservative dense charge.
-  .known_v_covariance_chunk_indices(S, K, max_bytes = .known_v_covariance_max_bytes() / 4)
-}
-
-
-.predict_brma_conditioning_variance <- function(data) {
-
-  variance <- data[["outcome"]][["sei"]]^2
-  if (.is_data_weights(data)) variance <- variance / data[["outcome"]][["weights"]]
-  if (any(!is.finite(variance) | variance <= 0)) {
-    stop("Fitted Gaussian conditioning variance is numerically unavailable; ",
-         "the represented sampling variance divided by likelihood weight must be positive and finite.",
-         call. = FALSE)
-  }
-  return(variance)
-}
-
-
-.predict_joint_selection_gaussian_parts <- function(
-    object, data, posterior_samples, fixed_mu, within, between,
-    known_V_new = NULL, fitted_context = FALSE, draw_context = TRUE,
-    bias_offset = NULL) {
-
-  model <- .data_selection_model(object[["data"]])
-  if (is.null(model)) {
-    stop("Selected prediction requires bound selection-model metadata.",
-         call. = FALSE)
-  }
-  S <- nrow(posterior_samples)
-  K <- nrow(data[["outcome"]])
-  zero <- matrix(0, S, K)
-  if (is.null(bias_offset)) bias_offset <- zero
-  if (fitted_context && draw_context && .selection_retains_sampling(object[["data"]])) {
-    setup <- list(
-      object = object, fit = object[["fit"]], data = object[["data"]],
-      priors = object[["priors"]], posterior_samples = posterior_samples,
-      S = S, K = K, mu = fixed_mu + bias_offset,
-      tau_within = matrix(within, S, K), tau_between = matrix(between, S, K)
-    )
-    state <- .selection_conditioned_sampling_posterior(setup)
-    sources <- state[["sources"]]
-    source_means <- state[["source_means"]]
-    observed <- matrix(data[["outcome"]][["yi"]], S, K, byrow = TRUE)
-    latent_mean <- observed - state[["e"]] - bias_offset
-    estimate_mean <- zero
-    for (source in model[["sources"]][["random"]]) {
-      if (identical(source[["role"]], "estimate")) {
-        estimate_mean <- estimate_mean + sources[[source[["name"]]]]
-      }
-    }
-    singleton_blocks <- .block_covariance_singleton_blocks(K)
-    covariance <- .block_covariance_zero(S, K, singleton_blocks)
-    return(list(
-      means = observed,
-      latent_means = latent_mean, random_mean = latent_mean - fixed_mu,
-      estimate_mean = estimate_mean, sampling_mean = state[["e"]],
-      random_covariance = covariance, sampling_covariance = covariance,
-      covariance = covariance, context_covariance = NULL,
-      sampling_dependency_blocks = singleton_blocks,
-      dependency_blocks = singleton_blocks, full_dependency_blocks = singleton_blocks,
-      posterior_sources = sources, posterior_source_means = source_means
-    ))
-  }
-  random_mean <- zero
-  estimate_mean <- zero
-  # Every covariance below is block-diagonal by construction and no consumer
-  # reads a cross-block element, so they are carried as block covariances
-  # instead of dense S x K x K cubes.
-  random_covariance <- .block_covariance_zero(S, K)
-  random_diagonal <- NULL
-  context_covariance <- if (draw_context) NULL else .block_covariance_zero(S, K)
-  random_metadata <- list()
-  cluster_covariance_blocks <- function(between) {
-    blocks <- unname(lapply(
-      split(seq_len(K), data[["outcome"]][["cluster"]]), as.integer
-    ))
-    .block_covariance(
-      blocks = blocks,
-      values = lapply(blocks, function(rows) {
-        n     <- length(rows)
-        value <- array(0, dim = c(S, n, n))
-        for (column in seq_len(n)) {
-          for (row in seq_len(n)) {
-            value[, row, column] <- between[, rows[[row]]] * between[, rows[[column]]]
+        for (key in names(parts)) {
+          gb <- frame$G_blocks[[key]]
+          if (is.null(gb) || !length(gb$kernels)) next
+          for (j in seq_along(gb$kernels)) {
+            sd_j <- gb$roots[[gb$index[j]]][active_i, rows, drop = FALSE]
+            w_j <- gb$weights[active_i, j]
+            shape_j <- gb$kernels[[j]][rows, rows, drop = FALSE]
+            parts[[key]][active_i, rows] <- parts[[key]][active_i, rows, drop = FALSE] +
+              sd_j * w_j * ((sd_j * score_b) %*% shape_j)
           }
         }
-        value
-      }),
-      S = S, K = K
+      }
+      return(parts)
+    }
+    base_sub <- base[active_i, , drop = FALSE]
+    storage.mode(base_sub) <- "double"
+    res_sub <- residual[active_i, , drop = FALSE]
+    storage.mode(res_sub) <- "double"
+    part <- lapply(a$selection$partition, as.integer)
+    res_cpp <- .Call(
+      C_rm_mv_cond_moments,
+      base_sub, res_sub, V_d, kernels, w_sub, roots_sub, idx_i, part
     )
+    if (is.list(res_cpp) && !is.null(res_cpp$error)) {
+      if (identical(res_cpp$error, "precision")) .precision_unavailable(active_i[res_cpp$draw], res_cpp$value)
+      .unsupported("Unresolved conditional variance")
+    }
+    output[active_i, ] <- res_cpp$mean
+    variance[active_i, ] <- res_cpp$variance
+    return(list(mean = output, variance = variance))
   }
-  if (.is_data_random(data)) {
-    sources <- model[["sources"]][["random"]]
-    retained <- vapply(sources, function(source) isTRUE(source[["retained"]]), logical(1L))
-    block_names <- vapply(sources, `[[`, character(1L), "name")
-    if (any(retained)) {
-      if (draw_context) {
-        random_mean <- .evaluate.brma.random_effects(
-          fit = object[["fit"]], data = data, priors = object[["priors"]],
-          posterior_samples = posterior_samples, same_data = fitted_context,
-          formula_target = if (fitted_context) "conditional" else "marginal",
-          blocks = block_names[retained], object = object
-        )
-      } else {
-        context_result <- .brma_mv_random_effects_marginal_vcov(
-          object = object, posterior_samples = posterior_samples,
-          blocks = block_names[retained], data = data,
-          new_levels = if (fitted_context) NULL else "sample"
-        )
-        context_covariance <- .block_covariance_from_array(
-          context_result[["samples"]],
-          .known_v_block_indices(BayesTools::random_effects_dependency_matrix(
-            random_effects = context_result[["metadata"]][["blocks"]],
-            n_rows = K, blocks = block_names[retained]
-          ) * 1)
-        )
-        random_metadata <- context_result[["metadata"]][["blocks"]]
-      }
-    }
-    if (any(!retained)) {
-      # The population covariance is the same on the unchanged fitted design;
-      # a marginal prediction still draws its retained context above. Explicit
-      # new data keep the evaluator that owns new-level covariance semantics.
-      same_design <- identical(data, object[["data"]]) && is.null(known_V_new)
-      factors <- if (draw_context && (fitted_context || same_design)) {
-        .selection_joint_random_factor_samples(list(
-          fit = object[["fit"]], data = data, priors = object[["priors"]],
-          posterior_samples = posterior_samples, S = S, K = K
-        ))
-      } else NULL
-      if (!is.null(factors) && all(factors[["ranks"]] == 0L)) {
-        random_diagonal <- factors[["diagonal"]]
-        random_covariance <- .block_covariance_from_diagonal(random_diagonal)
-      } else {
-        random_result <- .brma_mv_random_effects_marginal_vcov(
-          object = object, posterior_samples = posterior_samples,
-          blocks = block_names[!retained], data = data,
-          new_levels = if (fitted_context) NULL else "sample"
-        )
-        random_metadata <- c(random_metadata, random_result[["metadata"]][["blocks"]])
-        random_covariance <- .block_covariance_from_array(
-          random_result[["samples"]],
-          .known_v_block_indices(BayesTools::random_effects_dependency_matrix(
-            random_effects = random_metadata, n_rows = K,
-            blocks = block_names[!retained]
-          ) * 1)
-        )
-      }
-    }
-  } else {
-    within <- matrix(within, S, K)
-    if (.selection_retains_estimate(object[["data"]])) {
-      if (draw_context) {
-        estimate_mean <- .evaluate.brma.estimate_effects(
-          fit = object[["fit"]], tau_within = within,
-          same_data = fitted_context, K = K, posterior_samples = posterior_samples
-        )
-      } else {
-        context_covariance <- .block_covariance_from_diagonal(within^2)
-      }
-    } else if (.selection_integrates_estimate(object[["data"]])) {
-      random_covariance <- .block_covariance_from_diagonal(within^2)
-    }
-    if (.is_data_multilevel(data)) {
-      between <- matrix(between, S, K)
-      if (.selection_retains_other_random(object[["data"]])) {
-        if (draw_context) {
-          random_mean <- .evaluate.brma.cluster_effects(
-            fit = object[["fit"]], tau_between = between,
-            cluster = data[["outcome"]][["cluster"]], same_data = fitted_context,
-            effect_direction = .data_effect_direction(object[["data"]]),
-            posterior_samples = posterior_samples
-          )
-        } else {
-          context_covariance <- .block_covariance_add(
-            context_covariance, cluster_covariance_blocks(between)
-          )
-        }
-      } else {
-        random_covariance <- .block_covariance_add(
-          random_covariance, cluster_covariance_blocks(between)
-        )
-      }
-    }
+  if (decompose && !is.null(sampled_error)) {
+    sets <- .dependency_blocks(Reduce("+", lapply(frame$G$kernels, abs), matrix(0, ncol(base), ncol(base))))
   }
-  random_mean <- random_mean + estimate_mean
-  sampling_mean <- zero
-  known_V <- if (is.null(known_V_new)) .data_known_v_data(data) else known_V_new
-  full_sampling_covariance <- if (is.null(known_V)) {
-    diag(data[["outcome"]][["sei"]]^2, K, K)
-  } else .known_v_covariance_matrix(known_V)
-  sampling_covariance <- full_sampling_covariance
-  if (fitted_context && .is_data_weights(data)) {
-    # Admitted nonunit weighted selection models have independent sampling.
-    # Population response construction retains the raw covariance above.
-    diag(sampling_covariance) <- .predict_brma_conditioning_variance(data)
-  }
-  retained_sampling <- identical(model[["known_sampling_variance"]], "condition")
-  if (retained_sampling) {
-    sampling_covariance <- matrix(0, K, K)
-    if (!draw_context) {
-      context_covariance <- .block_covariance_add(
-        context_covariance,
-        .block_covariance_from_matrix(full_sampling_covariance, S)
-      )
-    } else if (is.null(known_V)) {
-      sampling_mean <- sweep(matrix(stats::rnorm(S * K), S, K),
-        2L, data[["outcome"]][["sei"]], `*`)
+  for (i in seq_len(nrow(base))) {
+    G <- frame$G[[i]]
+    if (!any(G != 0)) next
+    if (decompose && !is.null(sampled_error) && sum(a$selection$source_roles == "integrate") == 1L) {
+      index <- which(a$selection$source_roles == "integrate")
+      parts[[index]][i, ] <- parts[[index]][i, ] + residual[i, ]
+      next
+    }
+    if (decompose) {
+      # Retained sampling errors give a residual in the column space of G.
+      score <- if (is.null(sampled_error)) .precision(G + V, i) %*% residual[i, ] else .support_solve(G, residual[i, ], sets)
+      for (key in names(parts)) {
+        block <- frame$G_blocks[[key]][[i]]
+        if (!is.null(block)) parts[[key]][i, ] <- parts[[key]][i, ] + drop(block %*% score)
+      }
     } else {
-      sampling_mean <- .known_v_sampling_noise(known_V, S, K)
+      update <- .gaussian_update(G, V, residual[i, ], i, simulate)
+      output[i, ] <- base[i, ] + update$shift
+      variance[i, ] <- update$variance
     }
   }
-  sampling_dependency_blocks <- .known_v_block_indices((sampling_covariance != 0) * 1)
-  adjacency <- sampling_covariance != 0
-  if (.is_data_random(data) && is.null(random_diagonal)) {
-    adjacency <- adjacency | BayesTools::random_effects_dependency_matrix(
-      random_effects = random_metadata, n_rows = K,
-      blocks = block_names[!retained]
-    )
-  } else if (.is_data_multilevel(data) &&
-             !.selection_retains_other_random(object[["data"]])) {
-    for (rows in split(seq_len(K), data[["outcome"]][["cluster"]])) {
-      adjacency[rows, rows] <- TRUE
-    }
-  }
-  full_adjacency <- adjacency
-  if (!draw_context) {
-    if (.is_data_random(data)) {
-      full_adjacency <- full_adjacency | BayesTools::random_effects_dependency_matrix(
-        random_effects = random_metadata, n_rows = K,
-        blocks = block_names
-      )
-    } else if (.is_data_multilevel(data)) {
-      for (rows in split(seq_len(K), data[["outcome"]][["cluster"]])) {
-        full_adjacency[rows, rows] <- TRUE
-      }
-    }
-    if (retained_sampling) {
-      full_adjacency <- full_adjacency | full_sampling_covariance != 0
-    }
-  }
-  sampling_covariance_matrix <- sampling_covariance
-  # The sampling covariance does not vary over draws; it is stored once.
-  sampling_covariance <- .block_covariance_from_matrix(
-    sampling_covariance_matrix, S, sampling_dependency_blocks
-  )
-  list(
-    means               = fixed_mu + random_mean + sampling_mean + bias_offset,
-    latent_means        = fixed_mu + random_mean,
-    random_mean         = random_mean,
-    estimate_mean       = estimate_mean,
-    sampling_mean       = sampling_mean,
-    random_covariance   = random_covariance,
-    random_diagonal     = random_diagonal,
-    sampling_covariance = sampling_covariance,
-    sampling_covariance_matrix = sampling_covariance_matrix,
-    covariance          = .block_covariance_add(random_covariance, sampling_covariance),
-    context_covariance  = context_covariance,
-    sampling_dependency_blocks = sampling_dependency_blocks,
-    dependency_blocks   = .known_v_block_indices(adjacency * 1),
-    full_dependency_blocks = .known_v_block_indices(full_adjacency * 1)
-  )
+  if (decompose) return(parts)
+  list(mean = output, variance = variance)
 }
 
-
-# The full observed selection weight cancels only for sources integrated before
-# normalization. Retained context is already represented by its posterior draw.
-.predict_joint_selection_source_posterior <- function(parts, y, draw = TRUE) {
-
-  S <- nrow(parts[["means"]])
-  K <- ncol(parts[["means"]])
-  if (is.null(dim(y)) && length(y) != K) {
-    stop("Selected latent outcomes must match their Gaussian means.", call. = FALSE)
-  }
-  y <- if (is.null(dim(y))) matrix(y, S, K, byrow = TRUE) else as.matrix(y)
-  if (!identical(dim(y), c(S, K))) {
-    stop("Selected latent outcomes must match their Gaussian means.", call. = FALSE)
-  }
-  if (.block_covariance_is_zero(parts[["random_covariance"]])) {
-    return(parts[["latent_means"]])
-  }
-  # Once the complete sampling error is retained, the total true effect is
-  # determined by the observed candidate, even for a singular random source.
-  if (.block_covariance_is_zero(parts[["sampling_covariance"]])) {
-    return(parts[["latent_means"]] + y - parts[["means"]])
-  }
-  blocks <- parts[["dependency_blocks"]]
-  if (!is.null(blocks)) {
-    .known_v_validate_dependency_blocks(blocks, K)
-    diagonal <- parts[["random_diagonal"]]
-    sampling_matrix <- parts[["sampling_covariance_matrix"]]
-    if (!is.null(diagonal) && !is.null(sampling_matrix) &&
-        identical(dim(diagonal), c(S, K)) && all(is.finite(diagonal)) &&
-        all(diagonal >= 0) &&
-        all(rowSums(diagonal == 0) == K | rowSums(diagonal > 0) == K)) {
-      random <- sampling <- matrix(0, S, K)
-      if (draw) {
-        random <- matrix(stats::rnorm(S * K), S, K, byrow = TRUE) * sqrt(diagonal)
-        sampling <- .outcome_rng.norm_known_v_covariance(sampling, sampling_matrix)
-      }
-      residual <- y - parts[["means"]] - random - sampling
-      active <- rowSums(diagonal > 0) > 0L
-      precision_residual <- .marglik_covariance_plan_precision_residual_batch(
-        cache                    = NULL,
-        y                        = numeric(K),
-        means                    = -residual[active, , drop = FALSE],
-        sampling_covariance      = sampling_matrix,
-        random_covariance_plans  = list(),
-        random_covariance_states = rep(list(list()), sum(active)),
-        block_indices            = blocks,
-        extra_variances          = diagonal[active, , drop = FALSE]
-      )
-      random[active, ] <- random[active, , drop = FALSE] +
-        diagonal[active, , drop = FALSE] * precision_residual
-      return(parts[["latent_means"]] + random)
-    }
-    source_names <- c("random_covariance", "sampling_covariance", "covariance")
-    if (all(lengths(blocks) == 1L) && all(vapply(source_names, function(source) {
-      identical(.block_covariance_dim(parts[[source]]), c(S, K, K))
-    }, logical(1L)))) {
-      variances <- lapply(source_names, function(source) {
-        .block_covariance_diag_matrix(parts[[source]])
-      })
-      random_variance   <- variances[[1L]]
-      sampling_variance <- variances[[2L]]
-      total_variance    <- variances[[3L]]
-      zero_random       <- rowSums(random_variance == 0) == K
-      zero_sampling     <- rowSums(sampling_variance == 0) == K
-      # Mixed semidefinite sources retain the existing spectral policy.
-      if (all(is.finite(random_variance)) && all(is.finite(sampling_variance)) &&
-          all(zero_random | rowSums(random_variance > 0) == K) &&
-          all(zero_sampling | rowSums(sampling_variance > 0) == K)) {
-        random <- sampling <- matrix(0, S, K)
-        if (draw) {
-          # Preserve the existing row-wise random phase, then sampling phase.
-          random <- matrix(stats::rnorm(S * K), S, K, byrow = TRUE) *
-            sqrt(random_variance)
-          sampling <- matrix(stats::rnorm(S * K), S, K, byrow = TRUE) *
-            sqrt(sampling_variance)
-        }
-        active <- !zero_random
-        variance <- total_variance[active, , drop = FALSE]
-        if (any(!is.finite(variance)) || any(variance <= 0)) {
-          stop("Selected latent posterior covariance must be positive definite.", call. = FALSE)
-        }
-        residual <- y - parts[["means"]] - random - sampling
-        random[active, ] <- random[active, , drop = FALSE] +
-          random_variance[active, , drop = FALSE] *
-          (residual[active, , drop = FALSE] / variance)
-        return(parts[["latent_means"]] + random)
-      }
-    }
-  }
-  random <- sampling <- matrix(0, S, K)
-  if (draw) {
-    random <- .outcome_rng.norm_known_v_covariance(random, parts[["random_covariance"]])
-    sampling <- .outcome_rng.norm_known_v_covariance(sampling, parts[["sampling_covariance"]])
-  }
-  residual <- y - parts[["means"]] - random - sampling
-  # Larger safely PD blocks use the block solve; small whole matrices,
-  # uncertainty and unexpected failure retain assembled Cholesky/refusal.
-  zero_random <- .block_covariance_zero_draws(parts[["random_covariance"]])
-  solve_cache <- if (.block_covariance_use_guarded_execution(parts[["covariance"]], "solve")) {
-    .block_covariance_guard_cache(parts[["covariance"]], factors = FALSE, pd_only = TRUE)
-  } else NULL
-  for (s in seq_len(S)) {
-    if (zero_random[[s]]) next
-    precision_residual <- .block_covariance_guarded_chol_solve(
-      parts[["covariance"]], s, residual[s, ], solve_cache)
-    random[s, ] <- random[s, ] +
-      .block_covariance_matvec(parts[["random_covariance"]], s, precision_residual)
-  }
-  parts[["latent_means"]] + random
+# Model and estimand in `.reconstruct_selection()`.
+.fitted_selection <- function(a, adjusted, simulate = FALSE, decompose = FALSE) {
+  frame <- .selection_frame(a, a$draws, .location(a), .tau_draws(a))
+  y <- matrix(a$y, nrow(a$draws), length(a$y), byrow = TRUE)
+  .reconstruct_selection(a, frame, y, adjusted, simulate = simulate, decompose = decompose)
 }
 
-
-.predict_joint_selection_groups <- function(context) {
-
-  model <- .data_selection_model(context[["object"]][["data"]])
-  if (context[["same_data"]]) return(model[["groups"]][["row_blocks"]])
-  known_V <- context[["known_V_new"]]
-  prediction_data <- .prepare_newdata_as_data_frame(context[["raw_newdata"]])
-  groups <- lapply(model[["branches"]][model[["active_branches"]]], function(branch) {
-    group <- branch[["group"]]
-    if (identical(branch[["weight_rule"]], "best") && !is.null(group) &&
-        !group %in% names(prediction_data)) {
-      stop("The 'newdata' must contain the publication-group column '", group,
-           "' required by 'weight_rule = \"best\"'.", call. = FALSE)
+# Draw or average the fitted cluster component before generating a new
+# estimate within that cluster. A retained estimate belongs to the old row.
+# Model and estimand in `.reconstruct_selection()`.
+.selection_cluster <- function(a, adjusted, simulate = FALSE) {
+  if (!a$multilevel || !is.null(a$mv)) .invalid("Cluster depth requires an explicit cluster model.")
+  mu <- .location(a)
+  frame <- .selection_frame(a, a$draws, mu, .tau_draws(a))
+  center <- if (adjusted) mu else .observed_location(a, mu)
+  variance <- matrix(0, nrow(mu), ncol(mu))
+  retained <- frame$retained_blocks$cluster
+  if (!is.null(retained)) return(list(mean = center + retained, variance = variance))
+  for (i in seq_len(nrow(center))) {
+    C <- frame$G_blocks$cluster[[i]]
+    if (!any(C != 0)) next
+    other <- frame$G_blocks$estimate[[i]]
+    N <- if (is.null(other)) frame$V else frame$V + other
+    r <- a$y - frame$location[i, ]
+    if (!any(N != 0)) {
+      center[i, ] <- center[i, ] + r
+      next
     }
-    .selection_bind_groups(
-      model = branch, row_index = seq_len(context[["K"]]),
-      input_data = prediction_data,
-      cluster = context[["outcome_data"]][["cluster"]],
-      allow_singletons = !isTRUE(model[["applicability"]][["other_random_effects"]]) &&
-        (is.null(known_V) || !length(.known_v_correlated_blocks(known_V)))
-    )
-  })
-  best <- vapply(model[["branches"]][model[["active_branches"]]], function(branch) {
-    identical(branch[["weight_rule"]], "best")
-  }, logical(1L))
-  publication_groups <- if (any(best)) groups[best] else groups[1L]
-  if (!length(publication_groups) || any(vapply(publication_groups, function(group) {
-    !identical(group[["group_index"]], publication_groups[[1L]][["group_index"]])
-  }, logical(1L)))) {
-    stop("Selected best-weight prediction requires one common publication partition.", call. = FALSE)
+    update <- .gaussian_update(C, N, r, i, simulate)
+    center[i, ] <- center[i, ] + update$shift
+    variance[i, ] <- update$variance
   }
-  publication_groups[[1L]][["row_blocks"]]
+  list(mean = center, variance = variance)
 }
 
+# Model and estimand in `.selection_predict()`.
+.selection_replication <- function(a, depth, response) {
+  fitted <- depth == "estimate"
+  mu <- if (fitted) .true_draws(a, FALSE) else .selection_cluster(a, FALSE, TRUE)$mean
+  if (fitted && !response) return(mu)
+  n <- nrow(mu)
+  k <- ncol(mu)
+  V <- .sampling_cov(a)
+  G <- rep(list(matrix(0, k, k)), n)
+  if (!fitted) {
+    within <- .within(a, a$draws, .tau_draws(a))
+    if (a$selection$roles[["estimate"]] == "condition") {
+      mu <- mu + within * stats::rnorm(length(mu))
+    } else G <- lapply(seq_len(n), function(i) diag(within[i, ]^2, k))
+  }
+  noise <- NULL
+  if (a$selection$sampling) {
+    noise <- .gaussian_rows(n, V)
+    # After conditioning on both the truth and the fresh sampling error
+    # every response is fixed, so the positive selection factor cancels.
+    if (fitted || a$selection$roles[["estimate"]] == "condition") {
+      return(if (response) mu + noise else mu)
+    }
+    V[] <- 0
+  }
+  center <- if (is.null(noise)) mu else mu + noise
+  y <- .selected_joint_rng(a, center, lapply(G, function(g) g + V), a$draws)
+  if (response) return(y)
+  frame <- list(location = center, G = G, V = V, mean = mu, sampled_error = noise)
+  .reconstruct_selection(a, frame, y, adjusted = FALSE, simulate = TRUE)$mean
+}
 
-.predict_joint_selection_response_setup <- function(
-    context, location_state, scale_state) {
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Joint selected prediction
+#'
+#' Generates a new publication event for unadjusted latent and response prediction.
+#'
+#' @section Model and estimand of published replications:
+#' Conditional on retained context \eqn{H}, let \eqn{P_H=N(c,G+V)} be the
+#' preselection response law. The published law is
+#' \deqn{dP_H^*(y)=\frac{W(y)\,dP_H(y)}{\int W(v)\,dP_H(v)}.}
+#' Here \eqn{W} multiplies eligible row weights or the weights of the best
+#' eligible results within declared publication groups.
+#'
+#' @section Derivation:
+#' 1. Rebuild kernels and publication groups at the prediction design.
+#'    Generate conditioned sources jointly before weighting. Integrated
+#'    dependencies must respect best-result groups.
+#' 2. Marginal prediction uses fresh sources. At estimate depth draw
+#'    fitted truth and hold it fixed for replication. Cluster depth retains
+#'    only the fitted cluster, with a new within-cluster source. New rows of
+#'    fitted groups hold the draws of `.linked_effects()` fixed in the same way.
+#' 3. Add a conditioned sampling error to `center` or include `V` in
+#'    the covariance. Pass this law to `.selected_joint_rng()`. If all
+#'    sources are fixed the positive weight cancels. Return the response
+#'    or reconstruct latent terms using `.reconstruct_selection()`.
+#'
+#' @section What must not change:
+#' Publication groups and covariance blocks have different roles. Conditioned
+#' sources can link groups. Do not copy fitted sampling errors into replications.
+#'
+#' @section Decisions:
+#' * `2026-12-31-groups-in-new-data`
+#' * `2027-01-01-unknown-labels-are-new-groups`
+#'
+#' @section Checks:
+#' * `tests/testthat/test-selection-predictions.R`
+#' * `tests/testthat/test-prediction-parity.R`
+#'
+#' @param a Prepared analysis.
+#' @param context Target rows and sampling law.
+#' @param mu,tau Fixed locations and scales.
+#' @param depth Conditioning depth.
+#' @param response Return responses.
+#' @return Draw by prediction matrix.
+#' @noRd
+.selection_predict <- function(a, context, mu, tau, depth, response) {
+  if (depth != "marginal") return(.selection_replication(a, depth, response))
+  geometry <- NULL
+  if (!context$fresh && length(a$mv$blocks)) {
+    geometry <- .linked_geometry(a, context$data)
+    mu <- mu + .linked_effects(a, geometry, tau)
+    geometry <- geometry$fresh
+  } else if (!context$fresh && a$multilevel) {
+    cluster <- .matched_clusters(a, context$data, context$quiet)
+    geometry <- list(cluster = cluster, linked = cluster <= max(a$cluster))
+    effect <- cbind(.fitted_cluster_effects(a), 0)[, pmin(cluster, max(a$cluster) + 1L), drop = FALSE]
+    mu <- mu + sqrt(.between_share(a, a$draws)) * tau * effect
+  }
+  target <- .selection_for_prediction(a, context, geometry)
+  frame <- .selection_frame(target, a$draws, mu, tau, observed = FALSE)
+  y <- .selected_joint_rng(target, frame$location, frame$cov, a$draws)
+  if (response) return(y)
+  .reconstruct_selection(target, frame, y, adjusted = FALSE, simulate = TRUE)$mean
+}
 
-  parts <- .predict_joint_selection_gaussian_parts(
-    object = context[["object"]], data = context[["new_data"]],
-    posterior_samples = context[["posterior_samples"]],
-    fixed_mu = location_state[["fixed_mu"]],
-    within = scale_state[["within"]], between = scale_state[["between"]],
-    known_V_new = context[["known_V_new"]], fitted_context = FALSE
-  )
-  S <- nrow(parts[["means"]])
-  K <- ncol(parts[["means"]])
-  depth <- context[["conditioning_depth"]]
+# Model and estimand in `predict.brma()`.
+.prediction_draws <- function(a, context, mu, tau, depth, response, adjusted, as_measure) {
+  if (context$joint) return(.selection_predict(a, context, mu, tau, depth, response))
+  data <- context$data
+  S <- nrow(mu)
+  K <- ncol(mu)
   if (depth == "estimate") {
-    # A new selected response conditional on a fitted true-effect draw is a
-    # replication target; it does not complete the original publication event.
-    truth <- .predict_brma_estimate_draws(context, location_state, scale_state)
-    parts[["latent_means"]] <- truth
-    parts[["means"]] <- truth + parts[["sampling_mean"]]
-    parts[["random_covariance"]] <- .block_covariance_zero(S, K)
-    parts[["covariance"]] <- parts[["sampling_covariance"]]
-    parts[["dependency_blocks"]] <- parts[["sampling_dependency_blocks"]]
-  } else if (depth == "cluster") {
-    parts[["latent_means"]] <- location_state[["mu"]] + parts[["estimate_mean"]]
-    parts[["means"]] <- parts[["latent_means"]] + parts[["sampling_mean"]]
-    parts[["random_covariance"]] <- if (
-      .selection_integrates_estimate(context[["object"]][["data"]])) {
-      .block_covariance_from_diagonal(matrix(scale_state[["within"]], S, K)^2)
-    } else {
-      .block_covariance_zero(S, K)
+    value <- .true_draws(a, adjusted)
+    if (context$selected && response) {
+      return(.selected_prediction(a, value, 0 * tau, TRUE, context))
     }
-    parts[["covariance"]] <- .block_covariance_add(
-      parts[["random_covariance"]], parts[["sampling_covariance"]]
-    )
-    parts[["dependency_blocks"]] <- parts[["sampling_dependency_blocks"]]
-  }
-  selection <- .selection_context(
-    object = context[["object"]], posterior_samples = context[["posterior_samples"]],
-    newdata = context[["new_data"]]
-  )
-  parts[["selection_context"]] <- selection
-  # Rows that are all exempt from publication bias have publication weight
-  # one: no publication partition is needed, and the rows keep their Gaussian
-  # covariance and dependency blocks.
-  exempt <- selection[["bias_exempt"]]
-  if (length(exempt) == K && all(exempt)) {
-    return(parts)
-  }
-  groups <- .predict_joint_selection_groups(context)
-  if (any(selection[["vector_rule"]] != 0L)) {
-    partition <- integer(K)
-    for (group in seq_along(groups)) partition[groups[[group]]] <- group
-    if (any(vapply(parts[["dependency_blocks"]], function(block) {
-      length(unique(partition[block])) != 1L
-    }, logical(1L)))) {
-      stop("Selected best-weight prediction is unavailable for integrated sources shared across publication groups.", call. = FALSE)
-    }
-    parts[["dependency_blocks"]] <- groups
-  }
-  parts
-}
-
-# ---------------------------------------------------------------------------- #
-# .check_glmm_response_as_measure
-# ---------------------------------------------------------------------------- #
-#
-# Check whether simulated GLMM counts can be converted to effect-size estimator
-# draws. Raw count predictions can allow zero exposure/person-time, but the
-# derived logOR/logIRR estimator cannot.
-#
-# ---------------------------------------------------------------------------- #
-.check_glmm_response_as_measure <- function(outcome_type, outcome_data) {
-
-  if (outcome_type == "bin" &&
-      (any(outcome_data[["n1i"]] <= 0, na.rm = TRUE) ||
-       any(outcome_data[["n2i"]] <= 0, na.rm = TRUE))) {
-    stop(
-      "GLMM response predictions with as_measure = TRUE require positive ",
-      "'n1i' and 'n2i'. Use as_measure = FALSE for raw count predictions ",
-      "or type = 'estimate' for latent logOR predictions.",
-      call. = FALSE
-    )
-  }
-
-  if (outcome_type == "pois" &&
-      (any(outcome_data[["t1i"]] <= 0, na.rm = TRUE) ||
-       any(outcome_data[["t2i"]] <= 0, na.rm = TRUE))) {
-    stop(
-      "Poisson response predictions with as_measure = TRUE require positive ",
-      "'t1i' and 't2i'. Use as_measure = FALSE for raw count predictions ",
-      "or type = 'estimate' for latent logIRR predictions.",
-      call. = FALSE
-    )
-  }
-
-  return(invisible(TRUE))
-}
-
-
-# ---------------------------------------------------------------------------- #
-# .glmm_response_counts_to_measure
-# ---------------------------------------------------------------------------- #
-#
-# Convert simulated GLMM response counts to escalc-style effect-size estimator
-# draws. This is not the latent effect posterior; it is the sampling distribution
-# of the continuity-corrected estimator applied to posterior predictive counts.
-#
-# ---------------------------------------------------------------------------- #
-.glmm_response_counts_to_measure <- function(outcome_samples, outcome_data,
-                                             outcome_type) {
-
-  K <- nrow(outcome_data)
-
-  if (outcome_type == "bin") {
-    ai <- outcome_samples[, seq(1, 2 * K, by = 2), drop = FALSE]
-    ci <- outcome_samples[, seq(2, 2 * K, by = 2), drop = FALSE]
-
-    n1i_mat <- matrix(outcome_data[["n1i"]], nrow = nrow(ai), ncol = K, byrow = TRUE)
-    n2i_mat <- matrix(outcome_data[["n2i"]], nrow = nrow(ai), ncol = K, byrow = TRUE)
-    bi      <- n1i_mat - ai
-    di      <- n2i_mat - ci
-    zero    <- ai == 0 | bi == 0 | ci == 0 | di == 0
-
-    ai_adj <- ai + 0.5 * zero
-    bi_adj <- bi + 0.5 * zero
-    ci_adj <- ci + 0.5 * zero
-    di_adj <- di + 0.5 * zero
-
-    out <- log((ai_adj * di_adj) / (bi_adj * ci_adj))
-
-  } else if (outcome_type == "pois") {
-    x1i <- outcome_samples[, seq(1, 2 * K, by = 2), drop = FALSE]
-    x2i <- outcome_samples[, seq(2, 2 * K, by = 2), drop = FALSE]
-
-    t1i_mat <- matrix(outcome_data[["t1i"]], nrow = nrow(x1i), ncol = K, byrow = TRUE)
-    t2i_mat <- matrix(outcome_data[["t2i"]], nrow = nrow(x1i), ncol = K, byrow = TRUE)
-    zero    <- x1i == 0 | x2i == 0
-
-    x1i_adj <- x1i + 0.5 * zero
-    x2i_adj <- x2i + 0.5 * zero
-
-    out <- log((x1i_adj / t1i_mat) / (x2i_adj / t2i_mat))
-
+  } else if (depth == "cluster" && !is.null(a$selection)) {
+    value <- .selection_cluster(a, adjusted, TRUE)$mean + .within(a, a$draws, tau) * stats::rnorm(S * K)
+  } else if (isTRUE(data)) {
+    value <- mu + .pooled_scale(a) * stats::rnorm(S)
+  } else if (length(a$mv$blocks) && !context$selected) {
+    geometry <- if (!context$fresh) .linked_geometry(a, data)
+    fresh <- if (is.null(geometry)) .prediction_geometry(a, data) else geometry$fresh
+    value <- mu + .prediction_random(a, fresh, tau)
+    if (!is.null(geometry)) value <- value + .linked_effects(a, geometry, tau)
   } else {
-    stop("Unsupported GLMM response outcome type.", call. = FALSE)
+    center <- mu
+    if (a$multilevel) {
+      group <- if (context$fresh) .prediction_cluster(a, data) else .matched_clusters(a, data, context$quiet)
+      effect <- if (depth == "cluster") {
+        a$draws[, .auxiliary_names(a, "gamma"), drop = FALSE]
+      } else matrix(stats::rnorm(S * max(group)), S)
+      if (!context$fresh) {
+        linked <- unique(group[group <= max(a$cluster)])
+        if (length(linked)) effect[, linked] <- .fitted_cluster_effects(a)[, linked]
+      }
+      center <- center + sqrt(.between_share(a, a$draws)) * tau * effect[, group, drop = FALSE]
+      tau <- .within(a, a$draws, tau)
+    }
+    if (context$selected) return(.selected_prediction(a, center, tau, response, context))
+    value <- center + tau * stats::rnorm(S * K)
   }
-
-  colnames(out) <- paste0("yi[", seq_len(K), "]")
-
-  return(out)
+  if (!response) return(value)
+  if (a$family != "normal") return(.count_response(a, value, depth, as_measure, data))
+  value + .gaussian_rows(S, context$V)
 }
 
+# Model and estimand in `predict.brma()`.
+.prediction_target <- function(a, context, type, depth, V_new) {
+  has_blocks <- length(a$mv$blocks) > 0L
+  list(type = type, conditioning_depth = depth, known_v = !is.null(a$V),
+       random_formula = has_blocks, v_new = !is.null(V_new), new_rows = is.data.frame(context$data),
+       mean_target = if (is.data.frame(context$data) && depth != "marginal") "labelled_group_effects" else
+         switch(depth, marginal = "fixed_location", cluster = "cluster_location", estimate = "fitted_latent_effect"),
+       covariance_target = if (type == "response") {
+         if (a$family != "normal") a$family else if (!is.null(V_new)) "V_new" else
+           if (!is.null(a$V)) "V" else "sampling_variance"
+       } else if (type == "estimate" || type == "location" && depth == "estimate") "latent" else "none")
+}
 
-# ---------------------------------------------------------------------------- #
-# .response_prediction_title
-# ---------------------------------------------------------------------------- #
-#
-# Human-readable prediction title matching the response estimand.
-#
-# ---------------------------------------------------------------------------- #
-.response_prediction_title <- function(outcome_type, as_measure) {
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Prediction by design and conditioning depth
+#'
+#' Constructs location, scale, latent and response samples for `predict()`.
+#'
+#' @section Model and estimand of posterior prediction:
+#' For each posterior draw let \eqn{\theta=X\beta+b+u} with centered
+#' Gaussian random contribution \eqn{u} and optional signed PET or PEESE
+#' offset \eqn{b}. Gaussian observations add \eqn{e\sim N(0,V)} independently
+#' before selection. `terms` gives the fixed location. For random formulas
+#' `terms.scale` gives component SDs and `scale` the square root of the
+#' summed variances. `estimate` draws \eqn{\theta}. A `response` gives a
+#' Gaussian observation or the corrected effect estimator from
+#' `.count_response()`, with paired counts for `as_measure = FALSE`.
+#'
+#' @section Derivation:
+#' 1. Evaluate `BayesTools::bt_formula_at()` on the fit and target design.
+#'    Unadjusted prediction includes applicable offsets using the target SE.
+#'    `location` gives the fixed part, fitted cluster draws or fitted
+#'    effects of `.effect_draws()` by depth.
+#' 2. The depth decides first. Marginal depth, the default, draws new
+#'    random effects for all rows, shared by equal labels, with and without
+#'    `newdata`. Cluster depth can keep the cluster effects and estimate depth
+#'    all effects of a random formula. Declared depth is the deepest one with
+#'    labels, from `.declared_depth()`. In `newdata` the labels then decide: a
+#'    fitted group keeps its effect, drawn by `.linked_effects()` or from the
+#'    fitted clusters. `NA` or a missing grouping column gives an independent
+#'    new group per row and any other label one new group for its rows, named in a warning.
+#'    For a cluster model the contribution is
+#'    \deqn{u_i=\tau_i[\sqrt{\rho}\gamma_{g_i}+\sqrt{1-\rho}\epsilon_i],}
+#'    with independent standard normals. Cluster depth keeps the fitted
+#'    \eqn{\gamma} and draws a new \eqn{\epsilon}. Estimate depth uses `.true_draws()`.
+#'    For random formulas draw jointly with `.prediction_random()`.
+#' 3. With `newdata = TRUE` average locations and use pooled components
+#'    or the projected total from `.pooled_scale()`. A fresh cluster location
+#'    uses \eqn{\sqrt{\rho}} times that SD. Responses and unadjusted selected
+#'    estimates require individual rows.
+#' 4. Gaussian replication adds fresh error with covariance `V` or `V_new`.
+#'    Unadjusted selection uses `.selection_predict()` or `.selected_prediction()`.
+#'    Transform each effect. With `conditional = TRUE`, `.estimate_rows()`
+#'    filters joint draws by location inclusion, heterogeneity for total SD
+#'    or component events for separate SDs.
+#'
+#' @section What must not change:
+#' Design identity, conditioning depth and model inclusion are separate. The
+#' fitted rows as `newdata` have the law of `newdata = NULL` at every depth.
+#' Preserve full sampling dependence and original response variance.
+#'
+#' @section Decisions:
+#' 2026-12-31-groups-in-new-data, 2026-12-31-conditioning-depth-before-labels,
+#' 2027-01-01-unknown-labels-are-new-groups
+#'
+#' @section Checks:
+#' * `tests/testthat/test-prediction-groups.R`
+#' * `tests/testthat/test-prediction-parity.R`
+#' * `tests/testthat/test-selection-predictions.R`
+#'
+#' @param object Fitted analysis.
+#' @param newdata Fitted, explicit or pooled rows.
+#' @param type Target quantity.
+#' @param as_measure Convert counts to effects.
+#' @param output_measure,transform Output map.
+#' @param probs Summary probabilities.
+#' @param bias_adjusted Remove bias mechanism.
+#' @param quiet Suppress messages.
+#' @param conditional Restrict to inclusion.
+#' @param V_new New sampling covariance.
+#' @param conditioning_depth Retained fitted sources.
+#' @param R Known covariance of the fitted and the new groups.
+#' @param ... Extra arguments.
+#' @return Posterior samples or component samples.
+#' @noRd
+predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TRUE,
+                         output_measure = NULL, transform = NULL, probs = c(.025, .5, .975),
+                         bias_adjusted = TRUE, quiet = FALSE, conditional = FALSE, V_new = NULL,
+                         conditioning_depth = "marginal", R, ...) {
+  specified <- !missing(conditioning_depth)
+  a <- .analysis(object)
+  if (...length()) {
+    warning(warningCondition("Additional prediction arguments are ignored.",
+                             class = "RoBMA_unused_argument", call = NULL))
+  }
+  .flag(as_measure, "as_measure")
+  .flag(bias_adjusted, "bias_adjusted")
+  .flag(quiet, "quiet")
+  .flag(conditional, "conditional")
+  .sample_probs(probs)
+  if (!is.character(type) || length(type) != 1L || is.na(type)) .invalid("Supply a prediction type.")
+  choices <- c("terms", "terms.scale", "scale", "marginal", "estimate", "effect", "response",
+               "outcome", "location", "blup", "cluster", "true")
+  type <- choices[pmatch(type, choices)]
+  if (is.na(type)) .invalid("Select a unique prediction type.")
+  newdata <- .prediction_data(newdata)
+  requested <- .postfit_choice(conditioning_depth, c("marginal", "cluster", "estimate", "declared"), "conditioning_depth")
+  conditioning_depth <- if (requested == "declared") .declared_depth(a) else requested
+  components <- type == "terms.scale" && (length(a$mv$blocks) > 0L || (isTRUE(newdata) && !is.null(a$V)))
+  pooled_cluster <- type == "cluster" && isTRUE(newdata)
+  if (type %in% c("blup", "cluster", "true")) {
+    depth <- if (type != "cluster") "estimate" else if (pooled_cluster) "marginal" else "cluster"
+    if (specified && requested != depth) {
+      .invalid(sprintf("type = '%s' fixes conditioning_depth = '%s'.", type, depth))
+    }
+    conditioning_depth <- depth
+  }
+  type <- switch(type, marginal = "terms", effect = "estimate", outcome = "response",
+                 terms.scale = "scale", blup = "location", cluster = "location", true = "estimate", type)
+  if (type %in% c("terms", "scale") && requested != "marginal") {
+    .invalid("Terms are marginal predictors. Select a location or estimate for fitted effects.")
+  }
+  transformed <- !is.null(output_measure) || .normalize_effect_transform(transform) != "IDENTITY"
+  if (type == "scale" && transformed) .invalid("Scale predictions are standard deviations.")
+  if (type == "response" && !as_measure && transformed) {
+    .invalid("Raw responses require an untransformed scale.")
+  }
+  # Only a paired-arm response has a separate raw-count representation.
+  as_measure <- as_measure || a$family == "normal" || type != "response"
+  if ((conditioning_depth == "cluster" || pooled_cluster) && (!a$multilevel || !is.null(a$mv))) {
+    .invalid("Cluster depth requires a model fitted with cluster.")
+  }
+  # The depth decides which effects can stay fitted, then the labels in `newdata` decide which rows have them.
+  linked <- conditioning_depth != "marginal" && !is.null(newdata)
+  if (linked) .check_linked(a, newdata, type, conditioning_depth)
+  if (!missing(R) && !is.null(R)) {
+    if (!is.data.frame(newdata)) .invalid("'R' needs a data frame 'newdata'.")
+    a <- .extend_groups(a, R, newdata)
+  }
+  context <- .prediction_context(a, newdata, type, bias_adjusted, V_new, fresh = !linked, quiet = quiet)
+  newdata <- context$data
+  if (!linked && !quiet && is.data.frame(newdata)) {
+    if (type %in% c("estimate", "response") && .names_fitted_groups(a, newdata)) {
+      .warn_marginal(paste("Fitted groups in 'newdata' get new effects with conditioning_depth = \"marginal\".",
+                           "Use \"declared\" to keep their fitted effects."))
+    } else if (type %in% c("estimate", "response") && any(vapply(a$mv$prediction_groups, function(spec) {
+      !is.null(spec$R) && all(spec$columns %in% names(newdata))
+    }, NA))) {
+      .warn_marginal(paste("New groups do not depend on the fitted effects of their relatives in 'R' with conditioning_depth = \"marginal\".",
+                           "Use \"declared\" to predict them from their relatives."))
+    }
+  }
+  keep <- .estimate_rows(a, conditional, if (type == "scale") "tau" else "intercept")
+  if (!quiet && conditional) message("Conditional predictions are returned as one chain.")
+  if (!quiet && isTRUE(newdata) && (a$has_mods || !is.null(a$scale))) {
+    message("Averaging predictions over the fitted design.")
+  }
+  if (type == "scale") {
+    if (components) {
+      if (isTRUE(newdata)) return(pooled_heterogeneity(object, probs = probs, conditional = conditional))
+      return(.scale_predictions(a, newdata, probs, conditional))
+    }
+    value <- if (is.null(newdata)) .row_scale(a) else if (isTRUE(newdata)) .pooled_scale(a) else
+      .new_random_scale(a, newdata, .tau_draws(a, newdata))
+  } else {
+    mu <- if (isTRUE(newdata)) .location(a) else BayesTools::bt_formula_at(a$fit, newdata)
+    if (context$shift && !context$joint) mu <- .bias_shift(context, a$draws, mu)
+    if (isTRUE(newdata)) mu <- matrix(rowMeans(mu), ncol = 1L)
+    colnames(mu) <- NULL
+    if (pooled_cluster) {
+      value <- mu + sqrt(.between_share(a, a$draws)) * .pooled_scale(a) * stats::rnorm(nrow(mu))
+    } else if (type == "location" && conditioning_depth == "cluster") {
+      # Draws of the cluster locations.
+      center <- .location(a)
+      value <- if (!is.null(a$selection)) .selection_cluster(a, bias_adjusted, TRUE)$mean else
+        .cluster_location(a, a$draws, if (bias_adjusted) center else .observed_location(a, center), .tau_draws(a))
+    } else if (type == "location" && conditioning_depth != "marginal") {
+      value <- .effect_draws(a, bias_adjusted)$total
+    } else if (type %in% c("terms", "location")) value <- mu
+    else {
+      # Only fitted rows have a depth here. New rows take their fitted effects from `context`.
+      value <- BayesTools::bt_collect_new_groups(.prediction_draws(a, context, mu, .prediction_scales(a, newdata),
+        if (linked) "marginal" else conditioning_depth, type == "response", bias_adjusted, as_measure), quiet)
+    }
+    if (as_measure) value <- .effect_transform(value, a$measure, output_measure, transform)
+  }
+  if (any(!is.finite(value))) .unsupported("Nonfinite predictive samples")
+  target <- .prediction_target(a, context, type, conditioning_depth, V_new)
+  output <- .prediction(a, value, keep, probs, target, isTRUE(newdata),
+                        pooled_cluster || conditioning_depth == "cluster",
+                        conditional, as_measure, output_measure, transform)
+  attr(output, "RoBMA_target") <- target
+  if (!is.null(a$V)) attr(output, "brma_mv_prediction_target") <- target
+  if (type == "response" && a$family == "normal") attr(output, "data") <- list(outcome = list(sei = context$se))
+  output
+}
 
-  if (is.element(outcome_type, c("bin", "pois"))) {
+# Ordered increments are derived. Export each fitted total and the
+# declared shares, including draws in which an inclusion gate was closed.
+.ordered_layout <- function(design, units, term) {
+  slices <- Filter(function(unit) unit$term == term, units)
+  suffix <- slices[[1L]]$label
+  if (is.null(suffix)) suffix <- sub("^scale:", "", term)
+  prefix <- paste0(BayesTools::bt_term_id(suffix, design$prefix), "_ordered_")
+  # Terms can share the coordinates of their allocation.
+  entry <- function(name, key) list(name = name, key = key, gate = FALSE, term = term)
+  totals <- allocations <- list()
+  for (j in seq_along(slices)) {
+    unit <- slices[[j]]
+    index <- if (length(slices) > 1L) paste0("[", j, "]") else ""
+    totals[[j]] <- entry(paste0(prefix, "total", index), unit$total)
+    for (own in unit$factors) {
+      if (is.null(own$shares)) next
+      # Slices share the allocation of a factor with an ID.
+      if (own$shared && j > 1L) next
+      levels <- design$levels[[own$axis]]
+      levels <- levels[length(levels) - length(own$shares) + seq_along(own$shares)]
+      name <- paste0(prefix, "allocation", if (length(unit$factors) > 1L) paste0("_", own$axis), if (!own$shared) index)
+      allocations <- c(allocations, Map(entry, paste0(name, "[", levels, "]"), own$shares))
+    }
+  }
+  c(totals, allocations)
+}
+
+.draw_layout <- function(spec, model) {
+  layout <- list()
+  keys <- unname(model$groups)
+  ids <- names(model$groups)
+  units <- Filter(function(unit) unit$law$distribution == "ordered", model$structured$units)
+  ordered <- unique(vapply(units, function(unit) unit$term, ""))
+  roots <- spec$component_scale$roots
+  root_ids <- vapply(roots, function(root) root$id, "")
+  for (j in seq_along(ids)) {
+    label <- ids[j]
+    if (j == length(spec$design$ids) + 1L && length(spec$random_monitors)) {
+      for (id in names(spec$random_monitors)) {
+        layout[[length(layout) + 1L]] <- list(name = id, key = id, gate = FALSE, auxiliary = TRUE)
+      }
+    }
+    if (label == "mu_intercept" && !spec$has_mods && !length(spec$mv$blocks)) label <- "mu"
+    log_sd <- label == "tau" && !is.null(spec$scale)
+    if (log_sd) label <- "log_tau_intercept"
+    if (label %in% root_ids) {
+      root <- roots[[match(label, root_ids)]]
+      law <- model$priors[[label]]
+      zero <- law$distribution == "point" && law$parameters$location == 0
+      # Gated roots have an exact zero state. Keep them on the SD scale.
+      log_sd <- root$targeted && !zero && !label %in% names(model$gates)
+      if (log_sd) label <- root$design$ids[1L]
+    }
+    if (label == "tau" && length(spec$mv$switches)) label <- "tau_slab"
+    if (label %in% names(spec$mv$gate_labels)) {
+      for (key in .gate_label(spec$mv, label)) {
+        layout[[length(layout) + 1L]] <- list(name = paste0("tau(", key, ")_indicator"),
+                                              key = keys[j], gate = TRUE)
+      }
+      next
+    }
+    if ((keys[j] %in% names(model$gates) || keys[j] %in% .mixture_terms(list(model = model))) && !duplicated(keys)[j]) {
+      name <- paste0(sub("\\[[0-9]+\\]$", "", label), "_indicator")
+      layout[[length(layout) + 1L]] <- list(name = name, key = keys[j], gate = TRUE)
+    }
+    increment <- keys[j] %in% ordered
+    if (increment && !duplicated(keys)[j]) {
+      member <- units[[which(vapply(units, function(u) u$term == keys[j], logical(1L)))[1L]]]
+      design <- if (length(member$component)) roots[[member$component]]$design else
+        if (ids[j] %in% model$scale$ids) model$scale else model$design
+      layout <- c(layout, .ordered_layout(design, units, keys[j]))
+    }
+    # For exchangeable factors only the invariant unit quantities
+    # belong to the public view. Preserve primitives for auxiliary output.
+    plan <- spec$mv$structure
+    raw <- if (length(plan$units)) c("tau", names(plan$laws)) else setdiff(names(plan$laws), plan$cor_id)
+    primitive <- ids[j] %in% c(raw, names(spec$mv$component_plan$laws)) || label == "tau_slab"
+    layout[[length(layout) + 1L]] <- list(name = label, key = ids[j], gate = FALSE,
+                                          auxiliary = increment || primitive, log_sd = log_sd)
+  }
+  for (id in setdiff(names(model$bindings), c(ids,names(spec$random_monitors)))) {
+    layout[[length(layout) + 1L]] <- list(name = id, key = id, gate = FALSE,
+                                          auxiliary = id %in% names(model$structured$monitor))
+  }
+  labels <- vapply(layout, function(row) row$name, "")
+  if (anyDuplicated(labels)) {
+    label <- labels[anyDuplicated(labels)]
+    if (length(ordered)) stop(errorCondition(paste0("Ordered sampled parameter '", label,
+      "' conflicts with existing fitted draws. Rename the conflicting predictor."),
+      class = c("RoBMA_ordered_draws_conflict", "RoBMA_ordered_draws_unavailable", "RoBMA_input_error")))
+    .invalid(paste("Rename the moderator that collides with", label))
+  }
+  # Public parameter order follows the declared terms, independent of how
+  # the compiler groups stochastic and derived monitors.
+  layout <- setNames(layout, labels)
+  if ("log_tau_intercept" %in% labels) {
+    at <- which(startsWith(labels, "log_tau_"))
+    layout[at] <- layout[c("log_tau_intercept", setdiff(labels[at], "log_tau_intercept"))]
+    names(layout)[at] <- c("log_tau_intercept", setdiff(labels[at], "log_tau_intercept"))
+  }
+  bias <- c(grep("^omega\\[", labels, value = TRUE), intersect(c("PET","PEESE"), labels))
+  at <- which(labels %in% bias)
+  layout[at] <- layout[bias]
+  names(layout)[at] <- bias
+  layout
+}
+
+# The fitted draws with the coefficients on the requested scale of the
+# predictors. The SD of a scale formula stays at the fitted origin, and only
+# the logarithm of its intercept moves. The sampled shares of ordered terms and
+# auxiliary coordinates stay as fitted.
+# Model and estimand in `.public_draws()`.
+.scaled_draws <- function(a, standardized) {
+  draws <- a$draws
+  fallback <- character()
+  logs <- list()
+  if (standardized) return(list(draws = draws, logs = logs, fallback = fallback))
+  intercept <- NULL
+  replace <- function(values) {
+    changed <- colnames(values)[!vapply(colnames(values), function(id) identical(values[, id], draws[, id]), NA)]
+    draws[, colnames(values)] <<- values
+    # The total of an ordered term is the sum of its increments.
+    for (unit in a$fit$model$structured$units) {
+      if (unit$law$distribution == "ordered" && any(unit$ids %in% changed)) {
+        draws[, unit$total] <<- rowSums(draws[, unit$ids, drop = FALSE])
+      }
+    }
+  }
+  original <- if (!.report_standardized(a$design, FALSE)) {
+    tryCatch(BayesTools::bt_basis_inputs(a$fit$model, a$draws), BayesTools_design_basis_unavailable = function(e) NULL)
+  }
+  if (is.null(original)) fallback <- "mods" else {
+    # Centered predictors define an intercept that the formula leaves out.
+    extra <- setdiff(colnames(original), a$design$ids)
+    if (length(extra)) intercept <- original[, extra, drop = FALSE]
+    replace(original[, a$design$ids, drop = FALSE])
+  }
+  scale <- function(design, root, label) {
+    if (.report_standardized(design, FALSE)) {
+      fallback <<- c(fallback, label)
+      return(invisible(NULL))
+    }
+    slopes <- design$ids[-1L]
+    coefficients <- cbind(0, a$draws[, slopes, drop = FALSE]) %*% t(bt_basis(design))
+    colnames(coefficients) <- c(root, slopes)
+    logs[[root]] <<- log(a$draws[, root]) + coefficients[, 1L]
+    replace(coefficients[, slopes, drop = FALSE])
+  }
+  if (!is.null(a$scale)) scale(a$scale, "tau", "scale")
+  for (root in a$component_scale$roots) {
+    if (length(root$ids)) scale(root$design, root$id, .scale_root_label(a, root))
+  }
+  list(draws = draws, logs = logs, intercept = intercept, fallback = fallback)
+}
+
+# The event that defines each reported quantity of the conditional summary, by
+# the coordinate of the draws. Other coordinates are not conditioned.
+# Model and estimand in `.public_draws()`.
+.draw_events <- function(a) {
+  events <- list()
+  groups <- a$fit$model$groups
+  scale_ids <- c(a$scale$ids[-1L], unlist(lapply(a$component_scale$roots, function(root) c(root$id, root$ids)), use.names = FALSE))
+  for (id in intersect(c(a$design$ids, scale_ids), names(groups))) events[[id]] <- a$events[, groups[[id]]]
+  if (is.null(a$component_scale)) {
+    simple <- length(a$mv$blocks) <= 1L && is.null(a$mv$structure)
+    events$tau <- if (simple) a$events[, "tau"] else .heterogeneity_event(a)
+  }
+  if (is.null(a$mv) && !is.null(a$cluster)) events$rho <- .cluster_allocation_event(a)
+  if (!is.null(a$bias)) {
+    branch <- a$bias$kind[a$draws[, "bias_indicator"]]
+    for (id in grep("^omega\\[", colnames(a$draws), value = TRUE)) events[[id]] <- branch == "selection"
+    for (id in c("PET", "PEESE")) events[[id]] <- branch == id
+  }
+  events
+}
+
+# The events of the reported random effects: those of the table, and for a
+# quantity that the table leaves out those of its plot and test. A variance has
+# the event of its SD, and a multiplier, as in the table, that of its block.
+# Model and estimand in `.public_draws()`.
+.random_draw_events <- function(object, a, labels, standardized) {
+  known <- list()
+  for (block in .summary_blocks(object, a, standardized)) {
+    if (isTRUE(block$variance) || block$section == "common") known[block$labels] <- list(block$event)
+  }
+  shared <- list()
+  for (label in labels) {
+    if (label %in% names(known)) next
+    if (label %in% c("tau", "tau2") && .sole_scale(a)) {
+      known[[label]] <- a$events[, a$component_scale$roots[[1L]]$id]
+      next
+    }
+    block <- .block_label(a, .plot_random_name(a, label))
+    if (grepl("^tau2?_mult[(]", if (is.null(block)) label else block$field)) {
+      known[[label]] <- if (is.null(block)) .heterogeneity_event(a) else
+        if (is.null(a$component_scale)) .block_active(a, block$key) else a$events[, .scale_event(a, block$key)]
+      next
+    }
+    sd <- sub("(^|: )tau2(?=$|[(]|_common$|_total$)", "\\1tau", label, perl = TRUE)
+    if (sd %in% names(known)) {
+      known[[label]] <- known[[sd]]
+      next
+    }
+    # The SDs of the coefficients of one block have the same event.
+    id <- .plot_random_name(a, sd)
+    block <- .block_label(a, id)
+    field <- if (is.null(block)) id else block$field
+    group <- if (startsWith(field, "tau(") && (!is.null(block) || length(a$mv$blocks) == 1L)) paste0(block$key, ": tau") else id
+    if (is.null(shared[[group]])) shared[[group]] <- .plot_values(object, a, id, standardized)$included[, 1L]
+    known[[label]] <- shared[[group]]
+  }
+  known[labels]
+}
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Reported joint posterior coordinates
+#'
+#' Aligns posterior exports with summary coefficients, random quantities and events.
+#'
+#' @section Model and estimand of reported posterior draws:
+#' For joint draw \eqn{\theta_d} report \eqn{h_j(\theta_d)} in coordinate \eqn{j}
+#' on its defining population \eqn{A_j}. Conditional exports mark the
+#' complement of each \eqn{A_j} missing while preserving the joint row index.
+#'
+#' @section Derivation:
+#' 1. For raw locations use `BayesTools::bt_basis_inputs()` with the model
+#'    and draws. Keep any induced intercept and sum transformed increments
+#'    to recover ordered totals. For log scales apply `BayesTools::bt_basis()`
+#'    to the design and multiply its matrix by \eqn{(0,\alpha)^T}.
+#'    Add the first element to \eqn{\log t} for the log intercept. An SD is
+#'    \eqn{t}, at the origin of the fitted design.
+#' 2. Resolve inclusion by model group, bias branch or the random coordinate's
+#'    summary event. Variances inherit SD events and multipliers their block
+#'    event. Append reported random measures on those same rows.
+#' 3. `given` masks excluded entries. Undefined correlations and log zero
+#'    are missing. Preserve structural zeros on the SD scale.
+#'
+#' @section What must not change:
+#' Do not independently compact columns. Leave model states and auxiliary
+#' draws aligned. Basis fallback must remain visible.
+#'
+#' @section Decisions:
+#' `2027-01-01-adjusted-heterogeneity-at-the-mean`
+#'
+#' @section Checks:
+#' * `tests/testthat/test-draws.R`
+#' * `tests/testthat/test-summary.R`
+#'
+#' @param object Fitted analysis.
+#' @param a Prepared analysis.
+#' @param include_auxiliary Include sampler coordinates.
+#' @param standardized Use fitted coordinates.
+#' @param conditional Mask outside inclusion.
+#' @return Joint draw matrix.
+#' @noRd
+.public_draws <- function(object, a, include_auxiliary = FALSE, standardized = FALSE, conditional = FALSE) {
+  layout <- a$layout
+  scaled <- .scaled_draws(a, standardized)
+  events <- if (conditional) .draw_events(a)
+  given <- function(x, event) {
+    if (!is.null(event)) x[!event] <- NA_real_
+    x
+  }
+  if (!include_auxiliary) {
+    hidden <- vapply(layout, function(row) isTRUE(row$auxiliary), logical(1))
+    layout <- layout[!hidden & !names(layout) %in% names(a$latent$laws)]
+  }
+  states <- if (any(vapply(layout, function(row) isTRUE(row$gate), NA))) .model_states(a)
+  draws <- do.call(cbind, lapply(layout, function(row) {
+    if (row$gate) {
+      if (row$key %in% names(a$mv$gate_labels)) return(as.numeric(a$events[, row$key]))
+      return(states[, row$key])
+    }
+    logs <- if (isTRUE(row$log_sd)) scaled$logs[[row$key]]
+    x <- if (is.null(logs)) scaled$draws[, row$key] else logs
+    if (conditional && !isTRUE(row$auxiliary)) {
+      x <- given(x, if (is.null(row$term)) events[[row$key]] else a$events[, row$term])
+    }
+    defined <- .correlation_defined(a, row$key)
+    if (!is.null(defined)) x[!defined] <- NA_real_
+    if (include_auxiliary && !is.null(a$mv$components)) {
+      for (j in seq_along(a$mv$components)) {
+        id <- a$mv$components[[j]]$cor_id
+        if (!is.null(id) && identical(row$key, a$mv$component_plan$ids[[j]][[id]])) {
+          root <- if (is.null(a$component_scale)) "tau" else {
+            a$component_scale$roots[[a$component_scale$block_root[j]]]$id
+          }
+          active <- .mv_shares(a, a$draws)[, j] > 0 & a$draws[, root] > 0
+          x[!active] <- NA_real_
+        }
+      }
+    }
+    if (isTRUE(row$log_sd)) {
+      if (is.null(logs)) x <- log(x)
+      x[x == -Inf] <- NA_real_
+    }
+    x
+  }))
+  if (!is.null(scaled$intercept)) {
+    draws <- cbind(given(scaled$intercept, if (conditional) .induced_intercept_event(a)), draws)
+  }
+  if (!is.null(a$budget)) {
+    draws <- cbind(draws, if (conditional) .conditional_total_draws(a) else .total_draws(a))
+  }
+  if (length(a$mv$blocks)) {
+    measures <- .public_random_draws(a, include_auxiliary, standardized)
+    columns <- setdiff(colnames(measures), colnames(draws))
+    measures <- measures[, columns, drop = FALSE]
+    if (conditional) {
+      events <- .random_draw_events(object, a, columns, standardized)
+      for (id in columns) measures[, id] <- given(measures[, id], events[[id]])
+    }
+    draws <- cbind(draws, measures)
+  }
+  note <- .report_note(structure(list(), standardized = scaled$fallback))
+  if (!is.null(note)) warning(warningCondition(note, class = "RoBMA_original_scale_unavailable", call = NULL))
+  draws
+}
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Two-arm response prediction
+#'
+#' Simulates arm counts or their effect estimators for `predict.brma()`.
+#'
+#' @section Model and estimand of count replications:
+#' For effect \eqn{\theta} and shared midpoint \eqn{\eta} set
+#' \eqn{\eta_1=\eta+\theta/2}, \eqn{\eta_2=\eta-\theta/2}.
+#' Conditional arms are independent binomials with sizes \eqn{n_j} and
+#' probabilities \eqn{\mathrm{logit}^{-1}(\eta_j)}, or Poissons with
+#' means \eqn{n_j\exp(\eta_j)} for exposures \eqn{n_j}.
+#'
+#' @section Derivation:
+#' 1. Use posterior `pi` or `phi` at estimate depth. Otherwise pass the
+#'    midpoint prior and `S*K` to `BayesTools::bt_rng()`. Apply the logit
+#'    to the binomial midpoint only. Simulate `x1` and `x2`.
+#' 2. Return both counts or subtract the second arm statistic from the
+#'    first. For binomial data use \eqn{\log[(x_j+c)/(n_j-x_j+c)]} with
+#'    \eqn{c=1/2} if any cell is zero and zero otherwise. For Poisson data
+#'    use \eqn{\log[(x_j+c)/n_j]} with \eqn{c=1/2} if either count is zero.
+#'
+#' @section What must not change:
+#' Use the same midpoint and correction for both arms. New midpoint
+#' draws make marginal and cluster predictions partly prior predictive.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-prediction-parity.R`
+#'
+#' @param a Prepared analysis.
+#' @param effect Latent contrasts.
+#' @param depth Conditioning depth.
+#' @param as_measure Return effect estimates.
+#' @param newdata Target sizes or exposures.
+#' @return Effect or alternating arm columns.
+#' @noRd
+.count_response <- function(a, effect, depth, as_measure, newdata) {
+  bin <- a$family == "binomial"
+  S <- nrow(effect)
+  K <- ncol(effect)
+  sizes <- .new_count_sizes(a, newdata)
+  n1 <- matrix(sizes$n1, S, K, byrow = TRUE)
+  n2 <- matrix(sizes$n2, S, K, byrow = TRUE)
+  center <- if (depth == "estimate") {
+    a$draws[,.auxiliary_names(a,if (bin) "pi" else "phi"),drop=FALSE]
+  } else matrix(BayesTools::bt_rng(a$midpoint,S*K),S,K)
+  if (bin) {
+    eta <- stats::qlogis(center)
+    x1 <- matrix(stats::rbinom(S*K, n1, stats::plogis(eta+effect/2)),S,K)
+    x2 <- matrix(stats::rbinom(S*K, n2, stats::plogis(eta-effect/2)),S,K)
     if (as_measure) {
-      return("Observed Effect-Size Estimator Posterior Prediction:")
+      adjust <- .5 * (x1==0 | x1==n1 | x2==0 | x2==n2)
+      return(log((x1+adjust)/(n1-x1+adjust)) - log((x2+adjust)/(n2-x2+adjust)))
     }
-    return("Observed Counts Posterior Prediction:")
-  }
-
-  return("Observations Posterior Prediction:")
-}
-
-
-.condition_prediction_samples <- function(object, samples, conditional,
-                                          parameters, posterior_samples = NULL,
-                                          quiet = FALSE) {
-
-  if (!conditional) {
-    return(samples)
-  }
-
-  if (is.list(samples) && !is.matrix(samples)) {
-    metadata <- attr(samples, "brma_mv_prediction_target", exact = TRUE)
-    out <- lapply(samples, function(component_samples) {
-      .condition_prediction_samples(
-        object            = object,
-        samples           = component_samples,
-        conditional       = conditional,
-        parameters        = parameters,
-        posterior_samples = posterior_samples,
-        quiet             = quiet
-      )
-    })
-    if (!is.null(metadata)) {
-      attr(out, "brma_mv_prediction_target") <- metadata
-    }
-    return(.new_brma_samples_list(out))
-  }
-
-  keep <- .conditional_parameter_rows(
-    object            = object,
-    parameters        = parameters,
-    posterior_samples = posterior_samples,
-    rule              = "OR"
-  )
-  sample_matrix <- as.matrix(samples)[keep, , drop = FALSE]
-
-  if (nrow(sample_matrix) == 0L) {
-    stop("No posterior samples remain after conditioning.", call. = FALSE)
-  }
-
-  if (!quiet) {
-    message("Conditional posterior samples flattened to one chain.")
-  }
-
-  metadata <- attr(samples, "brma_mv_prediction_target", exact = TRUE)
-  prediction_mixture <- attr(samples, "prediction_mixture", exact = TRUE)
-  if (!is.null(prediction_mixture)) {
-    prediction_mixture <- lapply(prediction_mixture, function(component) {
-      component[keep, , drop = FALSE]
-    })
-  }
-  out <- .new_brma_samples(
-    samples            = sample_matrix,
-    n_chains           = 1L,
-    n_iter             = nrow(sample_matrix),
-    title              = paste("Conditional", attr(samples, "title")),
-    component          = .brma_samples_component(samples),
-    probs              = attr(samples, "probs"),
-    data               = attr(samples, "data"),
-    effect_transform   = attr(samples, "effect_transform"),
-    prediction_mixture = prediction_mixture
-  )
-  if (!is.null(metadata)) {
-    attr(out, "brma_mv_prediction_target") <- metadata
-  }
-
-  return(out)
-}
-
-.conditional_effect_parameters <- function(object) {
-
-  prior_names <- names(attr(object[["fit"]], "prior_list"))
-
-  if ("mu" %in% prior_names) {
-    return("mu")
-  }
-  if ("mu_intercept" %in% prior_names) {
-    return("mu_intercept")
-  }
-
-  parameters <- grep("^mu_", prior_names, value = TRUE)
-  if (length(parameters) > 0L) {
-    return(parameters)
-  }
-
-  stop("No location parameter is available for conditional prediction.",
-       call. = FALSE)
-}
-
-.conditional_heterogeneity_parameters <- function(object) {
-
-  prior_names <- names(attr(object[["fit"]], "prior_list"))
-
-  if ("tau" %in% prior_names) {
-    return("tau")
-  }
-  if ("log_tau_intercept" %in% prior_names) {
-    return("log_tau_intercept")
-  }
-
-  parameters <- grep("^log_tau_", prior_names, value = TRUE)
-  if (length(parameters) > 0L) {
-    return(parameters)
-  }
-
-  stop("No heterogeneity parameter is available for conditional prediction.",
-       call. = FALSE)
-}
-
-.conditional_parameter_rows <- function(object, parameters,
-                                        posterior_samples = NULL,
-                                        rule = "OR") {
-
-  BayesTools::check_char(parameters, "parameters", check_length = 0)
-  BayesTools::check_char(rule, "rule", allow_values = c("AND", "OR"))
-
-  posterior_samples <- .get_posterior_samples(object[["fit"]], posterior_samples)
-  conditions <- vapply(
-    parameters,
-    .conditional_parameter_rows_single,
-    logical(nrow(posterior_samples)),
-    object            = object,
-    posterior_samples = posterior_samples
-  )
-  conditions <- matrix(conditions, nrow = nrow(posterior_samples),
-                       ncol = length(parameters))
-
-  if (rule == "AND") {
-    keep <- apply(conditions, 1, all)
   } else {
-    keep <- apply(conditions, 1, any)
+    rate1 <- exp(log(n1) + center + effect/2)
+    rate2 <- exp(log(n2) + center - effect/2)
+    if (any(!is.finite(rate1) | !is.finite(rate2) | rate1 == 0 | rate2 == 0)) {
+      .unsupported("A Poisson response mean beyond numeric range")
+    }
+    x1 <- matrix(stats::rpois(S*K, rate1),S,K)
+    x2 <- matrix(stats::rpois(S*K, rate2),S,K)
+    if (as_measure) {
+      adjust <- .5 * (x1==0 | x2==0)
+      return((log(x1 + adjust) - log(n1)) - (log(x2 + adjust) - log(n2)))
+    }
   }
-
-  if (!any(keep)) {
-    warning("No samples left after conditioning.", call. = FALSE,
-            immediate. = TRUE)
-  }
-
-  return(keep)
+  pair <- cbind(x1,x2)[,as.vector(rbind(seq_len(K),K+seq_len(K))),drop=FALSE]
+  colnames(pair) <- paste0(rep(if (bin) c("ai","ci") else c("x1i","x2i"), K),
+                           "[",rep(seq_len(K),each=2L),"]")
+  pair
 }
 
-.conditional_parameter_rows_single <- function(parameter, object,
-                                               posterior_samples) {
-
-  prior_list <- attr(object[["fit"]], "prior_list")
-  random_gate_prior <- .random_allocation_inclusion_prior(
-    prior_list     = prior_list,
-    indicator_name = parameter
-  )
-  if (!is.null(random_gate_prior) && parameter %in% colnames(posterior_samples)) {
-    indicator <- posterior_samples[, parameter]
-    if (any(!is.finite(indicator) | !indicator %in% c(0, 1))) {
-      stop(
-        "Conditional random-effect inclusion indicator '", parameter,
-        "' is invalid.",
-        call. = FALSE
-      )
+# Select a publication interval using its log probability. Within the
+# chosen interval, interpolate on the smaller tail to avoid rounding a
+# far-tail CDF to one before applying the inverse Normal CDF.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Independent publication intervals
+#'
+#' Samples unadjusted outcomes or latent effects for independent selection rows.
+#'
+#' @section Model and estimand of scalar selected prediction:
+#' On the signed scale \eqn{Y=T+e}, \eqn{T\sim N(\mu,\tau^2)} and
+#' \eqn{e\sim N(0,s^2)} independently. Publication multiplies the density
+#' on interval \eqn{j} by \eqn{\omega_j}. Let \eqn{\sigma^2=\tau^2+s^2}.
+#'
+#' @section Derivation:
+#' 1. Standardize signed effect boundaries to `lo` and `hi`. Each bin
+#'    has unnormalized mass \eqn{a_j=\omega_j[\Phi(h_j)-\Phi(l_j)]}.
+#'    The normalized density there is
+#'    \deqn{f(y)=\frac{\omega_j\phi((y-\mu)/\sigma)}{\sigma\sum_k a_k}.}
+#' 2. Draw the interval using cumulative `mass` after subtracting the
+#'    maximum log mass and exponentiating. Invert a uniform CDF value
+#'    between its endpoints. Reflect right tails by \eqn{\Phi(-x)=1-\Phi(x)}.
+#' 3. At realized \eqn{y} the weight cancels. Draw truth with mean
+#'    \eqn{\mu+k(y-\mu)} and variance \eqn{ks^2}, `gain` \eqn{k=\tau^2/\sigma^2}.
+#'    Exempt rows use their ordinary marginal law. Undo the sign.
+#'
+#' @section What must not change:
+#' Use sampling SEs for cutpoints and total SD for standardization.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-selection-predictions.R`
+#' * `tests/testthat/test-prediction-parity.R`
+#'
+#' @param a Prepared analysis.
+#' @param center,tau Conditional locations and latent SDs.
+#' @param response Return observations.
+#' @param context Bias settings and SEs.
+#' @return Draw by prediction matrix.
+#' @noRd
+.selected_prediction <- function(a, center, tau, response, context) {
+  b <- context$bias
+  n <- nrow(center)
+  bins <- length(b$cuts) - 1L
+  weights <- a$draws[, sprintf("omega[%d]", seq_len(bins)), drop = FALSE]
+  output <- center
+  for (i in seq_len(ncol(center))) {
+    se <- context$se[i]
+    mu <- b$sign * center[, i]
+    sd <- sqrt(tau[, i]^2 + se^2)
+    if (b$exempt[i]) {
+      y <- stats::rnorm(n, mu, if (response) sd else tau[, i])
+    } else {
+      breaks <- outer(mu, b$z * se, function(m, z) z - m) / sd
+      hi <- breaks[, seq_len(bins), drop = FALSE]
+      lo <- breaks[, 1L + seq_len(bins), drop = FALSE]
+      mass <- matrix(.log_interval_mass(lo, hi), n, bins) + log(weights)
+      maximum <- apply(mass, 1L, max)
+      if (any(!is.finite(maximum))) .unsupported("A selection normalizer outside numeric range")
+      cdf <- exp(mass - maximum)
+      for (j in 2:bins) cdf[, j] <- cdf[, j] + cdf[, j - 1L]
+      selected <- cbind(seq_len(n), 1L + rowSums(cdf <= cdf[, bins] * stats::runif(n)))
+      if (any(selected[, 2L] > bins)) .invalid("Could not select an occupied interval.")
+      lower <- lo[selected]
+      upper <- hi[selected]
+      right <- lower > 0
+      left_log <- stats::pnorm(ifelse(right, -upper, lower), log.p = TRUE)
+      right_log <- stats::pnorm(ifelse(right, -lower, upper), log.p = TRUE)
+      u <- stats::runif(n)
+      logq <- right_log + log(u + (1 - u) * exp(left_log - right_log))
+      y <- mu + sd * ifelse(right, -1, 1) * stats::qnorm(logq, log.p = TRUE)
+      if (!response) {
+        gain <- (tau[, i] / sd)^2
+        y <- stats::rnorm(n, mu + gain * (y - mu), sqrt(gain) * se)
+      }
     }
-    return(indicator == 1)
+    output[, i] <- b$sign * y
   }
-  if (!parameter %in% names(prior_list)) {
-    stop("Missing prior for conditional parameter '", parameter, "'.",
-         call. = FALSE)
-  }
-
-  prior <- prior_list[[parameter]]
-  S     <- nrow(posterior_samples)
-
-  if (BayesTools::is.prior.spike_and_slab(prior)) {
-    indicator <- .extract_posterior_indicator(
-      posterior_samples = posterior_samples,
-      parameter         = parameter,
-      prior             = prior
-    )
-    return(indicator == 1)
-  }
-
-  if (BayesTools::is.prior.mixture(prior)) {
-    components <- attr(prior, "components")
-    if (!all(components %in% c("null", "alternative"))) {
-      stop(
-        "Conditional mixture posterior distributions are available only ",
-        "for 'null' and 'alternative' components.",
-        call. = FALSE
-      )
-    }
-    indicator <- .extract_posterior_indicator(
-      posterior_samples = posterior_samples,
-      parameter         = parameter,
-      prior             = prior
-    )
-    return(indicator %in% which(components == "alternative"))
-  }
-
-  warning(
-    "The parameter '", parameter, "' is not a conditional parameter. ",
-    "All samples are assumed to come from the conditional posterior distribution.",
-    call. = FALSE,
-    immediate. = TRUE
-  )
-  return(rep(TRUE, S))
-}
-
-
-# ---------------------------------------------------------------------------- #
-# .predict_brma_aggregate
-# ---------------------------------------------------------------------------- #
-#
-# Aggregated prediction at the average fitted design (`newdata = TRUE`, the
-# 4.0.0 interface), also the engine of pooled_effect() and
-# pooled_heterogeneity(). The location is the fitted-design average of the
-# fixed location and the heterogeneity is the pooled heterogeneity at the
-# average fitted design, the arithmetic mean of the observation-specific tau (as
-# at 4.0.0). A new true effect adds a draw from the pooled marginal
-# distribution, and a new cluster effect adds a draw of the between-cluster
-# component to the location. Marginal depth only; unused `dots` warn.
-#
-# @param type prediction type or alias; "response" needs observation-level
-#   sampling variance and stops.
-# @param title title of the result; NULL uses the aggregated prediction titles.
-# @param heterogeneity_component component name of "terms.scale" results.
-# @param prediction_interval whether the location result carries the
-#   predictive mixture of one new true effect at the pooled reference (the PI
-#   columns).
-# ---------------------------------------------------------------------------- #
-# The arguments of the aggregated prediction (predict(newdata = TRUE) and the
-# pooled wrappers) that this prediction refuses or restricts. `multivariate`
-# selects the wording for the brma.mv() pooled heterogeneity, which uses the
-# average random design rather than fitted observations.
-.check_aggregate_prediction_arguments <- function(conditioning_depth = "marginal",
-                                                  V_new = NULL, as_measure = TRUE,
-                                                  multivariate = FALSE) {
-
-  BayesTools::check_bool(as_measure, "as_measure")
-  if (.normalize_conditioning_depth(conditioning_depth) != "marginal") {
-    if (multivariate) {
-      stop(
-        "Non-marginal pooled heterogeneity is not available for brma.mv() fits: ",
-        "it is evaluated at the average random design and has no fitted ",
-        "observation to condition on. Use conditioning_depth = \"marginal\".",
-        call. = FALSE
-      )
-    }
-    stop(
-      "Non-marginal predictions require fitted observation identities and ",
-      "are currently available only with newdata = NULL.",
-      call. = FALSE
-    )
-  }
-  if (!is.null(V_new)) {
-    stop(
-      "'V_new' is only available for known-V response or selected latent ",
-      "predictions with explicit 'newdata'.",
-      call. = FALSE
-    )
-  }
-
-  return(invisible(TRUE))
-}
-
-
-.predict_brma_aggregate <- function(
-    object, type, probs, bias_adjusted, output_measure, transform,
-    conditional, quiet, caller, dots,
-    as_measure = TRUE, V_new = NULL, conditioning_depth = "marginal",
-    title = NULL, heterogeneity_component = "scale",
-    prediction_interval = FALSE) {
-
-  .warn_unused_dots(
-    dots    = dots,
-    allowed = ".posterior_samples",
-    caller  = caller
-  )
-
-  type <- match.arg(type, c("terms", "marginal", "cluster", "estimate", "effect", "blup",
-                            "response", "outcome", "terms.scale"))
-  type <- switch(type,
-    "marginal" = "terms",
-    "effect"   = "estimate",
-    "blup"     = "estimate",
-    "outcome"  = "response",
-    type
-  )
-
-  BayesTools::check_bool(bias_adjusted, "bias_adjusted")
-  BayesTools::check_bool(conditional, "conditional")
-  BayesTools::check_bool(quiet, "quiet")
-  BayesTools::check_real(probs, "probs", lower = 0, upper = 1,
-                         check_length = 0, allow_NULL = TRUE, allow_NA = FALSE)
-  if (conditional && !.is_RoBMA(object)) {
-    stop("'conditional' predictions are available only for RoBMA objects.",
-         call. = FALSE)
-  }
-  .check_aggregate_prediction_arguments(conditioning_depth, V_new, as_measure)
-  if (type == "response") {
-    stop("Aggregated predictions (newdata = TRUE) are not available for type = 'response' ",
-         "because observation-level sampling variance is required.", call. = FALSE)
-  }
-  if (type == "cluster" &&
-      (inherits(object, "brma.mv") || !.is_multilevel(object))) {
-    stop("type = 'cluster' is only available for multilevel (3-level) models. ",
-         "Use type = 'terms' for non-multilevel models.", call. = FALSE)
-  }
-
-  data              <- object[["data"]]
-  K                 <- nrow(data[["outcome"]])
-  posterior_samples <- .get_posterior_samples(object[["fit"]], dots[[".posterior_samples"]])
-  effect_transform  <- .effect_output_setup(
-    object         = object,
-    output_measure = output_measure,
-    transform      = transform
-  )
-  if (type == "terms.scale" && .effect_output_requested(effect_transform)) {
-    stop(
-      "'output_measure' and 'transform' are only available for effect-size ",
-      "predictions, not for type = 'terms.scale'.",
-      call. = FALSE
-    )
-  }
-  chain_info <- .brma_samples_chain_info(
-    fit       = object[["fit"]],
-    n_samples = nrow(posterior_samples)
-  )
-
-  ### heterogeneity at the average fitted design (mean of the observation-specific tau)
-  if (type == "terms.scale") {
-    if (inherits(object, "brma.mv")) {
-      return(.pooled_heterogeneity_brma_mv(
-        object             = object,
-        probs              = probs,
-        conditional        = conditional,
-        component          = "all",
-        .posterior_samples = posterior_samples
-      ))
-    }
-    if (.is_scale(object) && K > 1L && !quiet) {
-      message("Aggregated prediction averages tau across the scale model matrix (K = ", K, " observations).")
-    }
-    samples <- .pooled_heterogeneity_total_samples(object, posterior_samples)
-    colnames(samples) <- "tau"
-    out <- .new_brma_samples(
-      samples   = samples,
-      n_chains  = chain_info[["n_chains"]],
-      n_iter    = chain_info[["n_iter"]],
-      title     = if (is.null(title)) "Aggregated Scale Term Posterior Prediction:" else title,
-      component = heterogeneity_component,
-      probs     = probs,
-      data      = NULL
-    )
-    return(.condition_prediction_samples(
-      object            = object,
-      samples           = out,
-      conditional       = conditional,
-      parameters        = .conditional_heterogeneity_parameters(object),
-      posterior_samples = posterior_samples,
-      quiet             = quiet
-    ))
-  }
-
-  ### location at the average design, with one new effect (the PI columns
-  ### use its exact predictive mixture, the other types draw it)
-  if (.is_mods(object) && K > 1L && !quiet) {
-    message("Aggregated prediction averages mu across the moderator model matrix (K = ", K, " observations).")
-  }
-  location <- .pooled_location_samples(
-    object            = object,
-    bias_adjusted     = bias_adjusted,
-    posterior_samples = posterior_samples
-  )
-  new_effect <- function(center, tau) {
-    matrix(
-      stats::rnorm(n = nrow(location), mean = center, sd = tau),
-      ncol     = 1L,
-      dimnames = list(NULL, "mu")
-    )
-  }
-
-  samples            <- location
-  prediction_mixture <- NULL
-  if (type == "terms" && prediction_interval) {
-    prediction_mixture <- list(
-      location = location,
-      scale    = .pooled_heterogeneity_total_samples(object, posterior_samples)
-    )
-  } else if (type == "cluster") {
-    samples <- location + new_effect(
-      center = 0,
-      tau    = .pooled_tau_components(object, posterior_samples)[["tau_between"]][, 1L]
-    )
-    colnames(samples) <- "mu_cluster"
-  } else if (type == "estimate") {
-    samples <- new_effect(
-      center = location[, 1L],
-      tau    = .pooled_heterogeneity_total_samples(object, posterior_samples)[, 1L]
-    )
-    colnames(samples) <- "theta"
-  }
-
-  if (is.null(title)) {
-    title <- switch(
-      type,
-      terms    = "Aggregated Location Term Posterior Prediction:",
-      cluster  = "Aggregated Cluster-Level Posterior Prediction:",
-      estimate = "Aggregated True Effect Posterior Prediction:"
-    )
-  }
-  out <- .new_effect_brma_samples(
-    samples            = samples,
-    n_chains           = chain_info[["n_chains"]],
-    n_iter             = chain_info[["n_iter"]],
-    title              = title,
-    component          = if (type == "estimate") "estimate" else "location",
-    probs              = probs,
-    data               = NULL,
-    effect_transform   = effect_transform,
-    prediction_mixture = prediction_mixture
-  )
-  out <- .condition_prediction_samples(
-    object            = object,
-    samples           = out,
-    conditional       = conditional,
-    parameters        = .conditional_effect_parameters(object),
-    posterior_samples = posterior_samples,
-    quiet             = quiet
-  )
-  target <- list(
-    method            = if (prediction_interval) "pooled_effect()" else "predict(newdata = TRUE)",
-    reported_target   = "fixed-location average-expanded-design reference",
-    prediction_target = "new unselected true effect at the pooled reference",
-    bias_adjusted     = bias_adjusted
-  )
-  attr(out, "RoBMA_target") <- c(target, .selection_postfit_target_metadata(data))
-
-  return(out)
+  output
 }

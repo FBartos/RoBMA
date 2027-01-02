@@ -1,8 +1,7 @@
-mu_intercept:
-  Normal(0, 0.71)
+mu: Normal(0, 0.71)
 random:
   allocation: heterogeneity
-    sigma_total ~ Normal(0, 0.35)[0, Inf]
+    tau_total ~ Normal(0, 0.35)[0, Inf]
     w ~ Dirichlet(1, 1)
-    sigma_esid_study = sigma_total * sqrt(w[1])
-    sigma_study = sigma_total * sqrt(w[2])
+    tau(study:esid) = tau_total * sqrt(w[1])
+    tau(study) = tau_total * sqrt(w[2])
