@@ -539,6 +539,13 @@ check_loo.brma <- function(object, unit = "estimate", ...) {
 # errors in a score do not change what it estimates. See `.score_target()`.
 .compared_target <- function(target) {
   target$sampling_deletion_policy <- target$sampled_effects <- NULL
+  # Clusters of one estimate are the single estimates.
+  if (length(target$partition) && !anyDuplicated(target$partition)) {
+    target$unit <- "estimate"
+    target$target <- "estimate_log_score"
+    target["partition"] <- list(NULL)
+    target$cluster_partition <- NULL
+  }
   # The partition has the deleted sets. Their labels do not matter.
   if (!is.null(target$targets)) target$targets <- seq_along(target$targets)
   if (identical(target$retained_context, "remaining_data_and_remaining_sampling_errors")) target$retained_context <- "remaining_data"

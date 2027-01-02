@@ -91,6 +91,13 @@ test_that("cluster comparison checks partitions and retains both score caches", 
   expect_equal(dim(loo_weights(a, unit = "cluster")), c(300L, 3L))
   expect_equal(attr(loo(a, unit = "cluster"), "RoBMA_target")$partition, rep(1:3, each = 2L))
   expect_error(loo_compare(a, b, unit = "cluster"), "partition")
+  # clusters of one estimate
+  single <- loo(a)
+  cluster <- single
+  target <- attr(single, "RoBMA_target")
+  attr(cluster, "RoBMA_target")[c("unit", "target", "partition", "cluster_partition")] <- list("cluster", "cluster_joint", seq_len(target$n), as.list(seq_len(target$n)))
+  attr(cluster, "RoBMA_target")$sampling_deletion_policy <- NULL
+  expect_equal(nrow(loo_compare(single, cluster)), 2L)
   # other labels of the same clusters
   score <- loo(a, unit = "cluster")
   attr(score, "RoBMA_target")$targets <- LETTERS[1:3]
