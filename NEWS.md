@@ -22,7 +22,8 @@
 - Sample the coefficients, the heterogeneity and the PET or PEESE slope of normal models jointly, also with clusters.
 - Sample the unadjusted, PET and PEESE models jointly in eligible clustered and multivariate averages over publication bias.
 - Update moderator inclusion and coefficients jointly in eligible multivariate selection models.
-- Move between models of publication bias together with all their parameters in `RoBMA()` and `RoBMA.mv()` with independent estimates.
+- Move between models of publication bias together with their parameters and study effects in `RoBMA()` and `RoBMA.mv()`.
+- Fit selection models with correlated estimates faster and stop less often when integration misses its tolerance.
 - Average LOO, WAIC, `log_lik()` and `rstudent()` over the random effects of the deleted estimates in selection models and in count models with clusters.
 - Leave out the levels of a grouping factor of `random` in LOO and WAIC of the multivariate functions, such as `unit = "study"`.
 - Auxiliary posterior draws now reflect the parameters sampled by each model.

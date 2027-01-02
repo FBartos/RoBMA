@@ -18,10 +18,14 @@
         chain <- seen[group]
         plan <- a$sampler_plan[[group]]
         if (!identical(plan$method,entry[[2L]])) .invalid("Sampler assignment changed during fitting.")
+        simulated <- v[12:13]
+        ordinary <- if (plan$coarse) v[6:7] - simulated else c(0, 0)
         detail[[length(detail)+1L]] <- data.frame(
           run=i, chain=chain, method=plan$method, nodes=paste(plan$nodes,collapse=","),
           dimension=v[3L], warm=v[4L], warm_accepted=v[5L], proposed=v[6L], accepted=v[7L],
-          fallback=as.logical(v[8L]), redraws=v[9L], exact=v[10L], corrected=plan$coarse)
+          fallback=as.logical(v[8L]), redraws=v[9L], exact=v[10L], corrected=plan$coarse,
+          ordinary=ordinary[1L], ordinary_accepted=ordinary[2L],
+          simulated=simulated[1L], simulated_accepted=simulated[2L])
         if (plan$method=="FiniteReadout") {
           x <- entry[[3L]]
           key <- names(a$readouts)[match(plan$nodes,a$readouts)]
@@ -40,6 +44,19 @@
         any(abs(rowSums(result)-1)>1e-8)) .invalid("Invalid conditional probability trace.")
     result
   }))
+}
+
+# Use the same per-direction rates for the full report and for the warning
+# about the accuracy of the proposal on integrated corrections.
+.correction_rates <- function(d, proposed, accepted) {
+  used <- which(d$corrected & proposed > 0)
+  n <- proposed[used]
+  eff_dim <- pmin(as.numeric(d$dimension[used]), 4)
+  eff_dim[d$method[used] == "EllipticalSlice"] <- 1
+  rate <- (accepted[used] / n)^(1 / eff_dim)
+  judged <- sum(rate * n)
+  list(judged = judged, overall = if (length(n)) judged / sum(n) else NA_real_,
+       minimum = if (any(n >= 1000)) min(rate[n >= 1000]) else NA_real_)
 }
 
 #' @title Inspect selection sampler activity
@@ -61,6 +78,13 @@
 #' probabilities aligned with the retained draws. The \code{nested_weights}
 #' attribute describes any shared weight coordinates.
 #'
+#' For each corrected sweep, `sampling_simulated` counts proposals that
+#' attempted auxiliary draws for any block, even if an attempt limit led
+#' to integration. The remaining corrections count as `sampling_ordinary`.
+#' The corresponding accepted counts are `sampling_simulated_accepted` and
+#' `sampling_ordinary_accepted`. Column names in `details` omit the
+#' `sampling_` prefix. Extra shift and scale moves are excluded.
+#'
 #' For fits with discrete model choices the `movement` attribute contains
 #' `component`, `chain`, `state`, `draws`, `switches`, `visited` and
 #' `constant`. Each state's row repeats the switch count for the whole chain
@@ -76,10 +100,12 @@
 #' distinguish the adaptation decision from assignment to a corrected update.
 #' Both `fallback_samplers` and `fallback_low_acceptance` count rows marked as
 #' fallbacks. The `sampling_judged` field sums each judged rate times its
-#' proposal count. A fit with at least 1000 proposals can trigger
-#' `RoBMA_selection_sampler_low_acceptance` when the overall or minimum judged
-#' rate falls below `min_acceptance`. A missing rate indicates that no
-#' qualifying proposals were available.
+#' proposal count. The reported rates include all corrected proposals.
+#' Auxiliary draws introduce additional variation, so the low acceptance
+#' warning uses only corrections by integration (`sampling_ordinary`).
+#' With at least 1,000 such proposals, `RoBMA_selection_sampler_low_acceptance`
+#' warns if their overall or minimum judged rate falls below `min_acceptance`.
+#' The minimum again requires 1,000 such proposals per sampler.
 #'
 #' @param clear Reset process counters. Use `FALSE` with a fit.
 #'
@@ -104,18 +130,16 @@ selection_sampler_info <- function(clear = FALSE, fit = NULL) {
   used <- which(d$corrected %in% TRUE)
   n <- d$proposed[used]
   accepted <- d$accepted[used]
-  eff_dim <- pmin(as.numeric(d$dimension[used]), 4)
-  eff_dim[d$method[used] == "EllipticalSlice"] <- 1
-  rate <- (accepted/n)^(1/eff_dim)
-  judged <- sum(rate[n>0]*n[n>0])
+  rates <- .correction_rates(d, d$proposed, d$accepted)
   threshold <- a$sampler_policy$selection.coarse_min_acceptance
   effective <- if (is.null(d)) "jags.default" else if (length(used)) "slice.coarse" else "slice"
   info <- data.frame(sampler=a$sampler_policy$selection.sampler, min_acceptance=threshold,
     samplers=length(used),fallback_samplers=sum(d$fallback),fallback_low_acceptance=sum(d$fallback),
-    sampling_proposed=sum(n),sampling_accepted=sum(accepted),sampling_judged=judged,
-    acceptance_rate=if (sum(n)>0) judged/sum(n) else NA_real_,
-    min_sampler_rate=if (any(n>=1000)) min(rate[n>=1000]) else NA_real_,
-    complete=length(a$sampler_plan)>0L && !is.null(d))
+    sampling_proposed=sum(n),sampling_accepted=sum(accepted),sampling_judged=rates$judged,
+    acceptance_rate=rates$overall, min_sampler_rate=rates$minimum,
+    complete=length(a$sampler_plan)>0L && !is.null(d),
+    sampling_ordinary=sum(d$ordinary[used]), sampling_ordinary_accepted=sum(d$ordinary_accepted[used]),
+    sampling_simulated=sum(d$simulated[used]), sampling_simulated_accepted=sum(d$simulated_accepted[used]))
   attr(info,"requested") <- a$sampler_policy
   attr(info,"effective") <- effective
   attr(info,"assignments") <- a$fit$execution$samplers
@@ -129,10 +153,17 @@ selection_sampler_info <- function(clear = FALSE, fit = NULL) {
 .check_sampler <- function(object) {
   if (!length(object$analysis$sampler_plan)) return(invisible(NULL))
   info <- selection_sampler_info(fit=object)
-  if (info$sampling_proposed>=1000 &&
-      any(c(info$acceptance_rate,info$min_sampler_rate)<info$min_acceptance,na.rm=TRUE)) {
-    warning(warningCondition(paste("The corrected sampler has low acceptance.",
-      "Inspect selection_sampler_info(fit = fit) or refit with selection.sampler = 'slice'."),
+  if (info$sampling_ordinary < 1000) return(invisible(NULL))
+  d <- attr(info, "details")
+  rates <- .correction_rates(d, d$ordinary, d$ordinary_accepted)
+  if (any(c(rates$overall, rates$minimum) < info$min_acceptance, na.rm = TRUE)) {
+    exchange <- any(vapply(object$analysis$sampler_plan, function(g) isTRUE(g$exchange), TRUE))
+    advice <- if (exchange) {
+      "Inspect the ordinary corrections in selection_sampler_info(fit = fit) and check effective sample sizes."
+    } else {
+      "Inspect selection_sampler_info(fit = fit) or refit with selection.sampler = 'slice'."
+    }
+    warning(warningCondition(paste("The corrected sampler has low acceptance.", advice),
       class="RoBMA_selection_sampler_low_acceptance",call=NULL))
   }
   invisible(NULL)

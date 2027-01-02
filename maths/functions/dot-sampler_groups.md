@@ -7,7 +7,7 @@ Assign disjoint sets of sites to the enabled joint and scalar updates.
 | --- | --- |
 | Function | `.sampler_groups()` in [R/sampler-plan.R](../../R/sampler-plan.R) |
 | Refers to | none |
-| Referred to by | [`.declare_samplers()`](dot-declare_samplers.md) |
+| Referred to by | [`.declare_samplers()`](dot-declare_samplers.md), [`.dense_selection_exchange()`](dot-dense_selection_exchange.md) |
 | Name also occurs in | `.declare_samplers()` |
 
 ## Model and estimand of conditional updates of the fitted graph

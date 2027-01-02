@@ -491,6 +491,7 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | --- | --- |
 | [`.sampler_sites()`](functions/dot-sampler_sites.md) | Coordinates of a sampler declaration |
 | [`.location_transport()`](functions/dot-location_transport.md) | Transport of a gated location term |
+| [`.dense_selection_exchange()`](functions/dot-dense_selection_exchange.md) | When to use auxiliary observations for selection |
 | [`.effect_moves_supported()`](functions/dot-effect_moves_supported.md) | Direct random effect coordinates |
 | [`.paired_effect()`](functions/dot-paired_effect.md) | Study deviations in paired counts |
 | [`.sampler_groups()`](functions/dot-sampler_groups.md) | Conditional updates of the fitted graph |
@@ -498,7 +499,7 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`.marginal_components()`](functions/dot-marginal_components.md) | Integrated variance components |
 | [`.sampled_effects()`](functions/dot-sampled_effects.md) | Retained multivariate selection effects |
 | [`.random_effect_moves()`](functions/dot-random_effect_moves.md) | Study effects and the variance allocation |
-| [`.bias_model_jumps()`](functions/dot-bias_model_jumps.md) | Independent bias models |
+| [`.bias_model_jumps()`](functions/dot-bias_model_jumps.md) | Independent and clustered bias models |
 | [`.declare_samplers()`](functions/dot-declare_samplers.md) | Composition of posterior updates |
 
 ## R/scalar-blocks.R
@@ -738,6 +739,16 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`rm::sel::Event::normal_integral()`](functions/rm__sel__Event__normal_integral.md) | Split integration over one standard normal |
 | [`rm::sel::Event::evaluate()`](functions/rm__sel__Event__evaluate.md) | Selected Gaussian likelihood with retained sampling errors |
 
+## src/selection_exchange.h
+
+| Name | Computes |
+| --- | --- |
+| [`rm::sel::ExchangeLaw::score()`](functions/rm__sel__ExchangeLaw__score.md) | Publication score at a shared residual |
+| [`rm::sel::ExchangeLaw::propose()`](functions/rm__sel__ExchangeLaw__propose.md) | Direct draw from a selected Gaussian block |
+| [`rm::sel::ExchangeEnvelope::build()`](functions/rm__sel__ExchangeEnvelope__build.md) | Half-space envelope for rare publication events |
+| [`rm::sel::ExchangeEnvelope::propose()`](functions/rm__sel__ExchangeEnvelope__propose.md) | Draw from the envelope and test all cuts |
+| [`rm::sel::exchange_correction()`](functions/rm__sel__exchange_correction.md) | Exchange correction for a reversible proposal |
+
 ## src/selection_integrals.cpp
 
 | Name | Computes |
@@ -751,6 +762,7 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`rm::sel::Event::dense()`](functions/rm__sel__Event__dense.md) | Shifted Halton integration for dependent estimates |
 | [`rm::sel::Event::nested()`](functions/rm__sel__Event__nested.md) | Nested Gaussian integration by publication group or product |
 | [`rm::sel::Event::proposal_dense()`](functions/rm__sel__Event__proposal_dense.md) | Fixed dense rule for a proposal |
+| [`rm::sel::projected_log_mass()`](functions/rm__sel__projected_log_mass.md) | Sequential Gaussian approximation of a publication probability |
 | [`rm::sel::Event::proposal()`](functions/rm__sel__Event__proposal.md) | Coarse normalizer for a corrected transition |
 | [`rm::sel::Event::normalizer_cov()`](functions/rm__sel__Event__normalizer_cov.md) | Gaussian publication normalizer |
 | [`rm::sel::Event::sampling_error()`](functions/rm__sel__Event__sampling_error.md) | Conditional realization of a retained sampling error |

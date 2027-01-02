@@ -218,6 +218,64 @@
 
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
+#' When to use auxiliary observations for selection
+#'
+#' Chooses a correction for `.sampler_groups()` from the declared model.
+#'
+#' @section Model and estimand of the selection sampler:
+#' Given the retained effects, `.selection_graph()` uses Gaussian blocks
+#' with mean \eqn{m} and covariance \eqn{C=V+\sum_j D_j K_j D_j} over the
+#' integrated sources. For product selection, one block contributes
+#' \eqn{\phi_C(y-m)H(y)/E[H(Y)]}, where \eqn{H} multiplies the publication
+#' weights of eligible rows. Preserve this density for every branch.
+#'
+#' @section Derivation:
+#' 1. Require integrated sampling error and at least one product selection
+#'    branch. The selection plan already excludes nonunit case powers for
+#'    dependent rows. Retained effects enter `selectedMean` and can be
+#'    dependent across rows once averaged out.
+#' 2. Keep the ordinary sampler if any block exceeds eight rows. Look for
+#'    one five- to eight-row block with correlated `known` errors, without
+#'    a factor or nested representation and with diagonal integrated
+#'    kernels on those rows. Scaling either axis leaves their zeros intact.
+#' 3. Only corrected normal groups can opt in. In those groups recheck both
+#'    endpoints in `exchange_correction()`, including three- and four-row
+#'    siblings. A shared integrated effect in a sibling still enters its full
+#'    covariance. Integrate ineligible corrections.
+#'
+#' @section What must not change:
+#' Use the partition for the fitted likelihood. A prediction or deletion
+#' conditioning set and the location at which a mean is reported do not
+#' define a sampling block.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-selection-exchange.R`
+#' @noRd
+.dense_selection_exchange <- function(spec) {
+  s <- spec$selection
+  if (is.null(s) || s$sampling ||
+      !any(spec$bias$kind == "selection" & !s$best)) return(FALSE)
+  # The envelope in selection_exchange.h has the same eight-row limit.
+  if (any(lengths(s$partition) > 8L)) return(FALSE)
+  for (rows in s$partition[lengths(s$partition) >= 5L]) {
+    V <- s$known[rows, rows, drop = FALSE]
+    off <- row(V) != col(V)
+    if (!any(V[off] != 0)) next
+    if (any(vapply(s$kernels[s$integrated], function(K) {
+      any(K[rows, rows, drop = FALSE][off] != 0)
+    }, TRUE))) next
+    if (is.null(.publication_factor(V)) && is.null(.publication_nested(V, spec$se[rows]))) {
+      return(TRUE)
+    }
+  }
+  FALSE
+}
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Direct random effect coordinates
 #'
 #' Check the parameterization assumed by the joint effect kernel.
@@ -337,6 +395,7 @@
   policy <- spec$sampler_policy
   if (policy$selection.sampler=="jags.default") return(list())
   corrected <- policy$selection.sampler=="slice.coarse" && .selected(spec) && !policy$all_sources_conditioned
+  exchange <- corrected && spec$family == "normal" && .dense_selection_exchange(spec)
   joint <- policy$sampler.joint
   available <- names(sites)
   roles <- vapply(sites,function(x) x$role,"")
@@ -352,6 +411,7 @@
     coarse <- coarse && !is.null(spec$selection) && any(lengths(spec$selection$partition)>1L)
     groups[[length(groups)+1L]] <<- list(method=method,nodes=keys,coarse=coarse,
                                          scale_share_mode=as.integer(scale_share_mode))
+    if (coarse && exchange) groups[[length(groups)]]$exchange <<- TRUE
     available <<- setdiff(available,keys)
   }
   if (length(trace)) for (key in trace) assign_group("FiniteReadout",key,FALSE)
@@ -795,57 +855,81 @@
        hold = spec$sampler_policy$sampler.probabilities)
 }
 
-# Models of publication bias of independent estimates. Their weights, slopes,
-# heterogeneity and effects change together when the label changes. Sampled
-# random effects would have to follow the label as well. Integrated effects
-# are eligible when estimates remain independent. Check both the covariance
-# and publication partitions, since either can link rows.
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
-#' Independent bias models
+#' Independent and clustered bias models
 #'
-#' Declare the switches and continuous parameters for a joint proposal.
+#' Declare the switches, continuous parameters and optional study innovations of a
+#' joint proposal.
 #'
-#' @section Model and estimand of independent bias models:
-#' Given the observed rows, the target in branch `branch` and gate state \eqn{g} is
-#' the joint prior times the product of the fitted row densities, including
-#' publication normalization and any likelihood powers. Each integrated Gaussian
-#' effect contributes its variance to its row.
+#' @section Model and estimand of independent and clustered bias models:
+#' Given branch `branch` and the inclusion indicators, independent Gaussian rows
+#' use their marginal variances. With scalar study effects the Gaussian mean is
+#' \eqn{m_i+a z_{g(i)}} with independent \eqn{z_j\sim N(0,1)}. Here \eqn{m_i}
+#' includes the fitted location and any signed PET or PEESE contribution. The
+#' precision includes the integrated within-study variance. A selected row
+#' contributes its observation density times its reporting weight divided by the
+#' reporting probability.
 #'
 #' @section Derivation:
 #' 1. `.sampler_sites()` supplies gates, the bias label and parameters. Require
 #'    enabled gates, a joint update, the coarse slice policy and no requested
-#'    indicator probabilities.
-#' 2. Reject a sampled random backend or innovation. A divided total has
-#'    dependent parameters even for constant loadings. Keep its own updates.
-#' 3. `mv$partition` connects rows through sampling covariance and every random
-#'    kernel. `selection$partition` also connects rows selected together. Each
-#'    component of both must be a singleton.
-#' 4. Send all sites to `BayesTools::bt_sampler_program()`. A centered design, a
-#'    slope multiplier or a row scale changes the graph density evaluated at both
-#'    endpoints. No fixed design or common variance enters this declaration. The
-#'    native sampler also checks closure of the graph.
+#'    indicator probabilities. Leave physical random charts and divided totals with
+#'    their existing samplers.
+#' 2. With no innovations, `mv$partition` connects rows through sampling covariance
+#'    and every random kernel. `selection$partition` also connects rows selected
+#'    together. Each component of both must be a singleton. The graph supplies all
+#'    powers, row scales and contributions in the fitted predictor basis.
+#' 3. Otherwise require precisely the innovations in the scalar `working`
+#'    declaration from `.compile()`. Send the actual `membership`, `obsMean`,
+#'    `prec`, signed cutoffs and weight rows. A nonconstant SD needs a direct site.
+#'    Row scales, weights, exempt observations and general selection graphs keep
+#'    their existing updates.
+#' 4. For this automatic proposal require the ordered nine branches, five cutoffs
+#'    and at most 100 cells. Each cell fixes the branch and every indicator. Draw
+#'    the globals and conditionally propose the study vector. `ModeJumps::update()`
+#'    scores the old and new study draws under their respective conditional
+#'    proposals and uses the full fitted graph in the ratio.
 #'
 #' @section What must not change:
-#' Diagonal sampling errors alone do not establish independence. A proposal
-#' approximation must never replace a fitted density.
+#' Do not infer independence from a diagonal sampling covariance alone. A study
+#' innovation belongs to the conditional proposal exactly once. Cell limits only
+#' choose a sampler.
 #'
 #' @section Decisions:
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-bias-model-jumps.R`
+#' `tests/testthat/test-bias-model-jumps.R` and `maths/checks/sampler-plan.py`
 #' @noRd
-.bias_model_jumps <- function(spec, sites) {
+.bias_model_jumps <- function(spec, sites, working = NULL) {
   policy <- spec$sampler_policy
   roles <- vapply(sites, function(site) site$role, "")
-  if (!any(roles == "branch") || all(roles %in% c("indicator", "branch")) || any(roles == "innovation") || spec$family != "normal" ||
+  if (!any(roles == "branch") || all(roles %in% c("indicator", "branch", "innovation")) || spec$family != "normal" ||
       policy$selection.sampler != "slice.coarse" || policy$sampler.joint == "off" ||
       !policy$sampler.gates || length(policy$sampler.probabilities) ||
-      !is.null(spec$budget) || !is.null(spec$random_backend) ||
-      any(lengths(spec$mv$partition) > 1L) ||
-      any(lengths(spec$selection$partition) > 1L)) return(NULL)
-  names(sites)
+      !is.null(spec$budget) || !is.null(spec$random_backend)) return(NULL)
+  z <- names(sites)[roles == "innovation"]
+  if (!length(z)) {
+    if (any(lengths(spec$mv$partition) > 1L) || any(lengths(spec$selection$partition) > 1L)) return(NULL)
+    return(names(sites))
+  }
+  kind <- spec$bias$kind
+  # A nonconstant heterogeneity needs its own stochastic site. For example,
+  # JAGS samples the reciprocal instead under an inverse-gamma prior.
+  tau <- spec$model$priors[["tau"]]
+  if (!is.null(tau) && tau$distribution != "point" && !any(roles == "scale")) return(NULL)
+  if (policy$sampler.joint != "auto" || !is.null(spec$selection) || !is.null(spec$weights) ||
+      any(spec$bias$exempt) || !identical(working$loading, "clusterLoadingScalar") ||
+      !identical(working$predictor, "obsMean") || !identical(z, working$innovations) ||
+      !identical(as.character(kind), c("none", rep("selection", 6), "PET", "PEESE")) ||
+      length(spec$model$data$cutoff) != 5L || length(kind) * 2^sum(roles == "indicator") > 100) return(NULL)
+  labels <- which(kind == "selection")
+  cluster <- list(innovations = z, group = as.integer(working$membership), y = spec$y, se = spec$se,
+                  cuts = spec$model$data$cutoff, sign = spec$bias$sign, loading = working$loading,
+                  mean = "obsMean[]", precision = "prec[]", branch = "branch", labels = labels,
+                  weights = paste0("w[", labels, ",]"))
+  list(nodes = names(sites)[roles != "innovation"], cluster = cluster)
 }
 
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
@@ -863,8 +947,8 @@
 #' 1. Resolve requested events to gate or branch sites. Select a compatible
 #'    Gaussian plan and assign groups with `.sampler_groups()`.
 #' 2. With no groups leave the primary sampler unchanged. Otherwise bind
-#'    `.location_transport()` and attach eligible effect and bias moves outside a
-#'    Gaussian joint plan.
+#'    `.location_transport()` and attach the eligible study effect moves, bias model
+#'    jumps, joint Gaussian average and joint gates outside a Gaussian joint plan.
 #' 3. If two transitions preserve the target, \eqn{\pi K_1K_2=(\pi K_1)K_2=\pi}.
 #'    The extra kernel can be the identity for an unsupported graph.
 #'
@@ -934,7 +1018,7 @@
     !length(requested) && any(vapply(sites, function(site) site$role == "innovation", TRUE))
   spec$model <- BayesTools::bt_sampler_program(model, groups, sites, gaussian = gaussian,
     effects = if (is.null(gaussian) && policy$sampler.joint != "off") .random_effect_moves(spec, working),
-    jumps = if (is.null(gaussian)) .bias_model_jumps(spec, sites),
+    jumps = if (is.null(gaussian)) .bias_model_jumps(spec, sites, working),
     average = if (average) .gaussian_average(spec, working),
     joint_gates = if (average) .selection_gates(spec, working),
     namespace = "RoBMA", modules = "RoBMA", inactive_likelihood_invariant = TRUE,

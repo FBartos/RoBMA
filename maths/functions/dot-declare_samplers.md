@@ -21,8 +21,8 @@ of the declared graph.
 1. Resolve requested events to gate or branch sites. Select a compatible
    Gaussian plan and assign groups with [`.sampler_groups()`](dot-sampler_groups.md).
 2. With no groups leave the primary sampler unchanged. Otherwise bind
-   [`.location_transport()`](dot-location_transport.md) and attach eligible effect and bias moves outside a
-   Gaussian joint plan.
+   [`.location_transport()`](dot-location_transport.md) and attach the eligible study effect moves, bias model
+   jumps, joint Gaussian average and joint gates outside a Gaussian joint plan.
 3. If two transitions preserve the target, $`\pi K_1K_2=(\pi K_1)K_2=\pi`$.
    The extra kernel can be the identity for an unsupported graph.
 

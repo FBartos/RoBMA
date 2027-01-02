@@ -12,6 +12,23 @@ The maintainer's private record `2026-10-26-loose-tolerances-keep-selection-accu
 explains the calibration cap of the earlier deterministic rules, described below, which the
 current integration rules do not have. Randomized integration is not certified either way.
 
+## Exchange corrections
+
+Use exchange only in corrected normal models with unit case weights,
+integrated sampling error and a product selection branch. Require a dense
+sampling block of five to eight rows with at most diagonal integrated
+variation. Any larger block keeps the whole fit on ordinary integration.
+Eligible dense siblings of three or four rows share the correction.
+Moment matching changes only the proposal, independently of the integration
+budget. Check both endpoints and retain the full likelihood for fallback.
+
+Count an attempted simulation once per sweep correction, including mixed
+or capped corrections. Exclude these from the 50 ordinary corrections used
+for adaptation. Keep all sampling corrections in the acceptance diagnostic
+and report both counts. Apply the 1,000-proposal minimum and the
+per-direction cutoff for the low-acceptance warning only to ordinary
+corrections, both overall and per sampler.
+
 ## Dense three-outcome normalizers
 
 For a dense three-outcome product selection block, a failed QMC normalizer
