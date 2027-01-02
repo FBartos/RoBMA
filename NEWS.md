@@ -2,6 +2,7 @@
 
 - Refit analyses with the matching BayesTools and RoBMA releases.
 - Run chains with `parallel = TRUE` in threads instead of new R processes. The option `jags.worker_output` has no effect anymore.
+- Update study effects jointly with model parameters in unweighted paired count models and single clustered selection models.
 
 - State `"mnormal"`, `"mt"` or `"mcauchy"` priors with `prior_factor()` for factors with mean-difference or orthonormal contrasts. A univariate `prior()` is refused instead of converted.
 - Use `prior_jeffreys()` for the effect, the moderators and the heterogeneity of normal models if they are not tested.

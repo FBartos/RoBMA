@@ -6,7 +6,7 @@ Builds the transformed outcome, predictor and innovation columns together.
 | | |
 | --- | --- |
 | Function | `.average_layout()` in [R/gaussian-average.R](../../R/gaussian-average.R) |
-| Refers to | [`.average_blocks()`](dot-average_blocks.md), [`.average_resolved()`](dot-average_resolved.md) |
+| Refers to | [`.average_blocks()`](dot-average_blocks.md), [`.average_resolved()`](dot-average_resolved.md), [`.sampled_effects()`](dot-sampled_effects.md) |
 | Referred to by | [`.average_blocks()`](dot-average_blocks.md) |
 | Name also occurs in | `.gaussian_average()` |
 
@@ -18,7 +18,7 @@ $`B`$ is the independent variance already integrated by the graph.
 
 ## Derivation
 
-1. Bind the actual designs and groups from `.sampled_effects()`.
+1. Bind the actual designs and groups from [`.sampled_effects()`](dot-sampled_effects.md).
    Form `M` with the outcome, fitted columns and signed SE and squared SE.
 2. With sampled coefficient blocks and $`B=0`$, check the fixed,
    free or nested covariance bases. For $`V=L^\top L`$, transform every

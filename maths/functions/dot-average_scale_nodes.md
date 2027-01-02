@@ -6,7 +6,7 @@ Matches the graph to a half-normal SD with one switch or two components.
 | | |
 | --- | --- |
 | Function | `.average_scale_nodes()` in [R/gaussian-average.R](../../R/gaussian-average.R) |
-| Refers to | none |
+| Refers to | [`.variance_tree()`](dot-variance_tree.md) |
 | Referred to by | none |
 | Name also occurs in | `.gaussian_average()` |
 
@@ -20,7 +20,7 @@ $`\tau^2 r`$ and $`\tau^2(1-r)`$ for uniform share $`r`$.
 
 1. Locate the raw `tau` site and verify its half-normal law.
 2. For one switch check its zero spike. For two, verify both point pairs,
-   equal odds and the complementary paths in `.variance_tree()`.
+   equal odds and the complementary paths in [`.variance_tree()`](dot-variance_tree.md).
 3. Require the complete set of switches to match these and the location terms.
 
 ## What must not change
