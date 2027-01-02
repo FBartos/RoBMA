@@ -7,8 +7,8 @@ Map the retained sources to independent innovation coordinates.
 | --- | --- |
 | Function | `.sampled_effects()` in [R/sampler-plan.R](../../R/sampler-plan.R) |
 | Refers to | none |
-| Referred to by | [`.random_effect_moves()`](dot-random_effect_moves.md) |
-| Name also occurs in | `.random_effect_moves()` |
+| Referred to by | [`.average_layout()`](dot-average_layout.md), [`.random_effect_moves()`](dot-random_effect_moves.md) |
+| Name also occurs in | `.average_layout()`, `.random_effect_moves()` |
 
 ## Model and estimand of retained multivariate selection effects
 

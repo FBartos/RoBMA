@@ -747,6 +747,7 @@
 .random_effect_moves <- function(spec, working = NULL) {
   if (!.effect_moves_supported(spec)) return(NULL)
   model <- spec$model
+  # The moves take priors of the variances that do not depend on each other.
   free <- function(id) !.jeffreys_tau(spec) && .free_parameter(model, id)
   # A scalar loading multiplies independent unit normals. In selection
   # models keep the integrated variance separate from the retained one.
@@ -846,8 +847,37 @@
   names(sites)
 }
 
-# Resolve requested readouts before assigning groups. Attach extra effect
-# moves and model jumps only outside the joint Gaussian plan.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Composition of posterior updates
+#'
+#' Combine a primary sweep with eligible additional transitions.
+#'
+#' @section Model and estimand of composition of posterior updates:
+#' For posterior \eqn{\pi} of `model`, each enabled update must preserve \eqn{\pi}
+#' including its inactive coordinates. The estimands and indicator events are those
+#' of the declared graph.
+#'
+#' @section Derivation:
+#' 1. Resolve requested events to gate or branch sites. Select a compatible
+#'    Gaussian plan and assign groups with `.sampler_groups()`.
+#' 2. With no groups leave the primary sampler unchanged. Otherwise bind
+#'    `.location_transport()` and attach eligible effect and bias moves outside a
+#'    Gaussian joint plan.
+#' 3. If two transitions preserve the target, \eqn{\pi K_1K_2=(\pi K_1)K_2=\pi}.
+#'    The extra kernel can be the identity for an unsupported graph.
+#'
+#' @section What must not change:
+#' An inactive parameter may be refreshed from its prior only when the likelihood
+#' is invariant to it.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-random-effect-moves.R` and
+#' `tests/testthat/test-bias-model-jumps.R`
+#' @noRd
 .declare_samplers <- function(spec, working = NULL) {
   policy <- spec$sampler_policy
   model <- spec$model
@@ -898,9 +928,14 @@
         .free_parameter(model, "tau")) gaussian$variance <- spec$se^2
   }
   sites <- .location_transport(spec,sites,groups,working)
+  average <- is.null(gaussian) && policy$selection.sampler == "slice.coarse" &&
+    policy$sampler.joint == "auto" && policy$sampler.gates && policy$sampler.blocks &&
+    !length(requested) && any(vapply(sites, function(site) site$role == "innovation", TRUE))
   spec$model <- BayesTools::bt_sampler_program(model, groups, sites, gaussian = gaussian,
     effects = if (is.null(gaussian) && policy$sampler.joint != "off") .random_effect_moves(spec, working),
     jumps = if (is.null(gaussian)) .bias_model_jumps(spec, sites),
+    average = if (average) .gaussian_average(spec, working),
+    joint_gates = if (average) .selection_gates(spec, working),
     namespace = "RoBMA", modules = "RoBMA", inactive_likelihood_invariant = TRUE,
     branches = length(spec$bias$kind), grid = policy$selection.coarse_grid,
     rules = policy$selection.coarse_max_rules, min_acceptance = policy$selection.coarse_min_acceptance)
