@@ -349,7 +349,6 @@
     axes <- .index_axes(expr)
     if (anyDuplicated(axes) || (!block$kind %in% c("cs","hcs") && length(axes)!=1L) ||
         !is.null(config$contrasts)) .invalid("Use distinct index columns and no contrasts in this structure.")
-    var <- paste(axes,collapse=":")
     x <- .index_values(data,axes)
     if (!length(x) || anyNA(x)) .invalid("Supply complete index values.")
     levels <- if (is.factor(x)) levels(x) else sort(unique(x))
@@ -359,7 +358,10 @@
       if (any(!is.finite(index)) || anyDuplicated(index)) .invalid("Continuous AR requires distinct numeric distances.")
     }
     Z <- diag(length(levels))[match(as.character(x),as.character(levels)),,drop=FALSE]
-    labels <- paste0(var,"[",levels,"]")
+    first <- match(as.character(levels),as.character(x))
+    values <- unlist(lapply(axes,function(axis) if (length(axes)==1L) as.character(levels) else as.character(data[[axis]][first])))
+    labels <- BayesTools::bt_format_cell(data.frame(row=rep(seq_along(levels),length(axes)),axis=rep(seq_along(axes),each=length(levels)),
+                                                    predictor=rep(axes,each=length(levels)),role="level",level=values))
   } else {
     f <- stats::as.formula(call("~",expr), env=baseenv())
     axes <- .formula_factors(f, data)

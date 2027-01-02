@@ -53,7 +53,7 @@ test_that("single-index and observed-cell random designs have separate retention
     a <- inspect(form)
     expect_equal(ncol(a$mv$structure$Z), 6L)
     expect_equal(rowSums(a$mv$structure$Z), rep(1,12))
-    expect_equal(a$mv$structure$labels, paste0("arm:time[",c("a.1","a.2","a.3","b.1","b.2","b.3"),"]"))
+    expect_equal(a$mv$structure$labels, paste0("arm[",rep(c("a","b"),each=3L),"]:time[",1:3,"]"))
   }
   expect_identical(names(inspect(~random(1|study/id,name="spatial"))$mv$blocks),
                    c("spatial_id_study","spatial_study"))
