@@ -6,14 +6,16 @@ Computes the density, tails and moments used by [`.selection_deletion()`](dot-se
 | | |
 | --- | --- |
 | Function | `.sampling_deletion()` in [R/selection-delete.R](../../R/selection-delete.R) |
-| Refers to | [`.selection_deletion()`](dot-selection_deletion.md), [`.selection_frame()`](dot-selection_frame.md), [`.selection_step()`](dot-selection_step.md) |
-| Referred to by | [`.loo_predictive_normal()`](dot-loo_predictive_normal.md), [`.selection_deletion()`](dot-selection_deletion.md), [`.selection_step()`](dot-selection_step.md), [`log_lik.brma()`](log_lik.brma.md) |
-| Name also occurs in | `.selection_deletion()` |
+| Refers to | [`.sampling_scores()`](dot-sampling_scores.md), [`.selection_deletion()`](dot-selection_deletion.md), [`.selection_frame()`](dot-selection_frame.md), [`.selection_step()`](dot-selection_step.md) |
+| Referred to by | [`.loo_predictive_normal()`](dot-loo_predictive_normal.md), [`.sampling_scores()`](dot-sampling_scores.md), [`.selection_step()`](dot-selection_step.md) |
+| Name also occurs in | `.sampling_scores()` |
 
 ## Model and estimand of sampling-conditioned deletion
 
-At fixed parameters and retained random effects, write $`Y=m+e+u`$,
-with independent Gaussian sources $`e\sim N(0,V)`$, $`u\sim N(0,G)`$.
+At fixed parameters write $`Y=m+e+u`$,
+with independent Gaussian sources $`e\sim N(0,V)`$, $`u\sim N(0,G)`$. If publication is conditioned on effects
+of single estimates, $`e`$ includes them and $`V`$ has their variance on its diagonal.
+[`.sampling_scores()`](dot-sampling_scores.md) serves effects that estimates share.
 Given $`e`$, multiply the law of $`Y`$ by the publication weight
 $`W(Y)/A(e)`$, where $`A(e)=E_u W(m+e+u)`$. For deleted row $`i`$
 and remaining rows $`R`$, the target is the law of $`Y_i`$ given

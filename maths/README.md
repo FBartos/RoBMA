@@ -593,6 +593,12 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`.project_event()`](functions/dot-project_event.md) | Projecting a complete publication event onto one z score |
 | [`.selection_z_density()`](functions/dot-selection_z_density.md) | Selected predictive z curves at three conditioning depths |
 
+## R/selection-sampling.R
+
+| Name | Computes |
+| --- | --- |
+| [`.sampling_scores()`](functions/dot-sampling_scores.md) | Deletion of estimates given sampled errors |
+
 ## R/summary-R2.R
 
 | Name | Computes |

@@ -8,7 +8,7 @@
 | --- | --- |
 | Function | `.effect_scores()` in [R/cluster.R](../../R/cluster.R) |
 | Refers to | [`.cluster_terms()`](dot-cluster_terms.md), [`.mv_terms()`](dot-mv_terms.md), [`.pair_marginal()`](dot-pair_marginal.md), [`log_lik.brma()`](log_lik.brma.md) |
-| Referred to by | [`.pair_marginal()`](dot-pair_marginal.md), [`.selection_cluster_score()`](dot-selection_cluster_score.md), [`log_lik.brma()`](log_lik.brma.md) |
+| Referred to by | [`.pair_marginal()`](dot-pair_marginal.md), [`.sampling_scores()`](dot-sampling_scores.md), [`.selection_cluster_score()`](dot-selection_cluster_score.md), [`.selection_deletion()`](dot-selection_deletion.md), [`log_lik.brma()`](log_lik.brma.md) |
 | Name also occurs in | `log_lik.brma()` |
 
 ## Model and estimand of scores averaged over random effects

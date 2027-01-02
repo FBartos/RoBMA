@@ -6,18 +6,18 @@ Provides [`log_lik.brma()`](log_lik.brma.md) and deletion diagnostics with a row
 | | |
 | --- | --- |
 | Function | `.selection_deletion()` in [R/selection-delete.R](../../R/selection-delete.R) |
-| Refers to | [`.sampling_deletion()`](dot-sampling_deletion.md), [`.selection_parts()`](dot-selection_parts.md), [`log_lik.brma()`](log_lik.brma.md), [`rm_mv_terms()`](rm_mv_terms.md) |
-| Referred to by | [`.loo_predictive_normal()`](dot-loo_predictive_normal.md), [`.sampling_deletion()`](dot-sampling_deletion.md), [`log_lik.brma()`](log_lik.brma.md) |
+| Refers to | [`.effect_scores()`](dot-effect_scores.md), [`.sampling_scores()`](dot-sampling_scores.md), [`.selection_parts()`](dot-selection_parts.md), [`log_lik.brma()`](log_lik.brma.md), [`rm_mv_terms()`](rm_mv_terms.md) |
+| Referred to by | [`.loo_predictive_normal()`](dot-loo_predictive_normal.md), [`.sampling_deletion()`](dot-sampling_deletion.md), [`.sampling_scores()`](dot-sampling_scores.md), [`log_lik.brma()`](log_lik.brma.md) |
 | Name also occurs in | `.gaussian_cdf()`, `.gaussian_density()`, `.loo_predictive_normal()`, `log_lik.brma()` |
 
 ## Model and estimand of selected estimate scores
 
-Hold the declared random context fixed. With sampling integrated, a block
+Publication is conditioned on no random effects here. [`.effect_scores()`](dot-effect_scores.md) and [`.sampling_scores()`](dot-sampling_scores.md) average over such effects. With sampling integrated, a block
 has Gaussian base $`N(m,M)`$ tilted by $`W(y)/E W(Y)`$. The reporting
 weight is a product over eligible rows or a product over publications of
 the weight at the smallest eligible p-value. For each row the target is
 $`p(y_i|y_{-i})`$ under this law, plus its predictive moments and tails.
-With sampling conditioned, also retain the other errors as in [`.sampling_deletion()`](dot-sampling_deletion.md).
+With sampling conditioned, [`.sampling_scores()`](dot-sampling_scores.md) has the target. It retains the errors of other estimates.
 
 ## Derivation
 

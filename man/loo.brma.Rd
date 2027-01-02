@@ -34,15 +34,14 @@ The scores average over the random effects of the deleted estimates given the
 remaining estimates. With \code{unit = "cluster"}, or a grouping factor of \code{random}, all effects that belong
 only to the deleted estimates have their distribution in the population.
 
-Selection models use some fitted values of the random effects that \code{selection_model()} conditions on. With crossed
-grouping factors, or with effects of studies and of estimates, the part of the other effects that does not depend on those of
-the deleted estimates keeps its fitted values. All effects of the deleted estimates are averaged, whatever their number.
-If publication is also conditioned on the sampling errors, the conditioned effects keep their fitted values, and a grouping
-factor of \code{random} cannot be left out. Scores of a deleted cluster average over all its effects at draws without
-publication bias, and if the effects on which publication is not conditioned have no variance.
+All random effects of the deleted estimates are averaged, whatever their number. Selection models that condition on random effects
+with \code{selection_model()} use some fitted values for the remaining estimates. With crossed grouping factors, or with effects of
+studies and of estimates, these are the parts of their effects that do not depend on the effects of the deleted estimates.
+If publication is also conditioned on the sampling errors, the errors of remaining estimates that are published together with others, or whose errors are
+correlated, keep their fitted values. A grouping factor of \code{random} cannot be left out in these models.
 
-LOO estimates the same quantity in both cases, but large Pareto k values are more frequent.
-WAIC is too high with fitted values of the effects of the deleted estimates, and \code{loo_compare()} then warns. A best-rule event crossing the deletion
+LOO estimates the same quantity whichever fitted values of the remaining estimates it uses, but large Pareto k values can be more
+frequent with them. A best-rule event crossing the deletion
 boundary retains the observed ranks outside the deleted set. For conditioned
 sampling errors, deletion removes those belonging to the deleted cluster. The
 calculation averages reciprocal normalizers under the Gaussian error law given

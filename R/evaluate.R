@@ -696,11 +696,9 @@
 #'    the estimate, for a deleted estimate.
 #' 3. `.effect_scores()` also averages over the random effects on which publication is conditioned.
 #'    `.mv_group_scores()` deletes the levels of a grouping factor without selection.
-#' 4. If publication conditions on the sampling errors, retain the random effects declared as conditioned.
-#'    `.sampling_deletion()` integrates the deleted
-#'    error given the other errors. Condition the Gaussian errors and integrated
-#'    effects separately even when the selection tilt cancels.
-#' 5. Without retained effects, `.selection_deletion()` gives the conditional
+#' 4. If publication conditions on the sampling errors, `.sampling_scores()` averages over the errors and all random effects of a
+#'    deleted estimate given the errors of the others, and `.selection_cluster_score()` over those of a deleted cluster.
+#' 5. If publication is conditioned on no effects, `.selection_deletion()` gives the conditional
 #'    Gaussian and remaining step weights of an estimate. For best selection cap the candidate
 #'    rank at the best eligible retained rank in its publication. Apply any
 #'    permitted power to the normalized factor.

@@ -351,8 +351,10 @@
 #' Computes the density, tails and moments used by `.selection_deletion()`.
 #'
 #' @section Model and estimand of sampling-conditioned deletion:
-#' At fixed parameters and retained random effects, write \eqn{Y=m+e+u},
-#' with independent Gaussian sources \eqn{e\sim N(0,V)}, \eqn{u\sim N(0,G)}.
+#' At fixed parameters write \eqn{Y=m+e+u},
+#' with independent Gaussian sources \eqn{e\sim N(0,V)}, \eqn{u\sim N(0,G)}. If publication is conditioned on effects
+#' of single estimates, \eqn{e} includes them and \eqn{V} has their variance on its diagonal.
+#' `.sampling_scores()` serves effects that estimates share.
 #' Given \eqn{e}, multiply the law of \eqn{Y} by the publication weight
 #' \eqn{W(Y)/A(e)}, where \eqn{A(e)=E_u W(m+e+u)}. For deleted row \eqn{i}
 #' and remaining rows \eqn{R}, the target is the law of \eqn{Y_i} given
@@ -493,12 +495,12 @@
 #' Provides `log_lik.brma()` and deletion diagnostics with a row law at each draw.
 #'
 #' @section Model and estimand of selected estimate scores:
-#' Hold the declared random context fixed. With sampling integrated, a block
+#' Publication is conditioned on no random effects here. `.effect_scores()` and `.sampling_scores()` average over such effects. With sampling integrated, a block
 #' has Gaussian base \eqn{N(m,M)} tilted by \eqn{W(y)/E W(Y)}. The reporting
 #' weight is a product over eligible rows or a product over publications of
 #' the weight at the smallest eligible p-value. For each row the target is
 #' \eqn{p(y_i|y_{-i})} under this law, plus its predictive moments and tails.
-#' With sampling conditioned, also retain the other errors as in `.sampling_deletion()`.
+#' With sampling conditioned, `.sampling_scores()` has the target. It retains the errors of other estimates.
 #'
 #' @section Derivation:
 #' 1. Expand the Gaussian quadratic in \eqn{y_i} with precision \eqn{Q=M^{-1}}.
@@ -527,7 +529,7 @@
 #' `tests/testthat/test-selection-predictions.R` and `tests/testthat/test-maths-reconstruction.R`.
 #'
 #' @param a Prepared analysis.
-#' @param values,score_only Queries and score flag for `.sampling_deletion()`.
+#' @param values,score_only Queries and score flag for `.sampling_scores()`.
 #' @return Conditional Gaussian parameters and weights, or the integrated row results.
 #' @noRd
 .selection_deletion <- function(a, values = a$y, score_only = FALSE) {

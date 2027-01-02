@@ -313,7 +313,7 @@ test_that("correlated sampling errors of a deleted estimate have their law given
   V <- diag(c(.03, .04, .05))
   V[1, 2] <- V[2, 1] <- .02
   fit <- bselmodel.mv(y, V, data = d, random = list(~ 1 | study, ~ 1 | id), measure = "SMD", effect_direction = "positive", prior_effect = point(.1),
-    prior_heterogeneity = list(study = point(.2), id = point(.15)),
+    prior_heterogeneity = prior_random(study = random_block(sd = point(.2)), id = random_block(sd = point(.15))),
     prior_bias = prior_weightfunction("one-sided", .025, wf_fixed(c(1, .2)), model = selection_model(known_sampling_variance = "condition")),
     chains = 1L, sample = 4L, burnin = 50L, adapt = 100L, seed = 3L, silent = TRUE, convergence_checks = NULL)
   a <- .analysis(fit)

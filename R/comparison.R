@@ -168,11 +168,10 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
 #'    uncertainties, measure, family and powers. A diagonal matrix and
 #'    the same independent SEs describe the same experiment.
 #' 2. Scores use the remaining data. A sampling-conditioned event crossing the boundary also retains
-#'    the other sampling errors. The attribute `sampled` of the scores names the
-#'    random effects of deleted estimates that they condition on.
-#'    `.compared_target()` ignores both. LOO scores at sampled and at averaged effects estimate the same quantity.
-#'    WAIC has no importance weights that undo the influence of the deleted data on their sampled effects and is too high.
-#'    `.comparable_scores()` then warns.
+#'    the other sampling errors. `.compared_target()` ignores this, because LOO estimates the same quantity with and without them.
+#'    `sampled_effects` is empty, because no score uses sampled effects of the deleted estimates. Scores saved by earlier versions can name
+#'    such effects. LOO estimates the same quantity with them, but WAIC has no importance weights that undo the influence of the
+#'    deleted data on them and is too high. `.comparable_scores()` then asks for a new WAIC.
 #' 3. Store the partition and column identities. `.comparable_scores()`
 #'    requires matching targets and criteria. `loo::loo_compare()` compares
 #'    aligned pointwise scores by summing paired differences.
@@ -394,15 +393,14 @@ add_waic.brma <- function(object, unit = "estimate", ...) {
 #' remaining estimates. With \code{unit = "cluster"}, or a grouping factor of \code{random}, all effects that belong
 #' only to the deleted estimates have their distribution in the population.
 #'
-#' Selection models use some fitted values of the random effects that \code{selection_model()} conditions on. With crossed
-#' grouping factors, or with effects of studies and of estimates, the part of the other effects that does not depend on those of
-#' the deleted estimates keeps its fitted values. All effects of the deleted estimates are averaged, whatever their number.
-#' If publication is also conditioned on the sampling errors, the conditioned effects keep their fitted values, and a grouping
-#' factor of \code{random} cannot be left out. Scores of a deleted cluster average over all its effects at draws without
-#' publication bias, and if the effects on which publication is not conditioned have no variance.
+#' All random effects of the deleted estimates are averaged, whatever their number. Selection models that condition on random effects
+#' with \code{selection_model()} use some fitted values for the remaining estimates. With crossed grouping factors, or with effects of
+#' studies and of estimates, these are the parts of their effects that do not depend on the effects of the deleted estimates.
+#' If publication is also conditioned on the sampling errors, the errors of remaining estimates that are published together with others, or whose errors are
+#' correlated, keep their fitted values. A grouping factor of \code{random} cannot be left out in these models.
 #'
-#' LOO estimates the same quantity in both cases, but large Pareto k values are more frequent.
-#' WAIC is too high with fitted values of the effects of the deleted estimates, and \code{loo_compare()} then warns. A best-rule event crossing the deletion
+#' LOO estimates the same quantity whichever fitted values of the remaining estimates it uses, but large Pareto k values can be more
+#' frequent with them. A best-rule event crossing the deletion
 #' boundary retains the observed ranks outside the deleted set. For conditioned
 #' sampling errors, deletion removes those belonging to the deleted cluster. The
 #' calculation averages reciprocal normalizers under the Gaussian error law given
@@ -597,9 +595,8 @@ check_loo.brma <- function(object, unit = "estimate", ...) {
 #' order, likelihood powers and sampling covariance. For predictive comparisons
 #' the deletion units must agree. Deletion of clusters or of the levels of a
 #' grouping factor requires the same groups, whatever the name of the unit and the labels of the groups.
-#' LOO can be compared between models that average over the random effects and models
-#' that use some of their fitted values, see [loo.brma()]. WAIC has no correction for fitted values of the
-#' effects of the deleted estimates and is then too high. These comparisons give a warning. Do not mix LOO and WAIC scores. Pass fitted analyses or
+#' All scores average over the random effects of the deleted estimates, see [loo.brma()], so that models with different random effects can be
+#' compared. Do not mix LOO and WAIC scores. Pass fitted analyses or
 #' \code{RoBMA_loo} objects directly to \code{loo_compare()} to enforce strict
 #' RoBMA target-compatibility validation. Passing a plain \code{list}
 #' dispatches to \pkg{loo}'s default method, which checks observation counts
@@ -648,9 +645,8 @@ loo_compare.brma <- function(x, ..., unit = "estimate") {
 #' order, likelihood powers and sampling covariance. For predictive comparisons
 #' the deletion units must agree. Deletion of clusters or of the levels of a
 #' grouping factor requires the same groups, whatever the name of the unit and the labels of the groups.
-#' LOO can be compared between models that average over the random effects and models
-#' that use some of their fitted values, see [loo.brma()]. WAIC has no correction for fitted values of the
-#' effects of the deleted estimates and is then too high. These comparisons give a warning. Do not mix LOO and WAIC scores. Pass fitted analyses or
+#' All scores average over the random effects of the deleted estimates, see [loo.brma()], so that models with different random effects can be
+#' compared. Do not mix LOO and WAIC scores. Pass fitted analyses or
 #' \code{RoBMA_loo} objects directly to \code{loo_compare()} to enforce strict
 #' RoBMA target-compatibility validation. Passing a plain \code{list}
 #' dispatches to \pkg{loo}'s default method, which checks observation counts

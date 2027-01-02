@@ -8,7 +8,7 @@ Builds the candidate distribution for scoring, prediction and projection.
 | Function | `.selection_frame()` in [R/selection-evaluate.R](../../R/selection-evaluate.R) |
 | Refers to | [`.bias_shift()`](dot-bias_shift.md), [`rm::reconstruct_retained_block_batch()`](rm__reconstruct_retained_block_batch.md), [`rm::reconstruct_sampling_block_batch()`](rm__reconstruct_sampling_block_batch.md) |
 | Referred to by | [`.sampling_deletion()`](dot-sampling_deletion.md), [`.selection_joint()`](dot-selection_joint.md), [`.selection_repetitions()`](dot-selection_repetitions.md), [`.selection_z_density()`](dot-selection_z_density.md), [`rm::reconstruct_retained_block_batch()`](rm__reconstruct_retained_block_batch.md), [`rm::reconstruct_sampling_block_batch()`](rm__reconstruct_sampling_block_batch.md) |
-| Name also occurs in | `.conditioned_effects()`, `.effect_law()`, `.fitted_selection()`, `.fitted_sources()`, `.grouped_context()`, `.selection_cluster()`, `.selection_cluster_score()`, `.selection_deletion()`, `.selection_joint()`, `.selection_predict()`, `.selection_tilt()`, `.selection_z_density()`, `.z_conducted_batch()` |
+| Name also occurs in | `.effect_law()`, `.fitted_selection()`, `.fitted_sources()`, `.grouped_context()`, `.sampling_scores()`, `.selection_cluster()`, `.selection_cluster_score()`, `.selection_deletion()`, `.selection_joint()`, `.selection_predict()`, `.selection_tilt()`, `.selection_z_density()`, `.z_conducted_batch()` |
 
 ## Model and estimand of the selection frame
 

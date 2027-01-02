@@ -41,11 +41,10 @@ Keep this constant in the score and use $`v_i`$ for a fresh observation.
    uncertainties, measure, family and powers. A diagonal matrix and
    the same independent SEs describe the same experiment.
 2. Scores use the remaining data. A sampling-conditioned event crossing the boundary also retains
-   the other sampling errors. The attribute `sampled` of the scores names the
-   random effects of deleted estimates that they condition on.
-   `.compared_target()` ignores both. LOO scores at sampled and at averaged effects estimate the same quantity.
-   WAIC has no importance weights that undo the influence of the deleted data on their sampled effects and is too high.
-   `.comparable_scores()` then warns.
+   the other sampling errors. `.compared_target()` ignores this, because LOO estimates the same quantity with and without them.
+   `sampled_effects` is empty, because no score uses sampled effects of the deleted estimates. Scores saved by earlier versions can name
+   such effects. LOO estimates the same quantity with them, but WAIC has no importance weights that undo the influence of the
+   deleted data on them and is too high. `.comparable_scores()` then asks for a new WAIC.
 3. Store the partition and column identities. `.comparable_scores()`
    requires matching targets and criteria. `loo::loo_compare()` compares
    aligned pointwise scores by summing paired differences.

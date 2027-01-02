@@ -7,44 +7,32 @@ Provides the cluster columns of [`log_lik.brma()`](log_lik.brma.md) if publicati
 | | |
 | --- | --- |
 | Function | `.selection_cluster_score()` in [R/selection-cluster.R](../../R/selection-cluster.R) |
-| Refers to | [`.cluster_sampling_score()`](dot-cluster_sampling_score.md), [`.cluster_terms()`](dot-cluster_terms.md), [`.effect_scores()`](dot-effect_scores.md), [`log_lik.brma()`](log_lik.brma.md) |
-| Referred to by | [`.cluster_sampling_score()`](dot-cluster_sampling_score.md), [`.selection_repetitions()`](dot-selection_repetitions.md) |
+| Refers to | [`.cluster_sampling_score()`](dot-cluster_sampling_score.md), [`.cluster_terms()`](dot-cluster_terms.md), [`.effect_scores()`](dot-effect_scores.md), [`.sampling_scores()`](dot-sampling_scores.md), [`log_lik.brma()`](log_lik.brma.md) |
+| Referred to by | [`.cluster_sampling_score()`](dot-cluster_sampling_score.md), [`.selection_repetitions()`](dot-selection_repetitions.md), [`log_lik.brma()`](log_lik.brma.md) |
 | Name also occurs in | `log_lik.brma()` |
 
 ## Model and estimand of selected cluster scores
 
-For a cluster $`g`$, the target at a draw is
-$`\log p(y_g|y_{-g},\text{retained context})`$. Conditional random
-effects shift the mean. Integrated within and shared effects contribute
-their respective terms to the Gaussian covariance:
-
-```math
-G_{ij}=\tau_i\tau_j[(1-\rho)1_{i=j}+\rho 1_{g_i=g_j}].
-```
-
-Include only integrated terms. Remove the errors in the deleted cluster.
+For a cluster $`g`$ the target at a draw is $`\log p(y_g|y_{-g},c)`$, averaged over the sampling errors of its estimates and over
+all their random effects, on which publication is conditioned or not. [`.sampling_scores()`](dot-sampling_scores.md) has the model and the context $`c`$.
 
 ## Derivation
 
-1. Classify each draw before splitting events.
-   If selection is inactive, all bin weights agree or all eligible
-   integrated variances vanish, [`.cluster_terms()`](dot-cluster_terms.md) integrates both random
-   effects, including those the help says to hold fixed. Otherwise
-   [`.cluster_sampling_score()`](dot-cluster_sampling_score.md) retains the declared random context.
-   The attribute `sampled` records this for WAIC. It follows from the declared bias models, not from the
-   ones that the draws visited.
-2. Independence makes joint log scores additive over the events.
+1. At draws in which publication does not depend on the results, [`.cluster_terms()`](dot-cluster_terms.md) has the normal law without random effects and errors.
+2. If estimates share effects on which publication is conditioned, `.set_scores()` averages over them, the errors and the
+   effects of single estimates together.
+3. Otherwise the scores add over the events, because all shared effects are in the covariance $`G`$ of an event.
+   [`.cluster_sampling_score()`](dot-cluster_sampling_score.md) integrates the errors. Effects of single estimates are part of these errors.
 
 ## What must not change
 
-Delete the whole cluster jointly. Preserve the outside publication event,
-the distinction between retained and integrated effects, and the separate
-ordinary cluster route. A sum of estimate deletion scores generally differs.
+Delete the whole cluster jointly. Preserve the outside publication event. A sum of estimate deletion scores generally differs.
 
 ## Decisions
 
-None recorded
+`2027-01-01-loo-averages-over-effects`
 
 ## Checks
 
-`tests/testthat/test-cluster.R`.
+* `tests/testthat/test-cluster.R`
+* `tests/testthat/test-loo-random-effects.R`

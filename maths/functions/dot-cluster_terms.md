@@ -10,7 +10,7 @@ outcomes with `cluster`, without `V` and without a publication tilt. Used by
 | Function | `.cluster_terms()` in [R/evaluate.R](../../R/evaluate.R) |
 | Refers to | [`.between_share()`](dot-between_share.md), [`.bias_shift()`](dot-bias_shift.md), [`.study_scales()`](dot-study_scales.md) |
 | Referred to by | [`.bridge_likelihood()`](dot-bridge_likelihood.md), [`.effect_scores()`](dot-effect_scores.md), [`.loo_predictive_normal()`](dot-loo_predictive_normal.md), [`.score_target()`](dot-score_target.md), [`.selection_cluster_score()`](dot-selection_cluster_score.md), [`log_lik.brma()`](log_lik.brma.md) |
-| Name also occurs in | `.bridge_likelihood()`, `.loo_predictive_normal()`, `.selection_cluster_score()`, `log_lik.brma()` |
+| Name also occurs in | `.bridge_likelihood()`, `.loo_predictive_normal()`, `.sampling_scores()`, `.selection_cluster_score()`, `log_lik.brma()` |
 
 ## Model and estimand of clustered normal scores
 

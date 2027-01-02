@@ -8,7 +8,7 @@ Evaluate the Gaussian law separately on independent dependency blocks.
 | Function | `.mv_terms()` in [R/evaluate.R](../../R/evaluate.R) |
 | Refers to | [`.mv_covariance()`](dot-mv_covariance.md), [`.rank_one_terms()`](dot-rank_one_terms.md), [`rm_mv_terms()`](rm_mv_terms.md) |
 | Referred to by | [`.effect_scores()`](dot-effect_scores.md), [`.loo_predictive_normal()`](dot-loo_predictive_normal.md), [`.rank_one_terms()`](dot-rank_one_terms.md), [`.rotated_graph()`](dot-rotated_graph.md), [`.target_log_lik()`](dot-target_log_lik.md), [`rm_mv_terms()`](rm_mv_terms.md) |
-| Name also occurs in | `.loo_predictive_normal()`, `.target_log_lik()` |
+| Name also occurs in | `.loo_predictive_normal()`, `.sampling_scores()`, `.target_log_lik()` |
 
 ## Model and estimand of the multivariate normal score
 
