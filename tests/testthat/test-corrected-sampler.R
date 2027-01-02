@@ -184,6 +184,18 @@ test_that("both corrections recover the moments of five dependent estimates", {
   expect_equal(info$min_acceptance, .9)
   # Each chain is below 1,000 proposals. The pooled rate remains visible.
   expect_true(is.na(info$min_sampler_rate))
+  # The warning judges the corrections by integration alone. Replace the
+  # counts of each chain by 500 of them and 5,000 accepted auxiliary draws.
+  judge <- function(accepted) {
+    counts <- .sampler_details(a)
+    counts$details[c("proposed", "ordinary", "simulated", "simulated_accepted")] <- list(5500, 500, 5000, 5000)
+    counts$details$ordinary_accepted <- accepted
+    counts$details$accepted <- accepted + 5000
+    testthat::local_mocked_bindings(.sampler_details = function(a) counts, .package = "RoBMA")
+    .check_sampler(exchange)
+  }
+  expect_no_warning(judge(c(450, 450)))
+  expect_warning(judge(c(450, 449)), class = "RoBMA_selection_sampler_low_acceptance")
   for (i in seq_len(nrow(counters))) {
     x <- a$draws[a$chain == counters$chain[i], "mu_intercept"]
     rejected <- counters$proposed[i] - counters$accepted[i]
