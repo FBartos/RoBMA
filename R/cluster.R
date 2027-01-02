@@ -30,7 +30,7 @@
 #' 2. The sampled \eqn{c} has its posterior distribution given all data. For every such context Bayes' formula gives
 #'    \deqn{E\left[\frac{1}{p(y_D\mid y_{-D},\theta,c)}\;\Big|\;y\right]=\frac{p(y_{-D})}{p(y)},}
 #'    so that LOO does not depend on the choice of \eqn{c}. WAIC does. No effect of the deleted estimates enters \eqn{c}.
-#' 3. Only events with a row whose effect depends on \eqn{z} enter both integrals. They use the same nodes, and the second integrand
+#' 3. Only events with a row whose effect depends on \eqn{z} enter both integrals. The second integrand
 #'    is the first divided by the conditional density of the deleted rows, from `.event_part()`. It is the normal regression of
 #'    \eqn{y_D} on the rest of the event, with the publication weights given the rest. For a best-result event the observed
 #'    ranks of the rest cap the candidate ranks (`.cluster_event_args()`).
@@ -48,7 +48,7 @@
 #'    \eqn{G_e=CC^\top}, which gives independent rows \eqn{C^{-1}(y_e-m_e-M_ez)}. With the deleted rows last in \eqn{C}, the first rows are the law of the
 #'    others. One dimension uses this law. Several dimensions add the publication weights by `BayesTools::bt_effect_law()` in
 #'    `.effect_sites()`: moving the location of row \eqn{i} of an event by \eqn{\delta} changes the normal part by \eqn{g_i\delta-h_i\delta^2/2} with
-#'    \eqn{g=C^{-\top}C^{-1}(y_e-m_e-x_e)} and \eqn{h_i=(C^{-\top}C^{-1})_{ii}}, and the rest of the change is the weights. Both integrals then have their own nodes.
+#'    \eqn{g=C^{-\top}C^{-1}(y_e-m_e-x_e)} and \eqn{h_i=(C^{-\top}C^{-1})_{ii}}, and the rest of the change is the weights. Both integrals then have their own nodes, and one integral over one dimension has common nodes.
 #' 7. The effect given the other rows has a density proportional to \eqn{\varphi(z)\prod_e L_{e,-D}}. `.effect_moments()` averages the
 #'    predictive law of one new estimate over it: the logarithms of both tails, of the positive and the negative part of the mean and
 #'    of the second moment.
@@ -293,7 +293,8 @@
       column <- column - x$loading * x$loading[, at]
       rest <- rest - x$loading[, at] * x$value
     }
-    use <- left > 1e-10 * full
+    # Only rounding error is dropped: a small contrast between deleted estimates can be a large effect of others.
+    use <- left > 1e-13 * full
     if (!any(use)) next
     size <- ifelse(use, sqrt(pmax(left, 0)), Inf)
     loading[[length(loading) + 1L]] <- list(loading = column / size, value = rest / size)
@@ -346,7 +347,7 @@
   out <- BayesTools::bt_averaged_loglik(function(z, draw) {
     location <- .Call(C_rm_effect_locations, directions$base, directions$loadings, used, draw, z)
     rowSums(.unit_scores(law, rows, present, draws[draw], location))
-  }, sites$residual, sites$loadings)
+  }, sites$residual, sites$loadings, sites$weights)
   law$cache$unresolved <- max(law$cache$unresolved, mean(out$error > .1))
   out$values[, 1L]
 }
@@ -410,8 +411,8 @@
     }
     value - slope * step + .5 * curvature * step^2
   }
-  BayesTools::bt_effect_law(ratio, directions$loadings[, at, , drop = FALSE], standard$residual, standard$loadings,
-                            law$power[rows] * (rows %in% present))
+  BayesTools::bt_effect_law(ratio, directions$loadings[, at, , drop = FALSE], standard$residual[, at, drop = FALSE], standard$loadings[, at, , drop = FALSE],
+                            law$power[rows[at]] * (rows[at] %in% present))
 }
 
 # Errors of single draws average out. Warn if they are frequent for a deleted set.

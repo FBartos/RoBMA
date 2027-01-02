@@ -466,3 +466,72 @@ test_that("a deleted study averages over the effects of many other factors", {
   expect_lt(max(abs(colMeans(score) - exact)), .015)
   expect_lt(max(abs(sweep(score, 2L, exact))), .15)
 })
+
+test_that("effects that change the publication of a result only together are averaged", {
+  point <- function(x) prior("point", list(x))
+  best <- prior_weightfunction("one-sided", .05, wf_fixed(c(1, .05)),
+    model = selection_model(estimate_random_effects = "condition", weight_rule = "best", group = "pub"))
+  mcmc <- list(chains = 1L, sample = 100L, burnin = 100L, adapt = 100L, seed = 10L, silent = TRUE, convergence_checks = NULL)
+  # Both precise estimates of the deleted cluster have to fall below the threshold, which neither does at the mean.
+  d <- data.frame(y = c(.19, .28, .27, .12), se = c(.02, .02, .15, .1), study = c(1, 1, 2, 2), pub = c(1, 1, 1, 2))
+  fit <- do.call(bselmodel, c(list(yi = quote(y), sei = quote(se), cluster = quote(study), data = d, measure = "SMD", effect_direction = "positive",
+    prior_effect = point(.2), prior_heterogeneity = point(.4), prior_heterogeneity_allocation = point(0), prior_bias = best), mcmc))
+  a <- .analysis(fit)
+  x <- .2 + .4 * a$draws[, .auxiliary_names(a, "context1")[3]]
+  limit <- stats::qnorm(.95) * d$se
+  z <- seq(-9, 9, by = .02)
+  mean <- .2 + .4 * z
+  below <- stats::pnorm(limit[1], mean, .02)
+  density <- lapply(1:2, function(i) stats::dnorm(z) * .02 * stats::dnorm(d$y[i], mean, .02))
+  prior <- stats::dnorm(z) * .02
+  exact <- vapply(.95 * stats::pnorm(limit[3], x, .15), function(b) {
+    selected <- 1 - b * outer(below, below)
+    log(sum(outer(density[[1]], density[[2]]) / selected) / sum(outer(prior, prior) / selected))
+  }, 0)
+  error <- log_lik(fit, unit = "cluster")[, 1] - exact
+  expect_lt(abs(mean(error)), .005)
+  expect_lt(max(abs(error)), .1)
+
+  # The other estimates depend on a single effect, whose publication probability changes within a twentieth of its SD.
+  d <- data.frame(y = c(.06, .42, .12, .27, .39, .2), se = c(.02, .07, .07, .15, .07, .07), study = rep(1:2, each = 3), pub = c(1, 2, 2, 1, 3, 3),
+                  id = as.character(1:6), dose = c(1, 1, 1, 0, 1, 1))
+  fit <- do.call(bselmodel.mv, c(list(yi = quote(y), V = diag(d$se^2), random = list(~ 1 | study, ~ 0 + dose | id), standardize_continuous_predictors = FALSE, data = d,
+    measure = "SMD", effect_direction = "positive", prior_effect = point(.025),
+    prior_heterogeneity = prior_random(study = random_block(sd = point(0)), id = random_block(sd = point(.4))), prior_bias = best), mcmc))
+  limit <- stats::qnorm(.95) * d$se
+  z <- seq(-9, 9, by = .01)
+  mean <- .025 + .4 * z
+  crossing <- stats::dnorm(z) / (1 - .95 * stats::pnorm(limit[4], .025, .15) * stats::pnorm(limit[1], mean, .02))
+  density <- lapply(2:3, function(i) stats::dnorm(z) * .01 * stats::dnorm(d$y[i], mean, .07))
+  below <- stats::pnorm(limit[2], mean, .07)
+  exact <- log(sum(crossing * stats::dnorm(d$y[1], mean, .02)) / sum(crossing)) + log(sum(outer(density[[1]], density[[2]]) / (1 - .95 * outer(below, below))))
+  error <- log_lik(fit, unit = "study")[, 1] - exact
+  expect_lt(abs(mean(error)), .005)
+  expect_lt(max(abs(error)), .05)
+})
+
+test_that("a small contrast between deleted estimates keeps no sampled slope", {
+  # Two estimates of a study are a minute apart. Their slope changes them little, and the other estimates of the lab much.
+  point <- function(x) prior("point", list(x))
+  d <- data.frame(study = rep(1:4, each = 2), lab = rep(1:2, each = 4), days = c(0, 1 / 1440, 80, 90, 0, 1, 60, 90), y = c(.12, .2, .39, .45, .11, .14, -.04, .2))
+  fit <- bselmodel.mv(yi = y, V = diag(.08^2, 8), random = list(~ 1 | study, ~ 1 | lab, slope = ~ 0 + days | lab), standardize_continuous_predictors = FALSE, data = d,
+    measure = "SMD", effect_direction = "positive", prior_effect = point(.1),
+    prior_heterogeneity = prior_random(study = random_block(sd = point(.15)), lab = random_block(sd = point(.2)), slope = random_block(sd = point(.003))),
+    prior_bias = prior_weightfunction("one-sided", .05, wf_fixed(c(1, .05))), chains = 1L, sample = 60L, burnin = 100L, adapt = 100L, seed = 10L, silent = TRUE,
+    convergence_checks = NULL)
+  sources <- .effect_law(.analysis(fit))$sources
+  # The rest of the intercept of the other study given the deleted one
+  rest <- sources$study$effect[, 3] + sources$lab$effect[, 1] - .64 * (sources$study$effect[, 1] + sources$lab$effect[, 1])
+  z <- expand.grid(seq(-8, 8, by = .1), seq(-8, 8, by = .1))
+  density <- function(i, x) stats::dnorm(d$y[i], .1 + x, .08) * (if (d$y[i] > stats::qnorm(.95) * .08) 1 else .05) / (.05 + .95 * stats::pnorm((.1 + x) / .08 - stats::qnorm(.95)))
+  common <- .25 * z[[1]]
+  slope <- .003 * z[[2]]
+  deleted <- density(1, common) * density(2, common + slope / 1440)
+  exact <- vapply(rest, function(x) {
+    weight <- stats::dnorm(z[[1]]) * stats::dnorm(z[[2]]) * density(3, x + .64 * common + 80 * slope) * density(4, x + .64 * common + 90 * slope)
+    log(sum(weight * deleted) / sum(weight))
+  }, 0)
+  error <- log_lik(fit, unit = "study")[, 1] - exact
+  expect_lt(abs(mean(error)), .005)
+  expect_lt(max(abs(error)), .06)
+})

@@ -54,7 +54,7 @@ E\left[\frac{1}{p(y_D\mid y_{-D},\theta,c)}\;\Big|\;y\right]=\frac{p(y_{-D})}{p(
 
 so that LOO does not depend on the choice of $`c`$. WAIC does. No effect of the deleted estimates enters $`c`$.
 
-**Step 3.** Only events with a row whose effect depends on $`z`$ enter both integrals. They use the same nodes, and the second integrand
+**Step 3.** Only events with a row whose effect depends on $`z`$ enter both integrals. The second integrand
 is the first divided by the conditional density of the deleted rows, from `.event_part()`. It is the normal regression of
 $`y_D`$ on the rest of the event, with the publication weights given the rest. For a best-result event the observed
 ranks of the rest cap the candidate ranks (`.cluster_event_args()`).
@@ -79,7 +79,7 @@ positive variance at a draw, `.active_sources()`, and never on the other draws.
 $`G_e=CC^\top`$, which gives independent rows $`C^{-1}(y_e-m_e-M_ez)`$. With the deleted rows last in $`C`$, the first rows are the law of the
 others. One dimension uses this law. Several dimensions add the publication weights by `BayesTools::bt_effect_law()` in
 `.effect_sites()`: moving the location of row $`i`$ of an event by $`\delta`$ changes the normal part by $`g_i\delta-h_i\delta^2/2`$ with
-$`g=C^{-\top}C^{-1}(y_e-m_e-x_e)`$ and $`h_i=(C^{-\top}C^{-1})_{ii}`$, and the rest of the change is the weights. Both integrals then have their own nodes.
+$`g=C^{-\top}C^{-1}(y_e-m_e-x_e)`$ and $`h_i=(C^{-\top}C^{-1})_{ii}`$, and the rest of the change is the weights. Both integrals then have their own nodes, and one integral over one dimension has common nodes.
 
 **Step 7.** The effect given the other rows has a density proportional to $`\varphi(z)\prod_e L_{e,-D}`$. `.effect_moments()` averages the
 predictive law of one new estimate over it: the logarithms of both tails, of the positive and the negative part of the mean and
