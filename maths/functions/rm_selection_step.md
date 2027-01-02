@@ -25,7 +25,8 @@ $`1/s`$ cancels the Jacobian. Bin mass is
 $`w_j[\Phi(a_j)-\Phi(a_{j+1})]`$. `log_interval_mass()` differences
 probabilities on the log scale as in [`log_norm_interval()`](log_norm_interval.md). `log_add()` combines log masses
 $`x,y`$ as $`\max(x,y)+\log(1+\exp(-|x-y|))`$.
-Split only the bin crossing `limit` for `lower` and `upper`.
+Split only the bin crossing `limit` for `lower` and `upper`. Masses above $`10^{-280}`$ do not need the log scale
+until their last step (`step_masses()`).
 
 **Step 2.** Integrate $`u\phi=-\phi'`$ and $`u^2\phi=\phi-(u\phi)'`$.
 The infinite endpoints vanish. Adjacent bins give

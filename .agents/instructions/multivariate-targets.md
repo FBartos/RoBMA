@@ -20,8 +20,8 @@ Gaussian cluster LOO target, observation-law distinction, and recomputation poli
   `.effect_scores()`. With several effects, the part of the other effects that
   is independent of those of the deleted rows keeps its sampled values.
   Conditioned sampling errors also keep the conditioned effects. All choices
-  estimate the same LOO, but not the same WAIC, so that `loo_compare()`
-  requires equal retained effects only for WAIC. Decision:
+  estimate the same LOO, but not the same WAIC. `loo_compare()` accepts both and
+  warns if WAIC scores use sampled effects of the deleted rows. Decision:
   2027-01-01-loo-averages-over-effects.
 - `hatvalues()` and `vif()` use the fitted GLS projection; Pearson and
   standardized residual scaling use the marginal outcome covariance. For
@@ -224,16 +224,15 @@ keep deletion-conditioned predictive-score targets and must not be routed
 through generic response prediction.
 
 Keep target metadata in `attr(x, "RoBMA_target")`. LOO comparisons must reject
-mismatched data, unit, retained context, or likelihood target. Known-`R`
+mismatched data, unit, partition, or likelihood target. Known-`R`
 metadata is informative and is not itself a comparison key.
 Sampling-conditioned estimate scores additionally declare
-`sampling_deletion_policy="declared_retained_context"` and a canonical retained
-random-source identity. Normalize proven unchanged legacy metadata on a copy
-before completeness checks; affected or unknown old contexts require recomputation.
-The policy marker is estimate-only, while empty ordinary/integrated random
-context has one identity and cluster cache semantics remain unchanged.
-Cluster-unit scores also retain the ordered row partition; matching cluster
-counts or labels alone do not make pointwise scores comparable. Recompute old
+`sampling_deletion_policy="declared_retained_context"`. `sampled_effects` names
+the random effects of the deleted rows that the scores condition on. Neither is a
+comparison key. WAIC without `sampled_effects` requires recomputation.
+Cluster-unit scores also retain the ordered row partition. Equal partitions are
+comparable with any labels; matching cluster counts or labels alone do not make
+pointwise scores comparable. Recompute old
 cluster diagnostics that lack this partition metadata.
 
 Residual diagnostics certify an individual exact zero only if its design

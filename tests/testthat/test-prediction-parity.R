@@ -157,7 +157,7 @@ test_that("GLMM response rows validate counts and use a retained or prior nuisan
   # A uniform deletion-weight fixture checks the descriptive Normal PIT
   # independently of the count likelihood integrator.
   w <- matrix(1/nrow(v), nrow(v), ncol(v))
-  expect_message(student <- .studentized(a, w), "descriptive normal approximation")
+  expect_message(student <- .stored_studentized(a, w), "descriptive normal approximation")
   # The effect of the cluster is averaged given the counts of its other estimate.
   z <- seq(-7, 7, by = .1)
   location <- .location(a)

@@ -52,7 +52,7 @@ PSIS-LOO scores. The fitted models may have different numbers of draws.
 \details{
 Use the same outcome family, measure, observations in the same
 order, likelihood powers and sampling covariance. Deletion units other than
-single estimates must have the same groups and labels. Set relative efficiency and parallelism
+single estimates must have the same groups. Set relative efficiency and parallelism
 when computing the scores with \code{\link[=add_loo]{add_loo()}}. Missing scores are computed on
 demand. The optimization uses one pointwise expected log predictive density
 per unit and model, so models can have different numbers of draws. These

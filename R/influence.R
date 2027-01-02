@@ -762,7 +762,6 @@ residuals.brma <- function(object, type = "outcome", unit = "estimate",
 #' @noRd
 .studentized <- function(a, weights) {
   if (!.estimate_family(a)) {
-    message("Count-model LOO-PIT uses a descriptive normal approximation on the effect-size scale.")
     moments <- if (a$multilevel) .effect_moments(a) else
       list(mean = .location(a), variance = sweep(.tau_draws(a)^2, 2L, a$se^2, "+"))
   } else moments <- .loo_predictive_normal(a)
@@ -794,6 +793,18 @@ residuals.brma <- function(object, type = "outcome", unit = "estimate",
   }, numeric(3)))
   dimnames(values) <- list(.study_names(a), c("resid", "se", "z"))
   as.data.frame(values)
+}
+
+# The leave-one-out residuals of a fit, which its stored LOO keeps after the first call. See `.studentized()` for the model.
+.stored_studentized <- function(a, weights) {
+  if (!.estimate_family(a)) message("Count-model LOO-PIT uses a descriptive normal approximation on the effect-size scale.")
+  # `add_loo()` starts an empty store, and draws of an extended fit have none.
+  store <- a$results[["studentized"]]
+  values <- store$values
+  if (is.null(values)) values <- .studentized(a, weights)
+  if (is.environment(store)) store$values <- values
+  rownames(values) <- .study_names(a)
+  values
 }
 
 # See `.studentized()` for the predictive quantile.
@@ -853,7 +864,7 @@ rstudent.brma <- function(model, unit = "estimate", conditioning_depth = "margin
   .no_dots(...)
   if (unit != "estimate") .unsupported("A multivariate PIT for cluster deletion")
   if (!missing(conditioning_depth)) .invalid("LOO-PIT has its own deletion target. Omit conditioning_depth.")
-  .studentized(a, .deletion_weights(model, a))
+  .stored_studentized(a, .deletion_weights(model, a))
 }
 
 # Work in centered dimensionless coordinates throughout. The ML denominator
@@ -1493,7 +1504,7 @@ influence.brma <- function(model, ...) {
   .no_dots(...)
   w <- .deletion_weights(model, a)
   studies <- .study_names(a)
-  student <- .studentized(a, w)
+  student <- .stored_studentized(a, w)
   table <- data.frame(rstudent = student$z, row.names = studies)
   if (.estimate_family(a) && !.selected(a)) {
     m <- .location_moments(a, w)
