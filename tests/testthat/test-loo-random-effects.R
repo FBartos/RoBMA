@@ -716,3 +716,20 @@ test_that("a predictor that is zero apart from rounding adds no direction of the
   expect_identical(rank(x, 0 * error), 2L)
   expect_identical(rank(matrix(c(2, 2, 1, -1) * 1e-16, 2), matrix(5e-16, 2, 2)), 0L)
 })
+
+test_that("equivalent formulas of a predictor give the same scores", {
+  # The fraction of a year since the last anniversary, and a predictor with a branch that does not exist in some rows
+  point <- function(x) prior("point", list(x))
+  d <- data.frame(y = c(.08, .27, .13, .15, -.10, .04, .20, .33), se = .1, study = rep(1:4, each = 2), paper = c(1, 2, 1, 2, 3, 4, 3, 4), month = c(12, 18), x = c(-1, 4))
+  score <- function(slope) {
+    fit <- bselmodel.mv(yi = y, V = diag(d$se^2), random = list(~ 1 | study, slope = slope), data = d, measure = "SMD", effect_direction = "positive", prior_effect = point(.1),
+      prior_heterogeneity = prior_random(study = random_block(sd = point(.2)), slope = random_block(sd = point(.15))),
+      prior_bias = prior_weightfunction("one-sided", .05, wf_fixed(c(1, .2)), model = selection_model(weight_rule = "best", group = "paper")),
+      chains = 1L, sample = 10L, burnin = 100L, adapt = 100L, seed = 2L, silent = TRUE, convergence_checks = NULL)
+    law <- .effect_law(.analysis(fit))
+    expect_identical(dim(.effect_directions(law, law$sources, 1:2, 1:2)$loadings)[3L], 2L)
+    log_lik(fit, unit = "study")
+  }
+  expect_equal(score(~ 0 + I((month / 12) %% 1) | study), score(~ 0 + I((month %% 12) / 12) | study), tolerance = 1e-10)
+  expect_equal(score(~ 0 + ifelse(x > 0, sqrt(x), 0) | study), score(~ 0 + I(2 * (x > 0)) | study), tolerance = 1e-10)
+})
