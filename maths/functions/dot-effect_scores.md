@@ -47,8 +47,8 @@ and coefficient), the SD $`r_{sj}`$ and the root $`B_s`$ of the covariance of th
 An orthonormal basis $`Q`$ of the rows $`A_D`$ gives $`z=Q^\top u`$ and $`x_D=M_Dz`$ with $`M=AQ`$. For every row $`j`$, $`x_j=M_jz+c_j`$,
 and $`c=x-Mz`$ is independent of $`z`$. `.effect_directions()` evaluates $`z`$ at the sampled $`u`$, which needs no division by a small difference of effects.
 The covariance $`R_{DD}=A_DA_D^\top`$ and the rows $`A_D`$ lose a small contrast between two deleted rows by rounding. Therefore `C_rm_effect_basis` finds the
-independent rows from the design $`H_D`$, which has no rounding error, times the ratios of the SDs of the sources. It eliminates with the largest
-remaining entry as the pivot and a bound of the rounding error of each entry, and only an entry within its bound is zero (`bt::echelon_rows()` in BayesTools).
+independent rows from the design $`H_D`$ times the ratios of the SDs of the sources. Predictors such as .1 or standardized ones have rounding errors, which
+`BayesTools::bt_design_rounding()` bounds. It eliminates with the largest remaining entry as the pivot and these bounds of each entry, and only an entry within its bound is zero (`bt::echelon_rows()` in BayesTools).
 The remaining rows are far from dependent, and their products with $`B_s`$ are made orthonormal at each draw.
 A single estimate needs one direction, $`M_j=R_{ji}/\sqrt{R_{ii}}`$.
 
@@ -83,12 +83,15 @@ positive variance at a draw, `.active_sources()`, and never on the other draws.
 
 **Step 6.** `BayesTools::bt_averaged_loglik()` places the nodes of each draw with a normal law. The normal part of the rows has the event covariance
 $`G_e=CC^\top`$, which gives independent rows $`C^{-1}(y_e-m_e-M_ez)`$. With the deleted rows last in $`C`$, the first rows are the law of the
-others. One dimension uses this law. Several dimensions add the publication weights by `BayesTools::bt_effect_law()` in
+others. One dimension uses this law, without a search for separate peaks: for given weights the density
+of an event is an exponential family in its location, so that its logarithm is concave. Several dimensions add the publication weights by `BayesTools::bt_effect_law()` in
 `.effect_sites()`: moving the location of row $`i`$ of an event by $`\delta`$ changes the normal part by $`g_i\delta-h_i\delta^2/2`$ with
 $`g=C^{-\top}C^{-1}(y_e-m_e-x_e)`$ and $`h_i=(C^{-\top}C^{-1})_{ii}`$, and the rest of the change is the weights. Both integrals then have their own nodes, and one integral over one dimension has common nodes.
 If only the best result of an event counts for its publication, $`1/E[h_e(Y_e)\mid x]`$ can be large only where all its estimates are nonsignificant. This region
-can be rare and still hold a relevant part of the integral. `.unpublished_starts()` gives the middle of the interval of $`z`$ statistics with the smallest weight as a start
-of one more normal law for each event with several deleted estimates, and for all of these events together.
+can be rare and still hold a relevant part of the integral. For a set $`S`$ of events with several deleted estimates, `.unpublished_ratios()` replaces
+their rows by $`\rho\log p_i(x)`$, where $`p_i(x)`$ is the probability that estimate $`i`$ falls in the interval of $`z`$ statistics with the smallest weight and
+$`\rho=(\omega_{\max}/\omega_{\min}-1)/10`$. This is near zero in the region and decreases smoothly outside of it. Each set gives one more normal law: all sets of up to four events,
+and of more events the single ones, the pairs and all together. These laws only place nodes, and the error is estimated in the same way.
 
 **Step 7.** The effect given the other rows has a density proportional to $`\varphi(z)\prod_e L_{e,-D}`$. `.effect_moments()` averages the
 predictive law of one new estimate over it: the logarithms of both tails, of $`\sqrt{1+m^2}\pm m`$ for the mean $`m`$, whose
