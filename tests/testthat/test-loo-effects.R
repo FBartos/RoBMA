@@ -131,3 +131,53 @@ test_that("a retained effect of every estimate is averaged in models without clu
   }, 0)
   expect_lt(max(abs(sweep(log_lik(fit), 2L, expected))), 2e-5)
 })
+
+test_that("draws with equal publication weights have the scores and residuals of the integrals", {
+  case <- function(...) .analysis(.loo_effect_case(...)$fit)
+  pair <- data.frame(y = c(.32, -.07, .23, .48), se = c(.10, .20, .15, .13), study = c("a", "a", "b", "b"), drug = c("x", "z", "x", "z"), id = 1:4)
+  V <- diag(pair$se^2)
+  V[1, 2] <- V[2, 1] <- .4 * .1 * .2
+  several <- function(random, sd, ...) .analysis(bselmodel.mv(yi = y, V = V, random = random, data = pair, measure = "SMD", effect_direction = "positive",
+    prior_effect = .point(.1), prior_heterogeneity = do.call(prior_random, lapply(sd, function(x) random_block(sd = .point(x)))),
+    prior_bias = prior_weightfunction("one-sided", .05, wf_fixed(c(1, .3)), model = selection_model(...)),
+    chains = 1L, sample = 6L, burnin = 0L, adapt = 0L, seed = 1L, silent = TRUE, convergence_checks = NULL))
+  cases <- list(case(), case(sign = -1, weights = c(2, .5, 1.5, 1), exempt = c(FALSE, TRUE, FALSE, FALSE)),
+    several(list(~ 1 | study, ~ 1 | id), list(study = .2, id = .1)),
+    several(list(~ 1 | study, ~ 1 | drug, ~ 1 | id), list(study = .2, drug = .15, id = .1), estimate_random_effects = "condition"),
+    several(list(~ 1 | study, ~ 1 | drug), list(study = .2, drug = .15), weight_rule = "best", group = "study"))
+  for (a in cases) {
+    a <- as.list.environment(a, all.names = TRUE)
+    omega <- grep("^omega\\[", colnames(a$draws))
+    # All weights of some draws are .6, and those of the others keep their values.
+    a$draws[c(2, 5), omega] <- .6
+    law <- .effect_law(a)
+    expect_identical(which(.normal_draws(law)), c(2L, 5L))
+    exact <- .estimate_scores(law, a$y)
+    with_mocked_bindings(numeric <- .estimate_scores(.effect_law(a), a$y), .normal_draws = function(law) logical(law$n))
+    expect_lt(max(abs(exact$score - numeric$score)), 1e-6)
+    for (part in c("mean", "variance", "cdf", "log_lower", "log_upper")) expect_lt(max(abs(exact$moments[[part]] - numeric$moments[[part]])), 1e-6)
+    expect_equal(exact$score, .estimate_scores(law)$score)
+  }
+})
+
+test_that("residuals after leave-one-out cross-validation are computed once", {
+  fit <- suppressWarnings(add_loo(.loo_effect_case()$fit))
+  calls <- 0
+  original <- .studentized
+  count <- function(...) {
+    calls <<- calls + 1
+    original(...)
+  }
+  local_mocked_bindings(.studentized = count)
+  residuals <- rstudent(fit)
+  expect_identical(rstudent(fit), residuals)
+  expect_identical(influence(fit)$inf$rstudent, residuals$z)
+  renamed <- rstudent(update(fit, slab = paste("study", 1:4)))
+  expect_identical(rownames(renamed), paste("study", 1:4))
+  expect_identical(unname(as.matrix(renamed)), unname(as.matrix(residuals)))
+  expect_equal(calls, 1)
+  # new weights need new residuals
+  again <- suppressWarnings(add_loo(fit, r_eff = .5))
+  expect_equal(dim(rstudent(again)), c(4L, 3L))
+  expect_equal(calls, 2)
+})
