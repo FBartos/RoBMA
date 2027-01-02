@@ -28,7 +28,9 @@
 #'    times a root of the covariance of the coefficients. An orthonormal basis \eqn{Q} of the rows \eqn{A_D} gives \eqn{z=Q^\top u} and
 #'    \eqn{x_D=M_Dz} with \eqn{M=AQ}. For every row \eqn{j}, \eqn{x_j=M_jz+c_j}, and \eqn{c=x-Mz} is independent of \eqn{z}.
 #'    `.effect_directions()` evaluates \eqn{c} at the sampled effects. The loadings keep a small contrast between two deleted rows, which
-#'    the covariance \eqn{R_{DD}=A_DA_D^\top} loses by rounding. A direction below \eqn{10^{-13}} of the length of its row is rounding error. A single estimate needs one direction, \eqn{M_j=R_{ji}/\sqrt{R_{ii}}}.
+#'    the covariance \eqn{R_{DD}=A_DA_D^\top} loses by rounding. A direction below \eqn{2\times10^{-15}} of the length of its row is rounding error.
+#'    The sampled effects resolve \eqn{z} along a longer direction up to about \eqn{10^{-16}} of the length of the row over that of the direction. If this error would
+#'    change the effect of another row by more than about .01 of an SD, the score is refused. A single estimate needs one direction, \eqn{M_j=R_{ji}/\sqrt{R_{ii}}}.
 #' 2. The sampled \eqn{c} has its posterior distribution given all data. For every such context Bayes' formula gives
 #'    \deqn{E\left[\frac{1}{p(y_D\mid y_{-D},\theta,c)}\;\Big|\;y\right]=\frac{p(y_{-D})}{p(y)},}
 #'    so that LOO does not depend on the choice of \eqn{c}. WAIC does. No effect of the deleted estimates enters \eqn{c}.
@@ -347,7 +349,7 @@
     }
     left <- rowSums(v^2)
     # Only rounding error is dropped: a small contrast between deleted estimates can be a large effect of others.
-    use <- left > 1e-26 * full
+    use <- left > 3e-30 * full
     if (!any(use)) next
     length <- ifelse(use, sqrt(left), Inf)
     k <- length(directions) + 1L
@@ -356,6 +358,10 @@
     change <- 0
     for (q in seq_len(ncol(v))) change <- change + parts[, , q] * directions[[k]][, q]
     loading[[k]] <- matrix(change, n)
+    if (any(use & do.call(pmax, as.data.frame(abs(loading[[k]]))) > 1e14 * length)) {
+      .numeric_error(paste("The random effects of estimates that are left out together differ by less than their rounding error, but other estimates depend on this difference.",
+                           "Round nearly equal values of the predictors of the random effects to the same value, or center these predictors."), "RoBMA_numerical_unavailable")
+    }
     base <- base - loading[[k]] * values[[k]]
   }
   list(base = base, loadings = array(as.numeric(unlist(loading)), c(n, length(rows), length(loading))))

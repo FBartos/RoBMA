@@ -46,7 +46,9 @@ intercept and slope the effects of two estimates with different values of the pr
 times a root of the covariance of the coefficients. An orthonormal basis $`Q`$ of the rows $`A_D`$ gives $`z=Q^\top u`$ and
 $`x_D=M_Dz`$ with $`M=AQ`$. For every row $`j`$, $`x_j=M_jz+c_j`$, and $`c=x-Mz`$ is independent of $`z`$.
 `.effect_directions()` evaluates $`c`$ at the sampled effects. The loadings keep a small contrast between two deleted rows, which
-the covariance $`R_{DD}=A_DA_D^\top`$ loses by rounding. A direction below $`10^{-13}`$ of the length of its row is rounding error. A single estimate needs one direction, $`M_j=R_{ji}/\sqrt{R_{ii}}`$.
+the covariance $`R_{DD}=A_DA_D^\top`$ loses by rounding. A direction below $`2\times10^{-15}`$ of the length of its row is rounding error.
+The sampled effects resolve $`z`$ along a longer direction up to about $`10^{-16}`$ of the length of the row over that of the direction. If this error would
+change the effect of another row by more than about .01 of an SD, the score is refused. A single estimate needs one direction, $`M_j=R_{ji}/\sqrt{R_{ii}}`$.
 
 **Step 2.** The sampled $`c`$ has its posterior distribution given all data. For every such context Bayes' formula gives
 

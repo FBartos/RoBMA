@@ -535,3 +535,31 @@ test_that("a small contrast between deleted estimates keeps no sampled slope", {
   expect_lt(abs(mean(error)), .005)
   expect_lt(max(abs(error)), .06)
 })
+
+test_that("a tiny quadratic contrast between deleted estimates keeps no sampled effect", {
+  # Three estimates of a study a minute apart in a decade. Two slopes cannot give their quadratic effect, which changes the other estimates much.
+  point <- function(x) prior("point", list(x))
+  score <- function(gap) {
+    time <- c(0, gap, 2 * gap, .9, 1, 0, .1, .2, .9, 1)
+    d <- data.frame(study = rep(1:4, c(3, 2, 3, 2)), lab = rep(1:2, each = 5), time = time, square = time^2, y = c(.12, .2, .17, .39, .45, .11, .14, .12, -.04, .2))
+    fit <- bselmodel.mv(yi = y, V = diag(.08^2, 10), random = list(~ 1 | study, ~ 1 | lab, slope = ~ 0 + time | lab, bend = ~ 0 + square | lab),
+      standardize_continuous_predictors = FALSE, data = d, measure = "SMD", effect_direction = "positive", prior_effect = point(.1),
+      prior_heterogeneity = prior_random(study = random_block(sd = point(.15)), lab = random_block(sd = point(.2)), slope = random_block(sd = point(.1)),
+                                         bend = random_block(sd = point(.2))),
+      prior_bias = prior_weightfunction("one-sided", .05, wf_fixed(c(1, 1 - 1e-8))), chains = 1L, sample = 40L, burnin = 100L, adapt = 100L, seed = 10L, silent = TRUE,
+      convergence_checks = NULL)
+    sources <- .effect_law(.analysis(fit))$sources
+    # The rest of the intercept of the other study given the deleted one
+    rest <- sources$study$effect[, 4] + sources$lab$effect[, 1] - .64 * (sources$study$effect[, 1] + sources$lab$effect[, 1])
+    W <- cbind(c(rep(.25, 3), .16, .16), .1 * time[1:5], .2 * time[1:5]^2)
+    normal <- function(use) {
+      factor <- chol((tcrossprod(W) + diag(.08^2, 5))[use, use])
+      left <- d$y[use] - .1 - outer(c(0, 0, 0, 1, 1)[use], rest)
+      -.5 * length(use) * log(2 * pi) - sum(log(diag(factor))) - .5 * colSums(backsolve(factor, left, transpose = TRUE)^2)
+    }
+    log_lik(fit, unit = "study")[, 1] - normal(1:5) + normal(4:5)
+  }
+  expect_lt(max(abs(score(1 / (1440 * 365 * 10)))), .01)
+  # The quadratic effect of a quarter of this distance is lost in the rounding of the sampled effects.
+  expect_error(score(.25 / (1440 * 365 * 10)), "rounding error", class = "RoBMA_numerical_unavailable")
+})
