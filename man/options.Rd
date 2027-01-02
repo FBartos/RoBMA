@@ -112,9 +112,12 @@ inclusion probability one half. The proposal keeps the selection model
 fixed and uses its likelihood for the Metropolis correction.
 The ordinary updates remain in use when the observed effects or combinations
 of predictors at their prior scales are large relative to sampling uncertainty.
-In averages over models of publication bias of independent estimates, every
-iteration also proposes a bias model, the included effects and new values of
-all their parameters from normal approximations of each model. Clustered and
+When the model allows it, the sampler also proposes a joint update of the
+publication bias model, the included effects and their parameters using
+normal approximations for each model. This applies to averages over bias
+models for independent estimates, including \code{RoBMA.mv()} when sampling
+errors, integrated random effects and publication groups leave estimates
+independent. Clustered and
 correlated estimates and priors that JAGS samples through another parameter,
 such as the inverse gamma, do not use these jumps, nor does \code{"off"}.
 A gate move can transport its whole slab between the prior and working
