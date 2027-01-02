@@ -52,7 +52,7 @@ jobs:
         id: bayestools
         uses: FBartos/BayesTools/.github/actions/bayestools-source@development
         with:
-          development-spec: ${{ (github.head_ref || github.ref_name) == 'feature/rewrite' && 'github::FBartos/BayesTools@feature/rewrite-glmm' || 'github::FBartos/BayesTools@development' }}
+          development-spec: github::FBartos/BayesTools@feature/factor-summaries
 
       - name: Install R dependencies
         uses: r-lib/actions/setup-r-dependencies@v2
