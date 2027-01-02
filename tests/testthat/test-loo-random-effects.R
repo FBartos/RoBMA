@@ -536,30 +536,79 @@ test_that("a small contrast between deleted estimates keeps no sampled slope", {
   expect_lt(max(abs(error)), .06)
 })
 
-test_that("a tiny quadratic contrast between deleted estimates keeps no sampled effect", {
-  # Three estimates of a study a minute apart in a decade. Two slopes cannot give their quadratic effect, which changes the other estimates much.
+test_that("rounding decides neither which slopes are averaged nor their sampled rest", {
+  # Without selection the score of a study is a normal regression on the rest of its lab.
   point <- function(x) prior("point", list(x))
-  score <- function(gap) {
-    time <- c(0, gap, 2 * gap, .9, 1, 0, .1, .2, .9, 1)
-    d <- data.frame(study = rep(1:4, c(3, 2, 3, 2)), lab = rep(1:2, each = 5), time = time, square = time^2, y = c(.12, .2, .17, .39, .45, .11, .14, .12, -.04, .2))
-    fit <- bselmodel.mv(yi = y, V = diag(.08^2, 10), random = list(~ 1 | study, ~ 1 | lab, slope = ~ 0 + time | lab, bend = ~ 0 + square | lab),
-      standardize_continuous_predictors = FALSE, data = d, measure = "SMD", effect_direction = "positive", prior_effect = point(.1),
-      prior_heterogeneity = prior_random(study = random_block(sd = point(.15)), lab = random_block(sd = point(.2)), slope = random_block(sd = point(.1)),
-                                         bend = random_block(sd = point(.2))),
-      prior_bias = prior_weightfunction("one-sided", .05, wf_fixed(c(1, 1 - 1e-8))), chains = 1L, sample = 40L, burnin = 100L, adapt = 100L, seed = 10L, silent = TRUE,
-      convergence_checks = NULL)
+  check <- function(time, power, standardize) {
+    time <- c(time, .9, 1) / max(time, 1)
+    m <- length(time)
+    d <- data.frame(study = rep(1:4, rep(c(m - 2, 2), 2)), lab = rep(1:2, each = m), time = time, y = .1 + .2 * sin(seq_len(2 * m)))
+    for (k in 2:3) d[[paste0("time", k)]] <- d$time^k
+    terms <- c("time", "time2", "time3")[seq_len(power)]
+    random <- c(list(~ 1 | study, ~ 1 | lab), stats::setNames(lapply(terms, function(x) stats::as.formula(paste("~ 0 +", x, "| lab"))), paste0("slope", seq_len(power))))
+    sds <- c(list(study = random_block(sd = point(.15)), lab = random_block(sd = point(.2))),
+             stats::setNames(rep(list(random_block(sd = point(.2))), power), paste0("slope", seq_len(power))))
+    fit <- bselmodel.mv(yi = y, V = diag(.08^2, nrow(d)), random = random, standardize_continuous_predictors = standardize, data = d, measure = "SMD", effect_direction = "positive",
+      prior_effect = point(.1), prior_heterogeneity = do.call(prior_random, sds), prior_bias = prior_weightfunction("one-sided", .05, wf_fixed(c(1, 1 - 1e-8))),
+      chains = 1L, sample = 20L, burnin = 100L, adapt = 100L, seed = 10L, silent = TRUE, convergence_checks = NULL)
     sources <- .effect_law(.analysis(fit))$sources
-    # The rest of the intercept of the other study given the deleted one
-    rest <- sources$study$effect[, 4] + sources$lab$effect[, 1] - .64 * (sources$study$effect[, 1] + sources$lab$effect[, 1])
-    W <- cbind(c(rep(.25, 3), .16, .16), .1 * time[1:5], .2 * time[1:5]^2)
+    # The estimates of the first study determine the slopes and the sum of both intercepts. The rest of the other intercept sum is independent.
+    rest <- sources$study$effect[, m] + sources$lab$effect[, 1] - .64 * (sources$study$effect[, 1] + sources$lab$effect[, 1])
+    own <- seq_len(m - 2)
+    W <- cbind(.25 * replace(rep(1, m), m - 1:0, .64), .2 * vapply(sources[-(1:2)], function(x) x$coefficients$Z[seq_len(m), 1], numeric(m)))
     normal <- function(use) {
-      factor <- chol((tcrossprod(W) + diag(.08^2, 5))[use, use])
-      left <- d$y[use] - .1 - outer(c(0, 0, 0, 1, 1)[use], rest)
+      factor <- chol((tcrossprod(W) + diag(.08^2, m))[use, use])
+      left <- d$y[use] - .1 - outer(as.numeric(use > m - 2), rest)
       -.5 * length(use) * log(2 * pi) - sum(log(diag(factor))) - .5 * colSums(backsolve(factor, left, transpose = TRUE)^2)
     }
-    log_lik(fit, unit = "study")[, 1] - normal(1:5) + normal(4:5)
+    score <- log_lik(fit, unit = "study")[, 1]
+    expect_lt(max(abs(score - normal(seq_len(m)) + normal(m - 1:0))), 1e-3)
+    # the directions reproduce the sampled effects and their covariance
+    law <- .effect_law(.analysis(fit))
+    directions <- .effect_directions(law, law$sources, own, seq_len(m))
+    expect_identical(dim(directions$loadings)[3L], as.integer(power + 1))
+    expect_lt(max(abs(directions$base[, own] - .1)), 1e-12)
+    expect_lt(max(abs(tcrossprod(directions$loadings[1, , ]) - tcrossprod(W))), 1e-12)
   }
-  expect_lt(max(abs(score(1 / (1440 * 365 * 10)))), .01)
-  # The quadratic effect of a quarter of this distance is lost in the rounding of the sampled effects.
-  expect_error(score(.25 / (1440 * 365 * 10)), "rounding error", class = "RoBMA_numerical_unavailable")
+  for (standardize in c(TRUE, FALSE)) {
+    check(1:10, 1, standardize)
+    check(c(0, 1, 365), 1, standardize)
+    check(c(0, 10 / 1440, 365), 1, standardize)
+  }
+  # minutes and seconds in ten years
+  minute <- 1 / (1440 * 365 * 10)
+  check(c(0, 1, 2) * minute, 2, FALSE)
+  check(c(0, 1, 2) * minute / 60, 2, FALSE)
+  check(0:3 * 30 * minute, 3, FALSE)
+  check(c(0, 2e-15), 1, FALSE)
+})
+
+test_that("the region in which no result of a study is significant is not missed", {
+  # Four precise results of one study share their drug effects with unselected estimates. Its publication depends on the best result.
+  point <- function(x) prior("point", list(x))
+  y <- c(.19, .28, .15, .33)
+  sd <- .3
+  other <- sd / 1.35
+  d <- data.frame(y = c(y, 3.2, .12, rep(.19, 4)), se = c(rep(.02, 4), 1, .1, rep(other, 4)), study = rep(1:3, c(4, 2, 4)), drug = c(1:6, 1:4), pub = c(rep(1, 5), 2:6))
+  fit <- bselmodel.mv(yi = y, V = diag(d$se^2), random = list(~ 1 | study, ~ 1 | drug), data = d, bias_exempt = d$study == 3, measure = "SMD", effect_direction = "positive",
+    prior_effect = point(.19), prior_heterogeneity = prior_random(study = random_block(sd = point(0)), drug = random_block(sd = point(sd))),
+    prior_bias = prior_weightfunction("one-sided", .001, wf_fixed(c(1, .001)), model = selection_model(weight_rule = "best", group = "pub")),
+    chains = 1L, sample = 100L, burnin = 100L, adapt = 100L, seed = 1L, silent = TRUE, convergence_checks = NULL)
+  # The integrand is 1 / (1 - b prod(p)), a geometric series of products of one-dimensional integrals.
+  cut <- stats::qnorm(.999)
+  b <- .999 * stats::pnorm(cut - .effect_law(.analysis(fit))$location[, 5])
+  z <- seq(-8, 8, by = .01)
+  location <- .19 + sd * z / sqrt(1 + (sd / other)^2)
+  below <- stats::pnorm(cut - location / .02)
+  all <- stats::dnorm(z) * .01 * cbind(vapply(y, function(x) stats::dnorm(x, location, .02), numeric(length(z))), 1)
+  full <- rest <- 0
+  for (j in 0:ceiling(log(1e-9) / log(max(b)))) {
+    sums <- colSums(all)
+    full <- full + b^j * prod(sums[1:4])
+    rest <- rest + b^j * sums[5]^4
+    all  <- all * below
+  }
+  score <- log_lik(fit, unit = "study")[, 1]
+  expect_lt(max(abs(score - log(full / rest))), .05)
+  expect_lt(abs(mean(score - log(full / rest))), .003)
 })
