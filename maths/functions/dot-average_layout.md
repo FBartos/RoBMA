@@ -7,7 +7,7 @@ Builds the transformed outcome, predictor and innovation columns together.
 | --- | --- |
 | Function | `.average_layout()` in [R/gaussian-average.R](../../R/gaussian-average.R) |
 | Refers to | [`.average_blocks()`](dot-average_blocks.md), [`.average_resolved()`](dot-average_resolved.md) |
-| Referred to by | [`.average_blocks()`](dot-average_blocks.md), [`.gaussian_average()`](dot-gaussian_average.md) |
+| Referred to by | [`.average_blocks()`](dot-average_blocks.md) |
 | Name also occurs in | `.gaussian_average()` |
 
 ## Model and estimand of the marginal sampling basis

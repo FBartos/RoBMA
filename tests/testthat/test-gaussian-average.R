@@ -231,6 +231,73 @@ test_that("the conditional Gaussian mixture agrees with independent observation-
   expect_true(all(abs(colMeans(residual)) <= 6 * se + 1/nrow(x)))
 })
 
+test_that("a six-switch draw retains the held switches and scores both factor columns", {
+  d <- data.frame(
+    study = rep(1:5, c(2, 3, 1, 2, 4)),
+    arm = factor(c("a", "b", "a", "b", "c", "a", "b", "c", "a", "b", "c", "a")),
+    y = c(.45, .31, .02, .18, .62, .41, .55, -.12, .24, .9, .05, .33),
+    se = c(.12, .2, .15, .1, .25, .18, .22, .14, .11, .3, .16, .19),
+    m1 = c(.21, .48, .09, .44, -.36, .12, -.86, .49, -.36, -1.29, -.75, .92),
+    m2 = c(.75, -2.51, -3.04, 0, -.39, -1.75, .5, .27, 1.1, .75, -.06, -.34),
+    m3 = c(.22, .55, .68, -.55, -1.37, 1.4, 1.37, .45, -.15, .13, -2.29, -1.37),
+    m4 = c(-.2, .07, .09, .32, .13, -1.68, -.28, -1.55, -1.38, -1.36, -.92, -.87)
+  )
+  a <- RoBMA(yi = y, sei = se, cluster = study, data = d, measure = "SMD",
+             mods = ~ arm + m1 + m2 + m3 + m4, set_contrast_factor_predictors = "treatment",
+             standardize_continuous_predictors = FALSE, prior_mods = prior("normal", list(0, .4)),
+             prior_effect = prior("normal", list(0, .5)),
+             prior_heterogeneity = prior("normal", list(0, .3), list(0, Inf)),
+             chains = 2L, sample = 2500L, adapt = 250L, burnin = 350L, seed = 611L,
+             parallel = FALSE, silent = TRUE, convergence_checks = NULL)$analysis
+  expect_identical(a$model$sampler_plan_spec$average$gates, c(1L, 2L, 2L, 3:6))
+
+  # Enumerate 64 masks with covariance V + X_on D X_on' for slab variances D.
+  # Integrate tau (including its atom), rho and the half-Cauchy slopes in
+  # observation space with relative masses 4, 1, 1 for none, PET and PEESE.
+  keep <- a$draws[, "bias_indicator"] %in% c(1L, 8L, 9L)
+  x <- cbind(arm = a$events[, "arm"], contrast = a$draws[, "mu_arm[2]"])
+  target <- c(arm = .505077, contrast = -.130018)
+  # Retain both chains in full when estimating the error of a conditional mean.
+  for (j in names(target)) {
+    estimate <- mean(x[keep, j])
+    residual <- keep * (x[, j] - estimate) / mean(keep)
+    se <- BayesTools::bt_mean_mcse(residual, rep(1:2, each = 2500L))
+    expect_lt(abs(estimate - target[j]), 6 * se, label = j)
+  }
+})
+
+test_that("a two-arm Gaussian draw restores innovations at the sampled scale", {
+  d <- data.frame(y = c(.9, 1.7, .9, .1), se = .2, study = rep(1:2, each = 2L),
+                  arm = factor(rep(c("a", "b"), 2L)))
+  fixed <- random_covariance(cor = prior("point", list(.5)), cor_scale = "cor")
+  flat <- prior_weightfunction(steps = c(.005, .01, .025, .05, .1),
+                               weights = wf_fixed(rep(1, 6)), prior_weights = .02)
+  bias <- c(rep(list(flat), 6), list(prior_PET("cauchy", list(0, 4)),
+                                     prior_PEESE("cauchy", list(0, 20))))
+  a <- RoBMA.mv(yi = y, sei = se, data = d, measure = "SMD", random = ~ cs(arm | study),
+                prior_effect = prior("normal", list(0, .6)),
+                prior_heterogeneity = prior_random(covariance = fixed),
+                prior_bias = bias, prior_bias_null = prior_none(prior_weights = 4),
+                chains = 2L, sample = 3000L, adapt = 250L, burnin = 350L, seed = 611L,
+                parallel = FALSE, silent = TRUE, convergence_checks = NULL)$analysis
+  expect_identical(a$model$sampler_plan_spec$average$type, "fixed")
+
+  # Sum the intercept and SD switches and integrate the half-normal
+  # (SD 1/sqrt(8)) and the half-Cauchy(.8) shift. For the first innovation in
+  # each study, Cov(z1 - z3, y | tau) = tau * (1, .5, -1, -.5).
+  label <- a$draws[, "bias_indicator"]
+  keep <- label %in% c(1L, 8L, 9L)
+  x <- cbind(slope = label > 7L, tau = a$draws[, "tau"],
+             contrast = a$draws[, "context1[1]"] - a$draws[, "context1[3]"])
+  target <- c(slope = .534450, tau = .569113, contrast = .234842)
+  for (j in names(target)) {
+    estimate <- mean(x[keep, j])
+    residual <- keep * (x[, j] - estimate) / mean(keep)
+    se <- BayesTools::bt_mean_mcse(residual, rep(1:2, each = 3000L))
+    expect_lt(abs(estimate - target[j]), 6 * se, label = j)
+  }
+})
+
 test_that("a split variance has the integrated study inclusion probability", {
   d <- .average_data()
   d$se <- .35

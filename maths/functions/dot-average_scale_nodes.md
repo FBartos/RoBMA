@@ -7,7 +7,7 @@ Matches the graph to a half-normal SD with one switch or two components.
 | --- | --- |
 | Function | `.average_scale_nodes()` in [R/gaussian-average.R](../../R/gaussian-average.R) |
 | Refers to | none |
-| Referred to by | [`.gaussian_average()`](dot-gaussian_average.md) |
+| Referred to by | none |
 | Name also occurs in | `.gaussian_average()` |
 
 ## Model and estimand of the SD and variance switches
@@ -33,4 +33,4 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+`tests/testthat/test-gaussian-average.R`.

@@ -7,7 +7,7 @@ Checks the prior factors used when summing over models.
 | --- | --- |
 | Function | `.average_location()` in [R/gaussian-joint.R](../../R/gaussian-joint.R) |
 | Refers to | [`.gaussian_location()`](dot-gaussian_location.md) |
-| Referred to by | [`.gaussian_average()`](dot-gaussian_average.md) |
+| Referred to by | none |
 | Name also occurs in | `.gaussian_average()` |
 
 ## Model and estimand of the location masks
@@ -31,4 +31,4 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+`tests/testthat/test-gaussian-average.R`.
