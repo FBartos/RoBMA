@@ -315,7 +315,7 @@
 #' @param design Reusable integration nodes.
 #' @return One normalized log score.
 #' @noRd
-.cluster_sampling_score <- function(a, frame, i, event, rows, design) {
+.cluster_sampling_score <- function(a, frame, i, event, rows, design, extra = matrix(0, nrow(a$draws), length(a$y))) {
   s <- a$selection
   member <- a$draws[i, "bias_indicator"]
   if (!s$best[member]) event <- rows
@@ -323,6 +323,7 @@
   G <- .covariance_slice(frame$G, i, rows)
   mu <- frame$mean[i, rows]
   total <- .covariance_slice(frame$total, i, rows)
+  diag(total) <- diag(total) + extra[i, rows]
   base <- .cluster_event_args(a, i, rows, outside, mu, total)
   y <- a$y[rows]
   if (all(G == 0) || a$bias$kind[member] != "selection" || all(a$bias$exempt[rows])) {
@@ -336,7 +337,8 @@
     full[[1L]][at] <- location
     .selection_native(a$y[event], full)
   }
-  se <- a$se[rows]
+  # SDs of the errors with the estimate-level effects on which publication is conditioned
+  se <- sqrt(a$se[rows]^2 + extra[i, rows])
   law <- .cluster_error_law(y, mu, se, G)
   numerator <- .cluster_log_average(ncol(law$loading), function(z) {
     locations <- sweep(tcrossprod(z, law$loading), 2L, law$location, "+")

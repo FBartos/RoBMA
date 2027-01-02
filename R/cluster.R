@@ -122,13 +122,7 @@
     within <- matrix(0, n, k)
     for (l in seq_along(cov$kernels)) within <- within + cov$weights[, l] * cov$roots[[cov$index[l]]]^2 * rep(diag(cov$kernels[[l]]), each = n)
     within <- sqrt(within)
-    cov <- frame$retained_cov
-    owner <- s$owner[s$owner %in% s$retained]
-    sources <- lapply(stats::setNames(s$retained, s$keys[s$retained]), function(j) {
-      columns <- which(owner == j)
-      list(kernels = cov$kernels[columns], weights = cov$weights[, columns, drop = FALSE], root = cov$roots[[cov$index[columns[1L]]]],
-           effect = frame$retained_blocks[[j]], index = s$membership[[j]], coefficients = s$coef_factor[[j]], groups = s$group_factor[[j]])
-    })
+    sources <- .retained_sources(s, frame)
     # The effect of a single estimate that is selected alone belongs to its own law.
     alone <- replace(logical(k), unlist(events[lengths(events) == 1L]), TRUE) & colSums(within) == 0
     for (j in seq_along(sources)) {
@@ -152,10 +146,21 @@
   b <- a$bias
   selected <- .selected(a)
   omega <- if (selected) a$draws[, sprintf("omega[%d]", seq_len(length(b$cuts) - 1L)), drop = FALSE] + 0
-  list(a = a, n = n, k = k, y = a$y, power = .case_power(a), location = location, within = within, own = own, sources = sources,
+  list(a = a, n = n, k = k, y = a$y, power = .case_power(a), location = location, within = within, own = own, error = a$se, sources = sources,
        variance = sweep(within^2, 2L, a$se^2, "+") + own^2, omega = omega, selected = selected,
        events = events, event_of = rep(seq_along(events), lengths(events))[order(unlist(events))], covariance = if (!is.null(s)) frame$cov,
        profiles = if (a$family != "normal") lapply(seq_len(k), function(i) .pair_profile(a, i)), cache = new.env(parent = emptyenv()))
+}
+
+# The random effects on which publication is conditioned, by grouping factor
+.retained_sources <- function(s, frame) {
+  cov <- frame$retained_cov
+  owner <- s$owner[s$owner %in% s$retained]
+  lapply(stats::setNames(s$retained, s$keys[s$retained]), function(j) {
+    columns <- which(owner == j)
+    list(kernels = cov$kernels[columns], weights = cov$weights[, columns, drop = FALSE], root = cov$roots[[cov$index[columns[1L]]]],
+         effect = frame$retained_blocks[[j]], index = s$membership[[j]], coefficients = s$coef_factor[[j]], groups = s$group_factor[[j]])
+  })
 }
 
 # Which sources have a positive variance at each draw, and the number of this pattern
@@ -179,12 +184,13 @@
   }
   b <- a$bias
   out <- matrix(0, length(draw), length(rows))
-  absorbed <- colSums(law$own[, rows, drop = FALSE]) > 0
+  # With conditioned sampling errors the law of a deleted estimate also has an `own` effect, its error.
+  absorbed <- isTRUE(law$conditioned) | colSums(law$own[, rows, drop = FALSE]) > 0
   if (any(absorbed)) {
     i <- rows[absorbed]
     bins <- ncol(law$omega)
     value <- .Call(C_rm_selected_repetitions, as.double(b$sign * a$y[i]), b$sign * location[, absorbed, drop = FALSE], law$own[draw, i, drop = FALSE],
-                   as.double(a$se[i]^2), as.double(a$se[i]), as.double(b$z[2:bins]), law$omega[draw, , drop = FALSE], as.integer(ifelse(b$exempt, 0L, b$region))[i])
+                   sweep(law$within[draw, i, drop = FALSE]^2, 2L, law$error[i]^2, "+"), as.double(a$se[i]), as.double(b$z[2:bins]), law$omega[draw, , drop = FALSE], as.integer(ifelse(b$exempt, 0L, b$region))[i])
     if (anyNA(value)) .numeric_error("A selection normalizer is outside numeric range.")
     out[, absorbed] <- sweep(value, 2L, law$power[i], "*")
   }
@@ -325,11 +331,15 @@
 }
 
 # Write the effects of `rows` at `draws` as loadings on independent standard normal effects of the deleted estimates plus a rest
-# that is independent of them. `base` is the location at the sampled rest.
+# that is independent of them. `base` is the location at the sampled rest. The other data determine the effects of the rows `known`.
 # See `.effect_scores()` for the model and derivation.
-.effect_directions <- function(law, sources, deleted, rows, draws = seq_len(law$n)) {
-  if (length(deleted) == 1L) return(.effect_direction(law, sources, deleted, rows, draws))
+.effect_directions <- function(law, sources, deleted, rows, draws = seq_len(law$n), known = integer()) {
+  if (length(deleted) == 1L && !length(known)) return(.with_errors(law, .effect_direction(law, sources, deleted, rows, draws), deleted, rows, draws))
   n <- length(draws)
+  columns <- rows
+  rows <- union(rows, known)
+  wanted <- deleted
+  deleted <- c(known, deleted)
   parts <- lapply(sources, .source_loadings, deleted, rows, draws)
   size <- vapply(parts, function(x) dim(x)[3L], 0L)
   parts <- array(as.numeric(unlist(parts)), c(n, length(rows), sum(size)))
@@ -353,12 +363,27 @@
     k <- length(directions) + 1L
     directions[[k]] <- v / length
     values[[k]] <- rest / length
+    if (j <= length(known)) next
     change <- 0
     for (q in seq_len(ncol(v))) change <- change + parts[, , q] * directions[[k]][, q]
-    loading[[k]] <- matrix(change, n)
-    base <- base - loading[[k]] * values[[k]]
+    change <- matrix(change, n)
+    loading[[length(loading) + 1L]] <- change
+    base <- base - change * values[[k]]
   }
-  list(base = base, loadings = array(as.numeric(unlist(loading)), c(n, length(rows), length(loading))))
+  at <- match(columns, rows)
+  loading <- lapply(loading, function(x) x[, at, drop = FALSE])
+  .with_errors(law, list(base = base[, at, drop = FALSE], loadings = array(as.numeric(unlist(loading)), c(n, length(at), length(loading)))), wanted, columns, draws)
+}
+
+# Add the sampling errors of the deleted estimates as further effects, for models that condition on the errors of an event
+# See `.sampling_deletion()` for the model and derivation.
+.with_errors <- function(law, directions, deleted, rows, draws) {
+  if (is.null(law$joint)) return(directions)
+  deleted <- deleted[lengths(law$events)[law$event_of[deleted]] > 1L]
+  size <- c(dim(directions$loadings), length(deleted))
+  loadings <- array(c(directions$loadings, numeric(prod(size[-3L]))), c(size[1:2], sum(size[3:4])))
+  for (j in seq_along(deleted)) loadings[, match(deleted[j], rows), size[3L] + j] <- law$joint[draws, deleted[j]]
+  list(base = directions$base, loadings = loadings)
 }
 
 # The same for one deleted estimate, from the covariances with its effect
@@ -499,16 +524,15 @@
 .event_root <- function(law, rows) {
   m <- length(rows)
   key <- paste(c("root", rows), collapse = ",")
+  if (m == 1L) return(array(sqrt(law$variance[, rows]), c(law$n, 1L, 1L)))
   if (!is.null(law$cache[[key]])) return(law$cache[[key]])
   cov <- law$covariance
   L <- array(0, c(law$n, m, m))
   for (j in seq_len(m)) for (i in j:m) {
-    if (m == 1L) v <- law$variance[, rows] else {
-      v <- rep(cov$fixed[rows[i], rows[j]], law$n)
-      for (l in seq_along(cov$kernels)) {
-        root <- cov$roots[[cov$index[l]]]
-        v <- v + cov$weights[, l] * cov$kernels[[l]][rows[i], rows[j]] * root[, rows[i]] * root[, rows[j]]
-      }
+    v <- rep(cov$fixed[rows[i], rows[j]], law$n)
+    for (l in seq_along(cov$kernels)) {
+      root <- cov$roots[[cov$index[l]]]
+      v <- v + cov$weights[, l] * cov$kernels[[l]][rows[i], rows[j]] * root[, rows[i]] * root[, rows[j]]
     }
     for (k in seq_len(j - 1L)) v <- v - L[, i, k] * L[, j, k]
     L[, i, j] <- if (i == j) sqrt(v) else v / L[, j, j]
@@ -557,8 +581,8 @@
 # See `.effect_scores()` for the derivation.
 .normal_scores <- function(law, directions, rows, use, draws) {
   size <- c(length(draws), length(rows))
-  residual <- rep(law$y[rows], each = size[1L]) - directions$base[draws, , drop = FALSE]
-  loading <- if (dim(directions$loadings)[3L]) matrix(directions$loadings[draws, , 1L], size[1L]) else matrix(0, size[1L], size[2L])
+  residual <- rep(law$y[rows], each = size[1L]) - directions$base
+  loading <- if (dim(directions$loadings)[3L]) matrix(directions$loadings[, , 1L], size[1L]) else matrix(0, size[1L], size[2L])
   variance <- law$variance[draws, rows, drop = FALSE]
   # The residual of each estimate given its event is g - d z.
   g <- residual
@@ -595,6 +619,7 @@
   spread <- take(d)^2 / precision
   power <- take(power)
   variance <- take(variance)
+  if (!is.null(law$joint)) variance <- variance + law$joint[draws, use, drop = FALSE]^2
   # The mean of the density to this power over N(location, spread)
   list(score = -.5 * (power * log(2 * pi * variance) + log1p(power * spread / variance) + power * (take(g) - location)^2 / (variance + power * spread)),
        mean = rep(law$y[use], each = size[1L]) - take(g) + location, variance = variance + spread)
@@ -619,7 +644,7 @@
     rows <- .effect_rows(law, sources, use)
     directions <- .effect_directions(law, sources, use[1L], rows)
     if (length(normal)) {
-      part <- .normal_scores(law, directions, rows, use, normal)
+      part <- .normal_scores(law, .at_draws(directions, normal), rows, use, normal)
       score[normal, use] <- part$score
       if (!is.null(values)) {
         z <- sweep(-part$mean, 2L, values[use], "+") / sqrt(part$variance)
@@ -694,7 +719,7 @@
     return(parts(part$mean, part$sd, part$omega, center, unit))
   }
   omega <- law$omega[draw, , drop = FALSE]
-  sd <- sqrt(law$within[draw, i]^2 + a$se[i]^2)
+  sd <- sqrt(law$within[draw, i]^2 + law$error[i]^2)
   own <- law$own[draw, i]
   if (all(own == 0)) return(parts(location[, 1L], sd, omega, center, unit))
   # Average over the effect of the estimate

@@ -498,7 +498,7 @@
   mean <- b$sign * (frame$mean - frame$retained_blocks$estimate)[, repeated, drop = FALSE]
   sd <- .within(a, draws, tau)[, repeated, drop = FALSE]
   storage.mode(omega) <- storage.mode(mean) <- storage.mode(sd) <- "double"
-  score <- .Call(C_rm_selected_repetitions, as.double(b$sign * a$y[repeated]), mean, sd, as.double(a$se[repeated]^2), as.double(a$se[repeated]),
+  score <- .Call(C_rm_selected_repetitions, as.double(b$sign * a$y[repeated]), mean, sd, matrix(rep(as.double(a$se[repeated]^2), each = nrow(mean)), nrow(mean)), as.double(a$se[repeated]),
                  as.double(b$z[2:bins]), omega, as.integer(ifelse(b$exempt, 0L, b$region))[repeated])
   if (anyNA(score)) .numeric_error("A selection normalizer is outside numeric range.")
   out <- matrix(0, nrow(draws), length(a$y))

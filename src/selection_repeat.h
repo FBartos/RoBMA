@@ -49,7 +49,8 @@ inline double selected_repetition(double x, double m, double h, double v, double
   const double infinity = std::numeric_limits<double>::infinity();
   const double total = h + v, residual = x - m;
   const double base = -.5 * (std::log(6.283185307179586477 * total) + residual * residual / total);
-  if (!eligible || ac.n_cuts == 0) return base;
+  // Without sampling variance the outcome is its mean, and its weight is the normalizer.
+  if (!eligible || ac.n_cuts == 0 || v == 0.) return base;
   if (!(observed > 0.)) return -infinity;
   const double sd = std::sqrt(v), center = m + residual * (h / total), width = sd * std::sqrt(h / total);
   auto log_mass = [&](double t) {

@@ -63,7 +63,14 @@
 # retains its point mass. Singular components never acquire extra noise.
 # See `.sampling_deletion()` for the model and derivation.
 .condition_one <- function(K, r, j) {
-  if (nrow(K) == 1L || all(K[j,-j] == 0)) return(c(0, K[j,j]))
+  part <- .regression_one(K, j)
+  c(sum(part$coefficient * r[-j]), part$variance)
+}
+
+# Regression of row j on the others
+# See `.sampling_deletion()` for the model and derivation.
+.regression_one <- function(K, j) {
+  if (nrow(K) == 1L || all(K[j,-j] == 0)) return(list(coefficient = numeric(nrow(K) - 1L), variance = K[j,j]))
   E <- eigen(K[-j,-j,drop = FALSE], symmetric = TRUE)
   keep <- E$values > max(E$values) * nrow(K) * .Machine$double.eps * 10
   Q <- E$vectors[,keep,drop = FALSE]
@@ -71,7 +78,7 @@
   v <- K[j,j] - sum(coef * K[-j,j])
   if (abs(v) <= K[j,j] * 64 * nrow(K) * .Machine$double.eps) v <- 0
   if (v < 0) .invalid("Negative conditional variance on the retained subspace.")
-  c(sum(coef * r[-j]), v)
+  list(coefficient = coef, variance = v)
 }
 
 # Add interval masses in log space. A zero-weight bin contributes -Inf.
@@ -406,6 +413,10 @@
 #' @return Per-draw log scores with optional predictive summaries by estimate.
 #' @noRd
 .sampling_deletion <- function(a, source, values = a$y, score_only = FALSE) {
+  law <- .sampling_law(a, source)
+  if (length(law$sources)) return(.averaged_sampling_deletion(law, values, score_only))
+  # Each other estimate has separate random effects. They belong to the errors of the deleted one.
+  source$mean <- source$mean - law$effect
   b <- a$bias
   s <- a$selection
   n <- nrow(a$draws)
@@ -424,7 +435,7 @@
     for (i in seq_len(n)) {
       e <- source$sampled_error[i,h]
       G <- .covariance_slice(source$G, i, h)
-      error <- .condition_one(s$known[h,h,drop=FALSE], e, j)
+      error <- .condition_one(s$known[h,h,drop=FALSE], e, j) + c(0, law$extra[i,column])
       residual <- a$y[h] - source$location[i,h]
       effect <- .condition_one(G, residual, j)
       m <- source$mean[i,column] + effect[1L]
