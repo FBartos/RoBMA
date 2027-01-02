@@ -694,8 +694,7 @@
   Filter(Negate(is.null), unname(blocks))
 }
 
-# Only tau can switch out of the variance tree, with a point null at zero.
-# A derived parameter has no free site.
+# A parameter that is continuous whenever it is in the model
 .free_parameter <- function(model, id) {
   site <- Filter(function(site) identical(site$id, id) && !is.null(site$law), model$sites)
   null <- model$nulls[[id]]
