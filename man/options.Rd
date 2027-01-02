@@ -98,10 +98,23 @@ large relative to sampling uncertainty. Sampling may take longer.
 Separate variance components can also
 exchange inclusion while fitting a selection model. The regular updates
 remain in use across all branches.
+In unweighted paired binomial and Poisson models without clusters and with
+a common heterogeneity SD,
+\code{"auto"} can move the study effects jointly with the SD and coefficients
+that have untruncated normal priors and, if tested, a point null at zero.
+In a single unweighted selection model with a scalar cluster effect and no scale
+regression, joint moves can also transfer variance between the within-study
+and between-study components. These moves require at least one sampler
+group. Turning off \code{sampler.blocks} or \code{sampler.gates} can disable
+them if no group remains.
 In selection models with several sampled random effects per study, or with
 crossed or correlated groups, fixed effects, their inclusion, SDs, variance
 shares and correlations also move jointly with these effects, along
-directions that leave the likelihood unchanged. \code{"off"} disables this.
+directions that leave the likelihood unchanged. With \code{prior_R2()} and
+constant unit variance, an eligible intercept can still move against retained
+effects, and a correlation that leaves the unit variance unchanged with them,
+while the divided total and its shares stay fixed. A joint inclusion
+prior precludes these extra moves. \code{"off"} disables them.
 For moderated \code{RoBMA.mv} fits outside the simple cluster model, with
 the default average over publication bias models, \code{"auto"} can
 also update the intercept, moderators and their inclusion indicators
@@ -117,9 +130,9 @@ publication bias model, the included effects and their parameters using
 normal approximations for each model. This applies to averages over bias
 models for independent estimates, including \code{RoBMA.mv()} when sampling
 errors, integrated random effects and publication groups leave estimates
-independent. Clustered and
-correlated estimates and priors that JAGS samples through another parameter,
-such as the inverse gamma, do not use these jumps, nor does \code{"off"}.
+independent. Clustered and correlated estimates, a divided total and priors
+that JAGS samples through another parameter, such as the inverse gamma,
+do not use these jumps, nor does \code{"off"}.
 A gate move can transport its whole slab between the prior and working
 conditional coordinates. The map uses the current precision, likelihood
 powers and other fitted coefficients. Its determinant enters the
