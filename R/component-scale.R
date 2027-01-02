@@ -746,7 +746,10 @@
   fields$multipliers <- axis
   fields$expressions <- weights
   fields$laws <- c(setNames(laws, ids), shape$laws[!startsWith(names(shape$laws),"share")])
-  bt_record("bt_covariance", fields)
+  out <- bt_record("bt_covariance", fields)
+  # The rounding bounds of the design are no field of the record.
+  attr(out, "rounding") <- attr(shape, "rounding")
+  out
 }
 
 .validate_scale_sources <- function(mv, scale, components) {
