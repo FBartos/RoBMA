@@ -129,15 +129,19 @@
            unlist(splits), unlist(lapply(a$mv$components, `[[`, "allocation_name"))))
 }
 
-# The quantities of random effects that a statement contains, as printed. In
-# arithmetic, `study: tau(x)` would lose the space after the name.
+# The quantities of random effects that a statement contains, as printed or with
+# their group, as `tau(x | study)`. In arithmetic, `study: tau(x)` would lose the
+# space after the name, and the bar of the group is no operator.
 .random_labels <- function(text, a) {
   owners <- .random_owners(a)
   owners <- gsub("([][{}()+*^$|\\\\?.#-])", "\\\\\\1", owners[order(-nchar(owners))])
   if (!length(owners)) return(character())
-  pattern <- paste0("(?:", paste(owners, collapse = "|"), "): (?:tau2?(?:_prop|_mult|_common|_total)?|rho(?:_total)?)",
-                    "(\\((?:[^()]++|(?1))*\\))?(?![[:alnum:]_.(])")
-  unique(regmatches(text, gregexpr(pattern, text, perl = TRUE))[[1L]])
+  quantity <- "(?:tau2?(?:_prop|_mult|_common|_total)?|rho(?:_total)?)"
+  arguments <- "(\\((?:[^()]++|(?1))*\\))"
+  owned <- paste0("(?:", paste(owners, collapse = "|"), "): ", quantity, arguments, "?(?![[:alnum:]_.(])")
+  grouped <- paste0("(?<![[:alnum:]_.])", quantity, arguments)
+  found <- function(pattern) unlist(regmatches(text, gregexpr(pattern, text, perl = TRUE)))
+  unique(c(found(owned), grep("|", found(grouped), fixed = TRUE, value = TRUE)))
 }
 
 .random_coordinate <- function(parameter, a) {

@@ -291,7 +291,7 @@
     a$offset <- BayesTools::bt_add_constants(a$offset, b$offset)
     return(a)
   }
-  if (!identical(names(a$weights), names(b$weights))) .invalid("These targets use different coordinate systems.")
+  if (!identical(names(a$weights), names(b$weights))) .invalid("A test cannot add or compare these quantities, because they do not depend on the same parameters. Test each of them, or compare their draws from 'as_draws()'.")
   a$offset <- BayesTools::bt_add_constants(a$offset, b$offset)
   if (!is.null(a$declared_base) && !is.null(b$declared_base)) {
     if (!length(a$declared_base)) {
@@ -947,7 +947,7 @@
 #' @section Checks:
 #' `tests/testthat/test-region-precision.R` and `tests/testthat/test-maths-marginal-means.R`
 #' @noRd
-.hypothesis_source <- function(object, standardized, conditional, method, control, component, parameter, row = NULL) {
+.hypothesis_source <- function(object, standardized, conditional, method, control, component, parameter, row = NULL, text = NULL) {
   a <- .inference_context(object)
   contrast <- function(left, right = NULL) {
     target <- .affine(left, object, standardized, component, row)
@@ -984,7 +984,8 @@
     result <- .point_evidence(a, target, at, conditional, method, control, label)
     c(result, list(groups = result$contributors, method = method))
   }
-  BayesTools::bt_hypothesis_source(contrast, prior, draws, point, a$chain, .statement_names(object))
+  BayesTools::bt_hypothesis_source(contrast, prior, draws, point, a$chain,
+                                   c(.statement_names(object), if (!inherits(object, "scalar_posterior")) .random_labels(text, a)))
 }
 
 .run_hypothesis <- function(statement, source, pairwise = FALSE) {
@@ -1042,7 +1043,7 @@
   }
   method <- .density_method(method)
   control <- .density_controls(method, control)
-  source <- .hypothesis_source(object, standardized, conditional, method, control, component, parameter)
+  source <- .hypothesis_source(object, standardized, conditional, method, control, component, parameter, text = statements)
   run <- function(statement) .run_hypothesis(statement, source, pairwise)
   batches <- list()
   for (statement in statements) {

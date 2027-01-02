@@ -148,3 +148,11 @@ test_that("summary_heterogeneity() notes the unit of the slopes in variance shar
   expect_match(notes(), "slopes per SD of the predictors", fixed = TRUE)
   expect_no_match(notes(standardize_continuous_predictors = FALSE), "per SD", fixed = TRUE)
 })
+
+test_that("tests of regions accept the group in the name of a quantity", {
+  fit <- converted_fit(~ us(1 + x | study))
+  expect_identical(hypothesis(fit, "tau(x | study) > 0.2")$BF, hypothesis(fit, "tau(x) > 0.2")$BF)
+  expect_identical(hypothesis(fit, "(tau(x | study) > 0.05) & (tau(x | study) < 0.3)")$BF,
+                   hypothesis(fit, "(tau(x) > 0.05) & (tau(x) < 0.3)")$BF)
+  expect_error(hypothesis(fit, "tau(x) > tau(intercept)"), "do not depend on the same parameters", class = "RoBMA_error")
+})
