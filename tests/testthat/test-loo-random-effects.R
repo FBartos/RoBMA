@@ -120,6 +120,9 @@ test_that("effects of other studies, slopes and labs are averaged together with 
   expect_lt(deviation(slopes, list(region = .15, study = .2, slope = .15, id = .1), diagonal, "study"), 1e-5)
   nested <- list(~ 1 | study, ~ 1 | lab, ~ 1 | id)
   expect_lt(deviation(nested, list(study = .2, lab = .15, id = .1), V, "study"), 1e-5)
+  # Two effects for each of eight estimates of a region
+  expect_lt(deviation(list(~ 1 | region, ~ 1 | study, slope = ~ 0 + dose | study, ~ 1 | id), list(region = .15, study = .2, slope = .15, id = .1), V, "region",
+                      estimate_random_effects = "condition"), 1e-5)
   for (unit in c("estimate", "lab")) {
     expect_lt(deviation(nested, list(study = .2, lab = .1, id = .15), V, unit, estimate_random_effects = "condition"), 1e-5)
   }
@@ -404,21 +407,62 @@ test_that("scores of averaged models with random slopes are available and do not
   expect_equal(.effect_scores(a), unname(scores)[order, ], ignore_attr = TRUE)
 })
 
-test_that("WAIC comparisons warn if the effects of a deleted set need too many dimensions", {
-  # a study of six estimates that is published by its best result
+test_that("the effects of a study with many estimates that is published by its best result are all averaged", {
   point <- function(x) prior("point", list(x))
-  d <- data.frame(study = rep(1:2, each = 6), id = 1:12, y = c(.24, .19, .27, -.11, -.04, .02, .08, .23, .09, .16, .03, .24))
-  fit <- function(...) bselmodel.mv(yi = y, V = diag(.14^2, 12), data = d, random = list(~ 1 | study, ~ 1 | id), measure = "SMD", effect_direction = "positive",
+  d <- data.frame(study = rep(1:2, each = 8), id = 1:16, y = c(.24, .19, .27, -.11, -.04, .02, .31, .15, .08, .12, .09, .16, .03, .14, -.02, .01))
+  fit <- function(...) bselmodel.mv(yi = y, V = diag(.14^2, 16), data = d, random = list(~ 1 | study, ~ 1 | id), measure = "SMD", effect_direction = "positive",
     prior_effect = point(.1), prior_heterogeneity = prior_random(study = random_block(sd = point(.2)), id = random_block(sd = point(.1))),
-    prior_bias = .cluster_bias(weight_rule = "best", group = "study", ...), chains = 1L, sample = 10L, burnin = 20L, adapt = 100L, seed = 1L,
+    prior_bias = .cluster_bias(weight_rule = "best", group = "study", ...), chains = 1L, sample = 40L, burnin = 20L, adapt = 100L, seed = 1L,
     silent = TRUE, convergence_checks = NULL)
-  sampled <- fit(estimate_random_effects = "condition")
-  averaged <- fit()
-  expect_identical(attr(log_lik(sampled, unit = "study"), "RoBMA_target")$sampled_effects, "id")
-  score <- function(x, unit) suppressWarnings(waic(x, unit = unit))
-  expect_warning(loo_compare(score(sampled, "study"), score(averaged, "study")), "(id)", fixed = TRUE, class = "RoBMA_waic_warning")
-  expect_no_warning(loo_compare(score(sampled, "estimate"), score(averaged, "estimate")), class = "RoBMA_waic_warning")
-  # LOO corrects for the sampled effects.
-  scores <- suppressWarnings(lapply(list(sampled, averaged), loo, unit = "study"))
-  expect_no_warning(loo_compare(scores[[1L]], scores[[2L]]))
+  conditioned <- fit(estimate_random_effects = "condition")
+  score <- log_lik(conditioned, unit = "study")
+  expect_identical(attr(score, "RoBMA_target")$sampled_effects, character())
+  # 1 / (1 - .75 prod_i below_i) is a geometric series, whose terms are products over the estimates.
+  z <- seq(-7, 7, by = .1)
+  limit <- stats::qnorm(.95) * .14
+  exact <- vapply(1:2, function(s) {
+    y <- d$y[d$study == s]
+    value <- vapply(z, function(a) {
+      mean <- .1 + .2 * a + .1 * z
+      below <- stats::pnorm(limit, mean, .14)
+      power <- outer(below, 0:150, `^`)
+      parts <- vapply(y, function(v) colSums(stats::dnorm(z) * .1 * stats::dnorm(v, mean, .14) * power), numeric(151L))
+      sum(.75^(0:150) * apply(parts, 1L, prod))
+    }, 0)
+    log(sum(stats::dnorm(z) * .1 * value) * if (any(y > limit)) 1 else .25)
+  }, 0)
+  expect_lt(max(abs(sweep(unclass(score), 2L, exact))), .03)
+  expect_lt(max(abs(colMeans(score) - exact)), .005)
+  waic <- lapply(list(conditioned, fit()), function(x) suppressWarnings(waic(x, unit = "study")))
+  expect_no_warning(loo_compare(waic[[1L]], waic[[2L]]), class = "RoBMA_waic_warning")
+})
+
+test_that("a deleted study averages over the effects of many other factors", {
+  # With almost no variation between the studies the effects of the drugs are independent, which gives products of integrals over one effect.
+  point <- function(x) prior("point", list(x))
+  set.seed(4)
+  d <- expand.grid(drug = 1:20, study = 1:3)
+  d$se <- stats::runif(60, .08, .2)
+  d$y <- .1 + stats::rnorm(20, 0, .25)[d$drug] + stats::rnorm(60, 0, d$se)
+  limit <- stats::qnorm(.95) * d$se
+  hidden <- which(d$y < limit & stats::runif(60) > .05)
+  d$y[hidden] <- limit[hidden] + stats::rexp(length(hidden), 15)
+  fit <- bselmodel.mv(yi = y, V = diag(d$se^2), random = list(~ 1 | study, ~ 1 | drug), data = d, measure = "SMD", effect_direction = "positive",
+    prior_effect = point(.1), prior_heterogeneity = prior_random(study = random_block(sd = point(1e-4)), drug = random_block(sd = point(.25))),
+    prior_bias = prior_weightfunction("one-sided", .05, wf_fixed(c(1, .05))), chains = 1L, sample = 60L, burnin = 50L, adapt = 100L, seed = 1L,
+    silent = TRUE, convergence_checks = NULL)
+  score <- unclass(log_lik(fit, unit = "study"))
+  z <- seq(-8, 8, by = .01)
+  row <- function(i) {
+    mean <- .1 + .25 * z
+    stats::dnorm(d$y[i], mean, d$se[i], log = TRUE) + (if (d$y[i] > limit[i]) 0 else log(.05)) - log(.05 + .95 * stats::pnorm((mean - limit[i]) / d$se[i]))
+  }
+  rows <- vapply(1:60, row, z)
+  integral <- function(i) {
+    l <- rowSums(rows[, i, drop = FALSE]) + stats::dnorm(z, log = TRUE)
+    max(l) + log(sum(exp(l - max(l))) * .01)
+  }
+  exact <- vapply(1:3, function(s) sum(vapply(1:20, function(j) integral(which(d$drug == j)) - integral(which(d$drug == j & d$study != s)), 0)), 0)
+  expect_lt(max(abs(colMeans(score) - exact)), .015)
+  expect_lt(max(abs(sweep(score, 2L, exact))), .15)
 })

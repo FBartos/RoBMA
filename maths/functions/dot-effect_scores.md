@@ -52,8 +52,7 @@ evaluates $`c`$ at the sampled effects. A single estimate needs one direction, $
 E\left[\frac{1}{p(y_D\mid y_{-D},\theta,c)}\;\Big|\;y\right]=\frac{p(y_{-D})}{p(y)},
 ```
 
-so that LOO does not depend on the choice of $`c`$. WAIC does. `sampled` names the effects of the deleted
-estimates that enter $`c`$. They have seen the deleted data, so that WAIC is too high (`.comparable_scores()`).
+so that LOO does not depend on the choice of $`c`$. WAIC does. No effect of the deleted estimates enters $`c`$.
 
 **Step 3.** Only events with a row whose effect depends on $`z`$ enter both integrals. They use the same nodes, and the second integrand
 is the first divided by the conditional density of the deleted rows, from `.event_part()`. It is the normal regression of
@@ -72,13 +71,15 @@ nested integral over at most one dimension each,
 ```
 
 with independent subsets $`D_k`$. Its context $`c`$ is the part of the effects of other estimates that is independent of $`a_D`$, and
-$`b`$ has its distribution in the population. This differs from the context of step 1 if other groups share a part of $`a`$. Other sets, also of crossed effects, use a joint integral over up to five dimensions. If
-$`x_D`$ has more, only $`a`$ is averaged and the other effects stay in $`c`$. This choice depends only on the sources with a
+$`b`$ has its distribution in the population. This differs from the context of step 1 if other groups share a part of $`a`$. Other sets,
+also of crossed effects, use a joint integral over all dimensions of $`x_D`$, `.joint_score()`. This choice depends only on the sources with a
 positive variance at a draw, `.active_sources()`, and never on the other draws.
 
-**Step 6.** `BayesTools::bt_averaged_loglik()` places the nodes of each draw with the normal law of the rows, whose event covariance
-$`G_e=CC^\top`$ gives independent rows $`C^{-1}(y_e-m_e-M_ez)`$. With the deleted rows last in $`C`$, the first rows are the law of the
-others. Both integrands have their own nodes if there are several dimensions.
+**Step 6.** `BayesTools::bt_averaged_loglik()` places the nodes of each draw with a normal law. The normal part of the rows has the event covariance
+$`G_e=CC^\top`$, which gives independent rows $`C^{-1}(y_e-m_e-M_ez)`$. With the deleted rows last in $`C`$, the first rows are the law of the
+others. One dimension uses this law. Several dimensions add the publication weights by `BayesTools::bt_effect_law()` in
+`.effect_sites()`: moving the location of row $`i`$ of an event by $`\delta`$ changes the normal part by $`g_i\delta-h_i\delta^2/2`$ with
+$`g=C^{-\top}C^{-1}(y_e-m_e-x_e)`$ and $`h_i=(C^{-\top}C^{-1})_{ii}`$, and the rest of the change is the weights. Both integrals then have their own nodes.
 
 **Step 7.** The effect given the other rows has a density proportional to $`\varphi(z)\prod_e L_{e,-D}`$. `.effect_moments()` averages the
 predictive law of one new estimate over it: the logarithms of both tails, of the positive and the negative part of the mean and
@@ -93,7 +94,7 @@ The score is the logarithm of the mean of the density of $`y_i`$ to the power $`
 ## What must not change
 
 A single node applies to all rows of a deleted set. The rest $`c`$ must stay independent of $`z`$: averaging an effect and
-keeping a correlated one at its sampled value is not a score of a deletion. The normalizer of an event refers to all of its
+keeping a correlated one at its sampled value is not a score of a deletion. The number of effects must not decide which of them are averaged. The normalizer of an event refers to all of its
 estimates, including the deleted ones. The weight is a power of the normalized likelihood. The predictive law of a new estimate
 has no power.
 

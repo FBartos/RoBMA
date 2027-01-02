@@ -349,6 +349,7 @@ extern "C" SEXP rm_project(SEXP, SEXP);
 extern "C" SEXP rm_selection(SEXP, SEXP, SEXP);
 extern "C" SEXP rm_selected_repetitions(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP rm_mv_terms(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+extern "C" SEXP rm_effect_locations(SEXP, SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP rm_tree_work(SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP rm_jeffreys(SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP rm_jeffreys_cov(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
@@ -402,6 +403,7 @@ static const R_CallMethodDef routines[] = {
   {"rm_pair_profile_scores", reinterpret_cast<DL_FUNC>(&rm_pair_profile_scores), 3},
   {"rm_selected_repetitions", reinterpret_cast<DL_FUNC>(&rm_selected_repetitions), 8},
   {"rm_mv_terms", reinterpret_cast<DL_FUNC>(&rm_mv_terms), 9},
+  {"rm_effect_locations", reinterpret_cast<DL_FUNC>(&rm_effect_locations), 5},
   {"rm_tree_work", reinterpret_cast<DL_FUNC>(&rm_tree_work), 4},
   {"rm_jeffreys", reinterpret_cast<DL_FUNC>(&rm_jeffreys), 4},
   {"rm_jeffreys_cov", reinterpret_cast<DL_FUNC>(&rm_jeffreys_cov), 6},

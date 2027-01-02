@@ -29,8 +29,7 @@
 #'    evaluates \eqn{c} at the sampled effects. A single estimate needs one direction, \eqn{M_j=R_{ji}/\sqrt{R_{ii}}}.
 #' 2. The sampled \eqn{c} has its posterior distribution given all data. For every such context Bayes' formula gives
 #'    \deqn{E\left[\frac{1}{p(y_D\mid y_{-D},\theta,c)}\;\Big|\;y\right]=\frac{p(y_{-D})}{p(y)},}
-#'    so that LOO does not depend on the choice of \eqn{c}. WAIC does. `sampled` names the effects of the deleted
-#'    estimates that enter \eqn{c}. They have seen the deleted data, so that WAIC is too high (`.comparable_scores()`).
+#'    so that LOO does not depend on the choice of \eqn{c}. WAIC does. No effect of the deleted estimates enters \eqn{c}.
 #' 3. Only events with a row whose effect depends on \eqn{z} enter both integrals. They use the same nodes, and the second integrand
 #'    is the first divided by the conditional density of the deleted rows, from `.event_part()`. It is the normal regression of
 #'    \eqn{y_D} on the rest of the event, with the publication weights given the rest. For a best-result event the observed
@@ -42,12 +41,14 @@
 #'    nested integral over at most one dimension each,
 #'    \deqn{\int\varphi(a)\prod_{k}\int\varphi(b_k)\prod_{e\subset D_k}L_e\,db_k\,da,}
 #'    with independent subsets \eqn{D_k}. Its context \eqn{c} is the part of the effects of other estimates that is independent of \eqn{a_D}, and
-#'    \eqn{b} has its distribution in the population. This differs from the context of step 1 if other groups share a part of \eqn{a}. Other sets, also of crossed effects, use a joint integral over up to five dimensions. If
-#'    \eqn{x_D} has more, only \eqn{a} is averaged and the other effects stay in \eqn{c}. This choice depends only on the sources with a
+#'    \eqn{b} has its distribution in the population. This differs from the context of step 1 if other groups share a part of \eqn{a}. Other sets,
+#'    also of crossed effects, use a joint integral over all dimensions of \eqn{x_D}, `.joint_score()`. This choice depends only on the sources with a
 #'    positive variance at a draw, `.active_sources()`, and never on the other draws.
-#' 6. `BayesTools::bt_averaged_loglik()` places the nodes of each draw with the normal law of the rows, whose event covariance
-#'    \eqn{G_e=CC^\top} gives independent rows \eqn{C^{-1}(y_e-m_e-M_ez)}. With the deleted rows last in \eqn{C}, the first rows are the law of the
-#'    others. Both integrands have their own nodes if there are several dimensions.
+#' 6. `BayesTools::bt_averaged_loglik()` places the nodes of each draw with a normal law. The normal part of the rows has the event covariance
+#'    \eqn{G_e=CC^\top}, which gives independent rows \eqn{C^{-1}(y_e-m_e-M_ez)}. With the deleted rows last in \eqn{C}, the first rows are the law of the
+#'    others. One dimension uses this law. Several dimensions add the publication weights by `BayesTools::bt_effect_law()` in
+#'    `.effect_sites()`: moving the location of row \eqn{i} of an event by \eqn{\delta} changes the normal part by \eqn{g_i\delta-h_i\delta^2/2} with
+#'    \eqn{g=C^{-\top}C^{-1}(y_e-m_e-x_e)} and \eqn{h_i=(C^{-\top}C^{-1})_{ii}}, and the rest of the change is the weights. Both integrals then have their own nodes.
 #' 7. The effect given the other rows has a density proportional to \eqn{\varphi(z)\prod_e L_{e,-D}}. `.effect_moments()` averages the
 #'    predictive law of one new estimate over it: the logarithms of both tails, of the positive and the negative part of the mean and
 #'    of the second moment.
@@ -59,7 +60,7 @@
 #'
 #' @section What must not change:
 #' A single node applies to all rows of a deleted set. The rest \eqn{c} must stay independent of \eqn{z}: averaging an effect and
-#' keeping a correlated one at its sampled value is not a score of a deletion. The normalizer of an event refers to all of its
+#' keeping a correlated one at its sampled value is not a score of a deletion. The number of effects must not decide which of them are averaged. The normalizer of an event refers to all of its
 #' estimates, including the deleted ones. The weight is a power of the normalized likelihood. The predictive law of a new estimate
 #' has no power.
 #'
@@ -74,24 +75,21 @@
 #'
 #' @param a Prepared analysis.
 #' @param deleted Number of the deleted set of each estimate. `NULL` deletes single estimates.
-#' @return Log scores by draw and deleted set. The attribute `sampled` names the random effects of deleted estimates that any score conditions on.
+#' @return Log scores by draw and deleted set.
 #' @noRd
 .effect_scores <- function(a, deleted = NULL) {
   law <- .effect_law(a)
   if (is.null(deleted)) return(.estimate_scores(law)$score)
   score <- matrix(0, law$n, max(deleted))
-  sampled <- character()
   active <- .active_sources(law$sources, law$n)
   for (d in seq_len(ncol(score))) {
     set <- which(deleted == d)
     for (draws in split(seq_len(law$n), active$pattern)) {
-      part <- .set_score(law, set, law$sources[active$use[draws[1L], ]], draws)
-      score[draws, d] <- part$score
-      sampled <- union(sampled, part$kept)
+      score[draws, d] <- .set_score(law, set, law$sources[active$use[draws[1L], ]], draws)
     }
   }
   .check_averages(law)
-  structure(score, sampled = sampled)
+  score
 }
 
 # Predictive moments and tails of each estimate given the others.
@@ -268,74 +266,152 @@
 }
 
 # Covariance of the effects of rows with those of row i
-.effect_covariance <- function(law, sources, i, rows) {
-  total <- matrix(0, law$n, length(rows))
+.effect_covariance <- function(law, sources, i, rows, draws = seq_len(law$n)) {
+  total <- matrix(0, length(draws), length(rows))
   for (x in sources) {
     part <- 0
-    for (l in seq_along(x$kernels)) part <- part + outer(x$weights[, l], x$kernels[[l]][rows, i])
-    total <- total + part * x$root[, rows, drop = FALSE] * x$root[, i]
+    for (l in seq_along(x$kernels)) part <- part + outer(x$weights[draws, l], x$kernels[[l]][rows, i])
+    total <- total + part * x$root[draws, rows, drop = FALSE] * x$root[draws, i]
   }
   total
 }
 
-# Write the effects of `rows` as loadings on independent standard normal effects of the deleted estimates plus a rest
-# that is independent of them. `base` is the location at the sampled rest. Only `draws` are needed and count for `limit`.
-.effect_directions <- function(law, sources, deleted, rows, limit = Inf, draws = seq_len(law$n)) {
-  needed <- replace(logical(law$n), draws, TRUE)
-  effect <- Reduce("+", lapply(sources, function(x) x$effect), init = matrix(0, law$n, law$k))
+# Write the effects of `rows` at `draws` as loadings on independent standard normal effects of the deleted estimates plus a rest
+# that is independent of them. `base` is the location at the sampled rest.
+.effect_directions <- function(law, sources, deleted, rows, draws = seq_len(law$n)) {
+  effect <- Reduce("+", lapply(sources, function(x) x$effect[draws, deleted, drop = FALSE]), init = matrix(0, length(draws), length(deleted)))
   loading <- list()
-  base <- law$location[, rows, drop = FALSE]
-  for (i in deleted) {
-    column <- .effect_covariance(law, sources, i, rows)
-    left <- full <- .effect_covariance(law, sources, i, i)[, 1L]
-    rest <- effect[, i]
+  base <- law$location[draws, rows, drop = FALSE]
+  for (j in seq_along(deleted)) {
+    i <- deleted[j]
+    column <- .effect_covariance(law, sources, i, rows, draws)
     at <- match(i, rows)
+    left <- full <- column[, at]
+    rest <- effect[, j]
     for (x in loading) {
       left <- left - x$loading[, at]^2
       column <- column - x$loading * x$loading[, at]
       rest <- rest - x$loading[, at] * x$value
     }
-    use <- needed & left > 1e-10 * full
+    use <- left > 1e-10 * full
     if (!any(use)) next
-    if (length(loading) == limit) return(NULL)
     size <- ifelse(use, sqrt(pmax(left, 0)), Inf)
     loading[[length(loading) + 1L]] <- list(loading = column / size, value = rest / size)
     base <- base - loading[[length(loading)]]$loading * loading[[length(loading)]]$value
   }
-  list(base = base, loadings = array(as.numeric(unlist(lapply(loading, "[[", "loading"))), c(law$n, length(rows), length(loading))))
+  list(base = base, loadings = array(as.numeric(unlist(lapply(loading, "[[", "loading"))), c(length(draws), length(rows), length(loading))))
 }
 
-# Average of `evaluate(draw, location)` over the effects in `directions`. `rest` has the rows that enter its second column
-# if it has one.
-.average_directions <- function(law, directions, rows, evaluate, rest = NULL, draws = seq_len(law$n)) {
-  r <- dim(directions$loadings)[3L]
-  base <- directions$base[draws, , drop = FALSE]
-  if (r == 0L) return(as.matrix(evaluate(draws, base)))
-  loadings <- directions$loadings[draws, , , drop = FALSE]
-  residual <- rep(law$y[rows], each = length(draws)) - base
-  scaled <- loadings
-  # Independent rows with unit variance place the nodes. The rows outside `rest` come last in their event.
-  for (at in split(seq_along(rows), law$event_of[rows])) {
-    if (!is.null(rest)) at <- at[order(!rows[at] %in% rest)]
-    root <- .event_root(law, rows[at])
-    for (i in seq_along(at)) {
-      for (j in seq_len(i - 1L)) {
-        residual[, at[i]] <- residual[, at[i]] - root[draws, i, j] * residual[, at[j]]
-        scaled[, at[i], ] <- scaled[, at[i], ] - root[draws, i, j] * scaled[, at[j], ]
-      }
-      residual[, at[i]] <- residual[, at[i]] / root[draws, i, i]
-      scaled[, at[i], ] <- scaled[, at[i], ] / root[draws, i, i]
-    }
+.at_draws <- function(directions, at) list(base = directions$base[at, , drop = FALSE], loadings = directions$loadings[at, , , drop = FALSE])
+
+# Independent rows with unit variance from rows of one event. `x` has draws by rows, and several columns in a third dimension.
+.forward_rows <- function(root, x) {
+  for (i in seq_len(dim(x)[2L])) {
+    for (j in seq_len(i - 1L)) x[, i, ] <- x[, i, ] - root[, i, j] * x[, j, ]
+    x[, i, ] <- x[, i, ] / root[, i, i]
   }
+  x
+}
+
+# Residuals and loadings of independent rows with unit variance. The rows outside `present` come last in their event.
+.standardized_rows <- function(law, directions, rows, present, draws) {
+  residual <- rep(law$y[rows], each = length(draws)) - directions$base
+  loadings <- directions$loadings
+  for (at in split(seq_along(rows), law$event_of[rows])) {
+    at <- at[order(!rows[at] %in% present)]
+    root <- .event_root(law, rows[at])[draws, , , drop = FALSE]
+    residual[, at] <- .forward_rows(root, array(residual[, at], c(length(draws), length(at), 1L)))
+    loadings[, at, ] <- .forward_rows(root, loadings[, at, , drop = FALSE])
+  }
+  list(residual = residual, loadings = loadings)
+}
+
+# Average of `evaluate(draw, location)` over one effect at `draws`. `rest` has the rows that enter its second column if it has one.
+.average_line <- function(law, directions, rows, evaluate, rest = NULL, draws = seq_len(law$n)) {
+  if (dim(directions$loadings)[3L] == 0L) return(as.matrix(evaluate(draws, directions$base)))
+  standard <- .standardized_rows(law, directions, rows, if (is.null(rest)) rows else rest, draws)
   weights <- law$power[rows]
   if (!is.null(rest)) weights <- cbind(weights, weights * (rows %in% rest))
+  loading <- matrix(directions$loadings, length(draws))
+  BayesTools::bt_averaged_loglik(function(z, draw) {
+    evaluate(draws[draw], directions$base[draw, , drop = FALSE] + loading[draw, , drop = FALSE] * z[, 1L])
+  }, standard$residual, standard$loadings, weights)$values
+}
+
+# Average of the likelihood of the estimates `present` over several effects at `draws`
+# See `.effect_scores()` for the model and derivation.
+.average_effects <- function(law, directions, rows, present, draws) {
+  sites <- .effect_sites(law, directions, rows, present, draws)
+  used <- apply(directions$loadings != 0, 2:3, any)
   out <- BayesTools::bt_averaged_loglik(function(z, draw) {
-    location <- base[draw, , drop = FALSE]
-    for (l in seq_len(r)) location <- location + matrix(loadings[draw, , l], length(draw)) * z[, l]
-    evaluate(draws[draw], location)
-  }, residual, scaled, weights)
-  law$cache$unresolved <- max(law$cache$unresolved, mean(rowSums(out$error > .1) > 0))
-  out$values
+    location <- .Call(C_rm_effect_locations, directions$base, directions$loadings, used, draw, z)
+    rowSums(.unit_scores(law, rows, present, draws[draw], location))
+  }, sites$residual, sites$loadings)
+  law$cache$unresolved <- max(law$cache$unresolved, mean(out$error > .1))
+  out$values[, 1L]
+}
+
+# Log likelihoods by publication event of the estimates `present` among `rows`
+.unit_scores <- function(law, rows, present, draw, location, units = unique(law$event_of[rows[rows %in% present]])) {
+  out <- matrix(0, length(draw), length(units))
+  alone <- lengths(law$events)[units] == 1L
+  i <- unlist(law$events[units[alone]])
+  if (length(i)) out[, alone] <- .alone_scores(law, i, draw, location[, match(i, rows), drop = FALSE])
+  for (u in which(!alone)) {
+    at <- law$events[[units[u]]]
+    inside <- location[, match(at, rows), drop = FALSE]
+    out[, u] <- .event_score(law, units[u], draw, inside)
+    missing <- setdiff(at, present)
+    if (length(missing)) out[, u] <- out[, u] - .event_part(law, units[u], missing, draw, inside)
+  }
+  out
+}
+
+# Normal law of several effects given the selected estimates `present`, as residuals and loadings of independent rows.
+# See `.effect_scores()` for the model and derivation.
+.effect_sites <- function(law, directions, rows, present, draws) {
+  n <- length(draws)
+  standard <- .standardized_rows(law, directions, rows, present, draws)
+  units <- unique(law$event_of[rows[rows %in% present]])
+  at <- which(law$event_of[rows] %in% units)
+  event <- law$event_of[rows[at]]
+  position <- stats::ave(seq_along(at), event, FUN = seq_along)
+  base <- directions$base
+  outcome <- matrix(rep(law$y[rows[at]], each = n), n)
+  # The normal part of an event changes with the location of one row by slope * step - curvature * step^2 / 2.
+  parts <- lapply(split(seq_along(at), event), function(own) {
+    m <- length(own)
+    own <- own[order(!rows[at[own]] %in% present)]
+    unit <- array(rep(diag(m), each = n), c(n, m, m))
+    weight <- rep(law$power[rows[at[own]]] * (rows[at[own]] %in% present), each = n)
+    list(own = own, weight = weight, inverse = .forward_rows(.event_root(law, rows[at[own]])[draws, , , drop = FALSE], unit))
+  })
+  curvature <- slope <- matrix(0, n, length(at))
+  column <- function(x, j) matrix(x$inverse[, , j], n)
+  for (x in parts) for (j in seq_along(x$own)) curvature[, x$own[j]] <- rowSums(column(x, j)^2 * x$weight)
+  last <- NULL
+  ratio <- function(mean, step) {
+    if (!identical(mean, last)) {
+      residual <- outcome - base[, at, drop = FALSE] - mean
+      for (x in parts) {
+        standardized <- 0
+        for (j in seq_along(x$own)) standardized <- standardized + column(x, j) * residual[, x$own[j]]
+        for (j in seq_along(x$own)) slope[, x$own[j]] <<- rowSums(column(x, j) * standardized * x$weight)
+      }
+      last <<- mean
+    }
+    value <- matrix(0, n, length(at))
+    for (p in unique(position)) {
+      use <- position == p
+      location <- base
+      location[, at] <- location[, at] + mean
+      location[, at[use]] <- location[, at[use]] + step[, use]
+      value[, use] <- .unit_scores(law, rows, present, draws, location, event[use])
+    }
+    value - slope * step + .5 * curvature * step^2
+  }
+  BayesTools::bt_effect_law(ratio, directions$loadings[, at, , drop = FALSE], standard$residual, standard$loadings,
+                            law$power[rows] * (rows %in% present))
 }
 
 # Errors of single draws average out. Warn if they are frequent for a deleted set.
@@ -482,7 +558,7 @@
     center <- law$location[, use, drop = FALSE]
     unit <- sqrt(law$variance[, use, drop = FALSE])
     for (j in seq_along(use)) unit[, j] <- sqrt(unit[, j]^2 + .effect_covariance(law, sources, use[j], use[j])[, 1L])
-    out <- .average_directions(law, directions, rows, function(draw, location) {
+    out <- .average_line(law, .at_draws(directions, other), rows, function(draw, location) {
       value <- .row_scores(law, rows, as.list(use), draw, location)
       rest <- value$full - matrix(unlist(value$part), length(draw))
       if (is.null(values)) return(cbind(value$full, rest))
@@ -564,62 +640,60 @@
   split(names(sources), factor(type, c("outer", "inner", "sampled")))
 }
 
-# Joint log scores of a deleted set at `draws`, in which all `sources` have a positive variance, and the effects of the set that keep
-# their sampled values. See `.effect_scores()` for the model and derivation.
+# Joint log scores of a deleted set at `draws`, in which all `sources` have a positive variance.
+# See `.effect_scores()` for the model and derivation.
 .set_score <- function(law, deleted, sources, draws) {
   type <- .set_sources(sources, deleted)
   outer <- sources[type$outer]
   inner <- sources[type$inner]
-  all <- sources[unlist(type, use.names = FALSE)]
-  e <- unique(law$event_of[deleted])
-  cut <- any(!unlist(law$events[e]) %in% deleted)
-  joint <- function(sources, set) {
-    rows <- .effect_rows(law, sources, set)
-    directions <- .effect_directions(law, sources, set, rows, 5L, draws)
-    if (is.null(directions)) return(NULL)
-    whole <- !length(setdiff(rows, set))
-    value <- .average_directions(law, directions, rows, function(draw, location) {
-      value <- .row_scores(law, rows, if (whole) list() else list(set), draw, location)
-      cbind(value$full, if (!whole) value$full - value$part[[1L]])
-    }, if (!whole) setdiff(rows, set), draws = draws)
-    if (whole) value[, 1L] else value[, 1L] - value[, 2L]
-  }
-  result <- function(score, kept = character()) list(score = score, kept = kept)
-  if (length(inner) && !cut && !length(type$sampled)) {
+  if (length(inner) && !length(type$sampled) && all(unlist(law$events[unique(law$event_of[deleted])]) %in% deleted)) {
     # Sets of estimates that are independent given the outer effects
     linked <- outer(law$event_of[deleted], law$event_of[deleted], "==") * 1
     for (x in inner) for (K in x$kernels) linked <- linked + abs(K[deleted, deleted, drop = FALSE])
     parts <- lapply(.dependency_blocks(linked), function(at) deleted[sort(at)])
-    directions <- lapply(parts, function(set) .effect_directions(law, inner, set, set, 5L, draws))
-    ranks <- vapply(directions, function(x) if (is.null(x)) Inf else dim(x$loadings)[3L], 0)
-    if (!length(outer) && all(is.finite(ranks))) return(result(Reduce("+", lapply(parts, joint, sources = inner))))
-    if (length(outer) && all(ranks <= 1)) {
-      rows <- .effect_rows(law, outer, deleted)
-      direction <- .effect_directions(law, outer, deleted, rows, 1L, draws)
-      if (!is.null(direction)) {
-        rest <- setdiff(rows, deleted)
-        # The nodes ignore that the inner effects widen the law of the rows. They are then dense enough whatever the signs of these effects.
-        value <- .average_directions(law, direction, rows, function(draw, location) {
-          base <- if (length(rest)) .row_scores(law, rest, list(), draw, location[, match(rest, rows), drop = FALSE])$full else numeric(length(draw))
-          full <- base
-          for (j in seq_along(parts)) {
-            set <- parts[[j]]
-            # The location given the outer effects, without the sampled inner effects
-            at <- directions[[j]]
-            at$base[draw, ] <- location[, match(set, rows), drop = FALSE] + (at$base - law$location[, set, drop = FALSE])[draw, , drop = FALSE]
-            full <- full + .average_directions(law, at, set, function(draw, location) .row_scores(law, set, list(), draw, location)$full, draws = draw)[, 1L]
-          }
-          cbind(full, if (length(rest)) base)
-        }, if (length(rest)) rest, draws)
-        return(result(if (length(rest)) value[, 1L] - value[, 2L] else value[, 1L]))
-      }
+    if (!length(outer)) return(Reduce("+", lapply(parts, function(set) .joint_score(law, inner, set, draws))))
+    directions <- lapply(parts, function(set) .effect_directions(law, inner, set, set, draws))
+    rows <- .effect_rows(law, outer, deleted)
+    direction <- .effect_directions(law, outer, deleted, rows, draws)
+    if (all(vapply(c(directions, list(direction)), function(x) dim(x$loadings)[3L] <= 1L, TRUE))) {
+      rest <- setdiff(rows, deleted)
+      # The nodes ignore that the inner effects widen the law of the rows. They are then dense enough whatever the signs of these effects.
+      value <- .average_line(law, direction, rows, function(draw, location) {
+        base <- if (length(rest)) .row_scores(law, rest, list(), draw, location[, match(rest, rows), drop = FALSE])$full else numeric(length(draw))
+        full <- base
+        for (j in seq_along(parts)) {
+          set <- parts[[j]]
+          # The location given the outer effects, without the sampled inner effects
+          at <- .at_draws(directions[[j]], match(draw, draws))
+          at$base <- at$base + location[, match(set, rows), drop = FALSE] - law$location[draw, set, drop = FALSE]
+          full <- full + .average_line(law, at, set, function(draw, location) .row_scores(law, set, list(), draw, location)$full, draws = draw)[, 1L]
+        }
+        cbind(full, if (length(rest)) base)
+      }, if (length(rest)) rest, draws)
+      return(if (length(rest)) value[, 1L] - value[, 2L] else value[, 1L])
     }
   }
-  score <- joint(all, deleted)
-  if (!is.null(score)) return(result(score))
-  # Too many effects for one integral. The effects that the whole set shares are averaged.
-  kept <- names(all)
-  score <- joint(outer, deleted)
-  if (is.null(score)) score <- joint(list(), deleted) else kept <- setdiff(kept, names(outer))
-  list(score = score, kept = kept)
+  .joint_score(law, sources[unlist(type, use.names = FALSE)], deleted, draws)
+}
+
+# The score of a deleted set from one integral over all its effects.
+# See `.effect_scores()` for the model and derivation.
+.joint_score <- function(law, sources, deleted, draws) {
+  rows <- .effect_rows(law, sources, deleted)
+  rest <- setdiff(rows, deleted)
+  # Parts of the draws limit the memory for the loadings.
+  size <- max(1, floor(2e7 / (length(rows) * length(deleted))))
+  score <- lapply(split(draws, (seq_along(draws) - 1L) %/% size), function(draws) {
+    directions <- .effect_directions(law, sources, deleted, rows, draws)
+    if (dim(directions$loadings)[3L] > 1L) {
+      full <- .average_effects(law, directions, rows, rows, draws)
+      return(if (length(rest)) full - .average_effects(law, directions, rows, rest, draws) else full)
+    }
+    value <- .average_line(law, directions, rows, function(draw, location) {
+      value <- .row_scores(law, rows, if (length(rest)) list(deleted) else list(), draw, location)
+      cbind(value$full, if (length(rest)) value$full - value$part[[1L]])
+    }, if (length(rest)) rest, draws)
+    if (length(rest)) value[, 1L] - value[, 2L] else value[, 1L]
+  })
+  unlist(score, use.names = FALSE)
 }

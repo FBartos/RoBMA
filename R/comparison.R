@@ -396,10 +396,7 @@ add_waic.brma <- function(object, unit = "estimate", ...) {
 #'
 #' Selection models use some fitted values of the random effects that \code{selection_model()} conditions on. With crossed
 #' grouping factors, or with effects of studies and of estimates, the part of the other effects that does not depend on those of
-#' the deleted estimates keeps its fitted values. Scores average jointly over at most five dimensions of the effects of the deleted
-#' estimates. Nested effects, such as those of labs within a study, need one dimension each. If more are necessary, only the
-#' effects that all deleted estimates share are averaged, and their other effects keep the fitted values, for example the effects
-#' of the estimates in a study with six estimates that is published by its best result.
+#' the deleted estimates keeps its fitted values. All effects of the deleted estimates are averaged, whatever their number.
 #' If publication is also conditioned on the sampling errors, the conditioned effects keep their fitted values, and a grouping
 #' factor of \code{random} cannot be left out. Scores of a deleted cluster average over all its effects at draws without
 #' publication bias, and if the effects on which publication is not conditioned have no variance.
