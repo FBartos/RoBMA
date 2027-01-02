@@ -541,7 +541,7 @@
 .random_effect_moves <- function(spec, working = NULL) {
   model <- spec$model
   if (!is.null(spec$random_backend) || !is.null(spec$component_scale) || !is.null(spec$scale) || !is.null(spec$budget$unit_variance) ||
-      length(model$modifiers) || length(model$aliases)) return(NULL)
+      length(model$modifiers) || length(model$aliases) || !is.null(model$gate_prior)) return(NULL)
   # The moves take priors of the variances that do not depend on each other.
   free <- function(id) !.jeffreys_tau(spec) && .free_parameter(model, id)
   blocks <- .sampled_effects(spec, free)
@@ -701,6 +701,11 @@
   spec$model <- BayesTools::bt_sampler_program(model, groups, sites, gaussian = gaussian,
     effects = if (is.null(gaussian) && policy$sampler.joint != "off") .random_effect_moves(spec, working),
     jumps = if (is.null(gaussian)) .bias_model_jumps(spec, sites),
+    average = if (is.null(gaussian) && policy$selection.sampler == "slice.coarse" &&
+                  policy$sampler.joint == "auto" && policy$sampler.gates && policy$sampler.blocks &&
+                  !length(requested) && any(vapply(sites, function(site) site$role == "innovation", TRUE))) {
+      .gaussian_average(spec, working)
+    },
     namespace = "RoBMA", modules = "RoBMA", inactive_likelihood_invariant = TRUE,
     branches = length(spec$bias$kind), grid = policy$selection.coarse_grid,
     rules = policy$selection.coarse_max_rules, min_acceptance = policy$selection.coarse_min_acceptance)
