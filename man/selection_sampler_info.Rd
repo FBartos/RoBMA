@@ -57,10 +57,12 @@ from \code{proposed} and \code{accepted}. The \code{fallback} and \code{correcte
 distinguish the adaptation decision from assignment to a corrected update.
 Both \code{fallback_samplers} and \code{fallback_low_acceptance} count rows marked as
 fallbacks. The \code{sampling_judged} field sums each judged rate times its
-proposal count. A fit with at least 1000 proposals can trigger
-\code{RoBMA_selection_sampler_low_acceptance} when the overall or minimum judged
-rate falls below \code{min_acceptance}. A missing rate indicates that no
-qualifying proposals were available.
+proposal count. The reported rates include all corrected proposals.
+Auxiliary draws introduce additional variation, so the low acceptance
+warning uses only corrections by integration (\code{sampling_ordinary}).
+With at least 1,000 such proposals, \code{RoBMA_selection_sampler_low_acceptance}
+warns if their overall or minimum judged rate falls below \code{min_acceptance}.
+The minimum again requires 1,000 such proposals per sampler.
 }
 \seealso{
 \code{\link[=selection_cache_info]{selection_cache_info()}}

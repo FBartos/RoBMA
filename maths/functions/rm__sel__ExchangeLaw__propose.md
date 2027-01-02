@@ -40,4 +40,3 @@ None recorded
 
 * `tests/testthat/test-selection-exchange.R`
 * `tests/testthat/test-corrected-sampler.R`
-* `maths/checks/selection-exchange.py`

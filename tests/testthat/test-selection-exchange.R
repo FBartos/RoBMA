@@ -1,14 +1,19 @@
 test_that("only dense product-selection blocks request an exchange correction", {
-  eligible <- function(V, weights = rep(1, nrow(V)), sampling = FALSE, best = FALSE, K = diag(nrow(V)),
+  eligible <- function(V, sampling = FALSE, best = FALSE, K = diag(nrow(V)),
                        partition = list(seq_len(nrow(V)))) {
     .dense_selection_exchange(list(
       selection = list(known = V, partition = partition, sampling = sampling,
                        integrated = 1L, kernels = list(K), best = best),
-      bias = list(kind = "selection"), weights = weights, se = sqrt(diag(V))))
+      bias = list(kind = "selection"), se = sqrt(diag(V))))
   }
   V <- .04 * .6^abs(outer(1:6, 1:6, "-"))
   expect_true(eligible(V))
-  expect_false(eligible(V, weights = c(2, rep(1, 5))))
+  # A dependent block with nonunit case powers fails before sampler assignment.
+  se <- sqrt(diag(V))
+  bias <- .bias_plan(list(prior_weightfunction()), rep(.2, 6), se, "positive", rep(FALSE, 6), TRUE)
+  expect_error(.selection_plan(bias, data.frame(), V, se, NULL, NULL,
+    set_selection_likelihood_control(), weights = c(2, rep(1, 5))),
+    "selected independently", class = "RoBMA_input_error")
   blocks <- function(sizes, shared = NULL) {
     id <- rep(seq_along(sizes), sizes)
     rows <- seq_along(id)
@@ -30,6 +35,91 @@ test_that("only dense product-selection blocks request an exchange correction", 
   expect_false(eligible(V, best = TRUE))
   expect_false(eligible(V, sampling = TRUE))
   expect_false(eligible(V, K = outer(group, group, "==")))
+})
+
+test_that("rare publication preserves the first two moments of the selected mean", {
+  previous <- RoBMA.options()
+  on.exit(do.call(RoBMA.options, previous), add = TRUE)
+  RoBMA.options(selection.coarse_grid = c(mean = 0, variance = 0, log_weight = 0))
+  A <- .55 * cbind(c(.09, .075, .05, .12, .08), c(.03, -.04, .10, -.01, -.08))
+  V <- tcrossprod(A) + diag(c(.16, .18, .15, .145, .16)^2)
+  y <- c(.17, .27, .15, -.06, .08)
+  expect_no_warning(fit <- bselmodel.mv(y, V, measure = "SMD", effect_direction = "positive",
+    prior_effect = prior("uniform", list(-.18, -.04)),
+    prior_bias = prior_weightfunction("one-sided", .1, wf_fixed(c(1, .032))),
+    chains = 2L, seed = 753003L, adapt = 250L, burnin = 100L, sample = 3500L,
+    parallel = FALSE, silent = TRUE, convergence_checks = NULL))
+  info <- selection_sampler_info(fit = fit)
+  expect_equal(info$sampling_simulated, 7200)
+  expect_lt(info$acceptance_rate, info$min_acceptance)
+
+  # Conditional on the two Gaussian factors in A, multiply the five
+  # probabilities .032 + .968 P(Y_i > cut_i). Integrate the factors by
+  # Gauss-Hermite and the Gaussian likelihood divided by this probability
+  # over the uniform prior by Gauss-Legendre (28 nodes per dimension).
+  # The block probability stays below 0.0001 throughout the prior.
+  mu <- matrix(.analysis(fit)$draws[, "mu_intercept"], ncol = 2L)
+  expect_lt(abs(mean(mu) + .1142746111), 5 * posterior::mcse_mean(mu))
+  expect_lt(abs(mean(mu^2) - .01443783322), 5 * posterior::mcse_mean(mu^2))
+})
+
+test_that("extra shift and scale moves preserve the selected likelihood", {
+  # Two independent blocks, one for each move. Only the first outcome
+  # is selected. Each move preserves the auxiliary Gaussian observations
+  # but changes that first mean. A wide grid makes the correction matter.
+  observed <- c(.34, 0, 0, 0, 0)
+  data <- list(y = rbind(observed, observed), V = .01 * .3^abs(outer(1:5, 1:5, "-")),
+    se = rep(.1, 5), cut = 2, omega = c(1, .03), ranks = 1:2, bin = c(1, 0, 0, 0, 0),
+    control = c(1, 0, 512, 8192, 8, .005, 1), x = c(.18, -.21, .2, -.18),
+    lam = .3, prec = c(1250, 1250), obs = c(.3, .3))
+  z <- paste0("z", 1:4)
+  normal <- prior("normal", list(0, 1))
+  model <- bt_model("model {
+    m[1,1] <- tau
+    m[2,1] <- mu
+    for (i in 1:2) {
+      for (j in 2:5) { m[i,j] <- 0 }
+      y[i,1:5] ~ drmselected(m[i,], V[,], se[], cut, omega[], ranks[], bin[], control[], 0)
+      eta[i] <- mu + lam * u
+      obs[i] ~ dnorm(eta[i], prec[i])
+    }
+    z[1] <- z1
+    z[2] <- z2
+    z[3] <- z3
+    z[4] <- z4
+    for (j in 1:4) { x[j] ~ dnorm(tau * z[j], 10000) }
+  }", data, c(list(mu = prior("normal", list(0, .35)), tau = prior("uniform", list(.06, .4)),
+                   u = normal), stats::setNames(rep(list(normal), 4), z)),
+    nulls = list(mu = prior("point", list(0))))
+  sites <- lapply(model$sites, function(site) {
+    site$scale <- .2
+    site$role <- if (is.null(site$law)) "indicator" else
+      switch(site$id, mu = "intercept", tau = "scale", "innovation")
+    site
+  })
+  gate <- model$gates[["mu"]]
+  slab <- names(sites)[vapply(sites, function(s) s$role == "intercept", TRUE)]
+  sites[[slab]]$transport <- c(0, .35, 1)
+  sites[[gate]]$working <- list(y = data$obs, X = matrix(1, 2, 1), weight = c(1, 1),
+                                predictor = "eta", loading = "lam", membership = c(1, 1))
+  groups <- list(
+    list(method = "LocationScale", nodes = c("tau", z), scale_share_mode = -1L, coarse = TRUE, exchange = TRUE),
+    list(method = "LocationBlock", nodes = c(slab, gate, "u"), coarse = TRUE, exchange = TRUE))
+  model <- BayesTools::bt_sampler_program(model, groups, sites, modules = "RoBMA", grid = c(12, 0, 0))
+  fit <- bt_fit(model, chains = 1L, sample = 3500L, adapt = 250L, burnin = 200L, seed = 762461L, silent = TRUE)
+  draws <- as.matrix(fit$population)
+
+  # For either first mean b the selected likelihood is proportional to
+  # dnorm(.34, b, sqrt(.0091)) / (.03 + .97 * pnorm((b - .2) / .1)).
+  # Integrating out z gives independent x with variance tau^2 + .0001.
+  # Integrating out u gives mean(obs) variance .0904 about mu. Integrate
+  # each scalar posterior by quadrature, including the point mass at zero.
+  tau <- draws[, "tau"]
+  mu <- draws[, "mu"]
+  expect_lt(abs(mean(tau) - .2570641406), 5 * posterior::mcse_mean(tau))
+  expect_lt(abs(mean(tau^2) - .07062224293), 5 * posterior::mcse_mean(tau^2))
+  expect_lt(abs(mean(mu) - .2571983444), 5 * posterior::mcse_mean(mu))
+  expect_lt(abs(mean(mu^2) - .08186240965), 5 * posterior::mcse_mean(mu^2))
 })
 
 test_that("a dense proposal is reproducible with or without the normalizer cache", {

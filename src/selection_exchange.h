@@ -58,7 +58,6 @@ struct ExchangeLaw {
   //' @section Checks:
   //' * `tests/testthat/test-selection-exchange.R`
   //' * `tests/testthat/test-corrected-sampler.R`
-  //' * `maths/checks/selection-exchange.py`
   //' @noRd
   double score(const Vec& z) const {
     double result = 0.;
@@ -98,7 +97,6 @@ struct ExchangeLaw {
   //' @section Checks:
   //' * `tests/testthat/test-selection-exchange.R`
   //' * `tests/testthat/test-corrected-sampler.R`
-  //' * `maths/checks/selection-exchange.py`
   //' @noRd
   bool propose(const bt_exchange_request_v1& r, Vec& z, double& score) const {
     const double u = r.uniform(r.rng);
@@ -169,8 +167,6 @@ struct ExchangeEnvelope {
   //'
   //' @section Checks:
   //' * `tests/testthat/test-selection-exchange.R`
-  //' * `tests/testthat/test-corrected-sampler.R`
-  //' * `maths/checks/selection-exchange.py`
   //' @noRd
   bool build(const ExchangeLaw& law, int max_draws) {
     const auto& e = law.event;
@@ -270,7 +266,6 @@ struct ExchangeEnvelope {
   //'
   //' @section Checks:
   //' * `tests/testthat/test-selection-exchange.R`
-  //' * `tests/testthat/test-corrected-sampler.R`
   //' * `maths/checks/selection-exchange.py`
   //' @noRd
   bool propose(const ExchangeLaw& law, const bt_exchange_request_v1& r, Vec& z, double& score) const {
@@ -363,6 +358,7 @@ struct ExchangeEnvelope {
 //' * `tests/testthat/test-selection-exchange.R`
 //' * `tests/testthat/test-corrected-sampler.R`
 //' * `maths/checks/selection-exchange.py`
+//' * `maths/checks/selection-discard.cpp`
 //' @noRd
 inline double exchange_correction(const double* y, const Event& end, const SelectionArgs& to,
                                   const SelectionArgs& from, double proposed, bt_exchange_request_v1& r) {

@@ -46,6 +46,19 @@
   }))
 }
 
+# Use the same per-direction rates for the full report and for the warning
+# about the accuracy of the proposal on integrated corrections.
+.correction_rates <- function(d, proposed, accepted) {
+  used <- which(d$corrected & proposed > 0)
+  n <- proposed[used]
+  eff_dim <- pmin(as.numeric(d$dimension[used]), 4)
+  eff_dim[d$method[used] == "EllipticalSlice"] <- 1
+  rate <- (accepted[used] / n)^(1 / eff_dim)
+  judged <- sum(rate * n)
+  list(judged = judged, overall = if (length(n)) judged / sum(n) else NA_real_,
+       minimum = if (any(n >= 1000)) min(rate[n >= 1000]) else NA_real_)
+}
+
 #' @title Inspect selection sampler activity
 #'
 #' @description Inspect correction counts in the current process or the sampler
@@ -87,10 +100,12 @@
 #' distinguish the adaptation decision from assignment to a corrected update.
 #' Both `fallback_samplers` and `fallback_low_acceptance` count rows marked as
 #' fallbacks. The `sampling_judged` field sums each judged rate times its
-#' proposal count. A fit with at least 1000 proposals can trigger
-#' `RoBMA_selection_sampler_low_acceptance` when the overall or minimum judged
-#' rate falls below `min_acceptance`. A missing rate indicates that no
-#' qualifying proposals were available.
+#' proposal count. The reported rates include all corrected proposals.
+#' Auxiliary draws introduce additional variation, so the low acceptance
+#' warning uses only corrections by integration (`sampling_ordinary`).
+#' With at least 1,000 such proposals, `RoBMA_selection_sampler_low_acceptance`
+#' warns if their overall or minimum judged rate falls below `min_acceptance`.
+#' The minimum again requires 1,000 such proposals per sampler.
 #'
 #' @param clear Reset process counters. Use `FALSE` with a fit.
 #'
@@ -115,17 +130,13 @@ selection_sampler_info <- function(clear = FALSE, fit = NULL) {
   used <- which(d$corrected %in% TRUE)
   n <- d$proposed[used]
   accepted <- d$accepted[used]
-  eff_dim <- pmin(as.numeric(d$dimension[used]), 4)
-  eff_dim[d$method[used] == "EllipticalSlice"] <- 1
-  rate <- (accepted/n)^(1/eff_dim)
-  judged <- sum(rate[n>0]*n[n>0])
+  rates <- .correction_rates(d, d$proposed, d$accepted)
   threshold <- a$sampler_policy$selection.coarse_min_acceptance
   effective <- if (is.null(d)) "jags.default" else if (length(used)) "slice.coarse" else "slice"
   info <- data.frame(sampler=a$sampler_policy$selection.sampler, min_acceptance=threshold,
     samplers=length(used),fallback_samplers=sum(d$fallback),fallback_low_acceptance=sum(d$fallback),
-    sampling_proposed=sum(n),sampling_accepted=sum(accepted),sampling_judged=judged,
-    acceptance_rate=if (sum(n)>0) judged/sum(n) else NA_real_,
-    min_sampler_rate=if (any(n>=1000)) min(rate[n>=1000]) else NA_real_,
+    sampling_proposed=sum(n),sampling_accepted=sum(accepted),sampling_judged=rates$judged,
+    acceptance_rate=rates$overall, min_sampler_rate=rates$minimum,
     complete=length(a$sampler_plan)>0L && !is.null(d),
     sampling_ordinary=sum(d$ordinary[used]), sampling_ordinary_accepted=sum(d$ordinary_accepted[used]),
     sampling_simulated=sum(d$simulated[used]), sampling_simulated_accepted=sum(d$simulated_accepted[used]))
@@ -142,12 +153,13 @@ selection_sampler_info <- function(clear = FALSE, fit = NULL) {
 .check_sampler <- function(object) {
   if (!length(object$analysis$sampler_plan)) return(invisible(NULL))
   info <- selection_sampler_info(fit=object)
-  if (info$sampling_proposed>=1000 &&
-      any(c(info$acceptance_rate,info$min_sampler_rate)<info$min_acceptance,na.rm=TRUE)) {
+  if (info$sampling_ordinary < 1000) return(invisible(NULL))
+  d <- attr(info, "details")
+  rates <- .correction_rates(d, d$ordinary, d$ordinary_accepted)
+  if (any(c(rates$overall, rates$minimum) < info$min_acceptance, na.rm = TRUE)) {
     exchange <- any(vapply(object$analysis$sampler_plan, function(g) isTRUE(g$exchange), TRUE))
     advice <- if (exchange) {
-      check <- "Inspect selection_sampler_info(fit = fit) and check effective sample sizes."
-      if (isTRUE(info$sampling_simulated > 0)) paste("Auxiliary draws can lower acceptance.", check) else check
+      "Inspect the ordinary corrections in selection_sampler_info(fit = fit) and check effective sample sizes."
     } else {
       "Inspect selection_sampler_info(fit = fit) or refit with selection.sampler = 'slice'."
     }

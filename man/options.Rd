@@ -84,6 +84,8 @@ during adaptation uses exact updates thereafter. A proposal that attempts
 auxiliary draws for any block is excluded from that count, even if a limit
 on attempts leads to integration. Width and fallback adaptation stop
 before burn-in. Auxiliary draws add variation to the acceptance ratio.
+The low acceptance warning uses only corrections by integration, with at
+least 1,000 such proposals overall or per sampler after adaptation.
 Rare publication events can take longer to simulate than to integrate.
 Switches between no selection and very small selection weights can be
 infrequent. Inspect effective sample sizes and indicator movement with

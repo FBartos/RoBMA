@@ -2154,6 +2154,7 @@ extern "C" SEXP rm_tree_work(SEXP study_s, SEXP tip_s, SEXP parent_s, SEXP limit
 //' None recorded
 //'
 //' @section Checks:
+//' * `tests/testthat/test-selection-exchange.R`
 //' * `tests/testthat/test-corrected-sampler.R`
 //' * `tests/testthat/test-mv-fastpaths.R`
 //' @noRd

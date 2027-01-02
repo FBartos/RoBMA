@@ -162,14 +162,7 @@ test_that("both corrections recover the moments of five dependent estimates", {
 
   # The default also samples auxiliary observations. These attempts do
   # not count towards the warm-up fallback. Sampling rejections do count.
-  messages <- testthat::capture_warnings(
-    exchange <- withCallingHandlers(run(), warning = function(w) {
-      expect_s3_class(w, "RoBMA_selection_sampler_low_acceptance")
-      expect_match(conditionMessage(w), "low acceptance")
-      expect_match(conditionMessage(w), "effective sample sizes")
-      expect_false(grepl("slice", conditionMessage(w), fixed = TRUE))
-    })
-  )
+  expect_no_warning(exchange <- run())
   a <- .analysis(exchange)
   expect_true(uses_exchange(exchange))
   info <- selection_sampler_info(fit = exchange)
@@ -189,9 +182,8 @@ test_that("both corrections recover the moments of five dependent estimates", {
   expect_equal(info$sampling_accepted, sum(counters$accepted))
   expect_equal(info$acceptance_rate, info$sampling_accepted / info$sampling_proposed)
   expect_equal(info$min_acceptance, .9)
-  # Each chain is below 1,000 proposals. Only the pooled cutoff applies.
+  # Each chain is below 1,000 proposals. The pooled rate remains visible.
   expect_true(is.na(info$min_sampler_rate))
-  expect_length(messages, as.integer(info$acceptance_rate < info$min_acceptance))
   for (i in seq_len(nrow(counters))) {
     x <- a$draws[a$chain == counters$chain[i], "mu_intercept"]
     rejected <- counters$proposed[i] - counters$accepted[i]

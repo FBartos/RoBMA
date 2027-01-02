@@ -20,9 +20,10 @@ weights of eligible rows. Preserve this density for every branch.
 
 ## Derivation
 
-1. Require integrated sampling error, unit case powers and at least one
-   product selection branch. Retained effects enter `selectedMean`. They
-   need not be independent across rows once averaged out.
+1. Require integrated sampling error and at least one product selection
+   branch. The selection plan already excludes nonunit case powers for
+   dependent rows. Retained effects enter `selectedMean` and can be
+   dependent across rows once averaged out.
 2. Keep the ordinary sampler if any block exceeds eight rows. Look for
    one five- to eight-row block with correlated `known` errors, without
    a factor or nested representation and with diagonal integrated
@@ -45,5 +46,3 @@ None recorded
 ## Checks
 
 * `tests/testthat/test-selection-exchange.R`
-* `tests/testthat/test-selection-weights.R`
-* `tests/testthat/test-selection-grouped.R`

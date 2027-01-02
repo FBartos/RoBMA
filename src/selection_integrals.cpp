@@ -1621,6 +1621,7 @@ static double projected_log_mass(const Event& e, const double* mu, const double*
 //' None recorded
 //'
 //' @section Checks:
+//' * `tests/testthat/test-selection-exchange.R`
 //' * `tests/testthat/test-corrected-sampler.R`
 //' * `tests/testthat/test-stageb-proposal.R`
 //'

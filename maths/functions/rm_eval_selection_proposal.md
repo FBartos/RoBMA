@@ -50,5 +50,6 @@ None recorded
 
 ## Checks
 
+* `tests/testthat/test-selection-exchange.R`
 * `tests/testthat/test-corrected-sampler.R`
 * `tests/testthat/test-mv-fastpaths.R`

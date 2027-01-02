@@ -25,8 +25,9 @@ budget. Check both endpoints and retain the full likelihood for fallback.
 Count an attempted simulation once per sweep correction, including mixed
 or capped corrections. Exclude these from the 50 ordinary corrections used
 for adaptation. Keep all sampling corrections in the acceptance diagnostic
-and report both counts. Retain the 1,000-proposal gate, per-direction
-cutoff and public warning class.
+and report both counts. Apply the 1,000-proposal minimum and the
+per-direction cutoff for the low-acceptance warning only to ordinary
+corrections, both overall and per sampler.
 
 ## Dense three-outcome normalizers
 
