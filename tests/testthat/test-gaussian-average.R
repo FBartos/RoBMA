@@ -262,11 +262,11 @@ test_that("a six-switch draw retains the held switches and scores both factor co
     estimate <- mean(x[keep, j])
     residual <- keep * (x[, j] - estimate) / mean(keep)
     se <- BayesTools::bt_mean_mcse(residual, rep(1:2, each = 2500L))
-    expect_lt(abs(estimate - target[j]), 6 * se, label = j)
+    expect_lt(abs(estimate - target[j]), 5 * se, label = j)
   }
 })
 
-test_that("a two-arm Gaussian draw restores innovations at the sampled scale", {
+test_that("a two-arm Gaussian draw removes later innovations before restoring earlier ones", {
   d <- data.frame(y = c(.9, 1.7, .9, .1), se = .2, study = rep(1:2, each = 2L),
                   arm = factor(rep(c("a", "b"), 2L)))
   fixed <- random_covariance(cor = prior("point", list(.5)), cor_scale = "cor")
@@ -284,7 +284,7 @@ test_that("a two-arm Gaussian draw restores innovations at the sampled scale", {
 
   # Sum the intercept and SD switches and integrate the half-normal
   # (SD 1/sqrt(8)) and the half-Cauchy(.8) shift. For the first innovation in
-  # each study, Cov(z1 - z3, y | tau) = tau * (1, .5, -1, -.5).
+  # each study, Cov(z1 - z3, y | tau, shift) = tau * (1, .5, -1, -.5).
   label <- a$draws[, "bias_indicator"]
   keep <- label %in% c(1L, 8L, 9L)
   x <- cbind(slope = label > 7L, tau = a$draws[, "tau"],
