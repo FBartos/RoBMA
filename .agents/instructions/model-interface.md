@@ -136,43 +136,34 @@ Fitted and prior-only plots supply full ordinary multiplier laws. Current compil
 copies complete only through supported public prior/plot entry points; empty
 scaling intentionally selects fitted coordinates.
 
-Factor contrasts belong to `prior_factor()` and stored metadata, independently
-of intercept syntax. Thus `mods = ~ 0 + group` with an independent factor
-prior means a structural zero intercept and one coefficient per group level.
-In random-coefficient blocks, `random_block(contrasts = ...)` overrides the
-default reuse of a fixed factor's concrete contrasts; `0 + group` alone does
-not force level indicators. A factor keeps its contrast in an interaction
-whose lower-order term is omitted (`~ g + g:x`, `us(1 + g:x | id)`), as
-BayesTools' declared coding defines.
+A factor has one contrast in all terms of a formula and in the random effects.
+`BayesTools::bt_factor_contrasts()` settles it before the design is built:
+from a stated prior of the main effect, else from
+`set_contrast_factor_predictors` (one value or one per factor).
+`random_block(contrasts = ...)` states another one for a random block. The prior
+of an interaction never sets a contrast and is refused if it does not fit.
+Centered contrasts need multivariate priors, the others univariate ones.
 
-`formula_parsing = "R"` selects BayesTools' R coding for every formula of a
-call (`stats::model.matrix()` designs). It is stored as the data attribute
-`formula_parsing` only for `"R"`; its absence means `"declared"`, so declared
-objects stay identical to earlier builds. RoBMA sets the `"coding"` attribute
-only where it hands a formula to a BayesTools compiler
-(`.formula_with_parsing()` through `.create_fit_formula_list()` and
-`.create_fit_scale_formula()`); fitted designs are rebuilt from their stored
-coding. User formulas with a `"coding"` attribute are refused. Under R coding,
-RoBMA passes the priors of the declared coding unchanged (replacing a term's
-prior would change the coding of its other factors); on the terms whose
-factors BayesTools records as level-indicator coded (design `factor_codes` 2)
-it refuses mean-difference, orthonormal, and ordered priors that are not zero
-points, default or explicit (`RoBMA_formula_parsing_prior`); RoBMA derives no
-codes of its own.
+`formula_parsing = "R"` changes only treatment factors: in a term whose
+lower-order term is left out they become independent. Scaling of predictors is
+a separate option. Logical predictors are factors under both settings. A term
+that the formula leaves out is zero for the predictors as fitted, and
+`.restriction_note()` informs about it without advising a change.
 
-Keep random-coefficient structures (`id()`, `diag()`, `us()`/`un()`) separate
-from structure-owned index specifications (`cs()`/`hcs()`,
-`ar1()`/`ar()`/`har()`, `car()`). Coefficient formulas support intercept controls,
-slopes, and interactions. Plain bars mean US; double bars mean diagonal.
-ID shares one SD, diagonal uses independent column-specific SDs, and US adds
-an unrestricted correlation matrix. Index structures reject intercept controls
-and block contrast overrides. CS/HCS combines discrete columns by observed
-interaction; AR1/HAR orders one discrete column by factor levels or sorted
-values; CAR uses one finite numeric coordinate or ordered factor with numeric
-labels and actual distances. Discrete indices may be factor, character,
-numeric/integer, or logical. HCS has level-specific SDs and one common pairwise
-correlation; it is not US in a level-indicator basis. Never relabel
-coefficient-basis covariance as level-basis covariance.
+Original units are the linear map `BayesTools::bt_original_design()` of the
+fitted coefficients, for fixed and random effects. Rows that only this map has
+are shown, plotted and tested with their implied prior
+(`BayesTools::bt_random_law()`), and a note names them. The same map serves
+draws, posterior and prior. Covariance determinants in `R/influence.R` use the
+fitted coordinates.
+
+Plain bars and `us()` hold coefficients. `un()`, `id()` and `diag()` of one
+factor, without a written `1 +` or `0 +`, have one effect per level under every
+contrast. `cs()`, `hcs()`, `ar1()`/`ar()`, `har()` and `car()` index levels or
+positions: CS/HCS combines discrete columns by observed interaction, AR1/HAR
+orders one discrete column by factor levels or sorted values, and CAR uses one
+finite numeric coordinate or an ordered factor with numeric labels and actual
+distances. They reject intercept controls and block contrasts.
 
 Treat `prior_random()` with no global/block SD, SD source, term-specific SD
 override, covariance-owned SD, or variance allocation as a partial override.

@@ -421,31 +421,7 @@
   if (parameter == "tau2" && !column %in% colnames(coordinates)) return(square())
   .plot_require(column %in% colnames(coordinates), "Select a fitted random coordinate by its summary label.")
   value <- coordinates[, column, drop = FALSE]
-  if (anyNA(value)) .unsupported("A trace with undefined correlations outside the positive-SD branches")
   list(labels = label, values = value)
-}
-
-.diagnostic_prior_title <- function(object, parameter) {
-  if (!inherits(object, "brma")) return(NULL)
-  fit <- .analysis(object)
-  resolved_comp <- attr(parameter, "component", exact = TRUE)
-  param_str <- as.character(parameter)
-  param <- if (param_str == "intercept") "mu" else if (startsWith(param_str, "scale:")) substring(param_str, 7L) else param_str
-  comp <- if (!is.null(resolved_comp) && resolved_comp != "auto") resolved_comp else
-    if (startsWith(param_str, "scale:")) "scale" else if (param_str %in% c("PET", "PEESE")) "bias" else
-      if (param_str == "rho" && .has_random_rho(fit)) "random" else if (param_str == "intercept") "mods" else "auto"
-  parts <- tryCatch(.prior_request(object, param, comp, FALSE, FALSE), error = function(e) NULL)
-  if (is.null(parts) || inherits(parts, "bias_prior_band") || is.null(names(parts)) || length(parts) != 1L) {
-    return(NULL)
-  }
-  comps <- parts[[1L]]
-  if (!is.list(comps) || !length(comps)) return(NULL)
-  text <- vapply(comps, function(p) {
-    factor <- if (p$multiplier != 1) paste0(.fmt_prior_num(p$multiplier, 2L), " * ") else ""
-    mass <- if (length(comps) > 1L && p$mass != 1) paste0("(", .fmt_prior_num(p$mass, 2L), ") ") else ""
-    paste0(mass, factor, .prior_label(p$law, 2L))
-  }, "")
-  paste(text, collapse = " + ")
 }
 
 .default_posterior_xlab <- function(fit, parameter, result, marginal = FALSE,
@@ -498,7 +474,6 @@
     .plot_require(is.null(options$batch_size), "batch_size applies only to indicator traces.")
     display <- .diagnostic_values(object, fit, parameter, component = component,
                                   standardized = options$standardized_coefficients || at_mean)
-    if (anyNA(display$values)) .unsupported("A trace with undefined coordinates in the retained chain")
     if (!is.null(fit$mv)) {
       display$labels <- vapply(as.character(display$labels),
                                function(s) .component_coordinate(fit$mv, s, public = TRUE),
@@ -524,10 +499,11 @@
   if (options$type != "trace") {
     groups <- factor(values$group, levels = unique(values$group))
     values <- do.call(rbind, lapply(split(values, groups), function(series) {
-      y <- series$y
+      # a parameter without a value in some draws, such as a scale predictor without heterogeneity
+      y <- if (options$type == "density") series$y[!is.na(series$y)] else series$y
       points <- function(x, y) data.frame(x = x, y = y, group = series$group[1L],
                                           chain = series$chain[1L], coordinate = series$coordinate[1L])
-      .plot_require(length(y) >= 2L && length(unique(y)) > 1L,
+      .plot_require(length(unique(y[!is.na(y)])) > 1L,
                     "Chain densities and autocorrelations require nonconstant draws.")
       if (options$type == "density") {
         curve <- stats::density(y)
@@ -536,10 +512,12 @@
       .chart_number(options$lags, "lags", 0)
       .plot_require(options$lags == floor(options$lags) && options$lags < length(y),
                     "Use a nonnegative integer lag count shorter than each retained chain.")
-      ac <- stats::acf(y, lag.max = options$lags, plot = FALSE)
+      ac <- stats::acf(y, lag.max = options$lags, plot = FALSE, na.action = stats::na.pass)
       points(as.numeric(ac$lag), as.numeric(ac$acf))
     }))
   }
+  values <- values[!is.na(values$y), , drop = FALSE]
+  .plot_require(nrow(values) > 0L, "The parameter has no value in any retained draw.")
   rownames(values) <- NULL
   # Panel and chain identity are independent of the displayed legend.
   separate <- .chart_or(options$individual, TRUE)

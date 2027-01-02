@@ -19,10 +19,7 @@ Explicit plans return no display blocks.
 ## Derivation
 
 1. Retain the SD `sd` separately. Transform $`(0,\gamma^\top)^\top`$
-   by the coefficient map from `BayesTools::bt_basis()` for design
-   `d` when returning to original predictors. If centering makes this
-   map nonunique, `.report_standardized()` selects the fitted basis
-   and the display records the root label.
+   by the coefficient map of `.reporting()` for the requested units.
 2. If the transformed vector is $`a`$, the transformed linear predictor
    has constant $`a_1`$. Thus `Z` has first entry $`t\exp(a_1)`$
    and remaining entries $`a_{-1}`$. Map each term to its displayed

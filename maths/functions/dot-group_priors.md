@@ -8,7 +8,7 @@ Use the fitted basis of `.fixed_design()`, whose contrasts come from
 | --- | --- |
 | Function | `.group_priors()` in [R/outcomes.R](../../R/outcomes.R) |
 | Refers to | none |
-| Referred to by | [`.scale_plan()`](dot-scale_plan.md) |
+| Referred to by | [`.factor_contrasts()`](dot-factor_contrasts.md), [`.scale_plan()`](dot-scale_plan.md) |
 | Name also occurs in | `.resolve()`, `.scale_plan()` |
 
 ## Model and estimand of the grouped slope prior

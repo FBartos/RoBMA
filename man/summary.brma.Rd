@@ -162,22 +162,30 @@ Priors, the common SD \code{tau_common} and the variance shares \code{tau2_prop(
 columns, \verb{tau(f\{1\})} of the raw coding. For mean-difference contrasts this is the same
 SD, for orthonormal ones the SD of a level is \eqn{\sqrt{(K-1)/K}} times as
 large. For the SDs of the levels themselves and the correlations between
-them fit \code{random = ~ 0 + f | study} with \code{formula_parsing = "R"}.
+them fit \code{random = ~ un(f | study)}.
 
-When a formula cannot be represented in the original predictor units, inspect
-the warnings and the \code{original_scale_unavailable} entry in the metadata. Use
-\code{standardized_coefficients = TRUE} to request the fitted scale. Use
-\code{\link[=summary_heterogeneity]{summary_heterogeneity()}} for detailed variances and allocations.
+The coefficients in original units are at zero of the continuous predictors, those of
+\code{standardized_coefficients = TRUE} at their means. For random slopes the SDs and correlations of the
+lower-order coefficients change with this origin, as \code{tau(intercept)} next to \code{tau(x)}. In a block such as
+\code{us(1 + f * x | study)} with mean-difference or orthonormal contrasts of \code{f}, the SDs of the
+deviations differ between the levels at \code{x = 0}. The table then has \code{tau(f[dif: a])} of every
+level and the correlations between them.
+
+A formula can leave out lower-order terms, as in \code{~ x:z} or \code{~ us(1 + x:z | study)}. If the predictors were centered
+for fitting, the coefficients, SDs and correlations of these terms in original units follow from those of the fitted
+model. The table has rows for them, and a note names them. They have no inclusion of
+their own.
+
+The common table has the SDs and correlations of the random effects. Their total and
+its division are in \code{\link[=summary_heterogeneity]{summary_heterogeneity()}}.
 
 Scale tables report the baseline SD as \code{exp(intercept)}. The other
 coefficients are changes in log SD. Exponentiate them to obtain SD
-multipliers. With several scale formulas, each table names its target. The
-common table can include random-effect correlations, variance shares for
-slopes and variance multipliers for indexed levels. Separate allocations
-spanning several random blocks report the realized total SD (\code{tau_total})
-and each block's variance proportion (\code{tau2_prop}) under the allocation
-name. Conditional proportions for a gated split require inclusion of the
-component and a competitor in the split, with a positive parent scale.
+multipliers. With several scale formulas, each table names its target.
+In models without heterogeneity a scale formula has no effect. The estimate and the inclusion Bayes factor of a
+scale predictor, and those of a variance allocation or a correlation, therefore use
+only the models with heterogeneity, and a note says so. Their prior inclusion
+probability is the stated one.
 
 For a selection fit, \code{\link[=selection_sensitivity_diagnostics]{selection_sensitivity_diagnostics()}} retrieves any
 stored comparison separately.

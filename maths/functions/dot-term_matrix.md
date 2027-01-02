@@ -21,7 +21,7 @@ $`C_t S_t B\beta`$ before any contribution multipliers.
 ## Derivation
 
 1. Use `basis` equal to the identity for fitted coordinates, otherwise
-   `.original_basis()` obtains `BayesTools::bt_basis()` from `d`.
+   `.reporting()` has the map to original units, also with rows of terms that the formula leaves out.
    Selecting `index` gives $`S_t B`$. A standalone SD uses weight one.
 2. `.term_cells()` obtains `block` from `BayesTools::bt_term_cells()`
    for the design and term, retaining references when requested or

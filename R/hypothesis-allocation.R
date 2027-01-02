@@ -693,9 +693,7 @@
 #'    the original weight factor two, leaving squared first eigenvector entries.
 #' 4. On a panel of width \eqn{w}, measure distance from an endpoint by
 #'    \eqn{w x^p}. Multiply each density by \eqn{wp\,x^{p-1}}. Use the log coordinate near one.
-#'    The adaptive fallback integrates panels separately. `.beta_product_nodes()`
-#'    uses both half intervals and normalizes after checking total mass, or
-#'    transforms gamma quantiles directly for identical power laws.
+#'    The adaptive fallback integrates panels separately.
 #'
 #' @section What must not change:
 #' The gamma fit for knots must not replace the product density.
@@ -819,43 +817,6 @@
     if (!is.finite(tot_split) || tot_err > 1e-5 * max(1e-290, abs(tot_split))) return(NA_real_)
     unname(tot_split)
   }, error = function(e) NA_real_)
-}
-
-# Model and estimand in .beta_product_interval_mass().
-.beta_product_nodes <- function(alpha, beta, n_half = 48L) {
-  if (.is_iid_beta_one(alpha, beta)) {
-    d <- length(alpha)
-    a <- alpha[1L]
-    gl <- .gl_unit_rule(2L * n_half)
-    u <- exp(-stats::qgamma(1 - gl$x, shape = d, rate = a))
-    return(list(x = u, mass = gl$w))
-  }
-  a_min <- min(alpha)
-  a_mult <- sum(abs(alpha - a_min) <= 1e-12 * max(1, a_min))
-  b_sum <- sum(beta)
-  p <- min(16, max(2, (a_mult + 1.5) / a_min))
-  q <- min(16, max(1, 2 / b_sum))
-  build <- function(nh) {
-    gl <- .gl_unit_rule(nh)
-    u_l <- 0.5 * gl$x^p
-    log_du_l <- log(0.5 * p) + (p - 1) * log(gl$x)
-    u_r <- 1 - 0.5 * gl$x^q
-    log_du_r <- log(0.5 * q) + (q - 1) * log(gl$x)
-    u <- c(u_l, u_r)
-    log_du <- c(log_du_l, log_du_r)
-    w <- c(gl$w, gl$w)
-    lp <- BayesTools::bt_beta_product_log_pdf(alpha, beta, u)
-    mass <- ifelse(is.finite(lp), exp(lp + log_du) * w, 0)
-    list(u = u, mass = mass, total = sum(mass))
-  }
-  res <- build(n_half)
-  if (!is.finite(res$total) || res$total <= 0 || abs(res$total - 1) > 1e-4) {
-    res <- build(max(128L, 2L * n_half))
-  }
-  if (!is.finite(res$total) || res$total <= 0 || abs(res$total - 1) > 1e-4) {
-    .density_stop("The nested Beta product quadrature failed normalization checks.", kind = "method")
-  }
-  list(x = res$u, mass = res$mass / res$total)
 }
 
 # Exact 1D C++20 log-Beta convolution for arbitrary Beta/Uniform allocation depth
@@ -1627,7 +1588,7 @@
 #' 1. With identity correlation among \eqn{k} directions, the squared
 #'    projection is \eqn{\rho_{\rm total}^2=\sum_{j=1}^k r_j^2} for pair
 #'    correlations \eqn{r_j}. One direction gives \eqn{|r_1|}. With the
-#'    LKJ law of \eqn{p} axes, `.projected_law()` gives the
+#'    LKJ law of \eqn{p} axes, `.projected_prior()` gives the
 #'    square a \eqn{\mathrm{Beta}(k/2,\eta+(p-k-1)/2)} law for shape \eqn{\eta}.
 #' 2. Otherwise intersect the path gates with `.root_positive_event()` or
 #'    `.axis_correlation_event()`. A common positive scale cancels. Map the

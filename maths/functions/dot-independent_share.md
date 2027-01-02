@@ -8,7 +8,7 @@ Supplies the prior for [`.axis_prior()`](dot-axis_prior.md), `.axis_target()` an
 | Function | `.independent_share()` in [R/scalar-blocks.R](../../R/scalar-blocks.R) |
 | Refers to | [`.allocation_share()`](dot-allocation_share.md), [`.axis_prior()`](dot-axis_prior.md) |
 | Referred to by | [`.allocation_share()`](dot-allocation_share.md), [`.axis_prior()`](dot-axis_prior.md) |
-| Name also occurs in | `.axis_fields()`, `.axis_prior()`, `.axis_target()`, `.rotated_correlation()` |
+| Name also occurs in | `.axis_fields()`, `.axis_prior()`, `.axis_target()`, `.rotated_correlation()`, `.rotation_labels()` |
 
 ## Model and estimand of an independent axis share
 

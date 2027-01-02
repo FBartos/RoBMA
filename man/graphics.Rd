@@ -111,7 +111,8 @@ prior law or zplot object. Render the overlay with \code{add = TRUE}.}
 \item{type}{For diagnostics choose trace, density or autocorrelation. Each value carries
 its chain and coordinate separately. Component and weight diagnostics with several
 coordinates return separate figures by default. Use \code{individual = FALSE} to
-combine them or \code{individual = TRUE} to split another multi-coordinate diagnostic. For marginal results use averaged or conditional.}
+combine them or \code{individual = TRUE} to split another multi-coordinate diagnostic. Draws in which the parameter has no value
+are left out, such as those of a scale predictor in models without heterogeneity. For marginal results use averaged or conditional.}
 \item{statistic}{Use value for the coefficient. Indicator traces report inclusion or component proportions, or switching between component IDs in consecutive draws of each batch.}
 \item{batch_size}{Positive number of rows per batch within each chain. Switching needs at least two rows per batch. A final singleton has no switching rate and is omitted.}
 \item{lags}{Maximum autocorrelation lag. Use a nonnegative integer shorter than the retained chain.}

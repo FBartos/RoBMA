@@ -6,8 +6,8 @@ Resolves a random quantity for [`.prior_request()`](dot-prior_request.md) from i
 | | |
 | --- | --- |
 | Function | `.random_prior()` in [R/prior-allocation.R](../../R/prior-allocation.R) |
-| Refers to | [`.allocated_sd()`](dot-allocated_sd.md), [`.allocation_prior_cases()`](dot-allocation_prior_cases.md), [`.allocation_share()`](dot-allocation_share.md), [`.cpc_target()`](dot-cpc_target.md), [`.prior_request()`](dot-prior_request.md), [`.rotation_probability()`](dot-rotation_probability.md), [`.scale_prior()`](dot-scale_prior.md), [`.shifted_axis()`](dot-shifted_axis.md) |
-| Referred to by | [`.allocated_sd()`](dot-allocated_sd.md), [`.prior_request()`](dot-prior_request.md), [`.scale_prior()`](dot-scale_prior.md), [`.shifted_axis()`](dot-shifted_axis.md) |
+| Refers to | [`.allocated_sd()`](dot-allocated_sd.md), [`.allocation_prior_cases()`](dot-allocation_prior_cases.md), [`.allocation_share()`](dot-allocation_share.md), [`.converted_parts()`](dot-converted_parts.md), [`.cpc_target()`](dot-cpc_target.md), [`.prior_request()`](dot-prior_request.md), [`.rotation_probability()`](dot-rotation_probability.md), [`.scale_prior()`](dot-scale_prior.md) |
+| Referred to by | [`.allocated_sd()`](dot-allocated_sd.md), [`.prior_request()`](dot-prior_request.md), [`.scale_prior()`](dot-scale_prior.md) |
 | Name also occurs in | `.prior_request()` |
 
 ## Model and estimand of the random block prior
@@ -30,12 +30,12 @@ As in [`.allocation_share()`](dot-allocation_share.md), $`W_j`$ has shapes
 $`\alpha_j,\sum_{k\ne j}\alpha_k`$ or is one for a single child.
 The variance multiplier is $`mW_j`$ and its square root is the SD
 multiplier. `.block_prior()` combines independent splits by
-[`.allocation_prior_cases()`](dot-allocation_prior_cases.md) or [`.allocated_sd()`](dot-allocated_sd.md). An unmixed original
-SD takes the absolute basis coefficient. Mixed rows use [`.shifted_axis()`](dot-shifted_axis.md).
+[`.allocation_prior_cases()`](dot-allocation_prior_cases.md) or [`.allocated_sd()`](dot-allocated_sd.md). An SD in original units that is a multiple
+of one fitted SD takes this factor. Other SDs use [`.converted_parts()`](dot-converted_parts.md).
 
 **Step 3.** For a direct correlation use its declared law. For an LKJ pair use
 [`.cpc_target()`](dot-cpc_target.md)'s marginal map. Use [`.rotation_probability()`](dot-rotation_probability.md) for
-shifted pairs and `.projected_prior()` for a centered factor.
+shifted pairs and `.projected_prior()` for a centered factor and other converted pairs.
 
 **Step 4.** For two separately switched intercepts without a tree let
 $`W=(1-\rho,\rho)`$ and independent gates $`G_j`$ have probabilities

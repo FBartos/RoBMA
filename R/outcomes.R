@@ -534,8 +534,6 @@ NULL
        group = if (length(slopes)) paste0("scale:",design$terms[slopes]) else character())
 }
 
-.categorical <- function(x) is.factor(x) || is.character(x) || is.logical(x)
-
 #' @name prior_R2
 #' @aliases NULL prior_R2
 #' @title Moderators That Divide the Total Heterogeneity

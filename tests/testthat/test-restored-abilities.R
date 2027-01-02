@@ -28,9 +28,9 @@ test_that("a declared level without rows keeps its variance", {
   d <- transform(study_data, visit = factor(visit, levels = 1:5))
   for (random in list(~ hcs(visit | study), ~ har(visit | study))) {
     fit <- multivariate(V = d$se^2, random = random, data = d)
-    draws <- unclass(posterior::as_draws_matrix(fit))
-    expect_true(all(sprintf("tau(visit[%d])", 1:5) %in% colnames(draws)), info = deparse(random))
-    expect_true("tau2_mult(visit[5])" %in% as.data.frame(summary(fit))$parameter)
+    draws <- unclass(posterior::as_draws_matrix(fit, include_auxiliary = TRUE))
+    expect_true(all(c(sprintf("tau(visit[%d])", 1:5), "tau2_mult(visit[5])") %in% colnames(draws)), info = deparse(random))
+    expect_true("tau(visit[5])" %in% as.data.frame(summary(fit))$parameter)
   }
 })
 
@@ -85,7 +85,8 @@ test_that("several allocations and separate SDs have the marginal likelihood of 
   allocation <- random_variance_allocation(name = "a", terms = c("study", "site"), sd = half)
   fit <- multivariate(V = V, random = random, rescale_priors = 1,
                       prior_heterogeneity = prior_random(allocation = allocation, lab = random_block(sd = gamma)))
-  expect_true(all(c("a: tau_total", "a: tau2_prop(study)", "tau(lab)") %in% as.data.frame(summary(fit))$parameter))
+  expect_true(all(c("a: tau_total", "a: tau2_prop(study)", "tau(lab)") %in% colnames(posterior::as_draws_matrix(fit, include_auxiliary = TRUE))))
+  expect_true(all(c("tau(study)", "tau(site)", "tau(lab)") %in% as.data.frame(summary(fit))$parameter))
 
   # Average the Gaussian likelihood, with the effect integrated out, over prior draws of the SDs.
   set.seed(1)
@@ -103,7 +104,7 @@ test_that("several allocations and separate SDs have the marginal likelihood of 
   two <- multivariate(V = V, random = c(random, list(row = ~ 1 | row)), prior_heterogeneity = prior_random(allocation = list(
     allocation, random_variance_allocation(name = "b", terms = c("lab", "row"), sd = gamma)
   )))
-  expect_true(all(c("a: tau_total", "b: tau_total", "b: tau2_prop(lab)") %in% as.data.frame(summary(two))$parameter))
+  expect_true(all(c("a: tau_total", "b: tau_total", "b: tau2_prop(lab)") %in% colnames(posterior::as_draws_matrix(two, include_auxiliary = TRUE))))
   expect_true(is.finite(as.data.frame(hypothesis(two, "b: tau2_prop(lab) > 0.5"))$BF10))
   expect_error(multivariate(V = V, random = random, prior_heterogeneity = prior_random(
     allocation = allocation, site = random_block(sd = gamma), lab = random_block(sd = gamma)
@@ -118,7 +119,7 @@ test_that("separate allocations report the realized variances of their blocks", 
                  random_variance_allocation("sub", terms = c("study", "row"), parent = allocation_ref("pool", "branch"),
                                             scale = "mean_variance"))
   fit <- multivariate(V = V, random = random, prior_heterogeneity = prior_random(allocation = nested, lab = random_block(sd = half)))
-  draws <- unclass(posterior::as_draws_matrix(fit))
+  draws <- unclass(posterior::as_draws_matrix(fit, include_auxiliary = TRUE))
   expect_equal(as.numeric(draws[, "pool: tau_total"]^2), as.numeric(rowSums(draws[, c("tau(study)", "tau(row)", "tau(site)")]^2)))
   # The child doubles the variance of its branch, so the realized share is not the declared one.
   for (statement in c("pool: tau2_prop(site) > 0.5", "pool: tau_total > 0.5")) {
@@ -139,7 +140,7 @@ test_that("separate allocations report the realized variances of their blocks", 
   inside(range_of(fit, "pool: tau2_total"), c(.16, .32))
   # The same names in the only allocation of a model
   single <- multivariate(V = V, random = random[-3L], prior_heterogeneity = prior_random(allocation = nested))
-  draws_single <- unclass(posterior::as_draws_matrix(single))
+  draws_single <- unclass(posterior::as_draws_matrix(single, include_auxiliary = TRUE))
   a <- .analysis(single)
   expect_equal(as.numeric(.random_display(a, "pool: tau2_prop(branch)", TRUE)$values), 1 - as.numeric(draws_single[, "tau2_prop(site)"]))
   for (parameter in c("pool: tau_total", "tau_total")) inside(range_of(single, parameter), c(.4, .4 * sqrt(2)))

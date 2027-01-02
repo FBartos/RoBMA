@@ -21,7 +21,7 @@ initial count and at most ten million.}
 
 \item{scrambles}{Number of randomized replicates, an integer from 2 to 1024.}
 
-\item{relative_tolerance}{Positive relative error tolerance.}
+\item{relative_tolerance}{Positive relative error tolerance, at most .005.}
 
 \item{seed}{Positive integer seed for integration, at most
 \code{.Machine$integer.max}.}

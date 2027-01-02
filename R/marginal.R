@@ -332,7 +332,7 @@
 #' @section Derivation:
 #' 1. In a two-axis unrestricted block, positive diagonal rescalings cancel
 #'    in the ratio. An off-diagonal entry in the principal part of
-#'    `.random_basis()` mixes coordinates. Flag this case for `.target()`.
+#'    the map to original units mixes coordinates. Flag this case for `.target()`.
 #'    A separate derived intercept does not change the original slope axes.
 #' 2. `.axis_correlation_event()` intersects `.root_positive_event()`
 #'    masks for the two axes of an unrestricted pair, following `sd_index`

@@ -126,10 +126,10 @@ its logarithm is missing.
 Chain-major storage places all iterations of one chain before those of the
 next. The array axes are iteration, chain and variable.
 
-When centered predictors imply an intercept that the formula omits, the
-draws in original units include it as \code{mu_intercept}. When a formula
-cannot be represented in original units, the affected coefficients remain on
-the fitted scale with a \code{RoBMA_original_scale_unavailable} warning.
+When centered predictors imply coefficients that the formula omits, the
+draws in original units include them, as \code{mu_intercept} of \code{~ 0 + x}.
+The coefficients of a scale formula are missing in draws without
+heterogeneity.
 
 Coefficients have the names of \code{\link[=summary.brma]{summary.brma()}} after \code{mu_} or \code{log_tau_}, as
 \code{mu_f[dif: a]} or, with \code{coefficient_coding = "raw"}, \verb{mu_f\{1\}}. The raw
@@ -149,9 +149,8 @@ standard deviations, variances and correlations of the coefficients such as
 Use \code{\link{pooled_heterogeneity}} for the average over the sample.
 Correlation and variance-share columns for formula random effects can
 contain \code{NA} when the relevant variance is zero. Summarize them on
-defined rows. A continuous random slope exposes its variance share by
-default. Indexed levels expose variance multipliers. Auxiliary exports add
-the remaining shares, multipliers, absolute variances, and sampled latent
+defined rows. The default variables are the parameters of \code{\link[=summary.brma]{summary.brma()}}. Auxiliary exports add
+the total heterogeneity, shares, multipliers, variances, and sampled latent
 coordinates when present. Integrating out a latent effect does not create a
 posterior monitor for it. To obtain fitted conditional draws use
 \code{predict(type = "estimate", conditioning_depth = "estimate")}. Use

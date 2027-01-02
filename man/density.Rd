@@ -103,8 +103,10 @@ conditions on the intercept variance share and accounts for both
 monotone branches of the correlation map. For larger shifts it
 conditions on the fitted correlation.
 Use \code{standardized_coefficients = TRUE} to test the fitted correlation.
-For more than two axes a correlation involving a shifted intercept
-requires the fitted basis.
+Other SDs and correlations that depend on the origin of the predictors, such as those next to
+several random slopes, have a prior that is computed numerically from the priors of the fitted
+parameters. Test a point with \code{density_method = "KDE"}. An SD that is a sum of several fitted ones
+has no test at zero. Test its terms with \code{standardized_coefficients = TRUE} instead.
 
 Explicit independent SD declarations retain the separate SD law on
 every coefficient axis. For independent half-Normal SDs with a common
@@ -124,8 +126,7 @@ matrix use the fitted partial correlations and the marginal correlation
 law. With a random intercept and slope in one of several independent
 blocks, \code{study: tau(intercept)} uses both the study's allocation and
 the intercept's share within the study. The label \code{tau(study)}
-measures the SD of the entire block. Use the fitted basis when centering
-mixes axes. For example, \code{lab: rho(intercept,x)} selects the
+measures the SD of the entire block. For example, \code{lab: rho(intercept,x)} selects the
 correlation within a named block even if other blocks have correlations.
 A coefficient multiplier is defined without its block. Conditional
 results use the draws that include the block. Its proportion of the block

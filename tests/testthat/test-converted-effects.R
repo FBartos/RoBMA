@@ -136,3 +136,15 @@ test_that("conditional quantities of random effects use the draws with heterogen
   expect_equal(given$Mean[given$parameter == "tau(intercept)"], mean(draws[on, "tau(intercept)"]))
   expect_equal(given$Mean[given$parameter == "rho(intercept,x)"], mean(draws[on, "rho(intercept,x)"]))
 })
+
+test_that("summary_heterogeneity() notes the unit of the slopes in variance shares", {
+  set.seed(3)
+  d <- data.frame(y = rnorm(24), x = rnorm(24, 2, 3), id = rep(1:8, each = 3L))
+  notes <- function(...) {
+    fit <- brma.mv(yi = y, V = diag(.09, 24L), data = d, measure = "SMD", random = ~ us(1 + x | id), sample = 100L, chains = 1L,
+                   burnin = 50L, adapt = 100L, seed = 35L, silent = TRUE, convergence_checks = NULL, ...)
+    paste(utils::capture.output(print(summary_heterogeneity(fit))), collapse = " ")
+  }
+  expect_match(notes(), "slopes per SD of the predictors", fixed = TRUE)
+  expect_no_match(notes(standardize_continuous_predictors = FALSE), "per SD", fixed = TRUE)
+})

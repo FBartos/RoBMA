@@ -504,10 +504,14 @@ NULL
 #' random effects, the standard deviations such as `tau(study)` are those of
 #' [summary_heterogeneity()], with continuous predictors of the scale formula at their
 #' mean if the fitting call scaled them. Names such as `tau(intercept)`, next to
-#' random slopes, are in the original units. Check the
-#' `warnings` attribute for information on predictor scales.
+#' random slopes, are in the units of `standardized_coefficients`. The totals and
+#' shares of several random effects are in [summary_heterogeneity()] and, with
+#' `include_auxiliary = TRUE`, in [as_draws()].
 #'
 #' @param object A fitted analysis.
+#'
+#' @param standardized_coefficients Return the coefficients of the fitted,
+#' standardized predictors instead of those in original units.
 #'
 #' @param coefficient_coding Report the effects of factor levels (`"effects"`) or
 #' the coefficients of the design columns (`"raw"`). See [summary.brma()].
@@ -1117,23 +1121,30 @@ NULL
 #' columns, `tau(f{1})` of the raw coding. For mean-difference contrasts this is the same
 #' SD, for orthonormal ones the SD of a level is \eqn{\sqrt{(K-1)/K}} times as
 #' large. For the SDs of the levels themselves and the correlations between
-#' them fit `random = ~ 0 + f | study` with `formula_parsing = "R"`.
+#' them fit `random = ~ un(f | study)`.
 #'
-#' A formula can leave out lower-order terms, as in `~ x:z`. If the predictors were centered
-#' for fitting, their coefficients in original units follow from those of the fitted
+#' The coefficients in original units are at zero of the continuous predictors, those of
+#' `standardized_coefficients = TRUE` at their means. For random slopes the SDs and correlations of the
+#' lower-order coefficients change with this origin, as `tau(intercept)` next to `tau(x)`. In a block such as
+#' `us(1 + f * x | study)` with mean-difference or orthonormal contrasts of `f`, the SDs of the
+#' deviations differ between the levels at `x = 0`. The table then has `tau(f[dif: a])` of every
+#' level and the correlations between them.
+#'
+#' A formula can leave out lower-order terms, as in `~ x:z` or `~ us(1 + x:z | study)`. If the predictors were centered
+#' for fitting, the coefficients, SDs and correlations of these terms in original units follow from those of the fitted
 #' model. The table has rows for them, and a note names them. They have no inclusion of
-#' their own. Use `standardized_coefficients = TRUE` for the coefficients of the fitted
-#' model and [summary_heterogeneity()] for detailed variances and allocations.
+#' their own.
+#'
+#' The common table has the SDs and correlations of the random effects. Their total and
+#' its division are in [summary_heterogeneity()].
 #'
 #' Scale tables report the baseline SD as `exp(intercept)`. The other
 #' coefficients are changes in log SD. Exponentiate them to obtain SD
-#' multipliers. With several scale formulas, each table names its target. The
-#' common table can include random-effect correlations, variance shares for
-#' slopes and variance multipliers for indexed levels. Separate allocations
-#' spanning several random blocks report the realized total SD (`tau_total`)
-#' and each block's variance proportion (`tau2_prop`) under the allocation
-#' name. Conditional proportions for a gated split require inclusion of the
-#' component and a competitor in the split, with a positive parent scale.
+#' multipliers. With several scale formulas, each table names its target.
+#' In models without heterogeneity a scale formula has no effect. The estimate and the inclusion Bayes factor of a
+#' scale predictor, and those of a variance allocation or a correlation, therefore use
+#' only the models with heterogeneity, and a note says so. Their prior inclusion
+#' probability is the stated one.
 #'
 #' For a selection fit, [selection_sensitivity_diagnostics()] retrieves any
 #' stored comparison separately.
@@ -1449,16 +1460,6 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
   }, "")
 }
 
-.law_default_bounds <- function(law) {
-  if (inherits(law, "bt_law")) return(BayesTools::bt_law_info(law)$natural_support)
-  c(-Inf, Inf)
-}
-
-.law_is_truncated <- function(law) {
-  if (inherits(law, "bt_law")) return(isTRUE(BayesTools::bt_law_info(law)$truncated))
-  FALSE
-}
-
 .law_label <- function(law, contrast = NULL, digits = 2) {
   if (inherits(law, "bt_law")) {
     info <- BayesTools::bt_law_info(law, digits = as.integer(digits), show_contrast = FALSE)
@@ -1595,7 +1596,10 @@ NULL
 #' without posterior draws. A joint prior of the components replaces the product, as with
 #' `prior_mods = prior_R2()`, whose moderators need heterogeneity. Impossible
 #' combinations are left out. With all components fixed, the marginal set is
-#' empty and the individual table shows a single model. A marginal row compares
+#' empty and the individual table shows a single model. Without heterogeneity a
+#' scale formula and the correlation or allocation `rho` have no effect, so the
+#' individual table has one model for all their states, and their marginal
+#' tables use only the models with heterogeneity. A marginal row compares
 #' one state to the union of the other states of that component. An individual
 #' row compares one model to all other models. The `Hypothesis` column in a
 #' marginal table labels null and alternative states. Several states can belong
@@ -1856,10 +1860,7 @@ as.data.frame.summary.brma <- function(x, row.names = NULL, optional = FALSE,
 #' \code{parameter} retains the displayed row label. Printed quantile labels are
 #' returned as syntactic \code{CI_} column names.
 #'
-#' @details When the original predictor scale is unavailable, the data frame
-#' carries an `original_scale_unavailable` attribute and signals a
-#' `RoBMA_original_scale_unavailable` warning. Bounds on Bayes factors have
-#' companion `*_bound_operator` columns.
+#' @details Bounds on Bayes factors have companion `*_bound_operator` columns.
 #'
 #' @param x A fitted analysis or one of its summaries.
 #'

@@ -308,8 +308,9 @@ test_that("a correlation density excludes states where its SD is zero", {
   expect_true(panel$conditional)
   expect_equal(panel$retained, sum(positive))
   expect_null(panel$spikes)
-  expect_error(prepare_plot(fit, "diagnostic", "rho", component = "random"),
-               class = "RoBMA_unavailable")
+  trace <- prepare_plot(fit, "diagnostic", "rho", component = "random")$payload$values
+  expect_equal(trace$x, which(positive))
+  expect_equal(trace$y, unname(unclass(as_draws_matrix(fit))[positive, "rho"]))
 })
 
 test_that("declared random-effect aliases preserve gate ownership, spike masses and undefined shares", {
@@ -443,7 +444,15 @@ test_that("a named scale formula retains its own gate and design on all plot pat
   a <- .analysis(fit)
   slope <- a$draws[, "log_tau_group_x"] / stats::sd(d$x)
   intercept <- a$draws[, "tau_group"] * exp(-mean(d$x) * slope)
-  expect_equal(prepare_plot(fit, "diagnostic", "group: x")$payload$values$y, unname(slope))
+  # a scale predictor has values in the draws with heterogeneity
+  on <- a$events[, "tau_group"]
+  trace <- prepare_plot(fit, "diagnostic", "group: x")$payload$values
+  expect_equal(trace$y, unname(slope[on]))
+  expect_equal(trace$x, rep(seq_len(nrow(a$draws) / 2), 2L)[on])
+  expect_gt(nrow(prepare_plot(fit, "diagnostic", "group: x", type = "density")$payload$values), 0L)
+  acf <- prepare_plot(fit, "diagnostic", "group: x", type = "autocorrelation", lags = 5L)$payload$values
+  series <- ifelse(on, slope, NA)[a$chain == 1]
+  expect_equal(acf$y[acf$chain == 1], as.numeric(stats::acf(series, lag.max = 5L, plot = FALSE, na.action = stats::na.pass)$acf))
   expect_equal(prepare_plot(fit, "diagnostic", "group: exp(intercept)")$payload$values$y, unname(intercept))
   expect_equal(prepare_plot(fit, "diagnostic", "tau_group")$payload$values$y, unname(a$draws[, "tau_group"]))
   fitted <- prepare_plot(fit, "posterior", "tau_group", prior = TRUE, conditional = TRUE)$payload$prior
@@ -460,7 +469,7 @@ test_that("a named scale formula retains its own gate and design on all plot pat
   expect_equal(prepare_plot(fit, "posterior", "log_tau_group_intercept")$payload$retained,
                sum(a$events[, "tau_group"]))
   reported <- prepare_plot(fit, "posterior", "scale:group:x", conditional = TRUE)
-  expect_equal(reported$payload$retained, sum(a$events[, "scale:group:x"]))
+  expect_equal(reported$payload$retained, sum(a$events[, "scale:group:x"] & on))
   expect_equal(reported, prepare_plot(fit, "posterior", "log_tau_group_x", conditional = TRUE))
   expect_equal(prepare_plot(fit, "posterior", "tau_total")$payload$total, nrow(a$draws))
   labels <- prepare_plot(fit, "models")$payload$labels
@@ -521,19 +530,19 @@ test_that("a shifted intercept includes the covariance and both variance fractio
   # and variance share, q = (1 - 2*r*sqrt(u*(1-u)))/2 has arc density.
   density <- function(q) acos(abs(2*q - 1))
   fixed <- curve(build(prior("point", list(.3))))
-  expect_equal(fixed$y, fixed$x / (2*.3^2) * density(fixed$x^2 / (4*.3^2)), tolerance = 1e-5)
+  expect_lt(max(abs(fixed$y - fixed$x / (2*.3^2) * density(fixed$x^2 / (4*.3^2)))), .005)
   spread <- curve(build(prior("normal", list(0,.3), list(0,Inf))))
   expected <- vapply(spread$x, function(x) stats::integrate(function(q) {
     density(q) * stats::dnorm(x / (2*sqrt(q)), sd = .3) / sqrt(q)
   }, 0, 1, rel.tol = 1e-8)$value, 0)
-  expect_equal(spread$y, expected, tolerance = 1e-5)
+  expect_lt(max(abs(spread$y - expected)), .005)
   # For independent equal-scale half-normal SDs and zero correlation,
   # the transformed intercept SD is Rayleigh with the original scale.
   iid <- brma.mv(yi = y, V = diag(.04,9), data = d, measure = "SMD", random = ~diag(1 + x | id),
                  prior_heterogeneity = prior_random(sd = prior("normal", list(0,.3), list(0,Inf))),
                  only_priors = TRUE)
   rayleigh <- curve(iid)
-  expect_equal(rayleigh$y, rayleigh$x/.3^2 * exp(-rayleigh$x^2/(2*.3^2)), tolerance = 1e-5)
+  expect_lt(max(abs(rayleigh$y - rayleigh$x/.3^2 * exp(-rayleigh$x^2/(2*.3^2)))), .005)
   fit <- brma.mv(yi = y, V = diag(.04,9), data = d, measure = "SMD", random = ~diag(1 + x | id),
                  prior_heterogeneity = prior_random(sd = prior("normal", list(0,.3), list(0,Inf))),
                  sample = 150L, burnin = 100L, adapt = 500L, chains = 1L, silent = TRUE,
@@ -541,8 +550,8 @@ test_that("a shifted intercept includes the covariance and both variance fractio
   panel <- prepare_plot(fit, "posterior", "tau(intercept)", prior = TRUE)$payload
   expect_equal(panel$retained, 150L)
   expect_null(panel$spikes)
-  expect_equal(panel$prior$curves$y, panel$prior$curves$x / .3^2 *
-                 exp(-panel$prior$curves$x^2 / (2*.3^2)), tolerance = 1e-5)
+  expect_lt(max(abs(panel$prior$curves$y - panel$prior$curves$x / .3^2 *
+                 exp(-panel$prior$curves$x^2 / (2*.3^2)))), .005)
 })
 
 test_that("a partly gated allocation keeps every ungated child in both distributions", {

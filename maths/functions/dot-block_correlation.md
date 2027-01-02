@@ -6,7 +6,7 @@ Binds a correlation selector to its fitted coordinates for [`.block_target()`](d
 | | |
 | --- | --- |
 | Function | `.block_correlation()` in [R/hypothesis-allocation.R](../../R/hypothesis-allocation.R) |
-| Refers to | [`.block_target()`](dot-block_target.md), [`.cpc_target()`](dot-cpc_target.md), [`.projected_law()`](dot-projected_law.md) |
+| Refers to | [`.block_target()`](dot-block_target.md), [`.cpc_target()`](dot-cpc_target.md) |
 | Referred to by | none |
 | Name also occurs in | `.block_target()` |
 
@@ -26,7 +26,7 @@ at least one positive axis in other structures.
 1. With identity correlation among $`k`$ directions, the squared
    projection is $`\rho_{\rm total}^2=\sum_{j=1}^k r_j^2`$ for pair
    correlations $`r_j`$. One direction gives $`|r_1|`$. With the
-   LKJ law of $`p`$ axes, [`.projected_law()`](dot-projected_law.md) gives the
+   LKJ law of $`p`$ axes, `.projected_prior()` gives the
    square a $`\mathrm{Beta}(k/2,\eta+(p-k-1)/2)`$ law for shape $`\eta`$.
 2. Otherwise intersect the path gates with `.root_positive_event()` or
    `.axis_correlation_event()`. A common positive scale cancels. Map the

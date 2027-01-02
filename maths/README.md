@@ -45,7 +45,6 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | Name | Computes |
 | --- | --- |
 | [`.reported_terms()`](functions/dot-reported_terms.md) | Draws of the reported regression coefficients |
-| [`.projected_law()`](functions/dot-projected_law.md) | Prior of a correlation with a centered factor |
 
 ## R/comparison.R
 
@@ -63,6 +62,12 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`.explicit_scale_plan()`](functions/dot-explicit_scale_plan.md) | Independently specified random-effect scales |
 | [`.component_scales()`](functions/dot-component_scales.md) | Scale multipliers of multivariate random blocks |
 | [`.component_scale_display()`](functions/dot-component_scale_display.md) | Reporting the component scale intercept |
+
+## R/converted-effects.R
+
+| Name | Computes |
+| --- | --- |
+| [`.converted_parts()`](functions/dot-converted_parts.md) | Prior and posterior of converted random-effect quantities |
 
 ## R/density-chart.R
 
@@ -210,6 +215,13 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`.sampling_factor()`](functions/dot-sampling_factor.md) | Latent representation of known sampling error |
 | [`.gaussian_intercept_monitors()`](functions/dot-gaussian_intercept_monitors.md) | Conditional draws of a monitored random intercept |
 
+## R/formula-parsing.R
+
+| Name | Computes |
+| --- | --- |
+| [`.factor_contrasts()`](functions/dot-factor_contrasts.md) | Contrasts of the factors of a formula |
+| [`.original_record()`](functions/dot-original_record.md) | Coefficients in original units |
+
 ## R/hypothesis-allocation.R
 
 | Name | Computes |
@@ -299,7 +311,6 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`known_v_factor()`](functions/known_v_factor.md) | Sampling error from independent and shared sources |
 | [`.group_priors()`](functions/dot-group_priors.md) | One prior declaration per formula term |
 | [`.scale_plan()`](functions/dot-scale_plan.md) | Heterogeneity regression and prior groups |
-| [`.resolve_contrasts()`](functions/dot-resolve_contrasts.md) | Factor contrasts under declared formula parsing |
 
 ## R/paired.R
 
@@ -383,8 +394,6 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | --- | --- |
 | [`.allocated_sd()`](functions/dot-allocated_sd.md) | Prior of an SD allocated along a path |
 | [`.allocation_prior_cases()`](functions/dot-allocation_prior_cases.md) | Displayed prior conditional on allocation events |
-| [`.direction_density()`](functions/dot-direction_density.md) | Projected variance fraction of two coefficients |
-| [`.shifted_axis()`](functions/dot-shifted_axis.md) | Original intercept SD under allocation |
 | [`.random_prior()`](functions/dot-random_prior.md) | Marginal prior of a random component |
 | [`.axis_prior()`](functions/dot-axis_prior.md) | Prior projections of independent SD declarations |
 
@@ -566,10 +575,11 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`.summary_blocks()`](functions/dot-summary_blocks.md) | Posterior values and conditioning events |
 | [`coef.brma()`](functions/coef.brma.md) | Posterior means and gate frequencies |
 | [`.estimate_bt_table()`](functions/dot-estimate_bt_table.md) | Posterior summaries of a reported block |
+| [`.inclusion_scope()`](functions/dot-inclusion_scope.md) | Models that an inclusion probability counts |
 | [`.inclusion_row()`](functions/dot-inclusion_row.md) | Evidence for a model event |
 | [`summary.brma()`](functions/summary.brma.md) | Component and parameter summaries |
 | [`summary_models.RoBMA()`](functions/summary_models.RoBMA.md) | Declared marginal and individual models |
-| [`.scale_coordinates()`](functions/dot-scale_coordinates.md) | Scale regression coefficients |
+| [`.scale_coordinates()`](functions/dot-scale_coordinates.md) | SD at the intercept of a scale formula |
 
 ## R/transform.R
 

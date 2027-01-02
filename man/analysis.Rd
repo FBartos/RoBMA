@@ -242,8 +242,13 @@ lose a level of such an index.}
 \item{prior_baserate, prior_lograte}{Probability or log-rate prior for the common arm midpoint.}
 \item{V}{Known sampling covariance matrix, a list of the square matrices on its diagonal in the order of the estimates, a variance vector or a \code{known_v_factor()} declaration. With a singular covariance, redundant estimates such as all pairwise contrasts of a study with several arms are refused if they make the posterior improper and give a warning otherwise.}
 \item{random}{A random formula such as \code{~1 | study} or \code{~us(1 + x | study)} or a list of intercept formulas.
-A random-only factor defaults to treatment coding. Set
-\code{random_block(contrasts = ...)} to change that block explicitly.
+A plain bar or \code{us()} holds coefficients: \code{~ us(1 + f | study)} has an intercept and the coefficients of the contrasts
+of \code{f}. Random effects use the contrasts of the moderators, which \code{set_contrast_factor_predictors} sets also for a factor
+that is only here. \code{random_block(contrasts = ...)} states others for one block.
+\code{un(f | study)}, \code{id(f | study)} and \code{diag(f | study)} have one effect for each level of \code{f} under every contrast, like
+\code{"UN"}, \code{"ID"} and \code{"DIAG"} of \code{metafor::rma.mv()}: with free correlations, or uncorrelated with one SD or with one SD
+for each level. With a written \code{1 +} or \code{0 +}, such as \code{diag(0 + f | study)}, they hold coefficients, too.
+\code{cs()}, \code{hcs()}, \code{ar1()}, \code{har()} and \code{car()} always describe levels.
 The wrappers \code{random()} and \code{re()} accept a block name.
 A random effect cannot have the name \code{total}, or \code{common} with its
 own scale formula or a single SD of its own, because \code{tau_total} and \code{tau_common} are
@@ -319,7 +324,7 @@ gated blocks.}
 \item{cluster}{Group identifier shared by related estimates.}
 \item{prior_heterogeneity_allocation, prior_heterogeneity_allocation_null}{Prior and optional null law for the between-cluster variance proportion. The default is a uniform alternative without a null. Set the alternative to \code{NULL} or \code{FALSE} to use only the null. Model averaging also accepts lists of laws with relative prior weights.}
 \item{prior_effect, prior_heterogeneity, prior_mods}{Effect, heterogeneity and moderator priors. For moderators a named list can specify laws by term, such as \code{list(f = prior_factor("mnormal", list(0, 0.5)))}, not by coefficient. Interactions have the names of \code{terms()}, in which \code{f:x} can be \code{x:f}.
-The contrasts of a factor decide which priors its terms accept. Mean-difference and orthonormal contrasts need \code{prior_factor()} with an \code{"mnormal"}, \code{"mt"} or \code{"mcauchy"} distribution, treatment and independent contrasts a univariate prior. A point at zero, a flat prior and \code{prior_regularized()} are available for all contrasts. \code{prior_R2()} is as well, except for terms whose columns add up to a constant, such as the main effect of a factor with independent contrasts. \code{prior_ordered()} sets cumulative contrasts. Other priors are refused. One prior for all moderators follows the same rule. If it is a \code{prior_factor()}, the coefficient of a numeric moderator has its univariate form, and a moderator with several numeric columns such as \code{poly(x, 2)} needs a prior of its own for \code{"mt"} and \code{"mcauchy"}. An interaction of factors with both kinds of contrasts also accepts a normal prior with mean zero.
+The contrasts of a factor decide which priors its terms accept. Mean-difference and orthonormal contrasts need \code{prior_factor()} with an \code{"mnormal"}, \code{"mt"} or \code{"mcauchy"} distribution, treatment and independent contrasts a univariate prior. A point at zero, a flat prior and \code{prior_regularized()} are available for all contrasts. \code{prior_R2()} is as well, except for terms whose columns add up to a constant, such as the main effect of a factor with independent contrasts. \code{prior_ordered()} sets cumulative contrasts. Other priors are refused. One prior for all moderators follows the same rule. If it is a \code{prior_factor()}, the coefficient of a numeric moderator has its univariate form, and a moderator with several numeric columns such as \code{poly(x, 2)} needs a prior of its own for \code{"mt"} and \code{"mcauchy"}. An interaction with a factor that has mean-difference or orthonormal contrasts needs a multivariate prior as well. The prior of an interaction does not change a contrast.
 Model-averaged scalar effects and heterogeneity accept lists of alternative
 laws with relative prior weights. The indicator records the selected law,
 while the inclusion probability sums the mass over all alternatives.
@@ -333,38 +338,34 @@ The remaining functions accept \code{\link[BayesTools]{prior_mixture}} and
 \code{\link[BayesTools]{prior_spike_and_slab}} as a single prior. If it has a point at zero,
 \code{summary()} shows the inclusion of the parameter next to its estimate, which
 averages over the point, as all other results do. A moderator term has one inclusion for all its coefficients.
-\code{brma()} refuses a point at zero in the heterogeneity prior of a scale regression, which needs a positive intercept.
-\code{brma.mv()} accepts it, and the excluded state has no heterogeneity at any value of the scale predictors.
+With a scale regression, a point at zero in the heterogeneity prior stands for no heterogeneity at any value of the scale predictors.
+The model-averaged functions include this point by default, also with \code{scale}. A prior of the intercept stated in \code{prior_scale} is
+used as it is, without an added point.
 A point at zero cannot be combined with inclusion probabilities in \code{random_variance_allocation()},
 nor used for a moderator that supplies the SD of the random effects.}
 \item{prior_effect_null, prior_heterogeneity_null, prior_mods_null}{Corresponding null laws for averaging. Defaults to a point at zero.}
 \item{prior_bias}{One or more bias mechanisms appropriate to the model.}
 \item{prior_bias_null}{Null bias mechanism, by default no adjustment.}
 \item{standardize_continuous_predictors}{Center and scale numeric moderators in the fitted design.}
-\item{set_contrast_factor_predictors}{Coding for categorical moderators.}
-\item{formula_parsing}{Use \code{"declared"} (the default) for the
-declared contrast basis on each term, or \code{"R"} for the level
-indicators and contrast columns of \code{\link[stats]{model.matrix}}.
-This choice applies to location, scale and random coefficient formulas.
-For example, under R coding, \code{~ 0 + group} fits one coefficient per
-level. In \code{~ group + group:x}, \code{group} has contrast columns
-and \code{group:x} has one slope per level. Scale formulas always retain
-a positive SD intercept. Random logical predictors keep a single TRUE
-column. Under R coding, standardized logical predictors in fixed formulas
-are numeric. Under declared coding, a logical predictor is a factor with
-the levels \code{FALSE} and \code{TRUE}.
+\item{set_contrast_factor_predictors}{Contrast of factor predictors in \code{mods}, \code{scale} and \code{random}:
+\code{"treatment"} for differences from the reference level, \code{"meandif"} or \code{"orthonormal"} for deviations from the average of the
+levels, or \code{"independent"} for a coefficient of every level. Use one value for all factors or a vector with one for each,
+such as \code{c(f = "meandif", h = "treatment")}. A factor has one contrast in all terms of a formula. A prior of its main effect
+that has a contrast, such as \code{prior_factor(contrast = "independent")} or \code{prior_ordered()}, sets it.}
+\item{formula_parsing}{Columns of factors with treatment contrasts in \code{mods}, \code{scale} and \code{random}. With
+\code{"declared"} (the default) a term has the same columns whichever other terms the formula has, and a term that the formula
+leaves out is zero. In \code{~ f:x}, the slope of \code{x} is then zero in the reference level of \code{f}. With \code{"R"} the columns are those of
+\code{\link[stats]{model.matrix}}: a term whose lower-order term is left out has one coefficient for every level, as with
+independent contrasts, so that \code{~ 0 + f} has a mean and \code{~ f:x} a slope for every level. The other contrasts have the same columns
+with both settings. With mean-difference contrasts, \code{~ 0 + f} fixes the average of the levels at zero. Use independent contrasts for
+separate means of the levels. Logical predictors are factors with the levels \code{FALSE} and \code{TRUE}.
 
-With declared treatment contrasts, a formula such as \code{~ f + f:x} has no
-slope of \code{x} for the reference level of \code{f}. A message of class
-\code{RoBMA_formula_reference_zero} names every coefficient of a reference
-level that is fixed at zero this way.
+A message of class \code{RoBMA_formula_restriction} names the coefficients and correlations that a formula fixes at zero, and the
+value of the predictors at which they are zero. Continuous predictors are centered by default, so \code{~ x:z} without \code{x} and \code{z}
+fixes their effects at zero at the means of the predictors. The estimates in original units have rows for these terms. Use
+\code{standardize_continuous_predictors = FALSE} to fix them at zero of the predictors, as \code{lm()} does.
 
-Give level-coded terms a treatment or independent prior. Centered and
-ordered priors on those terms are unavailable, except for a point at
-zero. For model averaging, a treatment default can be set with
-\code{set_contrast_factor_predictors = "treatment"}. If a change to
-original units has no unique representation, the summary retains the
-affected formula on its fitted scale and records the reason.}
+Scale formulas always have an intercept. For a separate SD of every level use \code{random = ~ diag(f | study)}.}
 \item{prior_unit_information_sd}{Scale of a single observation for the prior defaults.}
 \item{rescale_priors}{Multiplier for the scale of default and explicit effect, moderator and heterogeneity priors, including null priors. Point values, bias mechanisms and the SD priors stated in \code{prior_random()} retain their declared units.}
 \item{prior_informed_field, prior_informed_subfield}{Medical prior field and calibration subgroup.}

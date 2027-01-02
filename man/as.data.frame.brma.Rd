@@ -44,10 +44,7 @@ The leading \code{component} column identifies the summary section and
 returned as syntactic \code{CI_} column names.
 }
 \details{
-When the original predictor scale is unavailable, the data frame
-carries an \code{original_scale_unavailable} attribute and signals a
-\code{RoBMA_original_scale_unavailable} warning. Bounds on Bayes factors have
-companion \verb{*_bound_operator} columns.
+Bounds on Bayes factors have companion \verb{*_bound_operator} columns.
 }
 \seealso{
 \code{\link[=summary.brma]{summary.brma()}}

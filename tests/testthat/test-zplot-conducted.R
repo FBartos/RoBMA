@@ -871,10 +871,8 @@ test_that("rare discoveries are found for every draw and in both directions", {
   }
   se <- rep(c(.08, .12), 4)
   y <- .01 + c(.01, .08, -.05, -.13, -.04, .13, .06, -.02)
-  for (tolerance in c(.005, .01)) {
-    strict <- conducted(y, se, prior("normal", list(.01, .05)), "two-sided", .05, stats::qnorm(.9995), 40L, tolerance)
-    expect_lt(max(abs(strict$EDR / strict$reference - 1)), .05)
-  }
+  strict <- conducted(y, se, prior("normal", list(.01, .05)), "two-sided", .05, stats::qnorm(.9995), 40L)
+  expect_lt(max(abs(strict$EDR / strict$reference - 1)), .05)
   # Estimates in the opposite direction are published rarely, so that few of them stand for many conducted studies.
   opposite <- conducted(c(.08, .15, .02, -.06), rep(.1, 4), prior("normal", list(.07, .01)), "one-sided", .02, stats::qnorm(.975), 60L)
   expect_lt(abs(mean(1 / opposite$EDR) / mean(1 / opposite$reference) - 1), .03)

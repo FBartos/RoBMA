@@ -59,7 +59,10 @@ tables use the product of the component prior masses and retain combinations
 without posterior draws. A joint prior of the components replaces the product, as with
 \code{prior_mods = prior_R2()}, whose moderators need heterogeneity. Impossible
 combinations are left out. With all components fixed, the marginal set is
-empty and the individual table shows a single model. A marginal row compares
+empty and the individual table shows a single model. Without heterogeneity a
+scale formula and the correlation or allocation \code{rho} have no effect, so the
+individual table has one model for all their states, and their marginal
+tables use only the models with heterogeneity. A marginal row compares
 one state to the union of the other states of that component. An individual
 row compares one model to all other models. The \code{Hypothesis} column in a
 marginal table labels null and alternative states. Several states can belong

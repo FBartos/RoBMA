@@ -28,10 +28,8 @@ are the coordinates of [`.random_measures()`](dot-random_measures.md).
    for the transformed coefficient.
 2. Use [`.scale_coordinates()`](dot-scale_coordinates.md) for the scale regression. For a cluster
    split use inclusion of the allocation and positive total SD. Pair
-   block SDs and multipliers with block inclusion. For shares use the
-   relevant split and `.share_active()` or the positive root where
-   appropriate. Correlations require defined variances. Keep local
-   and global denominators separate.
+   the SDs of a random effect with its inclusion. Correlations also
+   require a positive common SD.
 3. For PET, PEESE or selection weights use the event that the sampled
    branch has that mechanism. A single two-sided law of a fit without
    model averaging reports each symmetric interval once. Model-averaged

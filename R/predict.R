@@ -518,22 +518,6 @@
   ev
 }
 
-# Declared check for whether competing blocks in the same split carry gates
-# outside every target block's gate set (so conditional shares restrict beyond
-# target inclusion alone).
-# Model and estimand in `.block_active()`.
-.share_has_competing_gate <- function(a, target_keys, denom_keys = names(a$mv$blocks)) {
-  other_keys <- setdiff(denom_keys, target_keys)
-  if (!length(target_keys) || !length(other_keys)) return(FALSE)
-  key_gates <- function(k) {
-    if (length(a$mv$gate_paths)) a$mv$gate_paths[[k]]
-    else if (k %in% names(a$mv$switches)) unname(a$mv$switches[[k]])
-    else character(0)
-  }
-  tgt_gates <- Reduce(intersect, lapply(target_keys, key_gates))
-  any(vapply(other_keys, function(k) length(setdiff(key_gates(k), tgt_gates)) > 0L, logical(1L)))
-}
-
 # Model and estimand in `.block_active()`.
 .scale_event <- function(a, keys) {
   if (!is.null(a$component_scale) && length(keys)) {

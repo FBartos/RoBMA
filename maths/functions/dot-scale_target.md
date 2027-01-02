@@ -6,7 +6,7 @@ Builds scalar hypotheses for the scale intercept, its logarithm and its variance
 | | |
 | --- | --- |
 | Function | `.scale_target()` in [R/scalar-scale.R](../../R/scalar-scale.R) |
-| Refers to | [`.divided_part()`](dot-divided_part.md), [`.total_division()`](dot-total_division.md) |
+| Refers to | [`.divided_part()`](dot-divided_part.md), [`.original_record()`](dot-original_record.md), [`.total_division()`](dot-total_division.md) |
 | Referred to by | [`.block_target()`](dot-block_target.md), [`.component_scale_local_target()`](dot-component_scale_local_target.md), [`.scalar_target()`](dot-scalar_target.md) |
 | Name also occurs in | `.block_target()`, `.component_scale_local_target()`, `.scalar_quantity()`, `.scale_total_target()` |
 
@@ -23,7 +23,7 @@ origin. The log intercept is $`\log T+w^\top\beta`$ only where $`T>0`$.
 ## Derivation
 
 1. For an SD name and at the fitted origin $`w=0`$. Otherwise take the slope entries in the
-   first row of `.original_basis()` as `map`, treating magnitudes below
+   first row of the map of [`.original_record()`](dot-original_record.md) as `map`, treating magnitudes below
    $`10^{-10}`$ as rounding error. For a predictor centered at $`m`$
    and divided by $`s`$, its weight is $`-m/s`$.
 2. `BayesTools::bt_linear_law()` takes the model and nonzero contrast

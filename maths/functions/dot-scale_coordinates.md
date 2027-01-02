@@ -1,27 +1,24 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
-# Scale regression coefficients
+# SD at the intercept of a scale formula
 
 Supplies the scale table and plot values.
 
 | | |
 | --- | --- |
 | Function | `.scale_coordinates()` in [R/summary.R](../../R/summary.R) |
-| Refers to | none |
+| Refers to | [`.reported_terms()`](dot-reported_terms.md) |
 | Referred to by | [`.summary_blocks()`](dot-summary_blocks.md) |
-| Name also occurs in | `.coefficient_block()`, `.scale_display()` |
+| Name also occurs in | `.scale_display()` |
 
 ## Model and estimand of scale coordinates
 
-For SD $`t\exp(z^T\alpha)`$ report the baseline SD and the changes
-in log SD per unit contrast in the requested basis.
+For SD $`t\exp(z^T\alpha)`$ report the SD at the origin of the
+requested units.
 
 ## Derivation
 
-1. Put $`(0,\alpha)`$ in `Z`. In raw units apply the coefficient map
-   `BayesTools::bt_basis()` for `design`. Its first coordinate $`c`$
-   gives baseline $`\exp(\log t+c)`$ for $`t>0`$. Preserve zero otherwise.
-2. For slopes multiply the transformed coefficients by each term's
-   contrast map. A change $`b`$ multiplies the SD by $`\exp(b)`$.
+With $`b`$ the first row of the map of `.reporting()` the SD is
+$`t\exp(b^T(0,\alpha))`$, and zero for $`t=0`$. [`.reported_terms()`](dot-reported_terms.md) has the slopes.
 
 ## What must not change
 

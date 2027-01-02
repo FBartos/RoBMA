@@ -8,7 +8,7 @@ Constructs continuous laws and atoms for [`.allocation_prior_cases()`](dot-alloc
 | Function | `.allocated_sd()` in [R/prior-allocation.R](../../R/prior-allocation.R) |
 | Refers to | [`.allocation_prior_cases()`](dot-allocation_prior_cases.md), [`.beta_product_probability()`](dot-beta_product_probability.md), [`.beta_product_scale_density()`](dot-beta_product_scale_density.md), [`.integrated_values()`](dot-integrated_values.md), [`.random_prior()`](dot-random_prior.md), [`.split_zero_density()`](dot-split_zero_density.md) |
 | Referred to by | [`.allocation_prior_cases()`](dot-allocation_prior_cases.md), [`.beta_product_scale_upper_density()`](dot-beta_product_scale_upper_density.md), [`.random_prior()`](dot-random_prior.md) |
-| Name also occurs in | `.allocation_prior_cases()`, `.block_prior()`, `.prior_request()`, `.random_prior()`, `.shifted_axis()` |
+| Name also occurs in | `.allocation_prior_cases()`, `.block_prior()`, `.prior_request()`, `.random_prior()` |
 
 ## Model and estimand of an allocated SD and variance
 

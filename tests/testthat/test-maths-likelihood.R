@@ -42,11 +42,13 @@ test_that("a two-axis projection has the radial law of a uniform disk", {
   fit <- brma.mv(yi = 1:12 / 10, V = diag(.04, 12), random = ~ 1 + f | study, mods = ~ f, measure = "SMD", only_priors = TRUE,
                  data = data.frame(f = factor(rep(letters[1:3], 4)), study = rep(1:4, each = 3)),
                  set_contrast_factor_predictors = "orthonormal", silent = TRUE)
-  info <- .projected_law(.analysis(fit, allow_prior = TRUE)$mv$structure, "rho_total(intercept,f)", TRUE)
+  prior <- .projected_prior(.analysis(fit, allow_prior = TRUE)$mv$structure, "rho_total(intercept,f)", TRUE)
+  expect_length(prior, 1L)
   at <- .4
-  p <- .projected_probability(info, at)
-  expect_equal(p$below, pi * at^2 / pi, tolerance = 1e-12)
-  expect_equal(p$density, 2 * pi * at / pi, tolerance = 1e-12)
+  # the disk of radius .4 in the unit disk, and its boundary
+  p <- .projected_probability(prior[[1L]]$closed, at)
+  expect_equal(p$below, at^2, tolerance = 1e-12)
+  expect_equal(p$density, 2 * at, tolerance = 1e-12)
 })
 
 test_that("deletion diagnostics match direct posterior enumeration", {

@@ -29,7 +29,11 @@
 - Drop factor levels without observations from the model.
 - Refuse redundant estimates with a singular sampling covariance if the posterior is improper, and warn about them otherwise.
 - Warn about the normal approximation of a Bayes factor at a limit of the parameter.
-- Report the coefficients of reference levels that a formula such as `~ f + f:x` fixes at zero in a message.
+- Name the coefficients and correlations that a formula such as `~ f:x`, `~ x:z` or `~ 0 + x` fixes at zero in a message.
+- Give a factor the same contrast in all terms and in the random effects, and set the contrast of each factor with `set_contrast_factor_predictors = c(f = "meandif", h = "treatment")`. Before, a factor only in `random` always had treatment contrasts.
+- Change only factors with treatment contrasts by `formula_parsing = "R"`.
+- Report models with omitted lower-order terms, such as `~ x:z`, in original units, with rows for the omitted terms. They were reported in standardized units.
+- Fit one effect per level with `un(f | study)`, `id(f | study)` and `diag(f | study)` under every contrast, as `metafor::rma.mv()` does.
 - Refuse priors of factor interactions that depend on the order of the levels.
 - Apply `rescale_priors` to uniform, gamma, exponential, lognormal and ordered priors.
 - Divide the prior of the total heterogeneity between the moderators and the random effects with `prior_mods = prior_R2()`. The random effects take the share of an excluded moderator, or `gate_action` gives it to the other moderators or removes it.
@@ -47,15 +51,22 @@
 - Return summaries, hypotheses, marginal means and heterogeneity as tables with an `as.data.frame()` method.
 - Print Bayes factors with digits that suit their size, and those below one as `1/x`.
 - Print a separate scale table for each random effect with a scale formula.
+- Show the SDs and correlations of random effects in `summary()` and `coef()`, and their total, shares and multipliers only in `summary_heterogeneity()` and `as_draws(include_auxiliary = TRUE)`.
+- Include models without heterogeneity by default in averaged functions with `scale`, and count only models with heterogeneity for the inclusion of scale predictors and of `rho`.
+- Refuse a `relative_tolerance` above its default .005 in `set_selection_likelihood_control()`.
+- Accept spike-and-slab priors of the heterogeneity in `brma()` with `scale`.
 - Report the adjusted heterogeneity in `summary_heterogeneity()`, with continuous predictors at their mean unless `standardize_continuous_predictors = FALSE`.
 - Use the same adjusted estimates for `mu` and `tau` in `hypothesis()` and plots, and for the SDs in `as_draws()`, `coef()`, `dfbetas()` and `covratio()`. `intercept` and `exp(intercept)` are the rows of `summary()` and follow `standardized_coefficients`.
 - Refuse predictors in `mods` and `scale` with the name of an estimate, such as `mu`, `effect`, `tau`, `tau2` or `heterogeneity`, or `rho` with a correlation or a variance allocation of random effects.
 - Refuse the name `total` for a random effect, and `common` for one with its own scale formula or a single SD of its own.
 - Test and plot the `intercept` in original units that `summary()` prints for a formula without an intercept.
 - Show diagnostic plots of standardized coefficients with `standardized_coefficients = TRUE`.
-- Accept every coefficient name that `summary()` prints, such as `log(x)`, `poly(x, 2)1`, `factor(k)[6]` and `study: x`, in `hypothesis()` and plots.
+- Accept every coefficient name that `summary()` prints, such as `log(x)`, `poly(x, 2)[1]`, `factor(k)[6]` and `study: x`, in `hypothesis()` and plots.
 - Report the effects of factor levels in `summary()`, `coef()`, `as_draws()`, `dfbetas()` and `influence()`, as `f[dif: a]` for the deviation from the mean and `f[b]` for the difference from the reference level. `coefficient_coding = "raw"` reports the coefficients of the design columns, as `f{1}`, and the total `o{total}` and shares `o[share: b]` of ordered factors. It replaces `transform_factors`.
 - Report the SD `tau(f)` of a level, the correlations `rho(intercept,f[dif: a])` of every level and `rho_total(intercept,f)` for random effects of factors with mean-difference or orthonormal contrasts.
+- Name the columns of `poly()`, `ns()` and `bs()` with brackets, as `poly(x, 2)[1]` instead of `poly(x, 2)1`.
+- Report `tau(f[dif: a])` of every level where the SDs of the levels differ in original units, as in `us(1 + f * x | study)`.
+- Test and plot the SDs and correlations of random slopes in original units.
 - Give random effects such as `f:poly(x, 2)` an SD for each column of the polynomial instead of one for the term.
 - Correlate the random effects of several factors with mean-difference or orthonormal contrasts, as in `(1 + f + h | study)`.
 - Write cells of interactions as `g[a]:f[v]` in `hypothesis()` and plots, and SDs and correlations also with their group, as `tau(f | study)` and `rho(1, f[a] | study)`.

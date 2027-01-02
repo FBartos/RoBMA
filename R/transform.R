@@ -26,23 +26,6 @@
   )
 }
 
-.measure_display_name <- function(measure) {
-  if (is.null(measure) || !is.character(measure) || length(measure) != 1L || is.na(measure)) {
-    return(NULL)
-  }
-  switch(measure,
-    SMD = "SMD",
-    ZCOR = "Fisher's z",
-    COR = "correlation",
-    RR = "log RR",
-    OR = "log OR",
-    IRR = "log IRR",
-    HR = "log HR",
-    RD = "RD",
-    NULL
-  )
-}
-
 # Keep output units in the printed title as well as in transformed draws.
 .effect_title <- function(title, measure, output_measure = NULL, transform = NULL) {
   title <- sub(":$", "", title)

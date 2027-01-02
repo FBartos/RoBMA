@@ -4,10 +4,18 @@
 \alias{coef.brma}
 \title{Extract posterior means}
 \usage{
-\method{coef}{brma}(object, coefficient_coding = "effects", ...)
+\method{coef}{brma}(
+  object,
+  standardized_coefficients = FALSE,
+  coefficient_coding = "effects",
+  ...
+)
 }
 \arguments{
 \item{object}{A fitted analysis.}
+
+\item{standardized_coefficients}{Return the coefficients of the fitted,
+standardized predictors instead of those in original units.}
 
 \item{coefficient_coding}{Report the effects of factor levels (\code{"effects"}) or
 the coefficients of the design columns (\code{"raw"}). See \code{\link[=summary.brma]{summary.brma()}}.}
@@ -28,8 +36,9 @@ in the original units of the predictors, as in \code{summary()}. In models with 
 random effects, the standard deviations such as \code{tau(study)} are those of
 \code{\link[=summary_heterogeneity]{summary_heterogeneity()}}, with continuous predictors of the scale formula at their
 mean if the fitting call scaled them. Names such as \code{tau(intercept)}, next to
-random slopes, are in the original units. Check the
-\code{warnings} attribute for information on predictor scales.
+random slopes, are in the units of \code{standardized_coefficients}. The totals and
+shares of several random effects are in \code{\link[=summary_heterogeneity]{summary_heterogeneity()}} and, with
+\code{include_auxiliary = TRUE}, in \code{\link[=as_draws]{as_draws()}}.
 }
 \seealso{
 \code{\link[=summary.brma]{summary.brma()}}

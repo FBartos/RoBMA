@@ -8,7 +8,7 @@ Defines populations for conditional scales, allocations, plots and posterior dra
 | Function | `.block_active()` in [R/predict.R](../../R/predict.R) |
 | Refers to | none |
 | Referred to by | [`.selector_display()`](dot-selector_display.md), [`pooled_heterogeneity.brma()`](pooled_heterogeneity.brma.md) |
-| Name also occurs in | `.allocation_state()`, `.block_display()`, `.heterogeneity_event()`, `.random_condition()`, `.random_display()`, `.random_draw_events()`, `.scale_predictions()`, `.share_active()`, `.summary_blocks()`, `pooled_heterogeneity.brma()` |
+| Name also occurs in | `.allocation_state()`, `.block_display()`, `.heterogeneity_event()`, `.random_condition()`, `.random_display()`, `.random_draw_events()`, `.scale_predictions()`, `.scale_rows()`, `.share_active()`, `.summary_blocks()`, `pooled_heterogeneity.brma()` |
 
 ## Model and estimand of active random sources
 

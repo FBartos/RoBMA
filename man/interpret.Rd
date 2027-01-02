@@ -79,9 +79,7 @@ effect is \code{\link[=pooled_effect]{pooled_effect()}} with bias adjustment and
 retained row. Output conversion and transformation apply only to this
 effect. Heterogeneity is \code{\link[=pooled_heterogeneity]{pooled_heterogeneity()}} on the fitted scale,
 reported separately for each fitted scale group. Moderator and scale
-estimates use the same coefficient basis as the default summary. Check
-\code{summary(object)$metadata$original_scale_unavailable} before interpreting
-the units of interactions with omitted lower-order terms.
+estimates use the same coefficient basis as the default summary.
 }
 \seealso{
 \code{\link[=summary.brma]{summary.brma()}}, \code{\link[=pooled_effect]{pooled_effect()}}

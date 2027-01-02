@@ -7,8 +7,8 @@ Selects the law for prior printing, plots and posterior overlays.
 | --- | --- |
 | Function | `.prior_request()` in [R/prior-display.R](../../R/prior-display.R) |
 | Refers to | [`.allocation_prior_cases()`](dot-allocation_prior_cases.md), [`.axis_prior()`](dot-axis_prior.md), [`.linear_prior()`](dot-linear_prior.md), [`.prior_weights()`](dot-prior_weights.md), [`.random_prior()`](dot-random_prior.md), [`.scale_prior()`](dot-scale_prior.md) |
-| Referred to by | [`.axis_prior()`](dot-axis_prior.md), [`.linear_prior()`](dot-linear_prior.md), [`.random_prior()`](dot-random_prior.md), [`.scale_prior()`](dot-scale_prior.md) |
-| Name also occurs in | `.diagnostic_prior_title()`, `.prior_panel()`, `print_prior.brma()` |
+| Referred to by | [`.axis_prior()`](dot-axis_prior.md), [`.converted_parts()`](dot-converted_parts.md), [`.linear_prior()`](dot-linear_prior.md), [`.random_prior()`](dot-random_prior.md), [`.scale_prior()`](dot-scale_prior.md) |
+| Name also occurs in | `.prior_panel()`, `print_prior.brma()` |
 
 ## Model and estimand of the prior of a reported parameter
 

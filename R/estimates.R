@@ -2086,11 +2086,10 @@ NULL
 #' the multiple correlation `rho_total(intercept,f)`. The variance shares
 #' `tau2_prop(f)` are those of the contrast columns, `tau(f{1})` of
 #' `summary(coefficient_coding = "raw")`. With orthonormal contrasts of
-#' \eqn{K} levels `tau(f)` is \eqn{\sqrt{(K-1)/K}} times this SD. If the
-#' levels have different SDs in the original units of a predictor, as for
-#' `diag(1 + f + f:x | study)` with `formula_parsing = "R"`, `tau(f)` is missing and a
-#' note names it. For the SDs of the levels themselves and the correlations
-#' between them fit `(0 + f | study)` with `formula_parsing = "R"`.
+#' \eqn{K} levels `tau(f)` is \eqn{\sqrt{(K-1)/K}} times this SD.
+#' The shares of random slopes use the slope per SD of the predictor, although `tau(x)` is per unit.
+#' For the SDs of the levels themselves and the correlations
+#' between them fit `un(f | study)`.
 #' With several components, the first table summarizes total
 #' variance and its allocation. `tau2_total` adds the mean squared SD of each random effect,
 #' without the values of random slope predictors, and `tau_total` is its square root, as in
@@ -2248,7 +2247,9 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), compon
       if (id != "total" && !is.na(j) && !is.null(.effect_plan(a, j))) {
         measures <- .random_measures(a, scales[[id]], block = j, at_mean = TRUE)
         if ("tau_common" %in% names(measures)) extra_fn <- sub("^tau([(].*[)])? corresponds", "tau_common corresponds", extra_fn)
-        extra_fn <- c(extra_fn, .random_mean_footnote(measures, .random_measures(a, scales[[id]], block = j), .effect_plan(a, j)$design))
+        design <- .effect_plan(a, j)$design
+        extra_fn <- c(extra_fn, .random_mean_footnote(measures, .random_measures(a, scales[[id]], block = j), design),
+                      if (any(startsWith(names(measures), "tau2_prop(")) && any(design$scale != 1)) "The variance shares use the slopes per SD of the predictors.")
         return(.heterogeneity_table(measures, probs, public, extra_footnotes = extra_fn))
       }
       average <- id == "total" && !has_global_scale && !has_comp_scale && .design_changes_total(a)

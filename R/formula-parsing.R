@@ -130,7 +130,7 @@
     law <- input[[key]]
     if (!.shrinkage_group(law) || is.null(law$contrast)) next
     members <- if (is.null(names(input))) (if (is.null(law$terms)) terms else law$terms) else .group_members(input, names(input)[key], terms)
-    named <- !is.null(law$terms) || names(input)[key] %in% terms
+    named <- !is.null(law$terms) || isTRUE(names(input)[key] %in% terms)
     fits <- unlist(lapply(intersect(members, terms), function(term) {
       coding <- design$term_contrast[[term]]
       # Independent contrasts that R parsing gives a treatment factor

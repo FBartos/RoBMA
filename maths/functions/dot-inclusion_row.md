@@ -6,8 +6,8 @@ Supplies inclusion and model probabilities, Bayes factors and their relative sim
 | | |
 | --- | --- |
 | Function | `.inclusion_row()` in [R/summary.R](../../R/summary.R) |
-| Refers to | [`.total_division()`](dot-total_division.md) |
-| Referred to by | [`summary.brma()`](summary.brma.md), [`summary_models.RoBMA()`](summary_models.RoBMA.md) |
+| Refers to | [`.inclusion_scope()`](dot-inclusion_scope.md), [`.total_division()`](dot-total_division.md) |
+| Referred to by | [`.inclusion_scope()`](dot-inclusion_scope.md), [`summary.brma()`](summary.brma.md), [`summary_models.RoBMA()`](summary_models.RoBMA.md) |
 | Name also occurs in | `summary.brma()`, `summary_models.RoBMA()` |
 
 ## Model and estimand of inclusion odds
@@ -23,7 +23,7 @@ B_{10}=\frac{p/(1-p)}{\pi/(1-\pi)}.
 
 1. Estimate $`p`$ by the fraction of `event` among the draws in `scope`, which are all
    draws by default. With [`.total_division()`](dot-total_division.md) both $`p`$ and $`\pi`$ of a moderator
-   are given a positive total (`.inclusion_scope()`), because models without
+   are given a positive total ([`.inclusion_scope()`](dot-inclusion_scope.md)), because models without
    heterogeneity have no moderators. Subtract prior log odds from
    posterior log odds. Fixed prior states have no odds comparison.
 2. For bounded output with $`n\ge2`$ draws all on one side,

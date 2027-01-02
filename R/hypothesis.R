@@ -6,6 +6,7 @@
   parsed <- tryCatch(BayesTools::bt_parse_cell(body), BayesTools_cell_error = function(e) NULL)
   if (is.null(parsed) || !any(vapply(parsed$axes, `[[`, NA, "has_value"))) return(NULL)
   axes <- vapply(parsed$axes, `[[`, "", "predictor")
+  terms <- unique(terms)
   known <- strsplit(terms, ":", fixed = TRUE)
   for (prefix in if (body == label) c("", "log_tau_", "mu_") else "") {
     if (!startsWith(axes[1L], prefix)) next
@@ -487,6 +488,7 @@
   w <- target$weights
   result <- bt_project(a$fit, matrix(w, nrow = 1L, dimnames = list(NULL, names(w))),
                        conditional = conditional, event = target$gate)
+  result$contributors <- .contributors(target, result$contributors)
   valid <- target$defined
   # A condition beyond the inclusion of the tested coefficient
   if (conditional && !is.null(target$given)) valid <- if (is.null(valid)) target$given else valid & target$given
@@ -498,6 +500,11 @@
     result$values <- result$values[keep, , drop = FALSE]
   }
   result
+}
+
+# The notes of a test name a random-effect quantity as the tables do
+.contributors <- function(target, groups) {
+  if (identical(target$component, "random") && length(groups[[1L]]) == 1L) list(target$term) else groups
 }
 
 .prior_at <- function(a, target, threshold, conditional, need = "all") {

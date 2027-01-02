@@ -4,8 +4,6 @@
 .okabe_ito <- c("#E69F00", "#56B4E9", "#009E73", "#F0E442",
                 "#0072B2", "#D55E00", "#CC79A7", "#999999")
 
-.plot_state <- new.env(parent = emptyenv())
-
 .curve_with_drops <- function(xy, bounds, poles = NULL) {
   if (is.null(xy) || !nrow(xy) || is.null(bounds) || !nrow(bounds)) return(xy)
   groups <- unique(xy$group)

@@ -39,9 +39,7 @@ the original weight factor two, leaving squared first eigenvector entries.
 
 **Step 4.** On a panel of width $`w`$, measure distance from an endpoint by
 $`w x^p`$. Multiply each density by $`wp\,x^{p-1}`$. Use the log coordinate near one.
-The adaptive fallback integrates panels separately. `.beta_product_nodes()`
-uses both half intervals and normalizes after checking total mass, or
-transforms gamma quantiles directly for identical power laws.
+The adaptive fallback integrates panels separately.
 
 ## What must not change
 

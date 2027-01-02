@@ -6,7 +6,7 @@ Supplies explicit random-axis priors to [`.prior_request()`](dot-prior_request.m
 | | |
 | --- | --- |
 | Function | `.axis_prior()` in [R/prior-allocation.R](../../R/prior-allocation.R) |
-| Refers to | [`.independent_share()`](dot-independent_share.md), [`.prior_request()`](dot-prior_request.md) |
+| Refers to | [`.converted_parts()`](dot-converted_parts.md), [`.independent_share()`](dot-independent_share.md), [`.prior_request()`](dot-prior_request.md) |
 | Referred to by | [`.independent_share()`](dot-independent_share.md), [`.prior_request()`](dot-prior_request.md) |
 | Name also occurs in | `.prior_request()` |
 
@@ -35,14 +35,10 @@ A^2\sim\operatorname{Gamma}(p/2,p/(2\sigma^2)).
 Apply the fitted variance multiplier to the beta share and take a
 square root for an SD multiplier.
 
-**Step 3.** For two fixed SDs set $`d_j=w_j S_j`$. The projected variance is
-$`d_1^2+d_2^2+2d_1d_2 R_{12}`$, an affine law with `intercept` and
-`slope`. For two equal-scale half-normal laws use the independent
-$`\operatorname{Beta}(1/2,1/2)`$ direction and gamma sum. Multiply
-direction nodes by $`\|w\|^2`$ before mixing the sum.
+**Step 3.** An SD that mixes several SDs has the law of [`.converted_parts()`](dot-converted_parts.md).
 
 **Step 4.** Use the same share in `.rotated_correlation()` for a shifted pair.
-Unmixed correlations retain their direct, projected or LKJ marginal law.
+Other correlations have the laws of `.correlation_prior()`.
 
 ## What must not change
 

@@ -75,11 +75,10 @@ the other coefficients for every level, such as \code{rho(intercept,f[dif: a])},
 the multiple correlation \code{rho_total(intercept,f)}. The variance shares
 \code{tau2_prop(f)} are those of the contrast columns, \verb{tau(f\{1\})} of
 \code{summary(coefficient_coding = "raw")}. With orthonormal contrasts of
-\eqn{K} levels \code{tau(f)} is \eqn{\sqrt{(K-1)/K}} times this SD. If the
-levels have different SDs in the original units of a predictor, as for
-\code{diag(1 + f + f:x | study)} with \code{formula_parsing = "R"}, \code{tau(f)} is missing and a
-note names it. For the SDs of the levels themselves and the correlations
-between them fit \code{(0 + f | study)} with \code{formula_parsing = "R"}.
+\eqn{K} levels \code{tau(f)} is \eqn{\sqrt{(K-1)/K}} times this SD.
+The shares of random slopes use the slope per SD of the predictor, although \code{tau(x)} is per unit.
+For the SDs of the levels themselves and the correlations
+between them fit \code{un(f | study)}.
 With several components, the first table summarizes total
 variance and its allocation. \code{tau2_total} adds the mean squared SD of each random effect,
 without the values of random slope predictors, and \code{tau_total} is its square root, as in
