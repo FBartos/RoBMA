@@ -27,7 +27,7 @@ extern "C" SEXP rm_effect_basis(SEXP raw, SEXP root, SEXP change, SEXP rounding)
   for (int s = 0; s < S; ++s) {
     SEXP x = VECTOR_ELT(raw, s), r = VECTOR_ELT(root, s), b = VECTOR_ELT(change, s), dim = Rf_getAttrib(b, R_DimSymbol);
     SEXP lost = VECTOR_ELT(rounding, s);
-    if (!Rf_isReal(lost) || XLENGTH(lost) != XLENGTH(x) || !Rf_isReal(x) || !Rf_isReal(r) || !Rf_isReal(b) || Rf_nrows(x) != d || Rf_nrows(r) != n || Rf_ncols(r) != d || Rf_length(dim) != 3 || INTEGER(dim)[0] != n ||
+    if (!Rf_isReal(lost) || Rf_nrows(lost) != d || XLENGTH(lost) != XLENGTH(x) || !Rf_isReal(x) || !Rf_isReal(r) || !Rf_isReal(b) || Rf_nrows(x) != d || Rf_nrows(r) != n || Rf_ncols(r) != d || Rf_length(dim) != 3 || INTEGER(dim)[0] != n ||
         INTEGER(dim)[1] != INTEGER(dim)[2] || !INTEGER(dim)[1] || Rf_ncols(x) % INTEGER(dim)[1]) {
       Rf_error("Invalid effect basis input.");
     }
