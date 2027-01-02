@@ -729,7 +729,8 @@
     f_lo <- cont_cdf(lo_b) - target
     f_hi <- cont_cdf(hi_b) - target
     if (!is.finite(f_lo) || !is.finite(f_hi) || f_lo * f_hi > 0) return(fallback)
-    tol <- 1e-10 * max(1, hi_b - lo_b)
+    # The ends of a plot need no exact quantile where a probability takes long.
+    tol <- if (is.null(law$drawn)) 1e-10 * max(1, hi_b - lo_b) else 1e-3 * (hi_b - lo_b)
     stats::uniroot(function(x) cont_cdf(x) - target, c(lo_b, hi_b), tol = tol)$root
   }
   valid_density <- function(x) {
@@ -791,6 +792,7 @@
     }
     law <- list(
       distribution = "bt_linear",
+      drawn = if (length(.ordered_contrast_info(model, active)$rand_units) > 1L) new.env(parent = emptyenv()),
       model = model,
       weights = active,
       conditional = conditional,
@@ -1224,10 +1226,12 @@
 
 # Model and estimand in .mapped_density().
 .prior_pdf <- function(law, x) {
+  linear <- function(at) {
+    BayesTools::bt_linear_density(law$model, law$weights, at, conditional = law$conditional, event = law$event, tails = FALSE)$density / law$cont_mass
+  }
   switch(law$distribution,
-         bt_linear = BayesTools::bt_linear_density(law$model, law$weights, x,
-                                                   conditional = law$conditional,
-                                                   event = law$event, tails = FALSE)$density / law$cont_mass,
+         # Several ordered factors with random shares have no density of closed form.
+         bt_linear = if (is.null(law$drawn)) linear(x) else .knot_curve(law, x, linear),
          integrated = if (is.null(law$split)) .integrated_values(law, x, TRUE) else .allocated_density(law, x),
          beta_product_scale = .beta_product_scale_density(law, x),
          scale_shift = vapply(x, function(at) {

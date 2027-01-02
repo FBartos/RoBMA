@@ -68,6 +68,25 @@ test_that("an incomplete formula is the complete one with effects of zero", {
   for (test in c("mu_x > 0.2", "log_tau_x > 0.2")) for (fit in list(short, long)) {
     expect_equal(region(fit, test)$prior_prob_alt, pnorm(-.2 / (k * .3)), tolerance = 1e-6, info = test)
   }
+  for (standardized in c(FALSE, TRUE)) {
+    draws <- lapply(list(short, long), function(fit) unclass(as_draws_matrix(fit, standardized_coefficients = standardized)))
+    own <- intersect(colnames(draws[[1L]]), colnames(draws[[2L]]))
+    expect_equal(draws[[1L]][, own], draws[[2L]][, own], tolerance = 1e-10)
+  }
+  # the names of the draws select the same prior and posterior curves
+  size <- c(x = mean(d$z), z = mean(d$x), "x:z" = 1) * .3 / (sd(d$x) * sd(d$z))
+  for (term in names(size)) for (name in paste0(c("mu_", "log_tau_"), term)) for (fit in list(short, long)) {
+    prior <- prepare_plot(fit, "prior", name, standardized_coefficients = FALSE)$payload$curves
+    expect_equal(prior$y, dnorm(prior$x, 0, size[[term]]), tolerance = 1e-6, info = name)
+    expect_identical(prepare_plot(fit, "posterior", name)$payload$labels, term)
+  }
+  interaction <- half_normal(.35)
+  short <- converted_tests_fit(~ diag(1 + x:z | g), prior_heterogeneity = prior_random(g = random_block(terms = list(intercept = half_normal(.2), "x:z" = interaction))))
+  long  <- converted_tests_fit(~ diag(1 + x * z | g), prior_heterogeneity = prior_random(g = random_block(terms = list(intercept = half_normal(.2), x = zero, z = zero, "x:z" = interaction))))
+  for (name in c("tau(x)", "tau(z)", "tau(x:z)")) {
+    sd <- .35 * size[[substr(name, 5L, nchar(name) - 1L)]] / .3
+    for (fit in list(short, long)) expect_equal(region(fit, paste(name, "> 0.05"))$prior_prob_alt, 2 * pnorm(-.05 / sd), tolerance = 1e-5, info = name)
+  }
 
   # SDs of random effects
   short <- converted_tests_fit(~ diag(0 + x | g), prior_heterogeneity = prior_random(sd = half_normal(.35)))
@@ -123,9 +142,39 @@ test_that("a stated intercept of one of several scale formulas has no null", {
   both <- plan(random = list(g = ~ 1 | g, o = ~ 1 | o), scale = list(g = ~ x, o = ~ z), prior_scale = list(g = list(intercept = positive), o = list()))
   ids <- vapply(both$component_scale$roots, `[[`, "", "id")
   expect_identical(unname(ids %in% names(both$nulls)), c(FALSE, TRUE))
-  # a stated common prior still gives the inclusion odds
-  odds <- plan(random = ~ 1 | g, scale = list(g = ~ x), prior_scale = list(g = list(intercept = positive)), prior_heterogeneity = half_normal(.5))
-  expect_true(odds$component_scale$roots[[1L]]$id %in% names(odds$nulls))
+  expect_equal(both$priors[[ids[1L]]]$weight, positive$weight)
+  # also if the other one has a stated prior, or no heterogeneity
+  two <- function(...) {
+    fit <- plan(random = list(g = ~ 1 | g, o = ~ 1 | o), scale = list(g = ~ x, o = ~ z), prior_scale = list(g = list(intercept = positive), o = list()), ...)
+    list(nulls = unname(ids %in% names(fit$nulls)), priors = fit$priors[ids])
+  }
+  stated <- two(prior_heterogeneity = half_normal(.5))
+  expect_identical(stated$nulls, c(FALSE, TRUE))
+  expect_equal(stated$priors[[2L]]$parameters, half_normal(.5)$parameters)
+  for (off in list(NULL, FALSE)) {
+    none <- two(prior_heterogeneity = off)
+    expect_identical(none$priors[[1L]]$distribution, "lognormal")
+    expect_identical(none$priors[[2L]]$distribution, "point")
+    expect_identical(none$nulls, c(FALSE, FALSE))
+  }
+  # a stated null belongs to every random effect
+  expect_identical(two(prior_heterogeneity_null = prior("point", list(0)))$nulls, c(TRUE, TRUE))
+  # the prior of the correlation or of contrasts is no prior of the SD
+  for (own in list(prior_random(cor = prior("uniform", list(-1, 1))), prior_random(cor = prior("uniform", list(-.5, .5))))) {
+    slopes <- plan(random = ~ 1 + x | g, scale = list(g = ~ z), prior_scale = list(g = list(intercept = positive)), prior_heterogeneity = own)
+    expect_false(slopes$component_scale$roots[[1L]]$id %in% names(slopes$nulls))
+  }
+  # a point at zero is stated as a null, with one and with several formulas
+  spike <- BayesTools::prior_mixture(list(prior("point", list(0), prior_weights = 1), prior("lognormal", list(-1, .5), prior_weights = 3)))
+  expect_error(plan(random = ~ 1 | g, scale = ~ x, prior_scale = list(intercept = spike)), "Specify the alternative in 'prior_scale'", class = "RoBMA_input_error")
+  expect_error(plan(random = ~ 1 | g, scale = list(g = ~ x), prior_scale = list(g = list(intercept = spike))),
+               "Specify the alternative in 'prior_scale'", class = "RoBMA_input_error")
+  # a common prior without a random effect that uses it is an error, as with one formula
+  for (formula in list(~ x, list(g = ~ x))) {
+    own <- list(intercept = positive)
+    expect_error(plan(random = ~ 1 | g, scale = formula, prior_scale = if (is.list(formula)) list(g = own) else own, prior_heterogeneity = half_normal(.5)),
+                 class = "RoBMA_prior_intercept_conflict")
+  }
 })
 
 test_that("summaries and diagnostics list every SD that has its own value", {

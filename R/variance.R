@@ -660,7 +660,8 @@
 #'
 #' @section Derivation:
 #' 1. Attach the slope laws to the SD intercept. Under averaging the
-#'    intercept keeps its null of zero heterogeneity, in which the slopes have no effect.
+#'    intercept keeps its null of zero heterogeneity, in which the slopes have no effect. An intercept
+#'    stated in `prior_scale` is the whole prior and has only the nulls that it states.
 #'    A known covariance with no random block fixes `tau` at zero.
 #' 2. Attach the share `rho` for clusters or the simple two-block
 #'    plan. `.split_spike()` separates a single-model spike and

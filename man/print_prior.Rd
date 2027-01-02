@@ -53,9 +53,10 @@ For a single global scale regression, \code{"log_tau_intercept"}
 returns the log-SD intercept. \code{"exp(intercept)"}
 selects its natural scale. With \code{standardized_coefficients = FALSE} their
 distribution includes the shift from centering of Gaussian slopes. \code{tau}, \code{tau2} and the
-standard deviations of random effects are the adjusted ones of \code{\link[=summary_heterogeneity]{summary_heterogeneity()}},
+total standard deviation of each random effect are the adjusted ones of \code{\link[=summary_heterogeneity]{summary_heterogeneity()}},
 with continuous predictors at their mean if the fitting call scaled them, for both values of
-\code{standardized_coefficients}.
+\code{standardized_coefficients}. The standard deviations and correlations of the coefficients of random
+slopes, as \code{tau(intercept)} and \code{tau(x)}, follow \code{standardized_coefficients}.
 Likewise, \code{mu} is the adjusted effect, and \code{intercept} follows
 \code{standardized_coefficients}. For
 random effects, select the quantity by name, e.g. \code{"tau(x)"},

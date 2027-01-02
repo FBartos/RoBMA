@@ -340,7 +340,8 @@ The remaining functions accept \code{\link[BayesTools]{prior_mixture}} and
 averages over the point, as all other results do. A moderator term has one inclusion for all its coefficients.
 With a scale regression, a point at zero in the heterogeneity prior stands for no heterogeneity at any value of the scale predictors.
 The model-averaged functions include this point by default, also with \code{scale}. A prior of the intercept stated in \code{prior_scale} is
-used as it is, without an added point.
+used as it is, without an added point. With several scale formulas this holds for each of them. Only a stated
+\code{prior_heterogeneity_null} adds its point to the heterogeneity of every random effect.
 A point at zero cannot be combined with inclusion probabilities in \code{random_variance_allocation()},
 nor used for a moderator that supplies the SD of the random effects.}
 \item{prior_effect_null, prior_heterogeneity_null, prior_mods_null}{Corresponding null laws for averaging. Defaults to a point at zero.}

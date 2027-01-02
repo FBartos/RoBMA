@@ -247,6 +247,7 @@ test_that("a name selects one quantity in every interface", {
   }
   # the SD of a random effect with its own scale formula that can be absent
   averaged <- do.call(BMA.mv, c(list(yi = quote(y), V = diag(.2^2, 9L), random = list(g = ~ 1 | g, o = ~ 1 | o), scale = list(g = ~ x, o = ~ 1),
+                                     prior_heterogeneity_null = prior("point", list(0)),
                                      prior_scale = list(g = list(intercept = prior("point", list(.3)), x = prior("normal", list(0, .15))),
                                                         o = list(intercept = prior("point", list(.2))))), settings))
   for (standardized in c(FALSE, TRUE)) for (conditional in c(FALSE, TRUE)) {

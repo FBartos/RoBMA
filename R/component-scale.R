@@ -357,7 +357,7 @@
   sentinel <- new.env(parent = emptyenv())
   supplied <- get_arg("prior_heterogeneity", sentinel)
   disabled <- is.null(supplied) || identical(supplied, FALSE)
-  common_prior <- !identical(supplied, sentinel) || !identical(get_arg("prior_heterogeneity_null", sentinel), sentinel)
+  stated_null <- !identical(get_arg("prior_heterogeneity_null", sentinel), sentinel)
   enabled <- !disabled && !identical(supplied, sentinel) &&
     (!inherits(supplied,"bt_random") || !is.null(mv$root))
   claimed <- logical(length(roots))
@@ -372,15 +372,16 @@
     }
     claimed[j] <- "intercept" %in% names(input)
     intercept <- if (claimed[j]) input$intercept else base_sd
-    # A stated intercept is the whole prior, as with one scale formula.
-    null <- if (!claimed[j] || common_prior) base_null
+    # A stated intercept is the whole prior, as with one scale formula. A stated null is that of every component.
+    null <- if (!claimed[j] || stated_null) base_null
     if (claimed[j] && !averaged) {
       split <- .split_spike(intercept)
       intercept <- split$law
-      null <- split$null
+      if (!is.null(split$null)) null <- split$null
     }
     input$intercept <- NULL
-    if (disabled && averaged) {
+    # Disabling the common prior does not change a prior declared for this block.
+    if (disabled && averaged && !claimed[j]) {
       intercept <- prior("point", list(0))
     } else {
       if (claimed[j]) intercept <- .scale_intercept(intercept, multiplier)
@@ -388,15 +389,8 @@
           inherits(intercept, "bt_dirichlet") || intercept$lower < 0 || !is.null(intercept$contrast)) {
         .invalid(paste("Supply a nonnegative scalar SD prior or an intercept for", root$label))
       }
-      if (averaged && !is.null(base_sd) && enabled) {
-        # An explicit global slab supplies the common inclusion odds.
-        # A generated default must never erase the local declaration.
-        intercept$weight <- base_sd$weight
-      }
     }
-    # Disabling the common prior does not change a prior declared for this block.
-    local <- claimed[j] && !averaged
-    if ((local || !disabled) && !is.null(null)) {
+    if ((claimed[j] || !disabled) && !is.null(null)) {
       if (null$distribution != "point" || null$lower != 0) {
         .invalid("A component scale null must have zero variance.")
       }
@@ -420,7 +414,7 @@
     group <- c(group, root$id, root$groups)
     nulls <- c(nulls, plan$nulls)
   }
-  if (!averaged && enabled && all(claimed)) {
+  if (enabled && all(claimed)) {
     stop(errorCondition("All component SD intercepts are supplied. Omit prior_heterogeneity.",
                         class = c("RoBMA_prior_intercept_conflict", "RoBMA_input_error"), call = NULL))
   }

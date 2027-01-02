@@ -72,6 +72,7 @@
 - Give random effects such as `f:poly(x, 2)` an SD for each column of the polynomial instead of one for the term.
 - Correlate the random effects of several factors with mean-difference or orthonormal contrasts, as in `(1 + f + h | study)`.
 - Write cells of interactions as `g[a]:f[v]` in `hypothesis()` and plots, and SDs and correlations also with their group, as `tau(f | study)` and `rho(1, f[a] | study)`.
+- Name the `as_draws()` coefficients of interactions as `summary()` does, `mu_x:z` instead of `mu_x__xXx__z`.
 - Return `as_draws()` coefficients in the original units of the predictors, as `summary()` does. `standardized_coefficients = TRUE` returns the standardized ones, and `conditional = TRUE` sets draws without the term to `NA`.
 - Describe all conducted studies by the EDR and Missing N of `as_zplot()` in every selection model. Most multivariate models and models with other than the default `selection_model()` settings reported the EDR of the published studies and no Missing N.
 - Include the full uncertainty about the effects in the intervals of `ranef()`, `blup()` and `true_effects()`, as `metafor::blup()` does.

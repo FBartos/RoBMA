@@ -17,6 +17,8 @@
 
 .plot_cell <- function(a, label, component = "auto") {
   label <- .scale_name(a, label, component)
+  column <- .find_column(a, label, TRUE, component)
+  if (!is.null(column)) return(list(term = .resolved_selector(column$name, column$side$component), level = NULL))
   # Only an outer or predictor-attached cell selector belongs here. Brackets inside
   # random-coefficient names identify the coefficient itself.
   if (component %in% c("auto", "scale", "random") && !is.null(.scale_reference(a, label))) {
@@ -70,6 +72,8 @@
 }
 
 .model_key <- function(a, label, component = "auto") {
+  column <- .find_column(a, label, TRUE, component)
+  if (!is.null(column)) .plot_error(paste0("Plots of models show terms and levels. Use '", column$term, "' instead of '", label, "'."))
   cell <- .plot_cell(a, label, component)
   term <- .random_gate(a, as.character(cell$term))
   if (is.null(cell$raw_level)) term else paste0(term, "[", cell$raw_level, "]")
@@ -416,11 +420,12 @@
   square <- function() list(labels = parameter, values = .diagnostic_values(object, fit, "tau", component)$values^2)
   # The square of the SD at the scale intercept
   if (parameter == "tau2" && !is.null(fit$scale)) return(square())
-  coordinates <- .cluster_variances(fit, .random_quantities(fit, standardized))
+  coding <- if (grepl("{", parameter, fixed = TRUE)) "raw" else "effects"
+  coordinates <- .cluster_variances(fit, .random_quantities(fit, standardized, coding = coding))
   label <- if (is.null(id) || is.null(fit$mv$structure$cor_label)) parameter else fit$mv$structure$cor_label
   column <- .random_column(fit, label, colnames(coordinates))
   # The shares of nested random effects have the names of the tables
-  if (!column %in% colnames(coordinates)) coordinates <- .random_quantities(fit, standardized, public = TRUE)
+  if (!column %in% colnames(coordinates)) coordinates <- .random_quantities(fit, standardized, public = TRUE, coding = coding)
   if (parameter == "tau2" && !column %in% colnames(coordinates)) return(square())
   .plot_require(column %in% colnames(coordinates), "Select a fitted random coordinate by its summary label.")
   value <- coordinates[, column, drop = FALSE]
@@ -467,6 +472,8 @@
   .plot_choice(options$statistic, c("inclusion", "component", "switching", "value"), "statistic")
   if (options$statistic != "value") {
     .plot_require(options$type == "trace", "Only traces support indicator statistics.")
+    column <- .find_column(fit, parameter, TRUE, component)
+    if (!is.null(column)) parameter <- paste0(if (column$side$component == "scale") column$side$lead, column$term)
     gate <- if (identical(component, "mods") && parameter %in% colnames(fit$events)) {
       parameter
     } else {

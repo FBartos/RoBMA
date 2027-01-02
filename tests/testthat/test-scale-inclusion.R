@@ -76,7 +76,7 @@ test_that("the alternatives of zero heterogeneity follow the stated priors", {
   expect_output(print(summary(cluster)), "The allocation of the heterogeneity is counted only in the models with heterogeneity.", fixed = TRUE)
 
   # the scale formula keeps its intercept
-  for (scale in list(~ 0 + f, ~ x - 1)) expect_error(run(scale = scale), "The scale formula needs its intercept", class = "RoBMA_input_error")
+  for (scale in list(~ 0 + f, ~ x - 1)) expect_error(run(scale = scale), "The scale formula needs its intercept.*diag[(]f [|] study[)]", class = "RoBMA_input_error")
 })
 
 test_that("several scale formulas count the heterogeneity of their own random effect", {

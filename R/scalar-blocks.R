@@ -91,7 +91,7 @@
   rows <- rep(TRUE, nrow(a$draws))
   if (!is.null(source) && is.null(index)) {
     values <- .projected_values(a, block, sub("^tau2", "tau", field), standardized)
-    branches <- .projected_cases(.converted_parts(plan, source$quantity), values)
+    branches <- .projected_cases(.converted_parts(plan, source$quantity), values, if (length(values)) .plan_draws(a, block, plan))
   } else if (key %in% c("tau", "tau2")) {
     law <- a$priors[[id]]
     scale <- source$multiplier

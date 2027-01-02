@@ -218,8 +218,12 @@
     if (!startsWith(parts[3L], "tau") || !effects %in% c("1", "intercept")) return(label)
     return(if (length(keys) > 1L) paste0(parts[3L], "(", keys[j], ")") else parts[3L])
   }
-  # Spaces outside levels and the mark of a deviation can be left out.
-  short <- function(x) gsub("\\[\\s*(dif:)?\\s*", "[", gsub("\\s+(?![^\\[]*\\])", "", x, perl = TRUE), perl = TRUE)
+  # Spaces outside levels can be left out, and the axes of an interaction have no order.
+  spaced <- function(x) vapply(x, function(name) {
+    paste(vapply(BayesTools::bt_tokens(name, ",", outside = TRUE)$terms, .axis_key, ""), collapse = ",")
+  }, "", USE.NAMES = FALSE)
+  # So can the mark of a deviation.
+  short <- function(x) gsub("\\[\\s*(dif:)?\\s*", "[", x, perl = TRUE)
   type <- switch(parts[3L], rho = "cor", rho_total = "total", "sd")
   known <- c(.any_quantities(plan), if (!is.null(plan$design)) .any_quantities(plan, FALSE))
   spelled <- lapply(Filter(function(quantity) quantity$type == type, known), function(quantity) {
@@ -227,8 +231,9 @@
     c(do.call(paste, c(names, sep = ",")), do.call(paste, c(rev(names), sep = ",")))
   })
   spelled <- spelled[!duplicated(lapply(spelled, `[`, 1L))]
-  hit <- Filter(function(names) gsub(", ", ",", effects, fixed = TRUE) %in% names, spelled)
-  if (!length(hit)) hit <- Filter(function(names) short(effects) %in% short(names), spelled)
+  hit <- Filter(function(names) effects %in% names, spelled)
+  if (!length(hit)) hit <- Filter(function(names) spaced(effects) %in% spaced(names), spelled)
+  if (!length(hit)) hit <- Filter(function(names) short(spaced(effects)) %in% short(spaced(names)), spelled)
   if (!length(hit)) return(label)
   own <- paste0(prefix, parts[3L], "(", vapply(hit, `[[`, "", 1L), ")")
   if (length(own) > 1L) .invalid(paste0("'", label, "' can be ", paste(own, collapse = " or "), ". Write its full name."))

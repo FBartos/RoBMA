@@ -268,6 +268,7 @@ test_that("component conditionals follow the requested SD source", {
                 prior_scale = list(study = list(intercept = prior("point", list(.3)),
                                                  x = prior("normal", list(0, .1))),
                                    obs = list(intercept = prior("point", list(.2)))),
+                prior_heterogeneity_null = prior("point", list(0)),
                 sample = 200L, chains = 1L, adapt = 500L, burnin = 100L,
                 seed = 1L, silent = TRUE, convergence_checks = NULL)
   x <- as.matrix(as_draws_matrix(fit, include_auxiliary = TRUE))

@@ -26,7 +26,9 @@
 #'    right limit \eqn{2/B(1/2,b)} for \eqn{k=1} and zero otherwise.
 #' 2. Otherwise `BayesTools::bt_derived_law()` integrates the quantity over the independent coordinates of
 #'    `BayesTools::bt_covariance_at()`, the shares of enclosing allocations in `fractions` and the law `base` of the
-#'    common SD. With independent SDs \eqn{S_j}, \eqn{T} is their root mean square.
+#'    common SD. With independent SDs \eqn{S_j}, \eqn{T} is their root mean square. If the moderators
+#'    divide the total variance with \eqn{T}, neither \eqn{T} nor the shares are independent of it. `.divided_unit_part()`
+#'    then computes the quantity divided by \eqn{T} and the part of the total at the same draws of all shares.
 #' 3. The values at which a state of these laws has one value are points. The rest has the density \eqn{f/(1-p)}, for the
 #'    probability \eqn{p} of all points.
 #'
@@ -82,7 +84,7 @@
   points <- tapply(nodes$mass[nodes$atom], constant, sum)
   parts <- Map(function(at, mass) .prior_component(prior("point", list(at)), mass), as.numeric(names(points)), as.numeric(points))
   rest <- nodes[!nodes$atom, , drop = FALSE]
-  if (!nrow(rest)) return(parts)
+  if (!nrow(rest)) return(structure(parts, constant = attr(curve, "constant")))
   limits <- quantity$support
   drawn <- new.env(parent = emptyenv())
   drawn$integrate <- integrate
@@ -90,7 +92,15 @@
               # the density of the square at zero, where the SD has the order of a common SD
               zero_square = if (sd && !is.null(base)) .law_variance_zero_density(base),
               lower = limits[1L], upper = limits[2L], sd = sd, behind = if (sd) .fitted_sds(plan, quantity, !is.null(base)), label = "derived from the priors of the random effects")
-  c(parts, list(.prior_component(law, sum(rest$mass))))
+  structure(c(parts, list(.prior_component(law, sum(rest$mass)))), constant = attr(curve, "constant"))
+}
+
+# The draws of the coordinates of a covariance plan
+# Model and estimand in `.converted_parts()`.
+.plan_draws <- function(a, block, plan, draws = a$draws) {
+  ids <- if (length(a$mv$components)) a$mv$component_plan$ids[[block]] else setNames(nm = names(plan$laws))
+  ids <- ids[ids %in% colnames(draws)]
+  matrix(draws[, unname(ids)], nrow(draws), length(ids), dimnames = list(NULL, names(ids)))
 }
 
 # The fitted SDs that an SD in original units combines, and whether they divide a common one
@@ -127,15 +137,23 @@
     label %in% .all_projected(plan) && !label %in% c(names(.cpc_labels(plan)), plan$cor_label)
 }
 
-# The density for a plot: a smooth curve through at most 64 of its values. Every panel
-# asks for it again, so that the last ones are kept.
+# The density for a plot
 # Model and estimand in `.converted_parts()`.
 .derived_curve <- function(law, x) {
   drawn <- law$drawn
+  .knot_curve(law, x, function(at) {
+    if (is.null(drawn$curve)) drawn$curve <- drawn$integrate(4096L)
+    .derived_values(law, at, drawn$curve)$density
+  })
+}
+
+# A smooth curve through at most 64 values of a density that takes long to compute. Every
+# panel asks for it again, so that `drawn` of the law keeps the last ones.
+# Model and estimand in `.converted_parts()`.
+.knot_curve <- function(law, x, density) {
+  drawn <- law$drawn
   for (old in drawn$values) if (identical(old$x, x)) return(old$y)
-  if (is.null(drawn$curve)) drawn$curve <- drawn$integrate(2048L)
   at <- sort(unique(x[x > law$lower & x < law$upper]))
-  density <- function(at) .derived_values(law, at, drawn$curve)$density
   y <- numeric(length(x))
   if (length(at) > 64L) {
     knots <- at[unique(round(seq(1, length(at), length.out = 64L)))]
@@ -163,13 +181,18 @@
   list(c(.prior_component(mapped), list(closed = c(law, list(limits = limits)))))
 }
 
-# The cases of a scalar target for the prior components of a derived quantity
+# The cases of a scalar target for the prior components of a derived quantity. Draws are at a point of
+# this prior if their coordinates are in a component that makes the quantity constant. Others can be very close
+# to it, such as correlations of -1 with a distant origin of the predictor.
 # Model and estimand in `.converted_parts()`.
-.projected_cases <- function(parts, values, rows = rep(TRUE, length(values)), probability = 1, include = TRUE) {
+.projected_cases <- function(parts, values, draws, rows = rep(TRUE, length(values)), probability = 1, include = TRUE) {
   rows <- rows & is.finite(values)
   point <- vapply(parts, function(part) part$law$distribution == "point", NA)
   at <- vapply(parts[point], function(part) part$law$lower * part$multiplier, 0)
-  on <- lapply(at, function(x) rows & abs(values - x) <= 1e-9 * max(1, abs(x)))
+  near <- values
+  constant <- attr(parts, "constant")
+  if (!is.null(constant) && length(values) && any(point)) near <- constant(draws)
+  on <- lapply(at, function(x) rows & !is.na(near) & abs(near - x) <= 1e-9 * max(1, abs(x)))
   cases <- lapply(seq_along(parts), function(k) {
     part <- parts[[k]]
     if (point[k]) {
@@ -187,7 +210,7 @@
 .projected_target <- function(a, plan, field, name, standardized, block = 1L) {
   values <- .projected_values(a, block, field, standardized)
   list(weights = setNames(1, name), gate = name, term = name, component = "random",
-       cases = .projected_cases(.projected_prior(plan, field, standardized), values), power = 1L, offset = 0)
+       cases = .projected_cases(.projected_prior(plan, field, standardized), values, if (length(values)) .plan_draws(a, block, plan)), power = 1L, offset = 0)
 }
 
 # The draws of a quantity of one block
@@ -211,10 +234,9 @@
   do.call(c, lapply(cases, function(s) {
     if (s$fixed && s$shift == 0) return(list(s))
     if (inherits(s$law, "budget_law") && identical(s$law$id, a$budget$id)) {
-      ids <- if (length(a$mv$components)) a$mv$component_plan$ids[[block]] else setNames(nm = names(plan$laws))
+      ids <- if (length(a$mv$components)) a$mv$component_plan$ids[[block]] else names(plan$laws)
       s <- .divided_unit_part(s, a, unname(ids), function(draws) {
-        own <- matrix(draws[, unname(ids)], nrow(draws), length(ids), dimnames = list(NULL, names(ids)))
-        weights <- BayesTools::bt_covariance_at(plan, own)$weights
+        weights <- BayesTools::bt_covariance_at(plan, .plan_draws(a, block, plan, draws))$weights
         log(BayesTools::bt_random_values(quantity, function(left, right) .covariance_product(weights, plan$pairs, left, right)))
       })
       info <- list(law = s$law, slope = s$slope, shift = 0, root = FALSE, limits = c(0, Inf), multiplier = s$slope, behind = .fitted_sds(plan, quantity, TRUE))
@@ -226,7 +248,7 @@
     fractions <- lapply(splits, function(part) if (isTRUE(part$reverse)) .complement_fraction(part$law) else part$law)
     fixed <- s$slope == 0
     parts <- .converted_parts(plan, quantity, if (fixed) prior("point", list(s$shift)) else s$law, if (fixed) 1 else s$slope, fractions)
-    .projected_cases(parts, values, s$rows, s$probability, s$include)
+    .projected_cases(parts, values, if (length(values)) .plan_draws(a, block, plan), s$rows, s$probability, s$include)
   }))
 }
 

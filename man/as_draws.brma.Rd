@@ -136,7 +136,8 @@ Coefficients have the names of \code{\link[=summary.brma]{summary.brma()}} after
 coefficients of an ordered predictor are the signed total \verb{mu_o\{total\}} on
 the requested scale and the sampled shares \code{mu_o[share: b]} of the steps on
 the fitted scale. In an interaction with a centered predictor, the shares do
-not divide the total in original units. Shares remain defined when the total
+not divide the total in original units. The main effect \code{o} then has its steps
+\verb{mu_o\{1\}}, \verb{mu_o\{2\}} instead. Shares remain defined when the total
 is zero. Fixed allocations do not create sampled shares.
 On the fitted scale, the product of the total and a share is the step of this level.
 Use \code{include_auxiliary = TRUE} to retain the monitored coordinates. With a scale formula, the

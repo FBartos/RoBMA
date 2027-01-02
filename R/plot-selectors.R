@@ -898,7 +898,7 @@
   comp <- if (is.null(component)) attr(parameter, "component", exact = TRUE) else component
   parameter <- as.character(parameter)
   if (identical(comp, "mods")) {
-    return(.display(object, parameter, standardized = standardized))
+    return(.display(object, parameter, standardized = standardized, component = "mods"))
   }
   own <- .intercept_sd(fit, parameter)
   if (!is.null(own)) {
@@ -1021,7 +1021,7 @@
     panel
   }
   if (identical(comp, "mods")) return(overlay(parameter, "mods"))
-  if (!is.null(.scale_reference(a, parameter)) || parameter %in% c("log_tau_intercept", "exp(intercept)")) return(overlay(parameter, "scale"))
+  if (!is.null(.scale_reference(a, parameter)) || identical(comp, "scale") && !is.null(.split_component_scale_prefix(a, parameter)) || parameter %in% c("log_tau_intercept", "exp(intercept)")) return(overlay(parameter, "scale"))
   if (parameter == "tau" && .tau_is_realized(.analysis(object, allow_prior = TRUE))) parameter <- "tau_total"
   scale <- startsWith(parameter, "scale:")
   if (scale) parameter <- substring(parameter, 7L)

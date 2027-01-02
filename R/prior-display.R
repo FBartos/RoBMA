@@ -222,14 +222,25 @@
     parts <- if (label == "tau") .scale_prior(a, "tau", TRUE, conditional) else .random_prior(a, label, standardized, conditional)
     if (!is.null(parts)) return(setNames(list(parts), label))
   }
+  if (!inherits(object, "marginal_means.brma")) {
+    if (!is.null(.find_column(a, parameter, standardized, component))) {
+      target <- .target(object, parameter, standardized, component = component)
+      W <- target$weights
+      return(.linear_prior(a, W[, colnames(W) != "log_tau_intercept", drop = FALSE], target$gate, conditional, target$dynamic))
+    }
+    own <- .prefixed_coefficient(a, parameter)
+    if (!is.null(own)) {
+      if (!component %in% c("auto", own$component, if (own$component == "mods") "location")) {
+        .invalid(paste("The requested term belongs to the", if (own$component == "mods") "location" else "scale", "model."))
+      }
+      component <- own$component
+      parameter <- own$label
+    }
+  }
   row <- .printed_coefficients(a, object)[[parameter]]
   parsed_sel <- if (is.null(row) || !grepl("(", parameter, fixed = TRUE) && !inherits(object, "marginal_means.brma") || parameter %in% c(.term_names(a), .term_names(a, a$scale))) {
     cell <- .parse_cell(parameter, c(.term_names(a), .term_names(a, a$scale)))
-    if (is.null(cell)) list(name = parameter) else {
-      # The prefix of a cell, as in log_tau_f[b], names the formula
-      if (component == "auto" && cell$name != cell$term) component <- if (startsWith(cell$name, "mu_")) "mods" else "scale"
-      list(name = cell$term, level = cell$cell)
-    }
+    if (is.null(cell)) list(name = parameter) else list(name = cell$term, level = cell$cell)
   } else list(name = row$term, level = row$label)
   if (component == "auto") {
     in_scale <- parsed_sel$name %in% setdiff(.term_names(a, a$scale), "intercept")
@@ -1392,9 +1403,10 @@
 #' returns the log-SD intercept. \code{"exp(intercept)"}
 #' selects its natural scale. With \code{standardized_coefficients = FALSE} their
 #' distribution includes the shift from centering of Gaussian slopes. `tau`, `tau2` and the
-#' standard deviations of random effects are the adjusted ones of [summary_heterogeneity()],
+#' total standard deviation of each random effect are the adjusted ones of [summary_heterogeneity()],
 #' with continuous predictors at their mean if the fitting call scaled them, for both values of
-#' `standardized_coefficients`.
+#' `standardized_coefficients`. The standard deviations and correlations of the coefficients of random
+#' slopes, as `tau(intercept)` and `tau(x)`, follow `standardized_coefficients`.
 #' Likewise, `mu` is the adjusted effect, and `intercept` follows
 #' `standardized_coefficients`. For
 #' random effects, select the quantity by name, e.g. \code{"tau(x)"},
@@ -1500,9 +1512,10 @@ print_prior <- function(x, ...) UseMethod("print_prior")
 #' log-SD intercept. \code{"exp(intercept)"}
 #' displays its natural scale. With \code{standardized_coefficients = FALSE} their
 #' distribution includes the shift from centering of Gaussian slopes. `tau`, `tau2` and the
-#' standard deviations of random effects are the adjusted ones of [summary_heterogeneity()],
+#' total standard deviation of each random effect are the adjusted ones of [summary_heterogeneity()],
 #' with continuous predictors at their mean if the fitting call scaled them, for both values of
-#' `standardized_coefficients`.
+#' `standardized_coefficients`. The standard deviations and correlations of the coefficients of random
+#' slopes, as `tau(intercept)` and `tau(x)`, follow `standardized_coefficients`.
 #' Likewise, `mu` is the adjusted effect, and `intercept` follows
 #' `standardized_coefficients`. For
 #' random effects, select the quantity by name, e.g. \code{"tau(x)"},
@@ -2333,4 +2346,21 @@ lines.bias_mechanism <- function(x, ...) plot_prior(x, ..., add = TRUE)
 print.bias_mechanism <- function(x, ...) {
   print_prior(x, ...)
   invisible(x)
+}
+
+# The formula and the own name of a coefficient with a prefix, as in log_tau_f[b] or mu_x:z.
+# NULL without a prefix, or if the prefix is a part of the name of a term.
+# Model and estimand in `.prior_request()`.
+.prefixed_coefficient <- function(a, parameter) {
+  has <- function(design, name) {
+    terms <- setdiff(.term_names(a, design), "intercept")
+    cell <- .parse_cell(name, terms)
+    name %in% terms || !is.null(.printed_terms(a, design)[[name]]) || !is.null(cell) && cell$term %in% terms && cell$name == cell$term
+  }
+  sides <- .coefficient_sides(a)
+  if (any(vapply(sides, function(side) has(side$design, parameter), NA))) return(NULL)
+  for (side in sides) for (lead in side$leads) {
+    label <- substring(parameter, nchar(lead) + 1L)
+    if (startsWith(parameter, lead) && nzchar(label) && has(side$design, label)) return(list(component = side$component, label = label))
+  }
 }

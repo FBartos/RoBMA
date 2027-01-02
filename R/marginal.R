@@ -7,10 +7,8 @@
   if (parameter %in% c("mu", "mu_intercept", "effect")) parameter <- "intercept"
   if (parameter == "heterogeneity") parameter <- "tau"
   if (!parameter %in% c(.term_names(a), "tau")) {
-    # lm() and earlier versions name the second column of poly(x, 2) poly(x, 2)2
-    term <- sub("[0-9]+$", "", parameter)
-    columns <- if (term != parameter && sum(a$design$terms == term) > 1L) BayesTools::bt_coefficients(.reporting(a, a$design, FALSE)$design, "raw")
-    .invalid(paste0("Unknown term ", parameter, if (!is.null(columns)) paste0(". The columns of ", term, " are ", paste(columns$labels[columns$terms == term], collapse = ", "), ".")))
+    .check_columns(a, parameter)
+    .invalid(paste0("Unknown term ", parameter))
   }
   parameter
 }
@@ -417,6 +415,8 @@
   marginal <- inherits(object, "marginal_means.brma")
   if (is.null(parameter)) parameter <- if (marginal) object$terms[1L] else a$design$terms[1L]
   if (!is.character(parameter) || length(parameter) != 1L || is.na(parameter)) .invalid("Select a single term.")
+  column <- if (!marginal) .find_column(a, parameter, standardized, component)
+  if (!is.null(column)) return(.column_target(object, parameter, column, standardized))
   if (!marginal && !is.null(a$component_scale)) {
     reference <- .scale_reference(a, parameter)
     if (!is.null(reference) && reference$term != "intercept") {
@@ -541,10 +541,10 @@
   paste0("positive ", sd, if (!is.null(gate) && gate %in% names(a$fit$model$gates)) paste0(" and inclusion of ", label))
 }
 
-.display <- function(object, parameter, conditional = FALSE, standardized = FALSE) {
+.display <- function(object, parameter, conditional = FALSE, standardized = FALSE, component = NULL) {
   a <- .analysis(object)
   # Internal callers pass resolved location terms, never ambiguous formula names.
-  component <- if (parameter %in% .term_names(a)) "mods" else "auto"
+  if (is.null(component)) component <- if (parameter %in% .term_names(a)) "mods" else "auto"
   target <- .target(object, parameter, standardized, component = component)
   projection <- .mapped_projection(a, target$weights, conditional, target$gate, target$dynamic)
   if (identical(target$component, "scale")) {

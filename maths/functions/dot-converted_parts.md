@@ -31,7 +31,9 @@ and correlations in the model.
    right limit $`2/B(1/2,b)`$ for $`k=1`$ and zero otherwise.
 2. Otherwise `BayesTools::bt_derived_law()` integrates the quantity over the independent coordinates of
    `BayesTools::bt_covariance_at()`, the shares of enclosing allocations in `fractions` and the law `base` of the
-   common SD. With independent SDs $`S_j`$, $`T`$ is their root mean square.
+   common SD. With independent SDs $`S_j`$, $`T`$ is their root mean square. If the moderators
+   divide the total variance with $`T`$, neither $`T`$ nor the shares are independent of it. `.divided_unit_part()`
+   then computes the quantity divided by $`T`$ and the part of the total at the same draws of all shares.
 3. The values at which a state of these laws has one value are points. The rest has the density $`f/(1-p)`$, for the
    probability $`p`$ of all points.
 

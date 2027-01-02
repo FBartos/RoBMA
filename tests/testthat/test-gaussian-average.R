@@ -26,7 +26,7 @@ test_that("a Gaussian average requires independent gates and the declared scale 
   attr(scaled, "multiply_by") <- "tau"
   expect_null(plan(mods = ~ row, prior_mods = list(row = scaled)))
   expect_null(plan(mods = ~ row, prior_mods = prior_R2(gate_action = "remove")))
-  expect_warning(expect_null(plan(scale = ~ row)), "requires a positive SD intercept")
+  expect_null(plan(scale = ~ row))
   expect_identical(plan(mods = ~ arm, set_contrast_factor_predictors = "treatment",
                         prior_mods = prior("normal", list(0, .35)))$type, "cluster")
   expect_null(plan(mods = ~ arm, set_contrast_factor_predictors = "meandif",
@@ -69,7 +69,7 @@ test_that("the Gaussian update checks the grouping and covariance structure", {
   cs <- ~ cs(arm | study)
   expect_identical(run(cs, prior_heterogeneity = fixed(.5))$type, "fixed")
   expect_null(run(cs, prior_heterogeneity = fixed(.4)))
-  expect_identical(run(~ us(arm | study))$type, "correlation")
+  expect_identical(run(~ un(arm | study))$type, "correlation")
   pair <- list(cs, ~ cs(arm | site))
   expect_identical(run(pair, prior_heterogeneity = fixed(.5))$type, "nested")
   crossed <- d
@@ -141,7 +141,7 @@ test_that("the Gaussian update checks the grouping and covariance structure", {
   expect_null(run(~ 1 | study / row, data = precise,
                   prior_heterogeneity = prior("normal", list(0, 2e-6), list(0, Inf))))
   expect_null(run(cs, prior_heterogeneity = fixed(.5), data = precise))
-  expect_null(run(~ us(arm | study), data = precise))
+  expect_null(run(~ un(arm | study), data = precise))
   expect_null(run(pair, prior_heterogeneity = fixed(.5), data = precise))
   expect_null(run(list(~ 1 | study, ~ 1 | row), data = precise))
   expect_null(run(list(~ 1 | study, ~ diag(arm | row)), data = precise))

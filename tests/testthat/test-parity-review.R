@@ -109,6 +109,7 @@ test_that("a nondefault component prior keeps its weight and its own model axis"
     random=list(~1|lab,~1|study),scale=list(lab=~z,study=~1),
     prior_scale=list(lab=list(intercept=prior("normal",list(0,.5),list(0,Inf),prior_weights=5)),
                      study=list()),
+    prior_heterogeneity_null=prior("point",list(0)),
     chains=1,sample=60,burnin=50,adapt=500,seed=211,silent=TRUE,convergence_checks=NULL)
   expect_equal(.analysis(fit)$priors$tau_lab$weight,5)
   expect_true("tau_mod" %in% rownames(summary(fit)$inclusion_mods))

@@ -1095,7 +1095,7 @@ dffits.brma <- function(model, ...) {
     X <- X[, parameter, drop = FALSE]
   }
   labels <- paste0("(mu) ", colnames(X))
-  share <- startsWith(colnames(X), "tau2_prop(")
+  share <- startsWith(colnames(X), "tau2_prop(") | is.null(a$mv) & colnames(X) == "rho"
   colnames(X) <- labels
   n <- colSums(is.finite(X))
   omit <- n < nrow(X) & (share | n == 0L) & is.null(parameter)

@@ -1111,7 +1111,8 @@ NULL
 #'   mean-difference and orthonormal contrasts are numbered, as `f{1}`, and have
 #'   no interpretation of their own. An ordered factor has the difference between
 #'   its last and its first level, `o{total}`, and the shares of the steps,
-#'   `o[share: b]`.
+#'   `o[share: b]`. Where an interaction with a centered predictor changes `o` in original units,
+#'   it has no such shares and shows its steps, `o{1}` and `o{2}`.
 #'
 #' Interactions join these names, as in `f[dif: a]:x`.
 #'

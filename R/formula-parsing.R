@@ -210,8 +210,10 @@
     list(cases(design), cases(scale, "Scale formula: ")),
     lapply(unname(scales), function(root) cases(root$design, paste0("Scale formula of ", root$label, ": "))),
     lapply(seq_len(min(length(blocks), length(plans))), function(j) {
-      same <- vapply(seq_along(plans), function(k) k != j && !is.null(plans[[k]]$design) && identical(groups[[j]], groups[[k]]), NA)
-      cases(plans[[j]]$design, block = labels[j], correlated = plans[[j]]$type == "us", others = lapply(plans[same], `[[`, "design"))
+      same <- vapply(seq_along(plans), function(k) k != j && identical(groups[[j]], groups[[k]]), NA)
+      # A random intercept has no design of its own
+      others <- lapply(plans[same], function(plan) if (is.null(plan$design)) BayesTools::bt_design(~ 1, data.frame(row = 1)) else plan$design)
+      cases(plans[[j]]$design, block = labels[j], correlated = plans[[j]]$type == "us", others = others)
     })))
   if (is.null(all)) return(invisible())
   message(structure(class = c("RoBMA_formula_restriction", "BayesTools_formula_restriction", "message", "condition"),

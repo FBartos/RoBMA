@@ -145,7 +145,8 @@ has the differences from its first level, \code{o[b]}.
 mean-difference and orthonormal contrasts are numbered, as \verb{f\{1\}}, and have
 no interpretation of their own. An ordered factor has the difference between
 its last and its first level, \verb{o\{total\}}, and the shares of the steps,
-\code{o[share: b]}.
+\code{o[share: b]}. Where an interaction with a centered predictor changes \code{o} in original units,
+it has no such shares and shows its steps, \verb{o\{1\}} and \verb{o\{2\}}.
 }
 
 Interactions join these names, as in \code{f[dif: a]:x}.

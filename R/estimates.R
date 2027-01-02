@@ -1944,7 +1944,8 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
       rho <- a$draws[, "rho"]
       result[["tau(within)"]] <- sqrt(common * (1 - rho))
       result[["tau(between)"]] <- sqrt(common * rho)
-      result$rho <- rho
+      # Without heterogeneity there is nothing to divide
+      result$rho <- replace(rho, !.tau_positive_event(a), NA_real_)
     }
   }
   do.call(cbind, result)

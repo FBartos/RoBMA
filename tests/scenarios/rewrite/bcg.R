@@ -253,8 +253,8 @@ print(data.frame(newdata, RoBMA = colMeans(predictions),
 grid <- newdata
 grid$ablat <- (grid$ablat - mean(dat$ablat)) / sd(dat$ablat)
 X <- model.matrix(~alloc * ablat, grid)
-coordinates <- c("mu_intercept", "mu_alloc[1]", "mu_alloc[2]", "mu_ablat",
-                 "mu_alloc__xXx__ablat[1]", "mu_alloc__xXx__ablat[2]")
+coordinates <- c("mu_intercept", "mu_alloc[random]", "mu_alloc[systematic]", "mu_ablat",
+                 "mu_alloc[random]:ablat", "mu_alloc[systematic]:ablat")
 slopes <- as.matrix(as_draws_matrix(interaction_fit, standardized_coefficients = TRUE))[, coordinates]
 stopifnot(max(abs(predictions - slopes %*% t(X))) < 1e-5)
 scaled_data <- dat
@@ -353,7 +353,7 @@ ml_regression <- metafor::rma.glmm(measure = "OR", ai = tpos, bi = tneg, ci = cp
                                    di = cneg, data = dat.bcg, mods = ~alloc, model = "UM.FS")
 observed <- with(dat.bcg, log(tpos * cneg / (tneg * cpos)))
 X <- model.matrix(~alloc, dat.bcg)
-group_draws <- as.matrix(as_draws_matrix(binomial$regression))[, c("mu_intercept", "mu_alloc[1]", "mu_alloc[2]")]
+group_draws <- as.matrix(as_draws_matrix(binomial$regression))[, c("mu_intercept", "mu_alloc[random]", "mu_alloc[systematic]")]
 predicted <- as.vector(X %*% colMeans(group_draws))
 stopifnot(max(abs(residuals(binomial$regression) - (observed - predicted))) < 1e-5,
           max(abs(as.numeric(ml_regression$yi) - observed)) < 1e-5)
