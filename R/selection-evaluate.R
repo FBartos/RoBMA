@@ -50,7 +50,7 @@
 #' @param location,tau Regression locations before bias and random source scales.
 #' @param observed Use fitted innovations and observed outcomes.
 #' @param skip_reconstruction Defer the sampling shift.
-#' @return Candidate locations, compact covariances and retained realizations.
+#' @return Candidate locations, compact covariances, retained realizations and their innovations.
 #' @noRd
 .selection_frame <- function(a, draws, location, tau, observed = TRUE, skip_reconstruction = FALSE) {
   s <- a$selection
@@ -88,7 +88,7 @@
     structure(list(kernels=kernels[columns], weights=weights[, columns, drop=FALSE],
                    roots=roots, index=index, fixed=fixed), class = "selection_covariances")
   }
-  retained <- G_blocks <- setNames(vector("list", length(s$keys)), s$keys)
+  retained <- innovations <- G_blocks <- setNames(vector("list", length(s$keys)), s$keys)
   for (j in seq_along(s$keys)) {
     if (s$source_roles[j] == "integrate") {
       G_blocks[[j]] <- covariance(j)
@@ -100,6 +100,7 @@
     gf <- if (observed && !is.null(s$group_factor)) s$group_factor[[j]]
     size_j <- if (!is.null(index)) max(index) else if (!is.null(cf)) cf$G * cf$p else if (!is.null(gf)) gf$G else k
     innovation <- noise(paste0("context", j), size_j)
+    innovations[[j]] <- innovation
     scale_mat <- if (is.null(scales)) tau else scales[[j]]
     if (!is.null(index)) {
       z <- sqrt(weights[, columns]) * innovation[, index, drop = FALSE]
@@ -214,7 +215,7 @@
   }
   list(location = candidate, cov = if (s$sampling) G else total,
        latent_location = latent, sampled_error = sampled_error, V = if (s$sampling) zero else V,
-       G = G, G_blocks = G_blocks, retained_blocks = retained, retained_cov = retained_cov, mean = location, total = total)
+       G = G, G_blocks = G_blocks, retained_blocks = retained, innovations = innovations, retained_cov = retained_cov, mean = location, total = total)
 }
 
 # See `.selection_joint()` for the model and derivation.

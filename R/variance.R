@@ -383,7 +383,10 @@
   leaves <- labels
   for (unit in units) leaves[unit$columns] <- unit$label
   weights <- if (!is.null(allocation$weights)) .allocation_alpha(allocation$weights,unique(leaves))
-  BayesTools::bt_covariance(Z,kernel,block$kind,correlation,labels,index,weights,d,cor_scale,allocation,units)
+  out <- BayesTools::bt_covariance(Z,kernel,block$kind,correlation,labels,index,weights,d,cor_scale,allocation,units)
+  # Averages over the effects need the linear dependence of its rows.
+  if (!is.null(d)) attr(out, "rounding") <- BayesTools::bt_design_rounding(d, data)
+  out
 }
 
 # Keep the likelihood keyed by grouping terms while deriving canonical public

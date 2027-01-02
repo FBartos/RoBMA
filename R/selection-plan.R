@@ -314,6 +314,7 @@
         ch <- psd_chol_lower(K_g)
         if (!is.null(ch)) {
           Z <- unname(plan_j$Z)
+          rounding <- unname(.design_rounding(Z, attr(plan_j, "rounding")))
           p <- ncol(Z)
           pairs <- plan_j$pairs
           C_basis <- lapply(seq_len(nrow(pairs)), function(q) {
@@ -328,14 +329,16 @@
           g_diag <- if (diag_K) pmax(0, diag(K_g)) else NULL
           unit_diag <- diag_K && all(abs(g_diag - 1) <= 1e-12)
           if (diag_K) {
-            Z <- .used_coefficients(Z, ids, C_basis, expressions[which_kernel])
+            used <- .used_coefficients(Z, rounding, ids, C_basis, expressions[which_kernel])
+            Z <- used$Z
+            rounding <- used$rounding
             if (ncol(Z) < p) {
               p <- ncol(Z)
               C_basis <- lapply(C_basis, function(E) E[seq_len(p), seq_len(p), drop = FALSE])
             }
           }
           coef_factor[[j]] <- list(
-            index = ids, G = G, p = p, Z = Z, coefficients = ncol(plan_j$Z),
+            index = ids, G = G, p = p, Z = Z, design_rounding = rounding, coefficients = ncol(plan_j$Z),
             C_basis = C_basis,
             diag_K = diag_K, unit_diag = unit_diag,
             g_sqrt = if (diag_K && !unit_diag) sqrt(g_diag) else NULL,
@@ -381,6 +384,18 @@
        kernels = unname(lapply(split(kernels, group), function(K) Reduce("+", K))))
 }
 
+# Bounds of the rounding errors of a random-effect design. Fits of earlier development versions have none, or others under another name.
+# See `.effect_scores()` for the model and derivation.
+.design_rounding <- function(Z, rounding) {
+  if (!is.null(rounding)) return(rounding)
+  # Only whole numbers have no rounding error.
+  if (any(Z != round(Z))) {
+    stop(errorCondition("This fit does not have the rounding errors of its random-effect predictors. Fit the model again with this version of RoBMA.",
+                        class = "RoBMA_refit_required", call = NULL))
+  }
+  0 * Z
+}
+
 # Independent groups that observe only some of their exchangeable coefficients
 # need no innovations for the others. Exchangeable coefficients can be put in
 # any order, so each group has the observed ones first.
@@ -416,24 +431,27 @@
 #' * `tests/testthat/test-mv-fastpaths.R`
 #'
 #' @param Z Coefficient design.
+#' @param rounding Bounds of the rounding errors of `Z`.
 #' @param group Independent group indices.
 #' @param basis Coefficient covariance bases.
 #' @param expressions Corresponding scalar expressions.
-#' @return Original or reduced design.
+#' @return A list with the original or reduced `Z` and `rounding`.
 #' @noRd
-.used_coefficients <- function(Z, group, basis, expressions) {
+.used_coefficients <- function(Z, rounding, group, basis, expressions) {
   rows <- split(seq_along(group), group)
   used <- lapply(rows, function(i) which(colSums(Z[i, , drop = FALSE] != 0) > 0))
   # Structures with a variance and a correlation need two coefficients.
   size <- max(2L, lengths(used))
-  if (size >= ncol(Z)) return(Z)
+  if (size >= ncol(Z)) return(list(Z = Z, rounding = rounding))
   exchangeable <- vapply(.merge_kernels(basis, expressions)$kernels, function(C) {
     all(diag(C) == C[1L, 1L]) && all(C[row(C) != col(C)] == C[1L, 2L])
   }, logical(1))
-  if (!all(exchangeable)) return(Z)
-  out <- matrix(0, nrow(Z), size)
-  for (g in seq_along(rows)) out[rows[[g]], seq_along(used[[g]])] <- Z[rows[[g]], used[[g]]]
-  out
+  if (!all(exchangeable)) return(list(Z = Z, rounding = rounding))
+  lapply(list(Z = Z, rounding = rounding), function(x) {
+    out <- matrix(0, nrow(Z), size)
+    for (g in seq_along(rows)) out[rows[[g]], seq_along(used[[g]])] <- x[rows[[g]], used[[g]]]
+    out
+  })
 }
 
 # MODEL AND ESTIMAND: ask the maintainer before changing them.

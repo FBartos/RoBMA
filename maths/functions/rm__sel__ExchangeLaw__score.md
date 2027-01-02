@@ -8,7 +8,7 @@ Evaluates the log weight for either endpoint in [`exchange_correction()`](rm__se
 | Function | `rm::sel::ExchangeLaw::score()` in [src/selection_exchange.h](../../src/selection_exchange.h) |
 | Refers to | [`rm::sel::exchange_correction()`](rm__sel__exchange_correction.md) |
 | Referred to by | [`rm::sel::ExchangeEnvelope::propose()`](rm__sel__ExchangeEnvelope__propose.md), [`rm::sel::ExchangeLaw::propose()`](rm__sel__ExchangeLaw__propose.md) |
-| Name also occurs in | `.blup_draws()`, `.cluster_terms()`, `.covariance_shift()`, `.effect_scores()`, `.estimate_scores()`, `.event_part()`, `.known_block_effects()`, `.mv_random_shifts()`, `.rank_one_conditional()`, `.reconstruct_selection()`, `.row_scores()`, `.selection_cluster_score()`, `.selection_repetitions()`, `.set_score()`, `.z_bin()`, `src/jeffreys.h`, `src/mv_postfit.cpp`, `src/paired.cpp`, `src/projection.h`, `src/selection_exchange.h`, `src/selection_jags.cpp`, `src/surrogate.h` |
+| Name also occurs in | `.blup_draws()`, `.cluster_terms()`, `.covariance_shift()`, `.effect_scores()`, `.estimate_scores()`, `.event_part()`, `.joint_score()`, `.known_block_effects()`, `.mv_random_shifts()`, `.rank_one_conditional()`, `.reconstruct_selection()`, `.row_scores()`, `.selection_cluster_score()`, `.selection_repetitions()`, `.z_bin()`, `src/jeffreys.h`, `src/mv_postfit.cpp`, `src/paired.cpp`, `src/projection.h`, `src/selection_exchange.h`, `src/selection_jags.cpp`, `src/surrogate.h` |
 
 ## Model and estimand of the auxiliary score
 
