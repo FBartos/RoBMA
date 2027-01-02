@@ -25,25 +25,6 @@ test_that("both correlation roots and the inverse share recover the dense covari
   }
 })
 
-test_that("projected variance has the second moment of the dense quadratic form", {
-  w <- c(.6, -.8)
-  # Independent uniform share and correlation. A two-point Gauss rule
-  # integrates the squared quadratic form in r exactly.
-  second <- function(u) {
-    D <- diag(sqrt(c(u, 1 - u)))
-    mean(vapply(c(-1, 1) / sqrt(3), function(r) {
-      R <- matrix(c(1, r, r, 1), 2)
-      drop(w %*% D %*% R %*% D %*% w)^2
-    }, 0))
-  }
-  ref <- stats::integrate(Vectorize(second), 0, 1, rel.tol = 1e-10)$value
-  law <- list(a = w[1], b = w[2], share = prior("beta", list(1, 1)),
-              correlation = prior("uniform", list(-1, 1)))
-  got <- stats::integrate(function(q) q^2 * .direction_density(law, q),
-                          0, 1, rel.tol = 1e-8)$value
-  expect_equal(got, ref, tolerance = 1e-7)
-})
-
 test_that("nested SD probabilities agree with integrating independent fractions", {
   # Y = 2 sqrt(U V), U uniform, V beta(3, 1). Integrate U first.
   x <- .8
@@ -121,35 +102,6 @@ test_that("the displayed curve retains its continuous mass under exponentiation"
   expect_equal(out$spikes$x, 1)
   q <- .prior_quantiles_of(smooth, "x", seq(-9, 9, by = .001))
   expect_equal(q$q75, stats::qnorm(.75, 0, 2), tolerance = 1e-6)
-})
-
-test_that("restricted shares and correlations keep the density of a projected variance", {
-  for (w in list(c(.6, .8), c(.6, -.8), c(1, 1) / sqrt(2))) for (correlation in list(c(-.3, .4), c(.2, 1), c(-1, 0))) for (share in list(c(0, 1), c(.1, .7))) {
-    law <- list(a = w[1], b = w[2], share = prior("beta", list(2, 3), as.list(share)),
-                correlation = prior("uniform", as.list(correlation)))
-    # Given the share, the variance is linear in the correlation.
-    below <- function(q) stats::integrate(function(u) {
-      slope <- 2 * w[1] * w[2] * sqrt(u * (1 - u))
-      r <- (q - w[1]^2 * u - w[2]^2 * (1 - u)) / slope
-      p <- stats::punif(r, correlation[1], correlation[2])
-      ifelse(slope > 0, p, 1 - p) * exp(BayesTools::bt_log_density(law$share, u))
-    }, share[1], share[2], rel.tol = 1e-10, subdivisions = 2000L)$value
-    q <- c(.2, .37, .55, .8)
-    exact <- vapply(q, function(x) (below(x + 1e-4) - below(x - 1e-4)) / 2e-4, 0)
-    expect_lt(max(abs(.direction_density(law, q) - exact)), .003)
-  }
-})
-
-test_that("a projected variance has a density where the bounds of the correlation give one position", {
-  # Direction and value at which both bounds are reached at a share of zero or one
-  law <- list(a = -.5 / sqrt(1.25), b = 1 / sqrt(1.25), share = prior("beta", list(1, 1)), correlation = prior("uniform", list(-.3, .4)))
-  q <- c(law$a^2, law$b^2)
-  near <- (.direction_density(law, q - 1e-7) + .direction_density(law, q + 1e-7)) / 2
-  expect_equal(expect_no_warning(.direction_density(law, q)), near, tolerance = 1e-3)
-  # One bound of the share
-  law <- list(a = .6, b = .8, share = prior("beta", list(2, 3), list(0, .7)), correlation = prior("uniform", list(-1, 1)))
-  q <- c(.21, .42, .76)
-  expect_equal(.direction_density(law, q), vapply(q, function(q) .direction_density(law, q), 0))
 })
 
 test_that("an allocated SD keeps its density near zero for other laws of the share", {

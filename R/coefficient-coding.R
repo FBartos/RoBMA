@@ -152,9 +152,11 @@
   quantities <- Filter(function(quantity) quantity$type != "sd", .plan_quantities(plan, standardized))
   if (!length(plan$units) && plan$type == "us") {
     # The others are the correlations of two fitted coefficients
-    own <- names(.cpc_labels(plan))
+    own <- c(names(.cpc_labels(plan)), if (!is.null(plan$cor_id)) .pair_label(plan, plan$cor_label))
     single <- function(weights) nrow(weights) == 1L && sum(weights != 0) == 1L
-    fitted <- vapply(quantities, function(quantity) single(quantity$left) && single(quantity$right), NA)
+    fitted <- vapply(quantities, function(quantity) {
+      single(quantity$left) && single(quantity$right) && sum(quantity$left) * sum(quantity$right) > 0
+    }, NA)
     quantities <- quantities[!fitted | !names(quantities) %in% own]
   }
   as.character(names(quantities))

@@ -210,8 +210,8 @@ test_that("anonymous formulas have stable positional names across public outputs
   tab <- as.data.frame(summary_heterogeneity(f))
   expect_identical(unique(tab$component), c("a+g", ids))
   expect_identical(tab$parameter, c("tau_total", "tau2_total", shares, "tau", "tau2", "tau", "tau2"))
-  expect_true(all(shares %in% as.data.frame(summary(f))$parameter))
-  draws <- as.matrix(as_draws_matrix(f))
+  expect_identical(as.data.frame(summary(f))$parameter, c("mu", paste0("tau(", labels, ")")))
+  draws <- as.matrix(as_draws_matrix(f, include_auxiliary = TRUE))
   expect_true(all(shares %in% colnames(draws)))
   for (j in 1:2) {
     expect_equal(as.numeric(draws[,shares[j]]), (as.numeric(pooled[[j]])/.2)^2, tolerance=1e-6)
@@ -235,7 +235,7 @@ test_that("anonymous formulas have stable positional names across public outputs
   bma <- BMA.mv(yi=y, V=diag(.04,12), data=d, random=list(~1|a, ~1|g), measure="SMD",
     prior_heterogeneity=prior("point", list(.2)), sample=150L, chains=1L,
     adapt=500L, burnin=100L, seed=72L, parallel=FALSE, silent=TRUE, convergence_checks=NULL)
-  expect_true(all(paste0("tau2_prop(", labels, ")") %in% as.data.frame(summary(bma))$parameter))
+  expect_true(all(paste0("tau(", labels, ")") %in% as.data.frame(summary(bma))$parameter))
   expect_true(all(paste0("tau(", labels, ")_indicator") %in% colnames(as_draws_matrix(bma))))
   expect_identical(prepare_plot(bma, "models", "component 1: tau")$payload$labels, "tau(a)")
   scaled <- brma.mv(yi=y, V=diag(.04,12), data=d, random=list(~1|a, ~1|g), measure="SMD",

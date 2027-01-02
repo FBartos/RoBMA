@@ -147,7 +147,7 @@ test_that("a gated correlation is undefined precisely when its variance is absen
   expect_true(any(on) && any(!on))
   for (aux in c(FALSE, TRUE)) {
     result <- as_draws_matrix(fit, include_auxiliary = aux)
-    for (name in c("correlation", "rho")) {
+    for (name in if (aux) c("correlation", "rho") else "rho") {
       expect_identical(is.na(as.numeric(result[, name])), !on)
       expect_equal(as.numeric(result[on, name]), fit$analysis$draws[on, "correlation"])
     }
@@ -232,10 +232,14 @@ test_that("posterior draws have the scale and the conditioning of the summary", 
   expect_error(as_draws(fits$location, conditional = NA), class = "RoBMA_input_error")
   expect_error(as_draws(fits$location, standardized_coefficients = "x"), class = "RoBMA_input_error")
 
-  # coefficients without values in original units
+  # the slopes that an interaction of scaled predictors leaves out have a value in original units
   crossed <- univariate(brma, mods = ~ x:row)
-  expect_warning(draws <- as_draws_matrix(crossed), class = "RoBMA_original_scale_unavailable")
-  expect_identical(draws, as_draws_matrix(crossed, standardized_coefficients = TRUE))
+  draws <- unclass(as_draws_matrix(crossed))
+  fitted <- unclass(as_draws_matrix(crossed, standardized_coefficients = TRUE))
+  expect_setequal(setdiff(colnames(draws), colnames(fitted)), c("mu_x", "mu_row"))
+  slope <- fitted[, "mu_x__xXx__row"] / (sd(d$x) * sd(d$row))
+  expect_equal(draws[, "mu_x"], -mean(d$row) * slope, ignore_attr = TRUE)
+  expect_equal(draws[, "mu_intercept"], fitted[, "mu_intercept"] + mean(d$x) * mean(d$row) * slope, ignore_attr = TRUE)
 })
 
 test_that("the conditional allocation of clusters needs heterogeneity in tables, tests and plots", {
@@ -271,8 +275,8 @@ test_that("the conditional allocation of clusters needs heterogeneity in tables,
   region <- hypothesis(both, "rho > 0.6", include_probabilities = TRUE, conditional = TRUE)
   expect_equal(region$posterior_prob_alt, mean(as.numeric(draws[, "rho"])[on] > .6))
   expect_match(capture.output(print(region)), "inclusion of tau and inclusion of rho", fixed = TRUE, all = FALSE)
-  # the inclusion of the allocation itself does not depend on heterogeneity
-  expect_equal(coef(both)[["rho (inclusion)"]], mean(as.numeric(draws[, "rho_indicator"]) == 2))
+  # the inclusion of the allocation counts the models with heterogeneity
+  expect_equal(coef(both)[["rho (inclusion)"]], mean(as.numeric(draws[, "rho_indicator"])[as.numeric(draws[, "tau_indicator"]) == 2] == 2))
 })
 
 test_that("conditional draws use the inclusion of their own component", {
@@ -319,11 +323,11 @@ test_that("conditional draws use the inclusion of their own component", {
   for (name in c("tau_study", "tau(study)", "study: tau(x)", "study: tau_mult(x)", "study: tau2_mult(x)")) expect_identical(kept(draws[, name]), gates[, 1])
   expect_identical(kept(draws[, "tau(row)"]), gates[, 2])
   expect_identical(kept(draws[, "tau2_prop(study)"]), gates[, 1] & gates[, 2])
-  draws <- conditional(component, standardized_coefficients = TRUE)
+  draws <- conditional(component, standardized_coefficients = TRUE, include_auxiliary = TRUE)
   agree(component, draws, c("tau(study)", "study: tau(x)"), standardized = TRUE)
 
   nested <- multivariate(random = list(nested = ~ 1 | study/row, site = ~ 1 | g))
-  draws <- conditional(nested)
+  draws <- conditional(nested, include_auxiliary = TRUE)
   agree(nested, draws, c("tau(nested)", "tau(site)", "tau(nested: study)", "tau2_prop(nested: study)"))
   expect_identical(kept(draws[, "tau(nested: study)"]), kept(draws[, "tau(nested)"]))
 
@@ -340,7 +344,7 @@ test_that("conditional draws use the inclusion of their own component", {
   none <- multivariate(random = ~ cs(f | study), prior_heterogeneity = prior("point", list(0)), prior_heterogeneity_null = NULL)
   expect_true(all(is.na(conditional(none, include_auxiliary = TRUE)[, c("tau", "tau2", "tau(f[a])")])))
   none <- multivariate(random = ~ 1 | study/row, prior_heterogeneity = prior("point", list(0)), prior_heterogeneity_null = NULL)
-  expect_true(all(is.na(conditional(none)[, c("tau", "tau_total")])) && all(as_draws_matrix(none)[, "tau"] == 0))
+  expect_true(all(is.na(conditional(none, include_auxiliary = TRUE)[, c("tau", "tau_total")])) && all(as_draws_matrix(none, include_auxiliary = TRUE)[, "tau"] == 0))
 
   # multipliers of the columns of a basis, each with its own SD
   units <- multivariate(random = ~ diag(0 + poly(x, 2, raw = TRUE):f + poly(z, 2, raw = TRUE):f | study), mods = ~ f,
@@ -380,14 +384,14 @@ test_that("conditional draws use the inclusion of their own component", {
   a <- .analysis(years)
   basis <- bt_basis(a$scale)
   expect_equal(unname(unclass(as_draws_matrix(years))[, "log_tau_intercept"]),
-               unname(log(a$draws[, "tau"]) + a$draws[, a$scale$ids[2L]] * basis[1L, 2L]))
+               unname(ifelse(a$draws[, "tau"] > 0, log(a$draws[, "tau"]) + a$draws[, a$scale$ids[2L]] * basis[1L, 2L], NA)))
   far <- multivariate(random = ~ 1 | study, scale = ~ year, prior_scale = list(year = prior("point", list(-4))), prior_heterogeneity_null = NULL)
   expect_error(summary(far), "Center the predictors of 'scale'", class = "RoBMA_input_error")
   # the SD stays at the mean of the predictor, and only the logarithm of the intercept moves
   for (standardized in c(FALSE, TRUE)) {
-    expect_equal(unname(unclass(as_draws_matrix(far, standardized_coefficients = standardized))[, "tau"]), unname(.analysis(far)$draws[, "tau"]))
+    expect_equal(unname(unclass(as_draws_matrix(far, standardized_coefficients = standardized, include_auxiliary = TRUE))[, "tau"]), unname(.analysis(far)$draws[, "tau"]))
   }
-  far <- list(scale = a$scale, draws = a$draws)
+  far <- as.list.environment(a)
   far$draws[, a$scale$ids[2L]] <- -6
   expect_error(.scale_coordinates(far, FALSE), "Center the predictors of 'scale'", class = "RoBMA_input_error")
 })

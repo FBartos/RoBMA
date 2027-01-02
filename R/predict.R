@@ -1996,6 +1996,8 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
   layout <- Filter(function(row) !row$key %in% coded$hidden, a$layout)
   logs <- if (!standardized) .log_sd_draws(a)
   events <- if (conditional) .draw_events(a)
+  # the SD before the inclusion of each random effect has a value in all draws
+  if (length(a$mv$switches)) events$tau <- NULL
   given <- function(x, event) {
     if (is.null(event)) return(x)
     if (is.matrix(x)) x[!event, ] <- NA_real_ else x[!event] <- NA_real_
@@ -2017,9 +2019,7 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
       x <- if (is.null(logs)) log(x) else logs[[row$key]]
       x[x == -Inf] <- NA_real_
     }
-    if (conditional && !isTRUE(row$auxiliary)) {
-      x <- given(x, events[[row$key]])
-    }
+    if (conditional) x <- given(x, events[[row$key]])
     defined <- .correlation_defined(a, row$key)
     if (!is.null(defined)) x[!defined] <- NA_real_
     if (include_auxiliary && !is.null(a$mv$components)) {

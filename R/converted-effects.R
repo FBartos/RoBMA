@@ -189,7 +189,10 @@
   if (is.null(a$draws)) return(numeric())
   values <- .random_quantities(a, standardized)
   column <- paste0(if (length(a$mv$blocks) > 1L) paste0(names(a$mv$blocks)[block], ": "), field)
-  if (!column %in% colnames(values)) .invalid(paste0("Missing draws of ", field, " of a random effect."))
+  if (!column %in% colnames(values)) {
+    .density_stop(paste0("The random effects have no ", field, " in ", if (standardized) "standardized" else "original",
+                         " units. Use standardized_coefficients = ", !standardized, "."), kind = "method")
+  }
   values[, column]
 }
 

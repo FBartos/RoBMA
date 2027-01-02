@@ -120,8 +120,9 @@ test_that("three blocks retain their coefficient and grouping correlations", {
     expect_lt(abs(total[i]^2 - G[1,1] - sum(variance[2:3])), 1e-5)
   }
   vars <- colnames(as_draws_matrix(m))
-  expect_true(all(c("tau_total", "dog: tau(x)", "dog: rho(intercept,x)") %in% vars))
-  expect_false(any(c("topshare1", "block1_share1", "tau2_total") %in% vars))
+  expect_true(all(c("dog: tau(x)", "dog: rho(intercept,x)") %in% vars))
+  expect_false(any(c("topshare1", "block1_share1", "tau_total", "tau2_total") %in% vars))
+  expect_true("tau_total" %in% colnames(as_draws_matrix(m, include_auxiliary = TRUE)))
 })
 
 test_that("GLMM response rows validate counts and use a retained or prior nuisance draw", {
@@ -224,7 +225,7 @@ test_that("component scales drive prediction, pooling, projection and influence 
                                     obs = list(intercept = prior("point", list(.2)))),
                  sample = 200L, chains = 1L, adapt = 500L, burnin = 100L,
                  seed = 1L, silent = TRUE, convergence_checks = NULL)
-  x <- as.matrix(as_draws_matrix(fit, standardized_coefficients = TRUE))
+  x <- as.matrix(as_draws_matrix(fit, include_auxiliary = TRUE, standardized_coefficients = TRUE))
   expect_lt(max(abs(x[, "log_tau_study_intercept"] - log(.3))), 1e-5)
   slope <- as.numeric(x[, "log_tau_study_x"])
   study <- .3 * exp(outer(slope, as.numeric(scale(d$x))))
@@ -240,7 +241,7 @@ test_that("component scales drive prediction, pooling, projection and influence 
                       sqrt(rowMeans(study)^2 + .2^2))), 1e-5)
   expect_lt(max(abs(x[, "tau_total"] - sqrt(.3^2 + .2^2))), 1e-5)
   # in original units, the SDs of the draws stay at the mean of x and the intercept is the one at x = 0
-  x <- as.matrix(as_draws_matrix(fit))
+  x <- as.matrix(as_draws_matrix(fit, include_auxiliary = TRUE))
   expect_lt(max(abs(x[, "tau_total"] - sqrt(.3^2 + .2^2))), 1e-5)
   expect_lt(max(abs(x[, "log_tau_study_intercept"] - (log(.3) - slope * mean(d$x)/stats::sd(d$x)))), 1e-5)
   expect_error(ranef(fit, expand = FALSE), class = "RoBMA_ranef_expand_required")
@@ -269,7 +270,7 @@ test_that("component conditionals follow the requested SD source", {
                                    obs = list(intercept = prior("point", list(.2)))),
                 sample = 200L, chains = 1L, adapt = 500L, burnin = 100L,
                 seed = 1L, silent = TRUE, convergence_checks = NULL)
-  x <- as.matrix(as_draws_matrix(fit))
+  x <- as.matrix(as_draws_matrix(fit, include_auxiliary = TRUE))
   study <- as.numeric(x[, "tau_study_indicator"]) == 2
   obs <- as.numeric(x[, "tau_obs_indicator"]) == 2
   expect_true(all(table(study, obs) > 0L))

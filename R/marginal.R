@@ -293,8 +293,8 @@
     return(matrix(1, 1L, 1L, dimnames = list("tau", "tau")))
   }
   if (standardized && !term %in% d$terms) {
-    .invalid(paste0("The formula leaves out ", if (term == "intercept") "the intercept" else term,
-                    ". Only its value in original units can be selected, with standardized_coefficients = FALSE."))
+    .invalid(if (term == "intercept") "The formula has no intercept. Select 'intercept' with standardized_coefficients = FALSE for its value in original units." else
+      paste0("The formula leaves out ", term, ". Select it with standardized_coefficients = FALSE for its value in original units."))
   }
   reporting <- .reporting(a, d, standardized)
   W <- reporting$basis[reporting$design$terms == term, , drop = FALSE]
@@ -657,7 +657,7 @@ marginal_grid <- function(object, parameter) {
 
 # 'columns' are those of the term, whose values determine the factors made from them.
 # Model and estimand in .marginal_design_matrix().
-.marginal_design_spec <- function(d, row_data, columns, logical_numeric = character()) {
+.marginal_design_spec <- function(d, row_data, columns) {
   if (!length(d$variables)) {
     return(list(design = d, data = data.frame(row.names = 1L), average = character(), logical_values = list()))
   }
@@ -673,11 +673,6 @@ marginal_grid <- function(object, parameter) {
       levels_only <- c(levels_only, v)
     } else {
       value <- if (v %in% names(row_data)) row_data[[v]][1L]
-      if (v %in% logical_numeric && identical(d$levels[[v]], c("FALSE", "TRUE")) && is.numeric(value) && is.finite(value)) {
-        cols[[v]] <- factor("FALSE", levels = d$levels[[v]])
-        logical_values[[v]] <- as.double(value)
-        next
-      }
       if (!v %in% averaged && !is.numeric(value) && as.character(value) %in% d$levels[[v]]) {
         cols[[v]] <- factor(as.character(value), levels = d$levels[[v]])
         next
@@ -702,8 +697,6 @@ marginal_grid <- function(object, parameter) {
       next
     }
     if (is.numeric(default)) {
-      # A logical predictor of the location can be numeric here.
-      if (v %in% d$logical_numeric && !is.null(value) && !is.numeric(value)) value <- as.numeric(as.logical(as.character(value)))
       if (!is.numeric(value) || !is.finite(value)) value <- NULL else value <- as.double(value)
     }
     cols[[v]] <- if (is.null(value)) default else value
@@ -728,16 +721,18 @@ marginal_grid <- function(object, parameter) {
 #' @section Model and estimand of a matched design row:
 #' For a location grid setting, retain its active predictors, hold other
 #' numeric inputs at training means and give other factor levels equal weight.
-#' If a numeric logical setting \eqn{x}, such as the training mean of a logical
-#' predictor with a numeric coding, meets a function or a design of its two levels, its row is \eqn{(1-x)X_{\rm FALSE}+xX_{\rm TRUE}}.
+#' A logical column that only functions read, such as `I(z * flag)`, has its training mean \eqn{x} and the row
+#' \eqn{(1-x)X_{\rm FALSE}+xX_{\rm TRUE}}.
 #'
 #' @section Derivation:
 #' 1. `columns` are the data columns that the term reads, such as `x` for `log(x)`.
 #'    `.marginal_design_spec()` sets them to the values in `row_data` and evaluates the
 #'    predictors of `d` from them. Other numeric columns are at their training means.
 #'    `.averaged_factors()` selects the other factors for `average`, by the same rule as in
-#'    `.grid()`, and numeric settings for logical factors are in `logical_values`.
-#' 2. Expand one such factor at a time. Distributivity gives products
+#'    `.grid()`, and the means of logical columns are in `logical_values`.
+#' 2. A factor of `average` that a function also reads, as in `flag + I(z * flag)`, needs the rows of
+#'    all levels with equal weight. The function has no contrast that `bt_design_at()` could average.
+#' 3. Expand one logical column at a time. Distributivity gives products
 #'    of the interpolation weights for interactions. At each leaf,
 #'    `BayesTools::bt_design_at()` evaluates `d` at `df` with `average`.
 #'    For an SD regression `.marginal_design_sd()` enumerates nuisance
@@ -757,16 +752,29 @@ marginal_grid <- function(object, parameter) {
 #' `tests/testthat/test-marginal-pi.R`
 #' @noRd
 .marginal_design_matrix <- function(d, df, average = character(), logical_values = list()) {
+  read <- .function_factors(d, average)
+  if (length(read)) {
+    levels <- d$levels[[read[1L]]]
+    rows <- lapply(levels, function(level) {
+      df[[read[1L]]] <- factor(level, levels = levels)
+      .marginal_design_matrix(d, df, setdiff(average, read[1L]), logical_values)
+    })
+    return(Reduce(`+`, rows) / length(levels))
+  }
   if (!length(logical_values)) return(bt_design_at(d, df, average = average))
   v <- names(logical_values)[1L]
   rest <- logical_values[-1L]
-  # A logical column with a numeric coding has no levels.
-  as_level <- function(x) if (is.null(d$levels[[v]])) x else factor(as.character(x), levels = d$levels[[v]])
-  df0 <- df; df0[[v]] <- as_level(FALSE)
-  df1 <- df; df1[[v]] <- as_level(TRUE)
+  df0 <- df; df0[[v]] <- FALSE
+  df1 <- df; df1[[v]] <- TRUE
   x <- logical_values[[v]]
   (1 - x) * .marginal_design_matrix(d, df0, average, rest) +
     x * .marginal_design_matrix(d, df1, average, rest)
+}
+
+# The factors that functions of the formula also read
+# Model and estimand in `.marginal_design_matrix()`.
+.function_factors <- function(d, factors) {
+  factors[factors %in% unlist(lapply(d$transforms, `[[`, "sources")) & !factors %in% names(d$transforms)]
 }
 
 .marginal_avg_components <- function(col_mat, avg) {
@@ -841,9 +849,9 @@ marginal_grid <- function(object, parameter) {
 #' * `tests/testthat/test-maths-marginal-means.R`
 #' * `tests/testthat/test-marginal-pi.R`
 #' @noRd
-.marginal_design_sd <- function(draws, d, base, ids, row_data, columns, logical_numeric = character()) {
+.marginal_design_sd <- function(draws, d, base, ids, row_data, columns) {
   if (!length(ids)) return(as.numeric(base))
-  spec <- .marginal_design_spec(d, row_data, columns, logical_numeric)
+  spec <- .marginal_design_spec(d, row_data, columns)
   d <- spec$design
   n_draws <- nrow(draws)
   avg <- spec$average
@@ -858,6 +866,9 @@ marginal_grid <- function(object, parameter) {
     return(values)
   }
   col_mat <- d$columns[ids, , drop = FALSE]
+  for (v in .function_factors(d, avg)) for (label in names(d$transforms)) {
+    if (v %in% d$transforms[[label]]$sources && label %in% colnames(col_mat)) col_mat[, v] <- pmax(col_mat[, v], col_mat[, label])
+  }
   dep_any <- rowSums(col_mat[, avg, drop = FALSE] > 0L) > 0L
   fixed_ids <- ids[!dep_any]
   log_scale <- numeric(n_draws)
@@ -964,9 +975,9 @@ marginal_grid <- function(object, parameter) {
 #' @section Checks:
 #' `tests/testthat/test-marginal-pi.R`
 #' @noRd
-.marginal_plan_q <- function(plan, spec, row_data, columns, logical_numeric = character()) {
+.marginal_plan_q <- function(plan, spec, row_data, columns) {
   if (!is.null(plan$design)) {
-    dspec <- .marginal_design_spec(plan$design, row_data, columns, logical_numeric)
+    dspec <- .marginal_design_spec(plan$design, row_data, columns)
     return(as.numeric(.marginal_design_matrix(dspec$design, dspec$data,
                                               average = dspec$average,
                                               logical_values = dspec$logical_values)))
@@ -1067,12 +1078,11 @@ marginal_grid <- function(object, parameter) {
 #' @noRd
 .marginal_scale <- function(a, term, row_data, mv_weights = NULL, mv_shares = NULL) {
   columns <- a$design$sources[[term]]
-  logical_numeric <- if (!is.null(a$design$logical_numeric)) a$design$logical_numeric else character()
   if (!length(a$mv$blocks)) {
     base <- as.numeric(a$draws[, "tau"])
     if (is.null(a$scale)) return(base)
     ids <- a$scale$ids[a$scale$terms != "intercept"]
-    return(.marginal_design_sd(a$draws, a$scale, base, ids, row_data, columns, logical_numeric))
+    return(.marginal_design_sd(a$draws, a$scale, base, ids, row_data, columns))
   }
   shape <- if (is.null(mv_weights)) .mv_weights(a, a$draws) else mv_weights
   owner <- .block_owner(a)
@@ -1082,13 +1092,13 @@ marginal_grid <- function(object, parameter) {
       base <- if (length(root$axis_ids)) {
         sqrt(rowMeans(a$draws[, root$axis_ids, drop = FALSE]^2))
       } else as.numeric(a$draws[, root$id])
-      .marginal_design_sd(a$draws, root$design, base, root$ids, row_data, columns, logical_numeric)
+      .marginal_design_sd(a$draws, root$design, base, root$ids, row_data, columns)
     })
   } else {
     base <- as.numeric(a$draws[, "tau"])
     common_sd <- if (is.null(a$scale)) base else {
       ids <- a$scale$ids[a$scale$terms != "intercept"]
-      .marginal_design_sd(a$draws, a$scale, base, ids, row_data, columns, logical_numeric)
+      .marginal_design_sd(a$draws, a$scale, base, ids, row_data, columns)
     }
   }
   for (j in seq_along(a$mv$blocks)) {
@@ -1101,7 +1111,7 @@ marginal_grid <- function(object, parameter) {
     shape[, owner == j] <- shape[, owner == j, drop = FALSE] * (r_diag * block_sd^2)
     plan <- .effect_plan(a, j)
     if (is.null(plan)) next
-    q <- .marginal_plan_q(plan, spec, row_data, columns, logical_numeric)
+    q <- .marginal_plan_q(plan, spec, row_data, columns)
     if (is.null(q)) return(NULL)
     i <- plan$pairs[, 1L]
     k <- plan$pairs[, 2L]

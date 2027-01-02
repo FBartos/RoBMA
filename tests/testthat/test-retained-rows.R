@@ -78,9 +78,10 @@ test_that("a random-only factor takes its coding from the declared block", {
   d <- data.frame(y=1:12/100, arm=factor(rep(letters[1:3],4)), study=rep(1:4,each=3))
   build <- function(...) brma.mv(y,V=diag(.04,12),data=d,measure="SMD",random=~1+arm|study,
     set_contrast_factor_predictors="independent", only_priors=TRUE, ...)$analysis$mv$structure
-  expect_identical(build()$labels,c("intercept","arm[b]","arm[c]"))
-  full <- build(prior_heterogeneity=prior_random(study=random_block(contrasts=c(arm="independent"))))
-  expect_identical(full$labels,c("intercept","arm[a]","arm[b]","arm[c]"))
+  # as in a location formula, in which independent levels are added to the intercept
+  expect_identical(build()$labels,c("intercept","arm[a]","arm[b]","arm[c]"))
+  full <- build(prior_heterogeneity=prior_random(study=random_block(contrasts=c(arm="treatment"))))
+  expect_identical(full$labels,c("intercept","arm[b]","arm[c]"))
 })
 
 test_that("legacy repeated intervals and outcome funnels preserve the requested data", {

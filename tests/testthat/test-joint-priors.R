@@ -30,9 +30,8 @@ test_that("structured scale and location declarations bind distinct owners", {
   X <- stats::model.matrix(~x+g, transform(d, x = as.numeric(scale(x))))
   eta <- z[, c("log_tau_intercept", "log_tau_x", "log_tau_g[b]", "log_tau_g[c]")] %*% t(X)
   expect_lt(max(abs(prediction - exp(eta))), 1e-5)
-  expect_warning(repaired <- brma(yi = y, sei = se, data = d, scale = ~0 + x,
-                                  measure = "SMD", only_priors = TRUE), "Intercept cannot be omitted")
-  expect_equal(.analysis(repaired, allow_prior = TRUE)$scale$terms, c("intercept", "x"))
+  expect_error(brma(yi = y, sei = se, data = d, scale = ~0 + x, measure = "SMD", only_priors = TRUE),
+               "The scale formula needs its intercept", class = "RoBMA_input_error")
 })
 
 test_that("the prior law uses both independent regularization pools in a mixture", {
@@ -61,7 +60,7 @@ test_that("formula products use fitted multipliers on prediction and centering",
   estimates <- summary(fit, include_mcmc_diagnostics = FALSE)$estimates_mods
   expect_equal(estimates["x","Mean"], .2)
   expect_equal(estimates["intercept","Mean"], mean(5 - 4*tau), tolerance = 1e-5)
-  curve <- prepare_plot(fit, "prior", "mu", standardized_coefficients = FALSE)$payload$curves
+  curve <- prepare_plot(fit, "prior", "intercept", standardized_coefficients = FALSE)$payload$curves
   expect_lt(max(abs(curve$y - .5 * stats::dnorm((curve$x-5) / 4))), 1e-5)
 })
 

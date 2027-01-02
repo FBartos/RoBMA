@@ -402,7 +402,7 @@ test_that("a reported allocation follows its block orientation, atoms and the va
   fit <- BMA.mv(yi = y, V = diag(.25^2, 6L), data = d, random = list(group = ~1 | group, obs = ~1 | obs),
                 measure = "SMD", chains = 2L, sample = 500L, burnin = 150L, adapt = 1000L,
                 seed = 35L, silent = TRUE, convergence_checks = NULL)
-  z <- as_draws_matrix(fit)
+  z <- as_draws_matrix(fit, include_auxiliary = TRUE)
   h <- hypothesis(fit, c("tau2_prop(group) > .3", "tau_total > .1"),
                   conditional = FALSE, include_probabilities = TRUE)
   expect_equal(h$posterior_prob_alt[1], mean(z[, "tau2_prop(group)"] > .3, na.rm = TRUE))
@@ -575,7 +575,7 @@ test_that("a reordered Dirichlet allocation uses the declared child and the reno
                 prior_heterogeneity = prior_random(sd = prior("point", list(.3)), allocation = split),
                 prior_effect = prior("point", list(.1)), seed = 35L, chains = 2L,
                 sample = 250L, burnin = 100L, adapt = 500L, silent = TRUE, convergence_checks = NULL)
-  z <- as_draws_matrix(fit)
+  z <- as_draws_matrix(fit, include_auxiliary = TRUE)
   h <- hypothesis(fit, "tau2_prop(group) > .3", conditional = FALSE, include_probabilities = TRUE)
   expect_equal(h$posterior_prob_alt, mean(z[, "tau2_prop(group)"] > .3, na.rm = TRUE))
   # Of seven nonempty states the group appears alone once and together
@@ -700,7 +700,8 @@ test_that("a qualified coefficient includes both variance splits and never alias
                c(rep(mean(u * v > cut), 2L), mean(u * (1 - v) > cut), mean(u > 2 * cut)))
   expect_error(hypothesis(fit, "`(mu) other: tau(intercept)` > .2"), class = "RoBMA_input_error")
   expect_error(hypothesis(fit, "`(mu) obs: tau(x)` > .2"), class = "RoBMA_input_error")
-  expect_error(hypothesis(fit, "`(mu) study: tau(intercept)` > .2"), class = "RoBMA_density_method_unavailable")
+  converted <- hypothesis(fit, "`(mu) study: tau(intercept)` > .2", include_probabilities = TRUE)
+  expect_equal(converted$posterior_prob_alt, mean(as_draws_matrix(fit)[, "study: tau(intercept)"] > .2))
   evaluate <- function(label) {
     expect_warning(q <- hypothesis(fit, label, standardized_coefficients = TRUE, include_densities = TRUE,
                                    density_control = list(samples = 20L)), class = "RoBMA_density_ordinate_warning")

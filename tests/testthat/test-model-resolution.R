@@ -95,7 +95,7 @@ test_that("component switches remove their own variance without redistributing i
   expect_equal(as.numeric(parts$study[,1]), .2 * sqrt(active[,1] * (1-share)))
   expect_equal(as.numeric(parts$obs[,1]), .2 * sqrt(active[,2] * share))
   expect_equal(as.numeric(predict(f, type = "scale")[,1]), total)
-  expect_equal(as.numeric(as_draws_matrix(f)[, "tau_total"]), total)
+  expect_equal(as.numeric(as_draws_matrix(f, include_auxiliary = TRUE)[, "tau_total"]), total)
   expect_true(all(c("Heterogeneity: study", "Heterogeneity: obs") %in% rownames(summary(f)$inclusion_components)))
   expect_equal(unname(coef(f)["tau(study) (inclusion)"]), mean(active[,1]))
   expect_false(any(grepl("randomGate", names(coef(f)))))
@@ -227,13 +227,16 @@ test_that("a prior binds its coding and intercept once across predictors", {
   expect_equal(a$design$matrix, a$mv$structure$Z)
   a <- BMA(yi = y, sei = se, data = d, measure = "SMD", mods = ~x,
            prior_mods = list(intercept = prior("point", list(.25))), scale = ~g + g:x,
-           prior_scale = list("g:x" = independent), prior_heterogeneity_null = NULL,
+           prior_scale = list(g = independent, "g:x" = independent), prior_heterogeneity_null = NULL,
            only_priors = TRUE)$analysis
   expect_equal(unname(a$model$inclusion["intercept"]), 1)
   expect_equal(sum(a$scale$terms == "g:x"), 3)
+  # the main effect sets the contrast of its factor
+  expect_error(BMA(yi = y, sei = se, data = d, measure = "SMD", scale = ~g + g:x, prior_scale = list("g:x" = independent), only_priors = TRUE),
+               "need a multivariate prior of g:x", class = "BayesTools_contrast_prior")
   expect_error(BMA(yi = y, sei = se, data = d, measure = "SMD", scale = ~g,
                    prior_scale = list(g = independent), prior_scale_null = list(g = treatment),
-                   only_priors = TRUE), "Conflicting prior contrasts")
+                   only_priors = TRUE), "The priors of g have independent and treatment contrasts")
   a <- BMA(yi = y, sei = se, data = d, measure = "SMD", scale = ~x, prior_scale = list(x = NULL),
            prior_heterogeneity_null = NULL, only_priors = TRUE)$analysis
   expect_equal(a$priors$log_tau_x$lower, 0)
@@ -268,7 +271,7 @@ test_that("nested scale models keep a shared gate and local covariance replaces 
   expect_equal(local$priors$correlation$lower, tanh(.5))
   f <- run(random = ~us(1 + g:x | study), set_contrast_factor_predictors = "treatment")
   expect_true("tau(g[b]:x)" %in% colnames(as_draws_matrix(f)))
-  expect_true("tau2_prop(g[b]:x)" %in% rownames(summary(f)$estimates))
+  expect_true("tau(g[b]:x)" %in% rownames(summary(f)$estimates))
   expect_true("tau(g[b]:x)" %in% rownames(summary_heterogeneity(f)))
 })
 
@@ -307,7 +310,7 @@ test_that("allocation tests and selected covariance use only their declared sour
   f <- run(BMA.mv, ~1 | study / obs)
   a <- .analysis(f)
   on <- a$events[, "tau"]
-  expect_identical(is.na(as.numeric(as_draws_matrix(f)[, "rho"])), !on)
+  expect_identical(is.na(as.numeric(as_draws_matrix(f, include_auxiliary = TRUE)[, "rho"])), !on)
   expect_equal(hypothesis(f, "rho > .5", include_probabilities = TRUE)$posterior_prob_alt,
                mean(a$draws[on, "rho"] > .5))
   selected <- run(RoBMA.mv, list(~1 | study, ~1 | obs),

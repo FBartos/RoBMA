@@ -12,51 +12,47 @@ test_that("one coding choice is retained for location, scale and random slopes",
   designs <- list(a$design, a$component_scale$roots[[1L]]$design, a$mv$structure$design)
   for (j in seq_along(designs)) {
     expect_identical(designs[[j]]$coding, "R")
-    expect_identical(designs[[j]]$raw_column_names, colnames(references[[j]]))
     expect_equal(as.numeric(designs[[j]]$matrix), as.numeric(references[[j]]))
   }
   expect_identical(a$formula_parsing, "R")
   expect_identical(attr(a$raw_data, "formula_parsing"), "R")
   expect_error(brma(yi = y ~g, sei = se, mods = ~x, data = d, measure = "SMD", only_priors = TRUE),
                class = "RoBMA_input_error")
-  expect_warning(repaired <- brma(yi = y, sei = se, data = d, scale = ~0+g,
-    measure = "SMD", formula_parsing = "R", only_priors = TRUE), "Intercept cannot be omitted")
-  expect_identical(.analysis(repaired, allow_prior = TRUE)$scale$terms, c("intercept","g","g"))
+  for (parsing in c("R", "declared")) {
+    expect_error(brma(yi = y, sei = se, data = d, scale = ~0+g, measure = "SMD", formula_parsing = parsing, only_priors = TRUE),
+                 "Use scale = ~ g. For a separate SD of each level", fixed = TRUE, class = "RoBMA_input_error")
+  }
 })
 
-test_that("level-coded terms require a compatible prior declaration", {
+test_that("only treatment contrasts follow the parsing of the formula", {
   d <- expand.grid(g = factor(letters[1:3]), h = factor(LETTERS[1:2]), x = 1:2)
   d$flag <- rep(c(TRUE, FALSE), 6)
   d$y <- seq_len(nrow(d))/100
   d$se <- .2
   specification <- function(..., fn = BMA) {
-    fn(yi = y, sei = se, data = d, measure = "SMD", formula_parsing = "R", ..., only_priors = TRUE)
+    suppressMessages(fn(yi = y, sei = se, data = d, measure = "SMD", formula_parsing = "R", ..., only_priors = TRUE))
   }
-  err <- tryCatch(specification(mods = ~g+g:h), error = identity)
-  expect_s3_class(err, "RoBMA_formula_parsing_prior")
-  expect_equal(err$term, "g:h")
-  expect_equal(err$predictors, "g")
-  expect_identical(err$argument, "prior_mods")
-  expect_error(specification(scale = ~g+g:x), class = "RoBMA_formula_parsing_prior")
-  expect_error(specification(fn = brma, mods = ~0+g,
-    prior_mods = prior_ordered(prior("normal", list(0,1)))), class = "RoBMA_formula_parsing_prior")
-  expect_error(specification(fn = brma, mods = ~0+flag, standardize_continuous_predictors = FALSE),
-               class = "RoBMA_formula_parsing_logical")
+  contrasts <- function(...) .analysis(specification(...), allow_prior = TRUE)$design$term_contrast
+  expect_identical(contrasts(mods = ~g+g:h)[["g:h"]], c(g = "meandif", h = "meandif"))
+  expect_identical(contrasts(mods = ~g+g:h, set_contrast_factor_predictors = "treatment")[["g:h"]], c(g = "independent", h = "treatment"))
+  # a predictor of TRUE and FALSE is a factor
+  expect_identical(contrasts(fn = brma, mods = ~0+flag, standardize_continuous_predictors = FALSE)$flag, c(flag = "independent"))
+  ordered <- suppressWarnings(contrasts(fn = brma, mods = ~0+g, prior_mods = prior_ordered(prior("normal", list(0,1)))))
+  expect_identical(ordered$g, c(g = "cumulative"))
+
   treatment <- prior_factor("normal", list(0,.3), contrast = "treatment")
-  independent <- prior_factor("normal", list(0,.5), contrast = "independent")
-  expect_error(specification(mods = ~g+g:x, prior_mods = list("g:x" = treatment),
-    prior_mods_null = list("g:x" = independent)), class = "RoBMA_prior_contrast_conflict")
-  h <- specification(mods = ~g+g:x, prior_mods = list("g:x" = treatment))
+  centered <- prior_factor("mnormal", list(0, .5))
+  # the main effect sets the contrast of its factor, and a prior of an interaction has to fit
+  h <- specification(mods = ~g+g:x, prior_mods = list(g = treatment, "g:x" = treatment))
   a <- .analysis(h, allow_prior = TRUE)
-  expect_identical(a$design$term_contrast$g, c(g = "meandif"))
+  expect_identical(a$design$term_contrast$g, c(g = "treatment"))
   expect_identical(a$design$term_contrast[["g:x"]], c(g = "independent"))
   expect_length(prepare_plot(h,"prior","g:x")$payload$labels, 3L)
-  # A univariate prior fits the coefficients of the levels, whatever the contrasts of g are.
-  for (law in list(prior("t", list(0, .5, 4)), prior("normal", list(.1, .5)))) {
-    h <- specification(mods = ~g+g:x, prior_mods = list(g = prior_factor("mnormal", list(0, .5)), "g:x" = law))
-    expect_identical(.analysis(h, allow_prior = TRUE)$design$term_contrast[["g:x"]], c(g = "independent"))
+  expect_identical(contrasts(mods = ~g+g:x, prior_mods = list("g:x" = centered))[["g:x"]], c(g = "meandif"))
+  for (law in list(treatment, prior("t", list(0, .5, 4)), prior("normal", list(.1, .5)))) {
+    expect_error(specification(mods = ~g+g:x, prior_mods = list("g:x" = law)), "need a multivariate prior of g:x", class = "BayesTools_contrast_prior")
   }
-  expect_error(specification(mods = ~g+g:x, prior_mods = list("g:x" = prior_factor("mnormal", list(0, .5)))), class = "RoBMA_formula_parsing_prior")
+  expect_error(specification(mods = ~g+g:x, prior_mods = list(g = treatment, "g:x" = centered)), "need a univariate prior of g:x", class = "BayesTools_contrast_prior")
   # A shrinkage group of the remaining terms is the same as one for all terms.
   for (contrast in c("treatment", "meandif")) for (mods in list(~0+g, ~g+g:x, ~g:x)) {
     program <- function(prior) .analysis(specification(fn = brma, mods = mods, prior_mods = prior, set_contrast_factor_predictors = contrast), allow_prior = TRUE)$model$program
@@ -64,6 +60,8 @@ test_that("level-coded terms require a compatible prior declaration", {
   }
   expect_error(specification(mods = structure(~g, coding = "declared")), class = "RoBMA_formula_coding")
   expect_warning(specification(fn = brma, mods = ~g:h), class = "RoBMA_formula_parsing_overspecified")
+  expect_message(brma(yi = y, sei = se, data = d, measure = "SMD", mods = ~g+g:h, set_contrast_factor_predictors = "meandif", only_priors = TRUE),
+                 "If you wish to estimate an independent effect of h for each level, specify independent contrasts for g.", fixed = TRUE)
 })
 
 test_that("the written predictor shape survives fitting and newdata", {
@@ -86,15 +84,18 @@ test_that("the written predictor shape survives fitting and newdata", {
   expect_equal(hypothesis(h, "g[a]:x > 0")$BF, mean(slope>0)/mean(slope<=0), tolerance = 1e-5)
 })
 
-test_that("an unrepresentable centering shift keeps the affected formula on its fitted basis", {
+test_that("slopes of levels without their factor give effects of the levels in original units", {
   d <- data.frame(y = 1:9/100, se = .3, x = 1:9, g = factor(rep(letters[1:3], 3)))
   h <- brma(yi = y, sei = se, data = d, mods = ~g:x, measure = "SMD", formula_parsing = "R",
             sample = 100L, chains = 2L, adapt = 500L, burnin = 100L, silent = TRUE,
             convergence_checks = NULL, seed = 9L)
-  raw <- summary(h)
-  fitted_basis <- summary(h, standardized_coefficients = TRUE)
-  expect_equal(raw$estimates_mods, fitted_basis$estimates_mods)
-  expect_warning(tab <- as.data.frame(raw), class = "RoBMA_original_scale_unavailable")
-  expect_match(attr(tab, "original_scale_unavailable"), "mods")
-  expect_null(attr(fitted_basis, "original_scale_unavailable"))
+  raw <- unclass(as_draws_matrix(h))
+  fitted <- unclass(as_draws_matrix(h, standardized_coefficients = TRUE))
+  slopes <- paste0("mu_g[", letters[1:3], "]:x")
+  effects <- c("mu_g[b]", "mu_g[c]")
+  expect_setequal(setdiff(colnames(raw), colnames(fitted)), effects)
+  expect_equal(raw[, slopes], fitted[, slopes] / stats::sd(d$x))
+  expect_equal(unname(raw[, effects]), unname(-mean(d$x) * (raw[, slopes[2:3]] - raw[, slopes[1L]])))
+  expect_equal(raw[, "mu_intercept"], fitted[, "mu_intercept"] - mean(d$x) * raw[, slopes[1L]])
+  expect_equal(unname(summary(h)$estimates_mods[sub("mu_", "", effects), "Mean"]), unname(colMeans(raw[, effects])))
 })

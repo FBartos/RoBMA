@@ -260,7 +260,7 @@ test_that("marginal_means PI handles known R, logical R-parsed slopes, endpoint 
     expect_equal(.marginal_group_scale(spec, data.frame(g = 2e5), "g"), 4)
   }
 
-  # 2. Logical predictor under formula_parsing = "R" carries numeric setting into random slope.
+  # 2. A logical predictor is a factor, also in the random effects: FALSE and TRUE count equally in the other rows.
   d_l <- data.frame(
     y = rep(c(0.1, -0.1, 0.2), 3L),
     flag = rep(c(FALSE, FALSE, TRUE), 3L),
@@ -278,9 +278,11 @@ test_that("marginal_means PI handles known R, logical R-parsed slopes, endpoint 
   mm_l <- summary(marginal_means(fit_l, bf = FALSE), probs = c(0.025, 0.975))
   pe_l <- summary(pooled_effect(fit_l, probs = c(0.025, 0.975)))
   grid_l <- .grid(fit_l$analysis, "flag")
-  expect_equal(mm_l$PI_0.975[mm_l$parameter == "intercept"], pe_l$PI_0.975, tolerance = 1e-6)
+  expect_equal(mm_l$PI_0.975[mm_l$parameter == "intercept"], stats::qnorm(0.975) * 0.4 * sqrt(1 + .5^2), tolerance = 1e-6)
+  # the pooled effect averages over the observations, of which a third have TRUE
+  expect_equal(pe_l$PI_0.975, stats::qnorm(0.975) * 0.4 * sqrt(1 + (1 / 3)^2), tolerance = 1e-6)
   expect_equal(mm_l$PI_0.975[match(grid_l$labels, mm_l$parameter)],
-               stats::qnorm(0.975) * 0.4 * sqrt(1 + grid_l$data$flag^2), tolerance = 1e-6)
+               stats::qnorm(0.975) * 0.4 * sqrt(1 + (grid_l$data$flag == "TRUE")), tolerance = 1e-6)
 
   # 3. Valid endpoint probabilities c(0, 0.5, 1) work with explicit identity and monotone conversions.
   d_e <- data.frame(y = c(0.1, -0.1, 0.3, 0.2, 0.0, 0.4), se = 0.2)
@@ -395,13 +397,21 @@ test_that("the mean and the heterogeneity of a row use the same predictor values
     expect_equal(own$tau, unname(as.matrix(predict(object, newdata = own$grid, type = "scale"))), tolerance = 1e-10, ignore_attr = TRUE)
   }
 
-  # A logical predictor with a numeric coding has its mean in both formulas, also if a factor is made from it.
+  # The levels FALSE and TRUE of a logical predictor count equally in the other rows, also in functions of it.
+  # A formula with only functions of it has their values at its mean.
+  averaged <- function(object, grid, type) {
+    a <- .analysis(object)
+    design <- if (type == "location") a$design else a$scale
+    at <- lapply(c(FALSE, TRUE), function(level) unname(as.matrix(predict(object, newdata = replace(grid, "flag", level), type = type))))
+    if (any(c("flag", "factor(flag)") %in% names(design$levels))) return((at[[1L]] + at[[2L]]) / 2)
+    if (type == "location") .75 * at[[1L]] + .25 * at[[2L]] else exp(.75 * log(at[[1L]]) + .25 * log(at[[2L]]))
+  }
   flagged <- transform(data, flag = seq_len(24) %% 4 == 0)
   object <- suppressWarnings(brma(yi = y, sei = se, mods = ~ z + flag + z:factor(flag), scale = ~ flag, data = flagged, measure = "SMD",
                                   formula_parsing = "R", chains = 1L, sample = 60L, burnin = 50L, adapt = 50L, seed = 1L, silent = TRUE, convergence_checks = NULL))
   own <- rows(object, "z")
-  expect_equal(own$grid$flag, rep(.25, 3L))
-  expect_equal(own$tau[, 2L], .analysis(object)$draws[, "tau"], tolerance = 1e-10, ignore_attr = TRUE)
+  expect_equal(own$mu, averaged(object, own$grid, "location"), tolerance = 1e-10, ignore_attr = TRUE)
+  expect_equal(own$tau, averaged(object, own$grid, "scale"), tolerance = 1e-10, ignore_attr = TRUE)
 
   # The settings of the other predictors of an interaction stay as they are.
   object <- suppressWarnings(brma(yi = y, sei = se, mods = ~ age * x, scale = ~ factor(floor(age / 10)) + factor(x > z), data = aged, measure = "SMD",
@@ -410,16 +420,13 @@ test_that("the mean and the heterogeneity of a row use the same predictor values
   expect_equal(own$grid$age, rep(c(21, 51), 3L))
   expect_equal(own$grid$x, rep(rows(object, "x")$grid$x, each = 2L))
 
-  # Functions of a logical predictor at its mean: the same rows as for a predictor of 0 and 1
-  numbered <- transform(flagged, flag = as.double(flag))
   for (formulas in list(list(~ z + flag + I(z * flag), ~ 1), list(~ z, ~ z + flag + I(z * flag)), list(~ z + factor(flag), ~ flag),
                         list(~ z + flag + I(z * flag), ~ z + I(z * flag)), list(~ z + I(1 - flag), ~ 1))) {
-    both <- lapply(list(flagged, numbered), function(d) {
-      rows(suppressWarnings(brma(yi = y, sei = se, mods = formulas[[1L]], scale = formulas[[2L]], data = d, measure = "SMD", formula_parsing = "R",
-                                 chains = 1L, sample = 60L, burnin = 50L, adapt = 50L, seed = 1L, silent = TRUE, convergence_checks = NULL)), "z")
-    })
-    expect_equal(both[[1L]]$mu, both[[2L]]$mu, tolerance = 1e-10)
-    expect_equal(both[[1L]]$tau, both[[2L]]$tau, tolerance = 1e-10)
+    object <- suppressWarnings(brma(yi = y, sei = se, mods = formulas[[1L]], scale = formulas[[2L]], data = flagged, measure = "SMD", formula_parsing = "R",
+                                    chains = 1L, sample = 60L, burnin = 50L, adapt = 50L, seed = 1L, silent = TRUE, convergence_checks = NULL))
+    own <- rows(object, "z")
+    expect_equal(own$mu, averaged(object, own$grid, "location"), tolerance = 1e-10, ignore_attr = TRUE)
+    expect_equal(own$tau, averaged(object, own$grid, "scale"), tolerance = 1e-10, ignore_attr = TRUE)
   }
 
   # The rows of the logical predictor itself, with a function of it in the scale formula
@@ -439,7 +446,7 @@ test_that("the mean and the heterogeneity of a row use the same predictor values
     expect_equal(unname(own$tau), unname(as.matrix(predict(both, newdata = at, type = "scale"))), tolerance = 1e-10, ignore_attr = TRUE)
   }
   for (value in c(FALSE, TRUE)) {
-    expect_equal(as.numeric(.marginal_scale(a, "flag", data.frame(flag = as.double(value)))),
+    expect_equal(as.numeric(.marginal_scale(a, "flag", data.frame(flag = value))),
                  as.numeric(as.matrix(predict(object, newdata = data.frame(flag = value, z = mean(data$z)), type = "scale"))), tolerance = 1e-10)
   }
 

@@ -144,7 +144,7 @@ test_that("a conditioned estimate effect is redrawn from its pre-selection law",
   mass <- function(z) .8 + .2 * pnorm(qnorm(.975)*.2, .05+.15*z, .2, lower.tail=FALSE)
   mean_mass <- integrate(function(z) dnorm(z)*mass(z), -Inf, Inf)$value
   tv <- integrate(function(z) dnorm(z)*abs(mass(z)/mean_mass-1)/2, -Inf, Inf, rel.tol=1e-8)$value
-  settings <- set_selection_likelihood_control(relative_tolerance = .01)
+  settings <- set_selection_likelihood_control(relative_tolerance = .005)
   set.seed(87L)
   before <- .Random.seed
   result <- selection_sensitivity_diagnostics(fit, 10L, 300L, integration_control = settings)

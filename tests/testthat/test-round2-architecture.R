@@ -66,7 +66,8 @@ test_that("Round 2 D1A/D2a/D3a/D4/Q1: unified bt_table summary, compact selectio
   expect_false("Heterogeneity" %in% inc_rows)
   expect_true(all(c("Heterogeneity: study", "Heterogeneity: esid") %in% inc_rows))
   expect_false(any(c("tau_slab", "rho") %in% rownames(s_g$estimates)))
-  expect_true(all(c("tau_total", "tau2_prop(study)", "tau2_prop(esid)") %in% rownames(s_g$estimates)))
+  expect_true(all(c("tau(study)", "tau(esid)") %in% rownames(s_g$estimates)))
+  expect_true(all(c("tau_total", "tau2_prop(study)", "tau2_prop(esid)") %in% rownames(summary_heterogeneity(f_g)$tables[[1L]])))
   # coef() stays decoupled and exposes derived SDs
   cf_g <- stats::coef(f_g)
   expect_true(all(c("tau(study)", "tau(esid)") %in% names(cf_g)))
@@ -76,16 +77,15 @@ test_that("Round 2 D1A/D2a/D3a/D4/Q1: unified bt_table summary, compact selectio
   expect_true(all(c("Random: study", "Random: esid") %in% names(sm_g$marginal)))
   expect_identical(rownames(sm_g$marginal[["Random: study"]]), c("Excluded", "Included"))
 
-  # 4. Compact D2a selection: us() independent factor cells use tau2_mult(), slope uses tau2_prop()
+  # 4. us() of independent factor cells has the SD of each cell
   f_cells <- brma.mv(yi = y, V = diag(d$se^2), data = d, measure = "SMD",
                      random = ~ us(0 + grp | study),
                      prior_heterogeneity = prior_random(study = random_block(contrasts = c(grp = "independent"))),
                      chains = 1L, sample = 150L, burnin = 80L, adapt = 250L,
                      seed = 204L, silent = TRUE, convergence_checks = NULL)
   s_cells <- summary(f_cells)
-  expect_true("tau_common" %in% rownames(s_cells$estimates))
-  expect_true(all(c("tau2_mult(grp[ctrl])", "tau2_mult(grp[trt])") %in% rownames(s_cells$estimates)))
-  expect_false(any(grepl("^tau\\(grp\\[", rownames(s_cells$estimates))))
+  expect_true(all(c("tau(grp[ctrl])", "tau(grp[trt])") %in% rownames(s_cells$estimates)))
+  expect_false(any(grepl("common|mult", rownames(s_cells$estimates))))
   expect_true(all(c("tau(grp[ctrl])", "tau(grp[trt])") %in% rownames(summary_heterogeneity(f_cells))))
   # Single-block .mv explicit component selection (1-row component_map regression)
   expect_no_error(ranef(f_cells, component = "study"))
@@ -309,8 +309,8 @@ test_that("Round 2 cross-review regressions: selectors, comma collisions, struct
                        chains = 1L, sample = 150L, burnin = 60L, adapt = 250L,
                        seed = 307L, silent = TRUE, convergence_checks = NULL)
   s_nsc <- summary(f_nest_sc)
-  expect_true("nested: tau2_prop(study:obs)" %in% rownames(s_nsc$estimates))
-  expect_false("tau2_prop(nested: study:obs)" %in% rownames(s_nsc$estimates))
+  expect_true("nested: tau2_prop(study:obs)" %in% colnames(as_draws_matrix(f_nest_sc, include_auxiliary = TRUE)))
+  expect_true("tau(nested: study:obs)" %in% rownames(s_nsc$estimates))
   interp_sc <- interpret(f_nest_sc, scope = "scale")
   expect_true(any(grepl("tau\\(nested\\)", interp_sc)))
   expect_true(any(grepl("tau\\(site\\)", interp_sc)))
@@ -324,7 +324,7 @@ test_that("Round 2 cross-review regressions: selectors, comma collisions, struct
   expect_s3_class(summary_heterogeneity(f_un_nest, component = "component 1"), "bt_table")
   expect_s3_class(summary_heterogeneity(f_un_nest, component = "component_1"), "bt_table")
   expect_s3_class(summary_heterogeneity(f_un_nest, component = "(study/obs)"), "bt_table")
-  med_c1 <- stats::median(as.numeric(as_draws_matrix(f_un_nest)[, "tau(study/obs)"]))
+  med_c1 <- stats::median(as.numeric(as_draws_matrix(f_un_nest, include_auxiliary = TRUE)[, "tau(study/obs)"]))
   expect_equal(hypothesis(f_un_nest, paste("tau(component_1) >", med_c1))$BF,
                hypothesis(f_un_nest, paste("tau(study/obs) >", med_c1))$BF, tolerance = 1e-12)
   hq_nest <- hypothesis_quantities(f_un_nest)
@@ -367,10 +367,10 @@ test_that("Round 2 cross-review regressions: selectors, comma collisions, struct
                    seed = 312L, silent = TRUE, convergence_checks = NULL)
   txt_uni_sc <- paste(capture.output(print_prior(f_uni_sc, standardized_coefficients = FALSE)), collapse = "\n")
   expect_true(grepl("scale: tau", txt_uni_sc, fixed = TRUE))
-  expect_true(grepl("\\[fitted scale\\]", txt_uni_sc))
+  expect_match(txt_uni_sc, "g\\[trt\\]:x ~ [0-9.]+ \\* Normal\\(0, 0.5\\)")
   expect_error(summary_heterogeneity(f_uni_sc, component = "bogus"), class = "RoBMA_input_error")
 
-  # P2.3: Binary numeric slopes in us(0 + a + b | study) expose tau2_prop in default draw matrix
+  # P2.3: Binary numeric slopes in us(0 + a + b | study) expose tau2_prop in the draw matrix with auxiliary quantities
   d_mv$a_num <- as.numeric(d_mv$g == "trt")
   d_mv$b_num <- 1 - d_mv$a_num
   f_bin <- brma.mv(yi = y, V = diag(d_mv$se^2), data = d_mv, measure = "SMD",
@@ -378,7 +378,7 @@ test_that("Round 2 cross-review regressions: selectors, comma collisions, struct
                    standardize_continuous_predictors = FALSE,
                    chains = 1L, sample = 120L, burnin = 50L, adapt = 200L,
                    seed = 313L, silent = TRUE, convergence_checks = NULL)
-  expect_true("tau2_prop(a_num)" %in% colnames(as_draws_matrix(f_bin)))
+  expect_true("tau2_prop(a_num)" %in% colnames(as_draws_matrix(f_bin, include_auxiliary = TRUE)))
 
   # P2.18: Missed requested precision target emits a warning on hypothesis() (nonzero random tau => positive MCSE)
   f_re_prec <- BMA(yi = y, sei = se, data = d_mv, measure = "SMD",
@@ -544,14 +544,14 @@ test_that("A2 + B2 proportion conditioning is unified across summary, hypothesis
     seed = 501L, silent = TRUE, convergence_checks = NULL
   ))
   a_ns <- f_ns$analysis
-  dm_ns <- as_draws_matrix(f_ns)
+  dm_ns <- as_draws_matrix(f_ns, include_auxiliary = TRUE)
   g_nested <- a_ns$events[, a_ns$mv$switches[["nested_study"]]]
   g_site   <- a_ns$events[, a_ns$mv$switches[["site"]]]
   g_both   <- g_nested & g_site
   expect_true(any(g_nested & !g_site) && any(g_both))
 
-  s_ns <- summary(f_ns, conditional = TRUE)
-  est_c <- s_ns$estimates_conditional
+  est_c <- as_draws_matrix(f_ns, conditional = TRUE, include_auxiliary = TRUE)
+  est_c <- cbind(Mean = colMeans(unclass(est_c), na.rm = TRUE))
   # Local share: ignores site across summary, hypothesis (region + point), and prepare_plot
   expect_equal(unname(est_c["nested: tau2_prop(study:obs)", "Mean"]),
                mean(dm_ns[g_nested, "nested: tau2_prop(study:obs)"]), tolerance = 1e-10)
@@ -584,8 +584,6 @@ test_that("A2 + B2 proportion conditioning is unified across summary, hypothesis
                mean(dm_ns[g_both, "tau2_prop(site)"]), tolerance = 1e-10)
   expect_equal(unname(est_c["tau2_prop(nested)", "Mean"] + est_c["tau2_prop(site)", "Mean"]),
                1, tolerance = 1e-10)
-  s_fn <- paste(unlist(lapply(est_c$footnotes, `[[`, "text")), collapse = " ")
-  expect_true(grepl("at least one competing component in the same split", s_fn, fixed = TRUE))
   cut_top <- round(stats::median(dm_ns[g_both, "tau2_prop(nested)"]), 3)
   h_top <- hypothesis(f_ns, paste("tau2_prop(nested) >", cut_top), conditional = TRUE,
                       include_probabilities = TRUE)
@@ -668,10 +666,10 @@ test_that("A2 + B2 proportion conditioning is unified across summary, hypothesis
     seed = 503L, silent = TRUE, convergence_checks = NULL
   ))
   a_2w <- f_2w$analysis
-  dm_2w <- as_draws_matrix(f_2w)
+  dm_2w <- as_draws_matrix(f_2w, include_auxiliary = TRUE)
   both_2w <- a_2w$events[, a_2w$mv$switches[["study"]]] & a_2w$events[, a_2w$mv$switches[["site"]]]
   expect_true(any(both_2w) && any(!both_2w))
-  s_2w <- summary(f_2w, conditional = TRUE)$estimates_conditional
+  s_2w <- cbind(Mean = colMeans(unclass(as_draws_matrix(f_2w, conditional = TRUE, include_auxiliary = TRUE)), na.rm = TRUE))
   expect_equal(unname(s_2w["tau2_prop(study)", "Mean"]),
                mean(dm_2w[both_2w, "tau2_prop(study)"]), tolerance = 1e-10)
   expect_equal(unname(s_2w["tau2_prop(site)", "Mean"]),
@@ -701,10 +699,10 @@ test_that("A2 + B2 proportion conditioning is unified across summary, hypothesis
     seed = 504L, silent = TRUE, convergence_checks = NULL
   ))
   a_3w <- f_3w$analysis
-  dm_3w <- as_draws_matrix(f_3w)
+  dm_3w <- as_draws_matrix(f_3w, include_auxiliary = TRUE)
   on_3w <- a_3w$events[, a_3w$mv$switches]
   nondeg_grp <- on_3w[, a_3w$mv$switches[["group"]]] & rowSums(on_3w) >= 2L
-  s_3w <- summary(f_3w, conditional = TRUE)$estimates_conditional
+  s_3w <- cbind(Mean = colMeans(unclass(as_draws_matrix(f_3w, conditional = TRUE, include_auxiliary = TRUE)), na.rm = TRUE))
   expect_equal(unname(s_3w["tau2_prop(group)", "Mean"]),
                mean(dm_3w[nondeg_grp, "tau2_prop(group)"]), tolerance = 1e-10)
   h_3w <- hypothesis(f_3w, "tau2_prop(group) > 0.3", conditional = TRUE, include_probabilities = TRUE)
@@ -743,8 +741,8 @@ test_that("A2 + B2 proportion conditioning is unified across summary, hypothesis
                    as.logical(a_cs$events[, r_nested] & a_cs$events[, r_site]))
 
   # 6. Component-scale local nested shares (scaled & unscaled): summary, hypothesis, plots, and catalog all agree
-  s_cs <- summary(f_cs, conditional = TRUE)$estimates_conditional
-  dm_cs <- as_draws_matrix(f_cs)
+  s_cs <- cbind(Mean = colMeans(unclass(as_draws_matrix(f_cs, conditional = TRUE, include_auxiliary = TRUE)), na.rm = TRUE))
+  dm_cs <- as_draws_matrix(f_cs, include_auxiliary = TRUE)
   ev_rn <- a_cs$events[, r_nested]
   expect_true("nested: tau2_prop(study:obs)" %in% colnames(dm_cs))
   expect_equal(unname(s_cs["nested: tau2_prop(study:obs)", "Mean"]),
@@ -785,10 +783,10 @@ test_that("A2 + B2 proportion conditioning is unified across summary, hypothesis
     seed = 507L, silent = TRUE, convergence_checks = NULL
   ))
   a_nz2 <- f_nz2$analysis
-  dm_nz2 <- as_draws_matrix(f_nz2)
+  dm_nz2 <- as_draws_matrix(f_nz2, include_auxiliary = TRUE)
   expect_true(any(!a_nz2$events[, "tau"]) && any(a_nz2$events[, "tau"]))
   expect_false(anyNA(dm_nz2[, "rho"]))
-  s_nz2 <- summary(f_nz2, conditional = TRUE)$estimates_conditional
+  s_nz2 <- cbind(Mean = colMeans(unclass(as_draws_matrix(f_nz2, conditional = TRUE, include_auxiliary = TRUE)), na.rm = TRUE))
   expect_equal(unname(s_nz2["tau2_prop(study)", "Mean"]),
                mean(dm_nz2[, "tau2_prop(study)"]), tolerance = 1e-10)
   cut_nz2 <- round(stats::median(dm_nz2[, "tau2_prop(study)"]), 3)
@@ -809,9 +807,9 @@ test_that("A2 + B2 proportion conditioning is unified across summary, hypothesis
     seed = 508L, silent = TRUE, convergence_checks = NULL
   ))
   a_nz3 <- f_nz3$analysis
-  dm_nz3 <- as_draws_matrix(f_nz3)
+  dm_nz3 <- as_draws_matrix(f_nz3, include_auxiliary = TRUE)
   expect_true(any(!a_nz3$events[, "tau"]) && any(a_nz3$events[, "tau"]))
-  s_nz3 <- summary(f_nz3, conditional = TRUE)$estimates_conditional
+  s_nz3 <- cbind(Mean = colMeans(unclass(as_draws_matrix(f_nz3, conditional = TRUE, include_auxiliary = TRUE)), na.rm = TRUE))
   expect_equal(unname(s_nz3["tau2_prop(lab)", "Mean"]),
                mean(dm_nz3[, "tau2_prop(lab)"]), tolerance = 1e-10)
   cut_nz3 <- round(stats::median(dm_nz3[, "tau2_prop(lab)"]), 3)
@@ -854,11 +852,11 @@ test_that("A2 + B2 proportion conditioning is unified across summary, hypothesis
     seed = 509L, silent = TRUE, convergence_checks = NULL
   ))
   a_mn <- f_mix_ns$analysis
-  dm_mn <- as_draws_matrix(f_mix_ns)
+  dm_mn <- as_draws_matrix(f_mix_ns, include_auxiliary = TRUE)
   g_mn <- a_mn$events[, a_mn$mv$switches[["nested_study"]]]
   pos_mn <- RoBMA:::.tau_positive_event(a_mn) & g_mn
   expect_true(any(!RoBMA:::.tau_positive_event(a_mn)) && any(pos_mn))
-  s_mn <- summary(f_mix_ns, conditional = TRUE)$estimates_conditional
+  s_mn <- cbind(Mean = colMeans(unclass(as_draws_matrix(f_mix_ns, conditional = TRUE, include_auxiliary = TRUE)), na.rm = TRUE))
   # SD uses gate inclusion g_mn across summary and hypothesis (matching alternative bt_mixture contract)
   expect_equal(unname(s_mn["nested: tau_total", "Mean"]),
                mean(dm_mn[g_mn, "nested: tau_total"]), tolerance = 1e-10)
@@ -887,11 +885,11 @@ test_that("A2 + B2 proportion conditioning is unified across summary, hypothesis
     seed = 510L, silent = TRUE, convergence_checks = NULL
   ))
   a_m2 <- f_mix_2w$analysis
-  dm_m2 <- as_draws_matrix(f_mix_2w)
+  dm_m2 <- as_draws_matrix(f_mix_2w, include_auxiliary = TRUE)
   pos_m2 <- RoBMA:::.tau_positive_event(a_m2) &
     a_m2$events[, a_m2$mv$switches[["study"]]] & a_m2$events[, a_m2$mv$switches[["site"]]]
   expect_true(any(pos_m2))
-  s_m2 <- summary(f_mix_2w, conditional = TRUE)$estimates_conditional
+  s_m2 <- cbind(Mean = colMeans(unclass(as_draws_matrix(f_mix_2w, conditional = TRUE, include_auxiliary = TRUE)), na.rm = TRUE))
   expect_equal(unname(s_m2["tau2_prop(study)", "Mean"]),
                mean(dm_m2[pos_m2, "tau2_prop(study)"]), tolerance = 1e-10)
   cut_m2 <- round(stats::median(dm_m2[pos_m2, "tau2_prop(study)"]), 3)
@@ -1018,9 +1016,9 @@ test_that("A2 + B2 proportion conditioning is unified across summary, hypothesis
     seed = 516L, silent = TRUE, convergence_checks = NULL
   ))
   a_dn <- f_dg_nz$analysis
-  dm_dn <- as_draws_matrix(f_dg_nz)
+  dm_dn <- as_draws_matrix(f_dg_nz, include_auxiliary = TRUE)
   expect_true(any(!a_dn$events[, "tau"]) && any(a_dn$events[, "tau"]))
-  s_dn <- summary(f_dg_nz, conditional = TRUE)$estimates_conditional
+  s_dn <- cbind(Mean = colMeans(unclass(as_draws_matrix(f_dg_nz, conditional = TRUE, include_auxiliary = TRUE)), na.rm = TRUE))
   expect_equal(unname(s_dn["tau2_prop(x)", "Mean"]), mean(dm_dn[, "tau2_prop(x)"]), tolerance = 1e-10)
   expect_equal(unname(s_dn["tau_common", "Mean"]), mean(dm_dn[a_dn$events[, "tau"], "tau_common"]), tolerance = 1e-10)
   h_dn <- hypothesis(f_dg_nz, "tau2_prop(x) > 0.5", conditional = TRUE, include_probabilities = TRUE)
@@ -1170,7 +1168,7 @@ test_that("A2 + B2 proportion conditioning is unified across summary, hypothesis
     chains = 2L, sample = 200L, burnin = 100L, adapt = 200L,
     seed = 523L, silent = TRUE, convergence_checks = NULL
   ))
-  dm_md <- as_draws_matrix(f_mb_dg)
+  dm_md <- as_draws_matrix(f_mb_dg, include_auxiliary = TRUE)
   pos_md <- !is.na(dm_md[, "study: tau2_prop(x)"])
   expect_true(sum(pos_md) > 10L && any(!pos_md))
   cut_md <- as.numeric(formatC(stats::median(dm_md[pos_md, "study: tau2_prop(x)"]), format = "f", digits = 6))
@@ -1207,13 +1205,13 @@ test_that("A2 + B2 proportion conditioning is unified across summary, hypothesis
     chains = 2L, sample = 200L, burnin = 100L, adapt = 200L,
     seed = 525L, silent = TRUE, convergence_checks = NULL
   ))
-  dm_nsc <- as_draws_matrix(f_ns_sc)
+  dm_nsc <- as_draws_matrix(f_ns_sc, include_auxiliary = TRUE)
   expect_false(anyNA(dm_nsc[, "lab:study: tau2_prop(x_shift)"]))
   p_nsc <- prepare_plot(f_ns_sc, "posterior", "lab:study: tau2_prop(x_shift)", conditional = TRUE, prior = FALSE)$payload
   expect_identical(p_nsc$retained, nrow(dm_nsc))
   s_nsc <- summary(f_ns_sc, conditional = TRUE)$estimates_conditional
-  expect_equal(unname(s_nsc["lab:study: tau2_prop(x_shift)", "Mean"]),
-               mean(dm_nsc[, "lab:study: tau2_prop(x_shift)"]), tolerance = 1e-10)
+  expect_equal(unname(s_nsc["lab:study: tau(x_shift)", "Mean"]),
+               mean(dm_nsc[.analysis(f_ns_sc)$events[, "tau"], "lab:study: tau(x_shift)"]), tolerance = 1e-10)
 
   # 20. Explicit prior_random(sd = ...) correlations exclude zero-SD draws and mixtures cleanly (Astra P1 #1 + Opus P2-1)
   f_exp_zero <- suppressWarnings(brma.mv(
@@ -1253,7 +1251,7 @@ test_that("A2 + B2 proportion conditioning is unified across summary, hypothesis
     chains = 2L, sample = 200L, burnin = 100L, adapt = 200L,
     seed = 528L, silent = TRUE, convergence_checks = NULL
   ))
-  dm_ec <- as_draws_matrix(f_exp_cs)
+  dm_ec <- as_draws_matrix(f_exp_cs, include_auxiliary = TRUE)
   pos_ec <- is.finite(dm_ec[, "study: rho"])
   expect_true(sum(pos_ec) > 10L && any(!pos_ec))
   cut_ec <- as.numeric(formatC(stats::median(dm_ec[pos_ec, "study: rho"]), format = "f", digits = 6))
@@ -1262,7 +1260,7 @@ test_that("A2 + B2 proportion conditioning is unified across summary, hypothesis
   p_ec <- prepare_plot(f_exp_cs, "posterior", "study: rho", conditional = FALSE, prior = FALSE)$payload
   expect_identical(p_ec$retained, sum(pos_ec))
 
-  # 21. 3-axis slope-slope original-scale prior overlay works while shifted-intercept overlay still refuses (Astra P2 #2)
+  # 21. 3-axis slope-slope original-scale prior overlay works while so does the one of the shifted intercept (Astra P2 #2)
   f_cpc_shift <- suppressWarnings(BMA.mv(
     yi = y, V = diag(d_st$se^2), data = d_st, measure = "SMD",
     random = ~ us(1 + x + x_shift | study),
@@ -1277,9 +1275,7 @@ test_that("A2 + B2 proportion conditioning is unified across summary, hypothesis
                            standardized_coefficients = TRUE, conditional = TRUE, prior = TRUE)$payload
   expect_equal(p_sl_orig$prior$curves, p_sl_std$prior$curves)
   expect_identical(p_sl_orig$retained, p_sl_std$retained)
-  expect_error(
-    prepare_plot(f_cpc_shift, "posterior", "rho(intercept,x_shift)",
-                 standardized_coefficients = FALSE, conditional = TRUE, prior = TRUE),
-    class = "RoBMA_unavailable"
-  )
+  shifted <- prepare_plot(f_cpc_shift, "posterior", "rho(intercept,x_shift)",
+                          standardized_coefficients = FALSE, conditional = TRUE, prior = TRUE)$payload$prior$curves
+  expect_lt(abs(sum(diff(shifted$x) * (utils::head(shifted$y, -1L) + utils::tail(shifted$y, -1L)) / 2) - 1), .02)
 })

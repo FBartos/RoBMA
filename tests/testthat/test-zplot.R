@@ -113,7 +113,7 @@ test_that("a replicated estimate integrates conditional variability before addin
   fit <- brma(yi = y, sei = se, measure = "SMD", prior_effect = prior("point", list(.1)),
               prior_heterogeneity = prior("point", list(.3)), sample = 25L, chains = 1L,
               adapt = 0L, burnin = 0L, silent = TRUE, seed = 12L, convergence_checks = NULL)
-  control <- set_selection_likelihood_control(relative_tolerance = .02)
+  control <- set_selection_likelihood_control(relative_tolerance = .005)
   z <- as_zplot(fit, conditioning_depth = "estimate", integration_control = control)
   gain <- .3^2 / (.3^2 + se^2)
   center <- .1 + gain * (y - .1)

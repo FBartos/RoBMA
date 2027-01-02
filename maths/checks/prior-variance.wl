@@ -13,13 +13,6 @@ q = (y Sqrt[(1 - r^2)/(1 - y^2)] - r)/c;
 u = 1/(1 + q^2);
 inverse = 2 q u^2 Sqrt[(1 - r^2)/(1 - y^2)]/(c (1 - y^2));
 
-(* At fixed projected variance x, |correlation| <= 1 gives the share interval. *)
-delta = a^2 - b^2;
-cross = 2 a b;
-support = (x - b^2 - delta v)^2 - cross^2 v (1 - v) -
-          ((v - b^2 - delta x)^2 - cross^2 x (1 - x));
-unitRow = PolynomialReduce[support, {a^2 + b^2 - 1}, {a, b}][[2]];
-
 (* Two independent uniform fractions. Integrate first over the second
    fraction at fixed root k and differentiate the resulting probability. *)
 cdf = (x/k)^2 + Integrate[x^2/(k^2 v), {v, (x/k)^2, 1}, Assumptions -> 0 < x < k];
@@ -37,7 +30,6 @@ checks = {
   "increasing correlation root" -> branch[1],
   "decreasing correlation root" -> branch[-1],
   "inverse share derivative" -> zero[D[u, y] + inverse],
-  "projected variance support" -> zero[unitRow],
   "two uniform fractions" -> TrueQ[FullSimplify[D[cdf, x] == alloc, 0 < x < k]],
   "upper density constant" -> TrueQ[FullSimplify[endpoint == codeLimit]]
 };

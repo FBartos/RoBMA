@@ -45,7 +45,8 @@ test_that("auto one-to-one random intercept blocks marginalize alongside mean_ce
   expect_identical(fit$analysis$random_backend$grp_study$mode, "mean_centered")
   expect_identical(fit$analysis$random_backend$study$mode, "marginal")
   s <- summary(fit)
-  expect_true(all(c("tau_total", "tau2_prop(grp_study)", "tau2_prop(study)") %in% rownames(s$estimates)))
+  expect_true(all(c("tau(grp_study)", "tau(study)") %in% rownames(s$estimates)))
+  expect_true(all(c("tau_total", "tau2_prop(grp_study)", "tau2_prop(study)") %in% rownames(summary_heterogeneity(fit)$tables[[1L]])))
   expect_null(s$estimates_random)
   expect_lt(max(s$estimates[, "R_hat"], na.rm = TRUE), 1.1)
 })
@@ -81,7 +82,7 @@ test_that("structured CS random blocks deduplicate identical covariance kernels"
   expect_lte(sum(grepl("^\\s*kernelWeight\\[", prog_lines)), 2L)
 })
 
-test_that("indicator-basis US brma.mv preserves 5.0.0 default summary layout", {
+test_that("the summary of an unstructured factor has the SD of each level and their correlation", {
   set.seed(404L)
   d <- data.frame(
     yi = rnorm(16L, rep(c(0.5, -0.5), 8L), 0.3),
@@ -97,7 +98,7 @@ test_that("indicator-basis US brma.mv preserves 5.0.0 default summary layout", {
     chains = 1L, adapt = 100L, burnin = 100L, sample = 100L, seed = 4L, silent = TRUE
   ))
   s <- summary(fit)
-  expect_true(all(c("tau_common", "tau2_mult(type[sens])", "tau2_mult(type[spec])", "rho(type[sens],type[spec])") %in% rownames(s$estimates)))
+  expect_identical(tail(rownames(s$estimates), 3L), c("tau(type[sens])", "tau(type[spec])", "rho(type[sens],type[spec])"))
   expect_equal(length(s$estimates_random), 0L)
 })
 
@@ -237,14 +238,19 @@ test_that("hierarchical nested multi-form summary, coef, draws, and hypothesis s
     ))
     s <- summary(fit)
     cf <- coef(fit)
-    dm <- posterior::as_draws_matrix(fit)
+    dm <- posterior::as_draws_matrix(fit, include_auxiliary = TRUE)
     all_rows <- s$estimates
     top_nm <- if (named) "nested" else "study/obs"
     leaf_nm <- "study"
-    expect_true(paste0("tau2_prop(", top_nm, ")") %in% rownames(s$estimates))
-    expect_true(paste0(top_nm, ": tau_total") %in% rownames(s$estimates))
-    expect_true(paste0(top_nm, ": tau2_prop(", leaf_nm, ")") %in% rownames(s$estimates))
-    # Every summary random/allocation row must agree identically with coef(), posterior draws, and hypothesis()
+    shares <- c(paste0("tau2_prop(", top_nm, ")"), paste0(top_nm, ": tau_total"), paste0(top_nm, ": tau2_prop(", leaf_nm, ")"))
+    expect_false(any(shares %in% rownames(s$estimates)))
+    expect_length(rownames(all_rows), 4L)
+    for (rn in shares) {
+      h <- hypothesis(fit, paste0(rn, " > 0.2"), include_probabilities = TRUE)
+      expect_equal(unname(h$posterior_prob_alt), mean(dm[, rn] > 0.2), tolerance = 1e-10, info = rn)
+      expect_s3_class(prepare_plot(fit, "posterior", rn), "RoBMA_plot_data")
+    }
+    # Every random row of summary() must agree identically with coef(), posterior draws, and hypothesis()
     for (rn in setdiff(rownames(all_rows), "mu")) {
       expect_true(rn %in% colnames(dm), info = paste("missing draw col:", rn))
       expect_equal(unname(all_rows[rn, "Mean"]), mean(dm[, rn]), tolerance = 1e-10, info = rn)

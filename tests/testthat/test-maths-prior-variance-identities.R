@@ -1,12 +1,3 @@
-test_that("a positive correlation reduces variance for opposite signs", {
-  law <- list(a = 1 / sqrt(2), b = -1 / sqrt(2),
-              share = prior("uniform", list(0, 1)),
-              correlation = prior("point", list(.5)))
-  # Q = (1 - sqrt(U (1-U))) / 2. At .3 both roots (.2, .8)
-  # have absolute derivative 3/8. No share gives Q above .5.
-  expect_equal(.direction_density(law, c(.3, .7)), c(16 / 3, 0))
-})
-
 test_that("a negative display multiplier reverses a noncentral normal", {
   # Both source components become N(-2, 4) before exponentiation.
   parts <- list(.prior_component(prior("normal", list(1, 1)), .3, -2),

@@ -34,7 +34,8 @@ test_that("a mixed block shares SDs and reports level and multiple correlations"
   expect_false(any(grepl("group[.]1|cpc",colnames(z))))
   expect_lt(max(abs(rowSums(z[,levels]))),1e-10)
   expect_equal(z[,total]^2,2*rowSums(z[,levels]^2)/3,tolerance=1e-10)
-  expect_equal(z[,"tau2_prop(group)"], 1-a$draws[,"share1"], tolerance=1e-10)
+  expect_false(any(grepl("^tau2|common",colnames(z))))
+  expect_equal(as.numeric(as_draws_matrix(fit,include_auxiliary=TRUE)[,"tau2_prop(group)"]), 1-a$draws[,"share1"], tolerance=1e-10)
   table <- as.data.frame(summary_heterogeneity(fit))
   expect_identical(table$parameter,c("tau_common","tau2_common","tau(intercept)","tau(group)",
     "tau2(intercept)","tau2(group)",levels,total,"tau2_prop(intercept)","tau2_prop(group)"))
@@ -112,14 +113,13 @@ test_that("all sources of SDs give a centered factor one SD", {
 })
 
 test_that("interactions have one SD for each level of a factor without centered contrasts", {
-  cfg <- random_block(contrasts=c(group="meandif",pair="independent"))
-  block <- .random_syntax(~diag(0+group:pair|study))
-  plan <- .random_design(block,.unit_data(),diag(12),cfg,prior_random(),FALSE,"treatment")
+  plan_of <- function(random) brma.mv(yi=y,V=diag(.04,12),random=random,data=.unit_data(),measure="SMD",
+    set_contrast_factor_predictors=c(group="meandif",pair="independent"),only_priors=TRUE,silent=TRUE)$analysis$mv$structure
+  plan <- plan_of(~diag(0+group:pair|study))
   expect_equal(plan$sd_labels,c("group:pair[left]","group:pair[right]"))
   expect_equal(plan$sd_index,c(1L,1L,2L,2L))
   expect_equal(plan$units[[1]]$cells,paste0("group[dif: ",letters[1:3],"]:pair[left]"))
-  block$kind <- "us"
-  plan <- .random_design(block,.unit_data(),diag(12),cfg,prior_random(),FALSE,"treatment")
+  plan <- plan_of(~us(0+group:pair|study))
   # the correlations of the two SDs are free, and those of the columns with one SD are zero
   expect_identical(grep("^cpc",names(plan$laws),value=TRUE),c("cpc3x1","cpc3x2","cpc4x1","cpc4x2"))
   expect_false(any(plan$pairs[,1]!=plan$pairs[,2] & plan$sd_index[plan$pairs[,1]]==plan$sd_index[plan$pairs[,2]]))
@@ -241,7 +241,7 @@ test_that("random effects of centered factors have the SD of a level and its cor
     expect_equal(prepare_plot(fit,"posterior","rho(1, f[a] | study)")$payload$curves$y, prepare_plot(fit,"posterior",levels[1L])$payload$curves$y)
   }
   # the levels themselves
-  apart <- .coding_fit(~f, ~us(0+f|study), formula_parsing="R", set_contrast_factor_predictors="meandif")
+  apart <- .coding_fit(~f, ~un(f|study), set_contrast_factor_predictors="meandif")
   expect_true(all(c("tau(f[a])","tau(f[b])","tau(f[c])","rho(f[a],f[b])","rho(f[a],f[c])","rho(f[b],f[c])") %in% colnames(.coding_draws(apart))))
 })
 
@@ -253,14 +253,20 @@ test_that("shares of the variance describe the contrast columns", {
   }
 })
 
-test_that("a factor without one SD in the original units has a missing row with its reason", {
+test_that("the SD of a factor in original units counts the slopes of its levels", {
   fit <- .coding_fit(~f+x, ~diag(1+f+f:x|study), formula_parsing="R", set_contrast_factor_predictors="meandif")
-  draws <- .coding_draws(fit,include_auxiliary=TRUE)
-  expect_true(all(is.na(draws[,"tau(f)"])))
-  expect_false(anyNA(draws[,"tau(f[a]:x)"]))
-  expect_output(print(summary_heterogeneity(fit)), "has no single value in original units", fixed=TRUE)
-  expect_false(anyNA(.coding_draws(fit,include_auxiliary=TRUE,standardized_coefficients=TRUE)[,"tau(f)"]))
-  expect_error(hypothesis(fit,"tau(f) > 0.5"), "standardized_coefficients = TRUE", fixed=TRUE, class="RoBMA_error")
+  draws <- .coding_draws(fit)
+  fitted <- .coding_draws(fit,standardized_coefficients=TRUE)
+  x <- .coding_data()$x
+  expect_equal(draws[,"tau(f:x)"], fitted[,"tau(f:x)"]/stats::sd(x))
+  expect_equal(draws[,"tau(f)"], sqrt(fitted[,"tau(f)"]^2 + mean(x)^2*draws[,"tau(f:x)"]^2))
+  expect_equal(draws[,"rho(f[dif: a],f[dif: a]:x)"], -mean(x)*draws[,"tau(f:x)"]/draws[,"tau(f)"])
+  expect_equal(draws[,"rho(f[dif: a],f[dif: b]:x)"], -draws[,"rho(f[dif: a],f[dif: a]:x)"]/2)
+  expect_equal(hypothesis(fit,"tau(f) > 0.1",include_probabilities=TRUE)$posterior_prob_alt, mean(draws[,"tau(f)"]>.1))
+  # the size of heterogeneity is described at the mean of the predictor
+  size <- summary_heterogeneity(fit)
+  expect_equal(size["tau(f)","Mean"], mean(fitted[,"tau(f)"]))
+  expect_output(print(size), "tau(f) corresponds to continuous predictors of the random effects at their mean.", fixed=TRUE)
 })
 
 test_that("several centered factors have correlated random effects", {

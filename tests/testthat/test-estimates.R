@@ -250,7 +250,7 @@ test_that("a name selects one quantity in every interface", {
                                      prior_scale = list(g = list(intercept = prior("point", list(.3)), x = prior("normal", list(0, .15))),
                                                         o = list(intercept = prior("point", list(.2))))), settings))
   for (standardized in c(FALSE, TRUE)) for (conditional in c(FALSE, TRUE)) {
-    draws <- unclass(as_draws_matrix(averaged, standardized_coefficients = standardized, conditional = conditional))
+    draws <- unclass(as_draws_matrix(averaged, include_auxiliary = TRUE, standardized_coefficients = standardized, conditional = conditional))
     expect_equal(unname(draws[, "tau_g"]), unname(draws[, "tau(g)"]))
     expect_setequal(stats::na.omit(draws[, "tau_g"]), if (conditional) .3 else c(0, .3))
   }
@@ -284,7 +284,7 @@ test_that("a name selects one quantity in every interface", {
   expect_equal(.influence_random(.analysis(separate), "tau_total", FALSE)[, 1L], .analysis(separate)$draws[, "tau"], ignore_attr = TRUE)
   # traces in both units
   for (standardized in c(FALSE, TRUE)) {
-    draws <- unclass(as_draws_matrix(separate, standardized_coefficients = standardized))
+    draws <- unclass(as_draws_matrix(separate, include_auxiliary = TRUE, standardized_coefficients = standardized))
     for (name in c("log_tau_intercept", "log_tau_x", "tau_total", "tau2_prop(g)")) {
       expect_equal(trace(separate, name, standardized_coefficients = standardized), unname(draws[, name]), info = name)
     }

@@ -54,7 +54,7 @@ test_that("a single inclusion gate belongs to its named child in either position
                    prior_heterogeneity = prior_random(allocation = alloc),
                    sample = 150L, adapt = 1000L, burnin = 100L, chains = 1L,
                    convergence_checks = NULL, seed = 35L, silent = TRUE)
-    z <- as_draws_matrix(fit)
+    z <- as_draws_matrix(fit, include_auxiliary = TRUE)
     h <- hypothesis(fit, paste(targets, ">", cut), conditional = FALSE, include_probabilities = TRUE)
     expected <- vapply(seq_along(targets), function(i) mean(z[, targets[i]] > cut[i]), 0)
     expect_equal(h$posterior_prob_alt, expected)
@@ -170,7 +170,8 @@ test_that("the name of a random effect does not change the meaning of its quanti
     variance <- paste0("tau2(", name, ")")
     values <- as_draws_matrix(fit, include_auxiliary = TRUE, conditional = TRUE)[, variance]
     expect_equal(hypothesis(fit, paste0("`", variance, "` > .01"), include_probabilities = TRUE)$posterior_prob_alt, mean(values > .01, na.rm = TRUE))
-    rows[[name]] <- summary(fit, conditional = TRUE)$estimates_conditional$rows$role
+    rows[[name]] <- c(summary(fit, conditional = TRUE)$estimates_conditional$rows$role,
+                      unlist(lapply(summary_heterogeneity(fit)$tables, function(table) table$rows$role), use.names = FALSE))
     draws[[name]] <- unname(unclass(as_draws_matrix(fit, conditional = TRUE)))
     attributes(draws[[name]]) <- list(dim = dim(draws[[name]]))
   }
@@ -261,7 +262,7 @@ test_that("random effects can have names with brackets", {
   d <- data.frame(y = rep(c(.10, -.12, .11, -.10), each = 3L), x = rep(-1:1, 4L), study = rep(1:4, each = 3L), obs = 1:12, g = rep(1:2, 6L))
   fit <- function(random) BMA.mv(yi = y, V = diag(.1^2, 12L), data = d, measure = "SMD", random = random, sample = 200L, adapt = 500L,
                                  burnin = 100L, chains = 1L, convergence_checks = NULL, seed = 35L, silent = TRUE)
-  rows <- function(fit) as.data.frame(summary(fit))$parameter
+  rows <- function(fit) c(as.data.frame(summary(fit))$parameter, colnames(as_draws_matrix(fit, include_auxiliary = TRUE)))
   plain <- rows(fit(list(trial = ~ us(1 + x | study), obs = ~ 1 | obs)))
   expect_true(all(c("trial: tau2_prop(x)", "trial: rho(intercept,x)") %in% plain))
   for (name in c("trial (site)", "trial[site]", "trial: site")) {
@@ -355,7 +356,7 @@ test_that("a named nested formula conditions through its common parent", {
                 random = list(nested = ~1 | study / obs, site = ~1 | site),
                 prior_heterogeneity = prior("point", list(.25)), sample = 150L, chains = 1L,
                 burnin = 50L, adapt = 500L, seed = 35L, silent = TRUE, convergence_checks = NULL)
-  z <- as_draws_matrix(fit)
+  z <- as_draws_matrix(fit, include_auxiliary = TRUE)
   labels <- c("tau(nested)", "tau(nested: study)", "tau_total")
   h <- hypothesis(fit, paste(labels, "> .1"), conditional = FALSE, include_probabilities = TRUE)
   parent <- sqrt(z[, "tau(nested: study:obs)"]^2 + z[, "tau(nested: study)"]^2)
