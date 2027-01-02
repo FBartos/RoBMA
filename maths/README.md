@@ -256,6 +256,7 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 
 | Name | Computes |
 | --- | --- |
+| [`.share_target()`](functions/dot-share_target.md) | Target of a share of an ordered factor |
 | [`.declared_operand()`](functions/dot-declared_operand.md) | Quantity named by a hypothesis |
 | [`.affine()`](functions/dot-affine.md) | Affine contrast and its inclusion event |
 | [`.project_target()`](functions/dot-project_target.md) | Prior and posterior of the same projected quantity |

@@ -303,6 +303,8 @@
 
 # Model and estimand in .scalar_target().
 .scalar_quantity <- function(a, label, standardized, component) {
+  share <- .share_target(a, label, standardized, component)
+  if (!is.null(share)) return(share)
   if (!is.null(a$budget) && label %in% c("total_heterogeneity", "R2")) {
     if (!component %in% c("auto", "random", "scale")) .invalid("The named quantity belongs to another component.")
     return(.division_target(a, label))

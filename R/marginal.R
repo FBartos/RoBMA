@@ -410,13 +410,13 @@
 }
 
 .target <- function(object, parameter, standardized = FALSE, level = FALSE,
-                    component = "auto", keep_reference = FALSE) {
-  a <- .analysis(object)
+                    component = "auto", keep_reference = FALSE, allow_prior = FALSE) {
+  a <- .analysis(object, allow_prior)
   marginal <- inherits(object, "marginal_means.brma")
   if (is.null(parameter)) parameter <- if (marginal) object$terms[1L] else a$design$terms[1L]
   if (!is.character(parameter) || length(parameter) != 1L || is.na(parameter)) .invalid("Select a single term.")
   column <- if (!marginal) .find_column(a, parameter, standardized, component)
-  if (!is.null(column)) return(.column_target(object, parameter, column, standardized))
+  if (!is.null(column)) return(.column_target(object, parameter, column, standardized, allow_prior))
   if (!marginal && !is.null(a$component_scale)) {
     reference <- .scale_reference(a, parameter)
     if (!is.null(reference) && reference$term != "intercept") {

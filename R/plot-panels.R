@@ -15,8 +15,22 @@
   result
 }
 
+# The name and component of a parameter as the user writes it, with the component that coef() prints
+# Model and estimand in `.declared_operand()`.
+.plot_name <- function(a, label, component = "auto") {
+  .check_prefix(a, label, component)
+  rest <- sub("^\\((mu|log_tau)\\) ", "", label)
+  if (rest == label) return(list(label = label, component = component))
+  named <- .printed_component(a, label, component)
+  design <- if (startsWith(label, "(mu) ")) a$design else a$scale
+  known <- !is.null(design) && .axis_key(rest) %in% .axis_keys(.side_names(a, design))
+  if (known || identical(named$label, rest) && identical(named$component, "scale")) named else list(label = label, component = component)
+}
+
 .plot_cell <- function(a, label, component = "auto") {
-  label <- .scale_name(a, label, component)
+  named <- .plot_name(a, label, component)
+  component <- named$component
+  label <- .scale_name(a, named$label, component)
   column <- .find_column(a, label, TRUE, component)
   if (!is.null(column)) return(list(term = .resolved_selector(column$name, column$side$component), level = NULL))
   # Only an outer or predictor-attached cell selector belongs here. Brackets inside
@@ -72,6 +86,9 @@
 }
 
 .model_key <- function(a, label, component = "auto") {
+  named <- .plot_name(a, label, component)
+  label <- named$label
+  component <- named$component
   column <- .find_column(a, label, TRUE, component)
   if (!is.null(column)) .plot_error(paste0("Plots of models show terms and levels. Use '", column$term, "' instead of '", label, "'."))
   cell <- .plot_cell(a, label, component)
@@ -268,7 +285,8 @@
      parameter %in% names(.component_scale_local_map(fit)) ||
      (!standardized && parameter %in% .rotation_labels(fit))) &&
     parameter %in% .scalar_catalog(fit)
-  block <- .block_label(fit, parameter)
+  share <- if (!inherits(object, "marginal_means.brma")) .share_target(fit, parameter, standardized, if (is.null(comp)) "auto" else comp)
+  block <- if (is.null(share)) .block_label(fit, parameter)
   plan <- if (is.null(block)) fit$mv$structure else fit$mv$components[[block$index]]
   if (!is.null(block) && length(plan$axis_ids)) {
     # Shares without a prior of closed form are displayed from their draws.
@@ -278,7 +296,7 @@
   }
   if (!is.null(block) && !length(plan$axis_ids) && !is.null(fit$scale)) use <- FALSE
   # Without a prior of closed form, the quantity is displayed from its draws.
-  target <- if (use) tryCatch(.scalar_target(fit, parameter, standardized),
+  target <- if (!is.null(share)) share else if (use) tryCatch(.scalar_target(fit, parameter, standardized),
                               RoBMA_density_method_unavailable = function(e) {
                                 if (!parameter %in% names(.allocation_axis(fit)$selectors)) stop(e)
                               },
@@ -405,6 +423,13 @@
 }
 
 .diagnostic_values <- function(object, fit, parameter, component = NULL, standardized = FALSE) {
+  share <- if (!inherits(object, "marginal_means.brma")) .share_target(fit, parameter, standardized, if (is.null(component)) "auto" else component)
+  if (!is.null(share)) {
+    drawn <- .scalar_projection(fit, share, FALSE)
+    values <- rep(NA_real_, length(drawn$event))
+    values[drawn$event] <- drawn$values
+    return(list(labels = share$term, values = matrix(values), defined = if (!all(drawn$event)) drawn$event))
+  }
   if (parameter == "log_tau_intercept") {
     value <- .scale_display(fit, standardized)$tau$values
     if (any(value <= 0)) .unsupported("A log-SD trace with zero-SD states")

@@ -220,7 +220,9 @@
   }
   # Spaces outside levels can be left out, and the axes of an interaction have no order.
   spaced <- function(x) vapply(x, function(name) {
-    paste(vapply(BayesTools::bt_tokens(name, ",", outside = TRUE)$terms, .axis_key, ""), collapse = ",")
+    terms <- tryCatch(BayesTools::bt_tokens(name, ",", outside = TRUE)$terms, BayesTools_hypothesis_statement = function(e) NULL)
+    # the name of a random effect can contain a parenthesis
+    if (is.null(terms)) name else paste(vapply(terms, .axis_key, ""), collapse = ",")
   }, "", USE.NAMES = FALSE)
   # So can the mark of a deviation.
   short <- function(x) gsub("\\[\\s*(dif:)?\\s*", "[", x, perl = TRUE)

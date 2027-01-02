@@ -223,8 +223,12 @@
     if (!is.null(parts)) return(setNames(list(parts), label))
   }
   if (!inherits(object, "marginal_means.brma")) {
-    if (!is.null(.find_column(a, parameter, standardized, component))) {
-      target <- .target(object, parameter, standardized, component = component)
+    column <- .find_column(a, parameter, standardized, component)
+    if (!is.null(column$share)) {
+      return(setNames(list(.allocation_prior_cases(a, parameter, conditional, standardized, component)), .share_target(a, parameter, standardized, component)$term))
+    }
+    if (!is.null(column)) {
+      target <- .target(object, parameter, standardized, component = component, allow_prior = TRUE)
       W <- target$weights
       return(.linear_prior(a, W[, colnames(W) != "log_tau_intercept", drop = FALSE], target$gate, conditional, target$dynamic))
     }
@@ -1169,6 +1173,10 @@
                              shift_only = TRUE, conditional = opts$conditional))
   }
   selected <- .prior_selector(parameter, NULL, NULL, opts$component)
+  if (length(selected$parameter) == 1L && !inherits(object, c("bt_law", "bias_mechanism", "marginal_means.brma"))) {
+    named <- .plot_name(.analysis(object, allow_prior = TRUE), selected$parameter, selected$component)
+    selected <- list(parameter = named$label, component = named$component)
+  }
   parts <- .prior_request(object, selected$parameter, selected$component,
                           opts$standardized_coefficients, opts$conditional, opts$rows)
   if (inherits(parts, "bias_prior_band")) {

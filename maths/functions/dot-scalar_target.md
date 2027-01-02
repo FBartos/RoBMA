@@ -7,7 +7,7 @@ Pairs each eligible prior state with the posterior rows that realize it.
 | --- | --- |
 | Function | `.scalar_target()` in [R/scalar-evaluate.R](../../R/scalar-evaluate.R) |
 | Refers to | [`.allocation_cases()`](dot-allocation_cases.md), [`.block_target()`](dot-block_target.md), [`.cpc_target()`](dot-cpc_target.md), [`.divided_part()`](dot-divided_part.md), [`.scalar_prior()`](dot-scalar_prior.md), [`.scalar_projection()`](dot-scalar_projection.md), [`.scale_target()`](dot-scale_target.md), [`.total_division()`](dot-total_division.md) |
-| Referred to by | [`.allocation_prior_cases()`](dot-allocation_prior_cases.md), [`.block_target()`](dot-block_target.md), [`.declared_operand()`](dot-declared_operand.md), [`.division_target()`](dot-division_target.md), [`.scalar_projection()`](dot-scalar_projection.md), [`.transformed_correlation()`](dot-transformed_correlation.md) |
+| Referred to by | [`.allocation_prior_cases()`](dot-allocation_prior_cases.md), [`.block_target()`](dot-block_target.md), [`.declared_operand()`](dot-declared_operand.md), [`.division_target()`](dot-division_target.md), [`.scalar_projection()`](dot-scalar_projection.md), [`.share_target()`](dot-share_target.md), [`.transformed_correlation()`](dot-transformed_correlation.md) |
 | Name also occurs in | `.allocation_prior_cases()`, `.block_target()`, `.declared_operand()`, `.density_values()`, `.posterior_density()`, `hypothesis_quantities.brma()` |
 
 ## Model and estimand of a scalar branch

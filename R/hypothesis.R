@@ -112,6 +112,7 @@
 # scale:poly(x, 2)[1] and mu_poly(x, 2)[1] are coefficients of a term, unless the
 # model gives the name another meaning: mu_f[b] can be a level of a factor mu_f.
 .operand <- function(object, label, standardized, component) {
+  if (!inherits(object, c("marginal_means.brma", "scalar_posterior"))) .check_prefix(.inference_context(object), label, component)
   tryCatch(.declared_operand(object, label, standardized, component), RoBMA_input_error = function(e) {
     if (inherits(object, c("marginal_means.brma", "scalar_posterior"))) stop(e)
     a <- .inference_context(object)
@@ -135,11 +136,56 @@
     if (!is.null(a$scale)) list(list(component = "scale", design = a$scale, lead = "scale:", leads = c("scale:", "log_tau_"))))
 }
 
+# The terms, printed rows and design columns of a formula, without a prefix
+# Model and estimand in `.declared_operand()`.
+.side_names <- function(a, design) {
+  raw <- .raw_coefficients(a, design, FALSE)
+  setdiff(c(.term_names(a, design), names(.printed_terms(a, design)), raw$labels, raw$shares$label), "intercept")
+}
+
+.axis_keys <- function(labels) unique(vapply(labels, .axis_key, "", USE.NAMES = FALSE))
+
+# A predictor mu_x next to x gives two coefficients the name mu_x, as the draws write that of x.
+# With a component a name is one of its formula.
+# Model and estimand in `.declared_operand()`.
+.check_prefix <- function(a, label, component) {
+  if (!identical(component, "auto") || !grepl("^(mu|log_tau)_", label)) return(invisible())
+  sides <- .coefficient_sides(a)
+  if (!any(grepl("^(mu|log_tau)_", unlist(lapply(sides, function(side) side$design$terms))))) return(invisible())
+  key <- .axis_key(label)
+  names <- lapply(sides, function(side) .axis_keys(.side_names(a, side$design)))
+  plain <- which(vapply(names, function(own) key %in% own, NA))
+  for (j in seq_along(sides)) for (lead in setdiff(sides[[j]]$leads, "scale:")) if (startsWith(label, lead)) {
+    rest <- substring(label, nchar(lead) + 1L)
+    if (length(plain) && .axis_key(rest) %in% names[[j]]) {
+      stop(errorCondition(paste0("Ambiguous coefficient '", label, "'. Write '", utils::tail(sides[[plain[1L]]]$leads, 1L), label, "' for that of a predictor with this prefix in its name, or '",
+                                 rest, "' with component = \"", sides[[j]]$component, "\" for the other one."), call = NULL,
+                          class = c("BayesTools_hypothesis_ambiguous", "BayesTools_hypothesis_statement", "RoBMA_input_error", "RoBMA_error")))
+    }
+  }
+}
+
+# The name and component of a coefficient that coef() prints with the component in front
+# Model and estimand in `.declared_operand()`.
+.printed_component <- function(a, label, component) {
+  if (startsWith(label, "(mu) ") && !grepl(": (tau|rho)", label)) {
+    if (!component %in% c("auto", "location", "mods")) .invalid("A location label needs the location component.")
+    return(list(label = sub("^\\(mu\\) ", "", label), component = "mods"))
+  }
+  if (startsWith(label, "(log_tau) ")) {
+    if (!component %in% c("auto", "scale")) .invalid("A scale label needs the scale component.")
+    label <- sub("^\\(log_tau\\) ", "", label)
+    if (label != "exp(intercept)" && is.null(.split_component_scale_prefix(a, label))) label <- paste0("scale:", label)
+    return(list(label = label, component = "scale"))
+  }
+  list(label = label, component = component)
+}
+
 # The names of all design columns as coefficient_coding = "raw" shows them
 # Model and estimand in `.declared_operand()`.
 .raw_coefficients <- function(a, design, standardized) {
   reporting <- .reporting(a, design, standardized)
-  c(BayesTools::bt_coefficients(reporting$design, "raw", a$fit$model$structured$units, reporting$basis), list(design = reporting$design))
+  c(BayesTools::bt_coefficients(reporting$design, "raw", a$model$structured$units, reporting$basis), list(design = reporting$design))
 }
 
 # The parts of an interaction, which have no order
@@ -147,7 +193,8 @@
 
 .column_pattern <- "[{]([1-9][0-9]*|total)[}]|\\[share: "
 
-# The side, row and names of the design column f{1}, f{1}:h[b] or poly(x, 2)[1]:f{1}. NULL if the
+# The side, row and names of the design column f{1}, f{1}:h[b] or poly(x, 2)[1]:f{1}, or the
+# coordinate `share` of o[share: b]. NULL if the
 # name has no number of a column or belongs to no formula of the component.
 # Model and estimand in `.declared_operand()`.
 .find_column <- function(a, label, standardized, component) {
@@ -158,7 +205,8 @@
     list(list(component = "scale", design = owner$root$design, lead = owner$root$prefix, leads = owner$prefix))
   allowed <- switch(component, auto = c("mods", "scale"), location = "mods", component)
   sides <- Filter(function(side) side$component %in% allowed, sides)
-  # A name without a prefix comes first, as of a factor mu_f.
+  # A name without a prefix comes first, as of a factor mu_f. See `.check_prefix()` for names with two meanings.
+  unknown <- NULL
   for (bare in if (is.null(owner)) c(TRUE, FALSE) else FALSE) {
     found <- unlist(lapply(sides, function(side) {
       leads <- if (bare) "" else side$leads[startsWith(label, side$leads)]
@@ -168,38 +216,40 @@
         raw <- .raw_coefficients(a, side$design, standardized)
         terms <- unique(raw$terms)
         row <- which(vapply(raw$labels, .axis_key, "") == .axis_key(rest))
+        share <- raw$shares[which(vapply(raw$shares$label, .axis_key, "") == .axis_key(rest)), ]
         # the term of a column that it does not have
         plain <- gsub("([{][^{}]*[}]|\\[[^]]*\\])(?=:|$)", "", .axis_key(rest), perl = TRUE)
-        term <- if (length(row)) raw$terms[row] else terms[vapply(terms, .axis_key, "") == .axis_key(plain)]
+        term <- if (length(row)) raw$terms[row] else if (NROW(share)) share$term else terms[vapply(terms, .axis_key, "") == .axis_key(plain)]
         if (length(term)) {
-          list(side = side, raw = raw, row = row, term = term[1L], shown = if (!is.null(owner)) paste0(.scale_root_label(a, owner$root), ": "),
-               name = paste0(if (side$component == "scale") side$lead, if (length(row)) raw$labels[row] else rest))
+          list(side = side, raw = raw, row = row, share = if (NROW(share)) share$id[1L], term = term[1L], shown = if (!is.null(owner)) paste0(.scale_root_label(a, owner$root), ": "),
+               name = paste0(if (side$component == "scale") side$lead, if (length(row)) raw$labels[row] else if (NROW(share)) share$label[1L] else rest))
         }
       })
     }), recursive = FALSE)
     found <- Filter(Negate(is.null), found)
-    if (length(found) > 1L) {
+    known <- Filter(function(one) length(one$row) || !is.null(one$share), found)
+    if (length(known) > 1L) {
       stop(errorCondition(paste0("Ambiguous coefficient '", label, "'. Write 'mu_", label, "' or 'log_tau_", label, "' or select component."), call = NULL,
                           class = c("BayesTools_hypothesis_ambiguous", "BayesTools_hypothesis_statement", "RoBMA_error")))
     }
-    if (length(found)) return(found[[1L]])
+    if (length(known)) return(known[[1L]])
+    if (is.null(unknown) && length(found)) unknown <- found[[1L]]
   }
-  NULL
+  unknown
 }
 
 # The target of one design column
 # Model and estimand in `.declared_operand()`.
-.column_target <- function(object, label, column, standardized) {
-  a <- .analysis(object)
+.column_target <- function(object, label, column, standardized, allow_prior = FALSE) {
+  a <- .analysis(object, allow_prior)
   raw <- column$raw
+  if (!is.null(column$share)) .density_stop(paste0("The share '", label, "' has the density_method \"KDE\" only."), kind = "method")
   if (!length(column$row)) {
-    if (any(raw$shares$term == column$term)) {
-      .invalid(paste0("'", label, "' has no tests or plots. Use the differences between the levels of ", column$term, " instead."))
-    }
-    .invalid(paste0("Unknown coefficient '", label, "'. The columns of ", column$term, " are ", paste(raw$labels[raw$terms == column$term], collapse = ", "), "."))
+    own <- c(raw$labels[raw$terms == column$term], raw$shares$label[raw$shares$term == column$term])
+    .invalid(paste0("Unknown coefficient '", label, "'. The columns of ", column$term, " are ", paste(own, collapse = ", "), "."))
   }
   side <- column$side
-  target <- .target(object, paste0(if (side$component == "scale") side$lead, column$term), standardized, component = side$component)
+  target <- .target(object, paste0(if (side$component == "scale") side$lead, column$term), standardized, component = side$component, allow_prior = allow_prior)
   weights <- raw$matrix[column$row, , drop = FALSE]
   if (!standardized && side$component == "mods") weights <- .map_contributions(a, weights, if (column$term %in% side$design$terms) column$term)$weights
   target$weights <- weights[, colnames(target$weights), drop = FALSE]
@@ -207,17 +257,75 @@
   target
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Target of a share of an ordered factor
+#'
+#' Resolves `o[share: b]` for tests, plots and priors.
+#'
+#' @section Model and estimand of a share of an ordered factor:
+#' The differences between adjacent levels are \eqn{T s_k} for the total \eqn{T} and
+#' \eqn{s\sim\mathrm{Dirichlet}(\alpha)}. The target is the fraction \eqn{s_k}.
+#'
+#' @section Derivation:
+#' 1. The marginal prior of \eqn{s_k} is \eqn{\mathrm{Beta}(\alpha_k,\sum_{j\ne k}\alpha_j)}, with and without the term in the model.
+#' 2. Draws without the term are those of this prior, as in `.reported_terms()`. A conditional
+#'    test keeps the draws with the term.
+#' 3. In a scale formula the share has a value in the draws with heterogeneity only.
+#'
+#' @section What must not change:
+#' Tests and plots use the draws that `as_draws()` returns.
+#'
+#' @section Decisions:
+#' `2027-01-01-two-modes-of-factor-summaries`
+#'
+#' @section Checks:
+#' `tests/testthat/test-coefficient-names.R`
+#'
+#' @param a Prepared analysis.
+#' @param label,standardized,component Requested name, units and component.
+#' @return A target in the form of `.scalar_target()`, or `NULL` for other names.
+#' @noRd
+.share_target <- function(a, label, standardized, component) {
+  if (!grepl("[share: ", label, fixed = TRUE)) return(NULL)
+  column <- .find_column(a, label, standardized, component)
+  if (is.null(column$share)) return(NULL)
+  side <- column$side
+  design <- side$design
+  label <- column$raw$shares$label[match(column$share, column$raw$shares$id)]
+  for (unit in a$model$structured$units) for (own in unit$factors) {
+    k <- match(column$share, own$shares)
+    if (!is.na(k)) alpha <- c(a$model$structured$allocations[[own$split]]$alpha[k], sum(a$model$structured$allocations[[own$split]]$alpha[-k]))
+  }
+  law <- prior("beta", list(alpha[1L], alpha[2L]))
+  gate <- a$model$groups[[design$ids[match(column$term, design$terms)]]]
+  rows <- rep(TRUE, NROW(a$events))
+  root <- Find(function(root) identical(root$design, design), a$component_scale$roots)
+  partial <- if (side$component == "scale") .partial_rows(.scale_rows(a, root))
+  if (!is.null(partial)) rows <- partial
+  on <- if (is.null(a$events)) logical() else a$events[, gate]
+  # The laws with and without the term are equal, so that the probabilities of these states have no role.
+  cases <- if (!gate %in% names(a$model$gates)) list(.scalar_case(column$share, law, rows, 1)) else
+    list(.scalar_case(column$share, law, rows & on, .5), .scalar_case(column$share, law, rows & !on, .5, FALSE))
+  list(weights = setNames(1, label), gate = gate, term = paste0(column$shown, label), component = side$component,
+       cases = cases, power = 1L, offset = 0, condition_text = if (!is.null(partial)) {
+         .scale_condition(a, if (is.null(root)) "tau" else paste0("tau(", .scale_root_label(a, root), ")"), gate, paste0(if (is.null(root)) "scale:", column$term))
+       })
+}
+
 # The columns of poly(x, 2) are poly(x, 2)[1] and poly(x, 2)[2], not poly(x, 2)1 as in lm().
 .check_columns <- function(a, text) {
-  designs <- c(lapply(.coefficient_sides(a), `[[`, "design"), lapply(a$component_scale$roots, `[[`, "design"))
-  for (design in Filter(Negate(is.null), designs)) {
+  designs <- Filter(Negate(is.null), c(lapply(.coefficient_sides(a), `[[`, "design"), lapply(a$component_scale$roots, `[[`, "design")))
+  # dose2 can be a predictor next to the columns of dose
+  known <- unlist(lapply(designs, function(design) .axis_keys(.side_names(a, design))))
+  for (design in designs) {
     raw <- .raw_coefficients(a, design, FALSE)
-    for (term in unique(raw$terms)) {
+    for (term in setdiff(raw$terms, names(design$levels))) {
       own <- raw$labels[raw$terms == term]
       if (!paste0(term, "[1]") %in% own) next
       name <- gsub("\\s+", "\\\\s*", gsub("([][{}()+*^$|\\\\?.-])", "\\\\\\1", term))
       hit <- regmatches(text, regexec(paste0(name, "(\\[([0-9]+)\\]|[0-9]+(?![[:alnum:]_.]))"), text, perl = TRUE))[[1L]]
-      if (length(hit) && (!nzchar(hit[3L]) || !as.numeric(hit[3L]) %in% seq_along(own))) {
+      if (length(hit) && !.axis_key(hit[1L]) %in% known && (!nzchar(hit[3L]) || !as.numeric(hit[3L]) %in% seq_along(own))) {
         .invalid(paste0("There is no ", hit[1L], ". The columns of ", term, " are ", paste(own, collapse = ", "), "."))
       }
     }
@@ -275,16 +383,9 @@
                 cases = list(branch), power = 1L, offset = 0))
   }
   if (.is_mean_effect(label)) standardized <- TRUE
-  if (startsWith(label, "(mu) ") && !grepl(": (tau|rho)", label)) {
-    if (!component %in% c("auto", "location", "mods")) .invalid("A location label needs the location component.")
-    label <- sub("^\\(mu\\) ", "", label)
-    component <- "mods"
-  } else if (startsWith(label, "(log_tau) ")) {
-    if (!component %in% c("auto", "scale")) .invalid("A scale label needs the scale component.")
-    rest_lt <- sub("^\\(log_tau\\) ", "", label)
-    label <- if (rest_lt == "exp(intercept)" || !is.null(.split_component_scale_prefix(a, rest_lt))) rest_lt else paste0("scale:", rest_lt)
-    component <- "scale"
-  }
+  named <- .printed_component(a, label, component)
+  label <- named$label
+  component <- named$component
   if (!inherits(object, "marginal_means.brma")) {
     if (component %in% c("auto", "random") && !label %in% .term_names(a)) label <- .random_name(a, label)
     label <- .scale_name(a, label, component)
@@ -858,6 +959,9 @@
   diagnostics <- NULL
   log_density <- NULL
   warnings <- character()
+  if (!is.null(prior$error) && isTRUE(prior$error > .05 * prior$density)) {
+    warnings <- c(warnings, paste0("The prior density at the null hypothesis has a numerical error of ", signif(100 * prior$error / prior$density, 2), "% or more. The Bayes factor is as imprecise."))
+  }
   if (method %in% c("qCMDE", "IWMDE")) {
     estimate <- .ordinate_result(a, target, z, threshold, method, control, label,
                                  variance_scale = variance_zero)
@@ -1308,7 +1412,7 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
     if (a$has_mods && "intercept" %in% loc_terms) list(list(term = "mu", alias = "mu", comp = "mods", scale = FALSE)),
     lapply(loc_terms, function(t) {
       al <- if (t == "intercept" && !a$has_mods) "mu"
-      else if (t %in% c(scale_terms, random, scalar_cat)) paste0("(mu) ", t)
+      else if (t %in% c(scale_terms, random, scalar_cat, paste0("mu_", loc_terms), if (length(scale_terms)) paste0("log_tau_", scale_terms))) paste0("(mu) ", t)
       else t
       list(term = t, alias = al, comp = "mods", scale = FALSE)
     }),

@@ -64,7 +64,8 @@
 - Refuse the name `total` for a random effect, and `common` for one with its own scale formula or a single SD of its own.
 - Test and plot the `intercept` in original units that `summary()` prints for a formula without an intercept.
 - Show diagnostic plots of standardized coefficients with `standardized_coefficients = TRUE`.
-- Accept every coefficient name that `summary()` prints, such as `log(x)`, `poly(x, 2)[1]`, `factor(k)[6]` and `study: x`, in `hypothesis()` and plots. `hypothesis()` also accepts the design columns of `coefficient_coding = "raw"`, such as `f{1}:x` and `tau(f{1})`.
+- Accept every coefficient name that `summary()` prints, such as `log(x)`, `poly(x, 2)[1]`, `factor(k)[6]` and `study: x`, in `hypothesis()` and plots, also the names of `coefficient_coding = "raw"`, such as `f{1}:x`, `tau(f{1})` and `o[share: b]`.
+- Refuse a name with two meanings in `hypothesis()` and plots, such as `mu_x` with predictors `x` and `mu_x`. Write `mu_mu_x`, or select the `component`.
 - Report the effects of factor levels in `summary()`, `coef()`, `as_draws()`, `dfbetas()` and `influence()`, as `f[dif: a]` for the deviation from the mean and `f[b]` for the difference from the reference level. `coefficient_coding = "raw"` reports the coefficients of the design columns, as `f{1}`, and the total `o{total}` and shares `o[share: b]` of ordered factors. It replaces `transform_factors`.
 - Report the SD `tau(f)` of a level, the correlations `rho(intercept,f[dif: a])` of every level and `rho_total(intercept,f)` for random effects of factors with mean-difference or orthonormal contrasts.
 - Name the columns of `poly()`, `ns()` and `bs()` with brackets, as `poly(x, 2)[1]` instead of `poly(x, 2)1`.

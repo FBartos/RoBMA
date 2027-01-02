@@ -35,8 +35,18 @@ test_that("component scale ownership follows labels, aliases and unassigned root
                class = "RoBMA_prior_intercept_conflict")
   partial <- selected(formulas["study"], input["study"], prior_heterogeneity = global)
   expect_equal(partial$priors$tau_Observation_effects, global)
-  b <- selected(formulas, input, fn = BMA.mv, prior_heterogeneity = global)
-  expect_equal(unname(b$model$inclusion[c("tau_Study_effects", "tau_Observation_effects")]), c(.75, .75))
+  expect_error(selected(formulas, input, fn = BMA.mv, prior_heterogeneity = global),
+               class = "RoBMA_prior_intercept_conflict")
+  # A stated null joins every stated intercept, with the stated weights
+  weighted <- prior("normal", list(.3, .1), list(0, Inf), prior_weights = 3)
+  input <- list(study = list(intercept = weighted, x = normal), obs = list(intercept = weighted))
+  plain <- selected(formulas, input, fn = BMA.mv)
+  expect_false(any(c("tau_Study_effects", "tau_Observation_effects") %in% names(plain$nulls)))
+  b <- selected(formulas, input, fn = BMA.mv, prior_heterogeneity_null = prior("point", list(0), prior_weights = 2))
+  expect_equal(unname(b$model$inclusion[c("tau_Study_effects", "tau_Observation_effects")]), c(.6, .6))
+  expect_error(BMA(yi = y, sei = rep(.2, 6), data = d, measure = "GEN", scale = ~ x, prior_scale = list(intercept = weighted),
+                   prior_heterogeneity_null = prior("point", list(0), prior_weights = 2), only_priors = TRUE),
+               class = "RoBMA_prior_intercept_conflict")
   expect_error(selected(formulas, list(x = normal)), "names must exactly match")
   expect_error(selected(list(missing = ~x), list(missing = list(x = normal))), "Unknown")
 })

@@ -148,15 +148,21 @@
 }
 
 # A smooth curve through at most 64 values of a density that takes long to compute. Every
-# panel asks for it again, so that `drawn` of the law keeps the last ones.
+# panel asks for it again, so that `drawn` of the law keeps the last ones. With 'peak' zero can have a narrow peak.
 # Model and estimand in `.converted_parts()`.
-.knot_curve <- function(law, x, density) {
+.knot_curve <- function(law, x, density, peak = FALSE) {
   drawn <- law$drawn
   for (old in drawn$values) if (identical(old$x, x)) return(old$y)
   at <- sort(unique(x[x > law$lower & x < law$upper]))
   y <- numeric(length(x))
   if (length(at) > 64L) {
-    knots <- at[unique(round(seq(1, length(at), length.out = 64L)))]
+    peak <- peak && at[1L] < 0 && at[length(at)] > 0
+    knots <- at[unique(round(seq(1, length(at), length.out = if (peak) 48L else 64L)))]
+    if (peak) {
+      near <- (at[length(at)] - at[1L]) * 10^seq(-4, -1.5, length.out = 8L)
+      near <- c(-near, if (!isTRUE(law$singular)) 0, near)
+      knots <- sort(unique(c(knots[knots != 0], near[near > at[1L] & near < at[length(at)]])))
+    }
     own <- x > law$lower & x < law$upper
     y[own] <- pmax(0, stats::splinefun(knots, density(knots), method = "monoH.FC")(x[own]))
   } else if (length(at)) y <- density(x)

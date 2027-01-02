@@ -8,7 +8,7 @@ Preserves the source rows and identifies structural atoms.
 | Function | `.scalar_projection()` in [R/scalar-evaluate.R](../../R/scalar-evaluate.R) |
 | Refers to | [`.cpc_target()`](dot-cpc_target.md), [`.scalar_prior()`](dot-scalar_prior.md), [`.scalar_target()`](dot-scalar_target.md), [`.split_values()`](dot-split_values.md) |
 | Referred to by | [`.project_target()`](dot-project_target.md), [`.scalar_prior()`](dot-scalar_prior.md), [`.scalar_target()`](dot-scalar_target.md) |
-| Name also occurs in | `.allocation_state()`, `.density_values()`, `.project_target()` |
+| Name also occurs in | `.allocation_state()`, `.density_values()`, `.diagnostic_values()`, `.project_target()` |
 
 ## Model and estimand of a scalar posterior projection
 

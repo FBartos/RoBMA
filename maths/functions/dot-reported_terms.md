@@ -7,7 +7,7 @@ Evaluates the rows of each term for tables, draws and influence diagnostics.
 | --- | --- |
 | Function | `.reported_terms()` in [R/coefficient-coding.R](../../R/coefficient-coding.R) |
 | Refers to | [`.map_contributions()`](dot-map_contributions.md) |
-| Referred to by | [`.scale_coordinates()`](dot-scale_coordinates.md), [`.summary_blocks()`](dot-summary_blocks.md) |
+| Referred to by | [`.scale_coordinates()`](dot-scale_coordinates.md), [`.share_target()`](dot-share_target.md), [`.summary_blocks()`](dot-summary_blocks.md) |
 | Name also occurs in | `.coded_draws()`, `.coefficient_block()`, `.component_scale_display()`, `.scale_display()`, `.summary_blocks()` |
 
 ## Model and estimand of reported regression coefficients

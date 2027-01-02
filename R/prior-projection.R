@@ -1231,7 +1231,7 @@
   }
   switch(law$distribution,
          # Several ordered factors with random shares have no density of closed form.
-         bt_linear = if (is.null(law$drawn)) linear(x) else .knot_curve(law, x, linear),
+         bt_linear = if (is.null(law$drawn)) linear(x) else .knot_curve(law, x, linear, peak = TRUE),
          integrated = if (is.null(law$split)) .integrated_values(law, x, TRUE) else .allocated_density(law, x),
          beta_product_scale = .beta_product_scale_density(law, x),
          scale_shift = vapply(x, function(at) {

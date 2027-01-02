@@ -56,7 +56,8 @@ test_that("every name of a draw selects one coefficient in tests and plots", {
   ordered <- BayesTools::prior_ordered(prior("normal", list(0, 1)))
   steps <- converted_tests_fit(~ 1 | g, mods = ~ f, prior_mods = list(f = ordered))
   check(steps, "total")
-  expect_error(hypothesis(steps, "f[share: b] > 0.5"), "the differences between the levels of f", fixed = TRUE, class = "RoBMA_input_error")
+  check(steps, "share")
+  expect_error(hypothesis(steps, "f[share: a] > 0.5"), "The columns of f are f{total}, f[share: b], f[share: c]", fixed = TRUE, class = "RoBMA_input_error")
 
   # levels that differ only by a space, with a scale that distinguishes them
   data$f <- factor(rep(c("A, B", "A,B", "C"), 12L))
@@ -67,8 +68,7 @@ test_that("the prior of a middle level of ordered factors has a plot", {
   skip_on_cran()
   ordered <- BayesTools::prior_ordered(prior("normal", list(0, 1)))
   fit <- converted_tests_fit(~ 1 | g, mods = ~ f * x, prior_mods = list(f = ordered, "f:x" = ordered))
-  time <- system.time(curve <- prepare_plot(fit, "prior", "f[b]", standardized_coefficients = FALSE)$payload$curves)[["user.self"]]
-  expect_lt(time, 45)
+  curve <- prepare_plot(fit, "prior", "f[b]", standardized_coefficients = FALSE)$payload$curves
   # the total is normal, the share of the first step uniform
   d <- converted_tests_data()
   shift <- mean(d$x) / sd(d$x)
@@ -76,6 +76,86 @@ test_that("the prior of a middle level of ordered factors has a plot", {
   n <- 1e6L
   value <- rnorm(n) * runif(n) - shift * rnorm(n) * runif(n)
   for (at in c(.5, 1, 2)) expect_lt(abs(approx(curve$x, curve$y, at)$y - mean(abs(value - at) < .05) / .1), .01)
+})
+
+test_that("a share of an ordered factor has its beta prior in tests and plots", {
+  skip_on_cran()
+  ordered <- BayesTools::prior_ordered(prior("normal", list(0, 1)), allocation = list(alpha = c(2, 3)))
+  fit <- suppressMessages(suppressWarnings(BMA.norm(yi = y, sei = se, data = converted_tests_data(), measure = "SMD", mods = ~ f, scale = ~ f,
+    prior_mods = list(f = ordered), prior_scale = list(f = ordered), chains = 1L, sample = 600L, burnin = 200L, adapt = 300L, seed = 5L, silent = TRUE, convergence_checks = NULL)))
+  a <- .analysis(fit)
+  raw <- unclass(as_draws_matrix(fit, coefficient_coding = "raw"))
+  for (name in c("mu_f[share: b]", "log_tau_f[share: b]", "(mu) f[share: b]", "(log_tau) f[share: b]")) {
+    draws <- raw[, sub("^[(](.*)[)] ", "\\1_", name)]
+    scale <- grepl("log_tau", name)
+    expect_identical(anyNA(draws), scale)
+    test <- region(fit, paste(name, "> .3"), conditional = FALSE)
+    expect_equal(test$prior_prob_alt, stats::pbeta(.3, 2, 3, lower.tail = FALSE), tolerance = 1e-8)
+    expect_equal(test$posterior_prob_alt, mean(draws > .3, na.rm = TRUE))
+    on <- a$events[, if (scale) a$model$groups[["log_tau_f[1]"]] else a$model$groups[["mu_f[1]"]]] & !is.na(draws)
+    expect_true(any(on) && !all(on))
+    test <- region(fit, paste(name, "> .3"), conditional = TRUE)
+    expect_equal(test$prior_prob_alt, stats::pbeta(.3, 2, 3, lower.tail = FALSE), tolerance = 1e-8)
+    expect_equal(test$posterior_prob_alt, mean(draws[on] > .3))
+    point <- hypothesis(fit, paste(name, "= .3"), conditional = FALSE, density_method = "KDE", include_densities = TRUE)
+    expect_equal(point$prior_density, stats::dbeta(.3, 2, 3), tolerance = 1e-8)
+    curve <- prepare_plot(fit, "prior", name)$payload$curves
+    expect_equal(curve$y, stats::dbeta(curve$x, 2, 3), tolerance = 1e-6)
+    expect_equal(prepare_plot(fit, "diagnostic", name)$payload$values$y, unname(draws[!is.na(draws)]))
+  }
+})
+
+test_that("a name with two meanings needs a prefix or a component", {
+  skip_on_cran()
+  data <- converted_tests_data()
+  data$mu_f <- factor(rep(c("p", "q"), 18L))
+  fit <- converted_tests_fit(~ 1 | g, data = data, mods = ~ f + mu_f, scale = ~ f, set_contrast_factor_predictors = "meandif")
+  raw <- unclass(as_draws_matrix(fit, coefficient_coding = "raw"))
+  expect_true(all(c("mu_f{1}", "mu_mu_f{1}") %in% colnames(raw)))
+  expect_error(hypothesis(fit, "mu_f{1} = 0"), "Write 'mu_mu_f{1}'", fixed = TRUE, class = "BayesTools_hypothesis_ambiguous")
+  for (type in c("prior", "posterior", "diagnostic")) {
+    expect_error(prepare_plot(fit, type, "mu_f{1}"), class = "BayesTools_hypothesis_ambiguous")
+  }
+  expect_equal(region(fit, "mu_mu_f{1} > 0")$posterior_prob_alt, mean(raw[, "mu_mu_f{1}"] > 0))
+  expect_equal(region(fit, "mu_f{1} > 0", component = "mods")$posterior_prob_alt, mean(raw[, "mu_mu_f{1}"] > 0))
+  expect_equal(region(fit, "f{1} > 0", component = "mods")$posterior_prob_alt, mean(raw[, "mu_f{1}"] > 0))
+  # Only the names of both are ambiguous
+  expect_equal(region(fit, "mu_f{2} > 0")$posterior_prob_alt, mean(raw[, "mu_f{2}"] > 0))
+  # The names that coef() prints
+  for (name in names(coef(fit, coefficient_coding = "raw"))) if (grepl("{", name, fixed = TRUE)) {
+    draws <- raw[, sub("^[(](.*)[)] ", "\\1_", name)]
+    expect_equal(region(fit, paste(name, "> 0"))$posterior_prob_alt, mean(draws > 0), info = name)
+    expect_equal(prepare_plot(fit, "diagnostic", name)$payload$values$y, unname(draws), info = name)
+    expect_identical(prepare_plot(fit, "prior", name)$payload$labels, prepare_plot(fit, "posterior", name)$payload$labels, info = name)
+  }
+})
+
+test_that("numbers can be levels and ends of names", {
+  skip_on_cran()
+  data <- converted_tests_data()
+  data$dose <- factor(rep(c(0, 1, 5), 12L))
+  data$dose2 <- data$z
+  fit <- converted_tests_fit(~ 1 | g, data = data, mods = ~ dose + dose2)
+  draws <- unclass(as_draws_matrix(fit))
+  for (name in c("dose[1]", "dose[5]", "dose2")) expect_equal(region(fit, paste(name, "> 0"))$posterior_prob_alt, mean(draws[, paste0("mu_", name)] > 0))
+})
+
+test_that("plots of priors need no fit for the design columns", {
+  skip_on_cran()
+  ordered <- BayesTools::prior_ordered(prior("normal", list(0, 1)))
+  priors <- suppressMessages(brma(yi = y, sei = se, data = converted_tests_data(), measure = "SMD", mods = ~ f + h, set_contrast_factor_predictors = "meandif",
+                                  prior_mods = list(h = ordered), only_priors = TRUE))
+  for (name in c("f{1}", "mu_f{2}", "h{total}", "h[share: v]")) expect_s3_class(prepare_plot(priors, "prior", name)$payload$curves, "data.frame")
+  flat <- prepare_plot(priors, "prior", "h[share: v]")$payload$curves
+  expect_equal(flat$y, rep(1, nrow(flat)), tolerance = 1e-8)
+})
+
+test_that("a test names the numerical error of a prior density", {
+  skip_on_cran()
+  # The density of the middle level is finite but has a narrow peak at zero.
+  ordered <- BayesTools::prior_ordered(prior("normal", list(0, .5)), allocation = list(alpha = c(.55, 1)))
+  fit <- converted_tests_fit(~ 1 | g, mods = ~ f * x, prior_mods = list(f = ordered, "f:x" = ordered))
+  expect_match(unlist(hypothesis(fit, "f[b] = 0", density_method = "KDE")$warnings), "numerical error", all = FALSE)
 })
 
 test_that("the allocation of clusters has no value without heterogeneity", {

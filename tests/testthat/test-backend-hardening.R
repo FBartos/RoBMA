@@ -59,7 +59,11 @@ test_that("moderators named mu_x, x + mu_x, and rho resolve cleanly across all c
   expect_setequal(unique(fit_both$analysis$design$terms), c("intercept", "x", "mu_x"))
   expect_true(all(c("(mu) x", "(mu) mu_x") %in% names(coef(fit_both))))
   expect_true(is.finite(hypothesis(fit_both, "x > 0")$BF))
-  expect_true(is.finite(hypothesis(fit_both, "mu_x > 0")$BF))
+  # The draws have both mu_x, the effect of x, and mu_mu_x
+  expect_error(hypothesis(fit_both, "mu_x > 0"), "Write 'mu_mu_x'", fixed = TRUE, class = "BayesTools_hypothesis_ambiguous")
+  expect_equal(hypothesis(fit_both, "mu_mu_x > 0", seed = 1L)$BF, hypothesis(fit_both, "mu_x > 0", component = "mods", seed = 1L)$BF)
+  quantities <- hypothesis_quantities(fit_both)
+  for (alias in quantities$alias[quantities$component == "location"]) expect_no_error(hypothesis(fit_both, paste(alias, "> 0")))
 
   fit_rho <- BMA(y, sei = se, data = d, mods = ~rho, measure = "OR",
                  sample = 200, burnin = 100, adapt = 100, chains = 2, seed = 23,
@@ -183,14 +187,22 @@ test_that("Phase 2 parameter identity regressions: mu_x marginal means, (log_tau
   expect_true(is.numeric(h_a$BF) && length(h_a$BF) == 1L && is.finite(h_a$BF))
   expect_equal(h_a$BF, h_b$BF, tolerance = 1e-10)
 
-  # 3. mods = ~log_tau_x, scale = ~x: automatic prior selection honors exact location term
+  # 3. mods = ~log_tau_x, scale = ~x: the name has two meanings without a component
   f_lt <- brma(y, sei = se, data = d, mods = ~ log_tau_x, scale = ~ x, measure = "SMD",
                prior_mods = list(log_tau_x = prior("normal", list(0, 2))),
                sample = 80, burnin = 40, adapt = 200, chains = 1, seed = 44,
                silent = TRUE, convergence_checks = NULL)
-  pr_auto <- prepare_plot(f_lt, "prior", "log_tau_x")
+  for (type in c("prior", "posterior", "diagnostic")) {
+    expect_error(prepare_plot(f_lt, type, "log_tau_x"), "Write 'mu_log_tau_x'", fixed = TRUE, class = "BayesTools_hypothesis_ambiguous")
+  }
+  expect_error(hypothesis(f_lt, "log_tau_x > 0"), "'x' with component = \"scale\"", fixed = TRUE, class = "BayesTools_hypothesis_ambiguous")
   pr_mods <- prepare_plot(f_lt, "prior", "log_tau_x", component = "mods")
-  expect_equal(pr_auto$payload$curves$y, pr_mods$payload$curves$y, tolerance = 1e-10)
+  expect_equal(prepare_plot(f_lt, "prior", "mu_log_tau_x")$payload$curves$y, pr_mods$payload$curves$y, tolerance = 1e-10)
+  draws <- unclass(as_draws_matrix(f_lt))
+  share <- function(...) hypothesis(f_lt, ..., include_probabilities = TRUE, density_method = "KDE")$posterior_prob_alt
+  expect_equal(share("mu_log_tau_x > 0"), mean(draws[, "mu_log_tau_x"] > 0))
+  expect_equal(share("log_tau_x > 0", component = "mods"), mean(draws[, "mu_log_tau_x"] > 0))
+  expect_equal(share("x > 0", component = "scale"), mean(draws[, "log_tau_x"] > 0))
   hq <- hypothesis_quantities(f_lt)
   expect_false(anyDuplicated(hq$alias) > 0L)
 
