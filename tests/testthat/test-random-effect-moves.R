@@ -69,6 +69,25 @@ test_that("sampled random effects declare moves that leave the likelihood unchan
   }
 })
 
+test_that("a divided total keeps intercept moves at fixed study loadings", {
+  fit <- .moves_fit(list(~ 1 | study, ~ 1 | site, ~ 1 | es), mods = ~ year,
+                    prior_mods = prior_R2(), prior_unit_information_sd = 2)
+  effects <- fit$analysis$model$sampler_plan_spec$effects
+  expect_length(effects$blocks, 2L)
+  expect_true(all(vapply(effects$blocks, function(block) length(block$units) == 1L, TRUE)))
+  expect_null(effects$scale)
+})
+
+test_that("conditioning on estimate effects respects the joint inclusion prior", {
+  fit <- RoBMA(yi = y, sei = se, data = .moves_data(), measure = "SMD", mods = ~ year,
+               prior_mods = prior_R2(), prior_unit_information_sd = 2,
+               selection = selection_model(estimate_random_effects = "condition"),
+               effect_direction = "positive", chains = 1L, sample = 60L, burnin = 60L,
+               adapt = 100L, seed = 1L, silent = TRUE, convergence_checks = NULL)
+  expect_null(fit$analysis$model$sampler_plan_spec$effects)
+  expect_equal(nrow(fit$analysis$draws), 60L)
+})
+
 test_that("paired count models move study deviations at the active heterogeneity", {
   previous <- RoBMA.options()[c("sampler.joint", "sampler.probabilities")]
   on.exit(do.call(RoBMA.options, previous))

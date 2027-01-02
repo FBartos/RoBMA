@@ -231,9 +231,13 @@
 #' @section Derivation:
 #' 1. Exclude physical random charts and row or component scales. The proposed
 #'    scalar variance change would not describe those loadings.
-#' 2. Reject divided totals, joint inclusion priors, modifiers and aliases. The
-#'    prior factorization or the recorded design columns used in the move would
-#'    otherwise be insufficient.
+#' 2. A divided total makes the residual SD a function of the total and its
+#'    shares. It has no free `tau` site, so `.variance_tree()` cannot
+#'    rescale effects or trade variances. At constant unit variance the intercept
+#'    can still move against retained effects at fixed loadings. A covariance
+#'    change must not also change the residual SD through `unit_variance`.
+#' 3. Exclude joint inclusion priors, modifiers and aliases. The independent
+#'    gate odds or the recorded design columns would otherwise be insufficient.
 #'
 #' @section What must not change:
 #' Centering the fitted design is valid. Use its stored columns for every
@@ -247,7 +251,7 @@
 #' @noRd
 .effect_moves_supported <- function(spec) {
   is.null(spec$random_backend) && is.null(spec$component_scale) && is.null(spec$scale) &&
-    is.null(spec$budget) && is.null(spec$model$gate_prior) &&
+    is.null(spec$budget$unit_variance) && is.null(spec$model$gate_prior) &&
     !length(spec$model$modifiers) && !length(spec$model$aliases)
 }
 
@@ -690,32 +694,8 @@
   Filter(Negate(is.null), unname(blocks))
 }
 
-# A parameter that is continuous whenever it is in the model
-# MODEL AND ESTIMAND: ask the maintainer before changing them.
-# Record the decision in BayesToolsVerse (.agents/decisions/).
-#' Free parameters in the variance tree
-#'
-#' Identify one directly sampled continuous parameter conditional on inclusion.
-#'
-#' @section Model and estimand of free parameters in the variance tree:
-#' A coordinate may vary continuously in the active model. The total SD may have an
-#' exact zero when absent. Other coordinates of this transformation must remain
-#' present.
-#'
-#' @section Derivation:
-#' 1. Match the declared ID to a unique site with a nonpoint law.
-#' 2. Check the gate and require any null to be a point at zero.
-#'    `.random_effect_moves()` checks prior dependence separately.
-#'
-#' @section What must not change:
-#' A deterministic SD or a nonzero null does not supply these coordinates.
-#'
-#' @section Decisions:
-#' None recorded
-#'
-#' @section Checks:
-#' `tests/testthat/test-random-effect-moves.R`
-#' @noRd
+# Only tau can switch out of the variance tree, with a point null at zero.
+# A derived parameter has no free site.
 .free_parameter <- function(model, id) {
   site <- Filter(function(site) identical(site$id, id) && !is.null(site$law), model$sites)
   null <- model$nulls[[id]]
@@ -891,37 +871,8 @@
   list(nodes = names(sites)[roles != "innovation"], cluster = cluster)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them.
-# Record the decision in BayesToolsVerse (.agents/decisions/).
-#' Composition of posterior updates
-#'
-#' Combine a primary sweep with eligible additional transitions.
-#'
-#' @section Model and estimand of composition of posterior updates:
-#' For posterior \eqn{\pi} of `model`, each enabled update must preserve \eqn{\pi}
-#' including its inactive coordinates. The estimands and indicator events are those
-#' of the declared graph.
-#'
-#' @section Derivation:
-#' 1. Resolve requested events to gate or branch sites. Select a compatible
-#'    Gaussian plan and assign groups with `.sampler_groups()`.
-#' 2. With no groups leave the primary sampler unchanged. Otherwise bind
-#'    `.location_transport()` and attach eligible effect and bias moves outside a
-#'    Gaussian joint plan.
-#' 3. If two transitions preserve the target, \eqn{\pi K_1K_2=(\pi K_1)K_2=\pi}.
-#'    The extra kernel can be the identity for an unsupported graph.
-#'
-#' @section What must not change:
-#' An inactive parameter may be refreshed from its prior only when the likelihood
-#' is invariant to it.
-#'
-#' @section Decisions:
-#' None recorded
-#'
-#' @section Checks:
-#' `tests/testthat/test-random-effect-moves.R` and
-#' `tests/testthat/test-bias-model-jumps.R`
-#' @noRd
+# Resolve requested readouts before assigning groups. Attach extra effect
+# moves and model jumps only outside the joint Gaussian plan.
 .declare_samplers <- function(spec, working = NULL) {
   policy <- spec$sampler_policy
   model <- spec$model

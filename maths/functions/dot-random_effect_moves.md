@@ -7,8 +7,8 @@ parameters.
 | | |
 | --- | --- |
 | Function | `.random_effect_moves()` in [R/sampler-plan.R](../../R/sampler-plan.R) |
-| Refers to | [`.effect_moves_supported()`](dot-effect_moves_supported.md), [`.free_parameter()`](dot-free_parameter.md), [`.paired_effect()`](dot-paired_effect.md), [`.sampled_effects()`](dot-sampled_effects.md) |
-| Referred to by | [`.free_parameter()`](dot-free_parameter.md) |
+| Refers to | [`.effect_moves_supported()`](dot-effect_moves_supported.md), [`.paired_effect()`](dot-paired_effect.md), [`.sampled_effects()`](dot-sampled_effects.md) |
+| Referred to by | none |
 | Name also occurs in | `.declare_samplers()` |
 
 ## Model and estimand of study effects and the variance allocation
@@ -20,7 +20,7 @@ shares.
 
 ## Derivation
 
-1. Check [`.effect_moves_supported()`](dot-effect_moves_supported.md) and use [`.free_parameter()`](dot-free_parameter.md) for independent
+1. Check [`.effect_moves_supported()`](dot-effect_moves_supported.md) and use `.free_parameter()` for independent
    continuous priors. A conditional Jeffreys SD does not enter the tree.
 2. For [`.paired_effect()`](dot-paired_effect.md) use one group per pair and the sole leaf. For a single
    scalar selection model use the actual membership, `working$loading` and the
