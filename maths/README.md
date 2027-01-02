@@ -222,6 +222,25 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`.factor_contrasts()`](functions/dot-factor_contrasts.md) | Contrasts of the factors of a formula |
 | [`.original_record()`](functions/dot-original_record.md) | Coefficients in original units |
 
+## R/gaussian-average.R
+
+| Name | Computes |
+| --- | --- |
+| [`.average_bias_nodes()`](functions/dot-average_bias_nodes.md) | Labels and slopes of the Gaussian mixture |
+| [`.average_scale_nodes()`](functions/dot-average_scale_nodes.md) | Heterogeneity switches of the Gaussian mixture |
+| [`.average_layout()`](functions/dot-average_layout.md) | Sampling coordinates of a Gaussian average |
+| [`.average_resolved()`](functions/dot-average_resolved.md) | Resolution of Gaussian gate scores |
+| [`.average_blocks()`](functions/dot-average_blocks.md) | Independent blocks of sampling covariance |
+
+## R/gaussian-joint.R
+
+| Name | Computes |
+| --- | --- |
+| [`.gaussian_joint_plan()`](functions/dot-gaussian_joint_plan.md) | Gaussian regression with an optional bias slope |
+| [`.gaussian_location()`](functions/dot-gaussian_location.md) | Location columns of the fitted regression |
+| [`.default_bias_set()`](functions/dot-default_bias_set.md) | Common graph for the bias updates |
+| [`.average_location()`](functions/dot-average_location.md) | Switchable location terms of a bias average |
+
 ## R/hypothesis-allocation.R
 
 | Name | Computes |
@@ -464,6 +483,16 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | Name | Computes |
 | --- | --- |
 | [`.gaussian_inputs()`](functions/dot-gaussian_inputs.md) | Sampling covariance on retained Gaussian rows |
+
+## R/sampler-plan.R
+
+| Name | Computes |
+| --- | --- |
+| [`.sampler_sites()`](functions/dot-sampler_sites.md) | Coordinates of a sampler declaration |
+| [`.location_transport()`](functions/dot-location_transport.md) | Transport of a gated location term |
+| [`.sampler_groups()`](functions/dot-sampler_groups.md) | Conditional updates of the fitted graph |
+| [`.bias_model_jumps()`](functions/dot-bias_model_jumps.md) | Independent bias models |
+| [`.declare_samplers()`](functions/dot-declare_samplers.md) | Composition of posterior updates |
 
 ## R/scalar-blocks.R
 

@@ -85,13 +85,29 @@ common SD and the variance share of clusters, the last except in averaged
 regressions. A location and bias update can translate the intercept on a
 branch switch. A joint scale move can rescale the standardized group
 innovations inversely with the SD.
+Under \code{"auto"}, some clustered and multivariate normal averages
+over publication bias also update the unadjusted, PET and PEESE branches
+together. The update integrates the sampled group effects before drawing
+the branch, indicators, coefficients and heterogeneity. It requires the
+nine-branch mixture, independent equally likely indicators, zero-centred
+normal coefficient priors, a half-normal heterogeneity prior and compatible
+group and variance structures. The model keeps its ordinary updates if
+the sampling covariance cannot be transformed accurately, or if the
+observed effects or the fitted predictors at their prior scales are too
+large relative to sampling uncertainty. Sampling may take longer.
+Separate variance components can also
+exchange inclusion while fitting a selection model. The regular updates
+remain in use across all branches.
 In selection models with several sampled random effects per study, or with
 crossed or correlated groups, fixed effects, their inclusion, SDs, variance
 shares and correlations also move jointly with these effects, along
 directions that leave the likelihood unchanged. \code{"off"} disables this.
-In averages over models of publication bias of independent estimates, every
-iteration also proposes a bias model, the included effects and new values of
-all their parameters from normal approximations of each model. Clustered and
+When the model allows it, the sampler also proposes a joint update of the
+publication bias model, the included effects and their parameters using
+normal approximations for each model. This applies to averages over bias
+models for independent estimates, including \code{RoBMA.mv()} when sampling
+errors, integrated random effects and publication groups leave estimates
+independent. Clustered and
 correlated estimates and priors that JAGS samples through another parameter,
 such as the inverse gamma, do not use these jumps, nor does \code{"off"}.
 A gate move can transport its whole slab between the prior and working
