@@ -85,6 +85,19 @@ common SD and the variance share of clusters, the last except in averaged
 regressions. A location and bias update can translate the intercept on a
 branch switch. A joint scale move can rescale the standardized group
 innovations inversely with the SD.
+Under \code{"auto"}, some clustered and multivariate normal averages
+over publication bias also update the unadjusted, PET and PEESE branches
+together. The update integrates the sampled group effects before drawing
+the branch, indicators, coefficients and heterogeneity. It requires the
+nine-branch mixture, independent equally likely indicators, zero-centred
+normal coefficient priors, a half-normal heterogeneity prior and compatible
+group and variance structures. The model keeps its ordinary updates if
+the sampling covariance cannot be transformed accurately, or if the
+observed effects or the fitted predictors at their prior scales are too
+large relative to sampling uncertainty. Sampling may take longer.
+Separate variance components can also
+exchange inclusion while fitting a selection model. The regular updates
+remain in use across all branches.
 In unweighted paired binomial and Poisson models without clusters and with
 a common heterogeneity SD,
 \code{"auto"} can move the study effects jointly with the SD and coefficients
@@ -101,6 +114,16 @@ directions that leave the likelihood unchanged. With \code{prior_R2()} and
 constant unit variance, an eligible intercept can still move against retained
 effects while the divided total and its shares stay fixed. A joint inclusion
 prior precludes these extra moves. \code{"off"} disables them.
+For moderated \code{RoBMA.mv} fits outside the simple cluster model, with
+the default average over publication bias models, \code{"auto"} can
+also update the intercept, moderators and their inclusion indicators
+together with sampled random intercepts. This requires independent
+selection rows conditional on the random effects, at most five location
+coefficients with centred normal priors and independent indicators with
+inclusion probability one half. The proposal keeps the selection model
+fixed and uses its likelihood for the Metropolis correction.
+The ordinary updates remain in use when the observed effects or combinations
+of predictors at their prior scales are large relative to sampling uncertainty.
 When the model allows it, the sampler also proposes a joint update of the
 publication bias model, the included effects and their parameters using
 normal approximations for each model. This applies to averages over bias
