@@ -8,7 +8,7 @@
 | Function | `.studentized()` in [R/influence.R](../../R/influence.R) |
 | Refers to | [`.loo_predictive_normal()`](dot-loo_predictive_normal.md), [`.selection_step()`](dot-selection_step.md), [`influence.brma()`](influence.brma.md) |
 | Referred to by | [`influence.brma()`](influence.brma.md), [`residuals.brma()`](residuals.brma.md) |
-| Name also occurs in | `influence.brma()`, `rstudent.brma()` |
+| Name also occurs in | `.stored_studentized()` |
 
 ## Model and estimand of the predictive probability transform
 

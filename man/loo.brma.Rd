@@ -45,7 +45,7 @@ factor of \code{random} cannot be left out. Scores of a deleted cluster average 
 publication bias, and if the effects on which publication is not conditioned have no variance.
 
 LOO estimates the same quantity in both cases, but large Pareto k values are more frequent.
-WAIC depends on the fitted values. A best-rule event crossing the deletion
+WAIC is too high with fitted values of the effects of the deleted estimates, and \code{loo_compare()} then warns. A best-rule event crossing the deletion
 boundary retains the observed ranks outside the deleted set. For conditioned
 sampling errors, deletion removes those belonging to the deleted cluster. The
 calculation averages reciprocal normalizers under the Gaussian error law given
