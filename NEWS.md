@@ -2,6 +2,7 @@
 
 - Refit analyses with the matching BayesTools and RoBMA releases.
 - Run chains with `parallel = TRUE` in threads instead of new R processes. The option `jags.worker_output` has no effect anymore.
+- Update study effects jointly with model parameters in unweighted paired count models and single clustered selection models.
 
 - State `"mnormal"`, `"mt"` or `"mcauchy"` priors with `prior_factor()` for factors with mean-difference or orthonormal contrasts. A univariate `prior()` is refused instead of converted.
 - Use `prior_jeffreys()` for the effect, the moderators and the heterogeneity of normal models if they are not tested.
@@ -19,7 +20,9 @@
 - Give each repetition of an estimate with a likelihood weight its own estimate-level effect in the random effects, residuals and predictions of normal models, and in the fit of weight functions with `estimate_random_effects = "condition"`.
 - Enable `conditioning_depth = "cluster"` and `"estimate"` z-curves for weight-function selection models, displaying the fitted selected density by default.
 - Sample the coefficients, the heterogeneity and the PET or PEESE slope of normal models jointly, also with clusters.
-- Move between models of publication bias together with all their parameters in `RoBMA()` and `RoBMA.mv()` with independent estimates.
+- Sample the unadjusted, PET and PEESE models jointly in eligible clustered and multivariate averages over publication bias.
+- Update moderator inclusion and coefficients jointly in eligible multivariate selection models.
+- Move between models of publication bias together with their parameters and study effects in `RoBMA()` and `RoBMA.mv()`.
 - Fit selection models with correlated estimates faster and stop less often when integration misses its tolerance.
 - Average LOO, WAIC, `log_lik()` and `rstudent()` over the random effects of the deleted estimates in selection models and in count models with clusters.
 - Leave out the levels of a grouping factor of `random` in LOO and WAIC of the multivariate functions, such as `unit = "study"`.

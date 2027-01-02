@@ -210,6 +210,25 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`.sampling_factor()`](functions/dot-sampling_factor.md) | Latent representation of known sampling error |
 | [`.gaussian_intercept_monitors()`](functions/dot-gaussian_intercept_monitors.md) | Conditional draws of a monitored random intercept |
 
+## R/gaussian-average.R
+
+| Name | Computes |
+| --- | --- |
+| [`.average_bias_nodes()`](functions/dot-average_bias_nodes.md) | Labels and slopes of the Gaussian mixture |
+| [`.average_scale_nodes()`](functions/dot-average_scale_nodes.md) | Heterogeneity switches of the Gaussian mixture |
+| [`.average_layout()`](functions/dot-average_layout.md) | Sampling coordinates of a Gaussian average |
+| [`.average_resolved()`](functions/dot-average_resolved.md) | Resolution of Gaussian gate scores |
+| [`.average_blocks()`](functions/dot-average_blocks.md) | Independent blocks of sampling covariance |
+
+## R/gaussian-joint.R
+
+| Name | Computes |
+| --- | --- |
+| [`.gaussian_joint_plan()`](functions/dot-gaussian_joint_plan.md) | Gaussian regression with an optional bias slope |
+| [`.gaussian_location()`](functions/dot-gaussian_location.md) | Location columns of the fitted regression |
+| [`.default_bias_set()`](functions/dot-default_bias_set.md) | Common graph for the bias updates |
+| [`.average_location()`](functions/dot-average_location.md) | Switchable location terms of a bias average |
+
 ## R/hypothesis-allocation.R
 
 | Name | Computes |
@@ -463,8 +482,14 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`.sampler_sites()`](functions/dot-sampler_sites.md) | Coordinates of a sampler declaration |
 | [`.location_transport()`](functions/dot-location_transport.md) | Transport of a gated location term |
 | [`.dense_selection_exchange()`](functions/dot-dense_selection_exchange.md) | When to use auxiliary observations for selection |
+| [`.effect_moves_supported()`](functions/dot-effect_moves_supported.md) | Direct random effect coordinates |
+| [`.paired_effect()`](functions/dot-paired_effect.md) | Study deviations in paired counts |
 | [`.sampler_groups()`](functions/dot-sampler_groups.md) | Conditional updates of the fitted graph |
-| [`.bias_model_jumps()`](functions/dot-bias_model_jumps.md) | Independent bias models |
+| [`.variance_tree()`](functions/dot-variance_tree.md) | Variance shares for joint moves |
+| [`.marginal_components()`](functions/dot-marginal_components.md) | Integrated variance components |
+| [`.sampled_effects()`](functions/dot-sampled_effects.md) | Retained multivariate selection effects |
+| [`.random_effect_moves()`](functions/dot-random_effect_moves.md) | Study effects and the variance allocation |
+| [`.bias_model_jumps()`](functions/dot-bias_model_jumps.md) | Independent and clustered bias models |
 | [`.declare_samplers()`](functions/dot-declare_samplers.md) | Composition of posterior updates |
 
 ## R/scalar-blocks.R
@@ -545,6 +570,12 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`.selection_frame()`](functions/dot-selection_frame.md) | Gaussian sources inside and outside publication selection |
 | [`.selection_joint()`](functions/dot-selection_joint.md) | Joint likelihood of selected Gaussian blocks |
 | [`.selection_repetitions()`](functions/dot-selection_repetitions.md) | Additional repetitions of weighted selected estimates |
+
+## R/selection-gates.R
+
+| Name | Computes |
+| --- | --- |
+| [`.selection_gates()`](functions/dot-selection_gates.md) | Moderator gates under selection |
 
 ## R/selection-plan.R
 

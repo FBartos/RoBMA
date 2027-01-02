@@ -8,7 +8,7 @@ Used by `Event::normalizer_dense()`, `Event::eval_nested_plan()` and proposal ru
 | Function | `rm::sel::Event::nested()` in [src/selection_integrals.cpp](../../src/selection_integrals.cpp) |
 | Refers to | [`rm::sel::Event::conditional_ac()`](rm__sel__Event__conditional_ac.md), [`rm::sel::Event::dense()`](rm__sel__Event__dense.md), [`rm::sel::Event::factor_integral_ptr()`](rm__sel__Event__factor_integral_ptr.md), [`rm::sel::Event::normal_integral()`](rm__sel__Event__normal_integral.md), [`rm::sel::eval_active_row()`](rm__sel__eval_active_row.md) |
 | Referred to by | [`rm::sel::Event::factor_integral_ptr()`](rm__sel__Event__factor_integral_ptr.md), [`rm::sel::Event::normal_integral()`](rm__sel__Event__normal_integral.md), [`rm::sel::Event::normalizer_cov()`](rm__sel__Event__normalizer_cov.md) |
-| Name also occurs in | `.allocation_tree()`, `.bias_code()`, `.publication_product()`, `.random_groups()`, `src/mv_postfit.cpp`, `src/projection.h`, `src/selection_event.h`, `src/selection_exchange.h`, `src/selection_integrals.cpp`, `src/selection_jags.cpp` |
+| Name also occurs in | `.allocation_tree()`, `.average_layout()`, `.bias_code()`, `.publication_product()`, `.random_groups()`, `src/mv_postfit.cpp`, `src/projection.h`, `src/selection_event.h`, `src/selection_exchange.h`, `src/selection_integrals.cpp`, `src/selection_jags.cpp` |
 
 ## Model and estimand of a nested covariance normalizer
 
