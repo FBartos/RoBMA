@@ -314,6 +314,8 @@
         ch <- psd_chol_lower(K_g)
         if (!is.null(ch)) {
           Z <- unname(plan_j$Z)
+          rounding <- attr(plan_j, "rounding")
+          rounding <- if (is.null(rounding)) 0 * Z else unname(rounding)
           p <- ncol(Z)
           pairs <- plan_j$pairs
           C_basis <- lapply(seq_len(nrow(pairs)), function(q) {
@@ -328,14 +330,16 @@
           g_diag <- if (diag_K) pmax(0, diag(K_g)) else NULL
           unit_diag <- diag_K && all(abs(g_diag - 1) <= 1e-12)
           if (diag_K) {
-            Z <- .used_coefficients(Z, ids, C_basis, expressions[which_kernel])
+            used <- .used_coefficients(Z, rounding, ids, C_basis, expressions[which_kernel])
+            Z <- used$Z
+            rounding <- used$rounding
             if (ncol(Z) < p) {
               p <- ncol(Z)
               C_basis <- lapply(C_basis, function(E) E[seq_len(p), seq_len(p), drop = FALSE])
             }
           }
           coef_factor[[j]] <- list(
-            index = ids, G = G, p = p, Z = Z, coefficients = ncol(plan_j$Z),
+            index = ids, G = G, p = p, Z = Z, rounding = rounding, coefficients = ncol(plan_j$Z),
             C_basis = C_basis,
             diag_K = diag_K, unit_diag = unit_diag,
             g_sqrt = if (diag_K && !unit_diag) sqrt(g_diag) else NULL,
@@ -421,19 +425,21 @@
 #' @param expressions Corresponding scalar expressions.
 #' @return Original or reduced design.
 #' @noRd
-.used_coefficients <- function(Z, group, basis, expressions) {
+.used_coefficients <- function(Z, rounding, group, basis, expressions) {
   rows <- split(seq_along(group), group)
   used <- lapply(rows, function(i) which(colSums(Z[i, , drop = FALSE] != 0) > 0))
   # Structures with a variance and a correlation need two coefficients.
   size <- max(2L, lengths(used))
-  if (size >= ncol(Z)) return(Z)
+  if (size >= ncol(Z)) return(list(Z = Z, rounding = rounding))
   exchangeable <- vapply(.merge_kernels(basis, expressions)$kernels, function(C) {
     all(diag(C) == C[1L, 1L]) && all(C[row(C) != col(C)] == C[1L, 2L])
   }, logical(1))
-  if (!all(exchangeable)) return(Z)
-  out <- matrix(0, nrow(Z), size)
-  for (g in seq_along(rows)) out[rows[[g]], seq_along(used[[g]])] <- Z[rows[[g]], used[[g]]]
-  out
+  if (!all(exchangeable)) return(list(Z = Z, rounding = rounding))
+  lapply(list(Z = Z, rounding = rounding), function(x) {
+    out <- matrix(0, nrow(Z), size)
+    for (g in seq_along(rows)) out[rows[[g]], seq_along(used[[g]])] <- x[rows[[g]], used[[g]]]
+    out
+  })
 }
 
 # MODEL AND ESTIMAND: ask the maintainer before changing them.

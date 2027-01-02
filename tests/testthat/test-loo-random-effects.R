@@ -671,3 +671,70 @@ test_that("the region in which no result of a study is significant is not missed
   expect_lt(max(abs(score - log(full / rest))), .05)
   expect_lt(abs(mean(score - log(full / rest))), .003)
 })
+
+test_that("predictors that agree within a deleted study add no direction by rounding", {
+  # The second predictor is a linear function of the first one in the deleted study, and not in the other study of the lab.
+  point <- function(x) prior("point", list(x))
+  check <- function(first, second, standardize) {
+    m <- length(first)
+    d <- data.frame(study = rep(1:4, rep(c(m, 4), 2)), lab = rep(1:2, each = m + 4), x = c(first, 0, 1, 2, 0), v = c(second, 0, 0, 1, 2),
+                    y = rep_len(c(.12, .2, .17, .25, .39, .45, .11, .14, -.04, .22), 2 * m + 8))
+    fit <- bselmodel.mv(yi = y, V = diag(.08^2, nrow(d)), random = list(~ 1 | study, ~ 1 | lab, first = ~ 0 + x | lab, second = ~ 0 + v | lab),
+      standardize_continuous_predictors = standardize, data = d, measure = "SMD", effect_direction = "positive", prior_effect = point(.1),
+      prior_heterogeneity = prior_random(study = random_block(sd = point(.15)), lab = random_block(sd = point(.2)), first = random_block(sd = point(.2)), second = random_block(sd = point(.2))),
+      prior_bias = prior_weightfunction("one-sided", .05, wf_fixed(c(1, 1 - 1e-8))), chains = 1L, sample = 20L, burnin = 100L, adapt = 100L, seed = 10L, silent = TRUE,
+      convergence_checks = NULL)
+    law  <- .effect_law(.analysis(fit))
+    rows <- seq_len(m + 4)
+    own  <- seq_len(m)
+    expect_identical(dim(.effect_directions(law, law$sources, own, rows)$loadings)[3L], 2L)
+    A <- cbind(.15 * outer(d$study[rows], 1:2, `==`), .2, .2 * law$sources$first$coefficients$Z[rows, 1], .2 * law$sources$second$coefficients$Z[rows, 1])
+    u <- cbind(law$sources$study$innovation[, 1:2], law$sources$lab$innovation[, 1], law$sources$first$innovation[, 1], law$sources$second$innovation[, 1])
+    Q <- svd(A[own, ])$v[, 1:2]
+    W <- A %*% Q
+    rest <- u %*% t(A) - u %*% Q %*% t(W)
+    normal <- function(use) {
+      factor <- chol(tcrossprod(W[use, ]) + diag(.08^2, length(use)))
+      -.5 * length(use) * log(2 * pi) - sum(log(diag(factor))) - .5 * colSums(backsolve(factor, d$y[use] - .1 - t(rest[, use]), transpose = TRUE)^2)
+    }
+    expect_lt(max(abs(log_lik(fit, unit = "study")[, 1] - normal(rows) + normal(rows[-own]))), 1e-3)
+  }
+  for (standardize in c(TRUE, FALSE)) {
+    check(c(.1, .3, .6, .8), 1 - c(.1, .3, .6, .8), standardize)
+    check(1:3, .1 * 1:3, standardize)
+    check(1:4, .3 * 1:4 + .7, standardize)
+  }
+})
+
+test_that("several publications of a deleted study have the regions in which none or some of them are significant", {
+  # Each publication reports its best result. The publications are independent given the effects, so the score is a sum.
+  point <- function(x) prior("point", list(x))
+  y <- c(.19, .28, .15, .33)
+  sd <- .3
+  other <- sd / 1.35
+  d <- data.frame(y = c(y, 3.2, 3.2, rep(.19, 4)), se = c(rep(.02, 4), 1, 1, rep(other, 4)), study = rep(1:3, c(4, 2, 4)), drug = c(1:6, 1:4), pub = c(1, 1, 2, 2, 1, 2, 3:6))
+  fit <- bselmodel.mv(yi = y, V = diag(d$se^2), random = list(~ 1 | study, ~ 1 | drug), data = d, bias_exempt = d$study == 3, measure = "SMD", effect_direction = "positive",
+    prior_effect = point(.19), prior_heterogeneity = prior_random(study = random_block(sd = point(0)), drug = random_block(sd = point(sd))),
+    prior_bias = prior_weightfunction("one-sided", .001, wf_fixed(c(1, .001)), model = selection_model(weight_rule = "best", group = "pub")),
+    chains = 1L, sample = 100L, burnin = 100L, adapt = 100L, seed = 1L, silent = TRUE, convergence_checks = NULL)
+  cut <- stats::qnorm(.999)
+  z <- seq(-8, 8, by = .005)
+  location <- .19 + sd * z / sqrt(1 + (sd / other)^2)
+  below <- stats::pnorm(cut - location / .02)
+  exact <- 0
+  for (event in 1:2) {
+    b <- .999 * stats::pnorm(cut - .effect_law(.analysis(fit))$location[, 4 + event])
+    all <- stats::dnorm(z) * .005 * cbind(vapply(y[2 * event - 1:0], function(x) stats::dnorm(x, location, .02), numeric(length(z))), 1)
+    full <- rest <- 0
+    for (j in 0:ceiling(log(1e-9) / log(max(b)))) {
+      sums <- colSums(all)
+      full <- full + b^j * prod(sums[1:2])
+      rest <- rest + b^j * sums[3]^2
+      all  <- all * below
+    }
+    exact <- exact + log(full / rest)
+  }
+  score <- log_lik(fit, unit = "study")[, 1]
+  expect_lt(max(abs(score - exact)), .1)
+  expect_lt(abs(mean(score - exact)), .01)
+})

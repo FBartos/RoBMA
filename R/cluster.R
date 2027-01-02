@@ -29,8 +29,8 @@
 #'    An orthonormal basis \eqn{Q} of the rows \eqn{A_D} gives \eqn{z=Q^\top u} and \eqn{x_D=M_Dz} with \eqn{M=AQ}. For every row \eqn{j}, \eqn{x_j=M_jz+c_j},
 #'    and \eqn{c=x-Mz} is independent of \eqn{z}. `.effect_directions()` evaluates \eqn{z} at the sampled \eqn{u}, which needs no division by a small difference of effects.
 #'    The covariance \eqn{R_{DD}=A_DA_D^\top} and the rows \eqn{A_D} lose a small contrast between two deleted rows by rounding. Therefore `C_rm_effect_basis` finds the
-#'    independent rows from the design \eqn{H_D}, which has no rounding error, times the ratios of the SDs of the sources. It eliminates with the largest
-#'    remaining entry as the pivot and a bound of the rounding error of each entry, and only an entry within its bound is zero (`bt::echelon_rows()` in BayesTools).
+#'    independent rows from the design \eqn{H_D} times the ratios of the SDs of the sources. Predictors such as .1 or standardized ones have rounding errors, which
+#'    `BayesTools::bt_design_rounding()` bounds. It eliminates with the largest remaining entry as the pivot and these bounds of each entry, and only an entry within its bound is zero (`bt::echelon_rows()` in BayesTools).
 #'    The remaining rows are far from dependent, and their products with \eqn{B_s} are made orthonormal at each draw.
 #'    A single estimate needs one direction, \eqn{M_j=R_{ji}/\sqrt{R_{ii}}}.
 #' 2. The sampled \eqn{c} has its posterior distribution given all data. For every such context Bayes' formula gives
@@ -52,12 +52,15 @@
 #'    positive variance at a draw, `.active_sources()`, and never on the other draws.
 #' 6. `BayesTools::bt_averaged_loglik()` places the nodes of each draw with a normal law. The normal part of the rows has the event covariance
 #'    \eqn{G_e=CC^\top}, which gives independent rows \eqn{C^{-1}(y_e-m_e-M_ez)}. With the deleted rows last in \eqn{C}, the first rows are the law of the
-#'    others. One dimension uses this law. Several dimensions add the publication weights by `BayesTools::bt_effect_law()` in
+#'    others. One dimension uses this law, without a search for separate peaks: for given weights the density
+#'    of an event is an exponential family in its location, so that its logarithm is concave. Several dimensions add the publication weights by `BayesTools::bt_effect_law()` in
 #'    `.effect_sites()`: moving the location of row \eqn{i} of an event by \eqn{\delta} changes the normal part by \eqn{g_i\delta-h_i\delta^2/2} with
 #'    \eqn{g=C^{-\top}C^{-1}(y_e-m_e-x_e)} and \eqn{h_i=(C^{-\top}C^{-1})_{ii}}, and the rest of the change is the weights. Both integrals then have their own nodes, and one integral over one dimension has common nodes.
 #'    If only the best result of an event counts for its publication, \eqn{1/E[h_e(Y_e)\mid x]} can be large only where all its estimates are nonsignificant. This region
-#'    can be rare and still hold a relevant part of the integral. `.unpublished_starts()` gives the middle of the interval of \eqn{z} statistics with the smallest weight as a start
-#'    of one more normal law for each event with several deleted estimates, and for all of these events together.
+#'    can be rare and still hold a relevant part of the integral. For a set \eqn{S} of events with several deleted estimates, `.unpublished_ratios()` replaces
+#'    their rows by \eqn{\rho\log p_i(x)}, where \eqn{p_i(x)} is the probability that estimate \eqn{i} falls in the interval of \eqn{z} statistics with the smallest weight and
+#'    \eqn{\rho=(\omega_{\max}/\omega_{\min}-1)/10}. This is near zero in the region and decreases smoothly outside of it. Each set gives one more normal law: all sets of up to four events,
+#'    and of more events the single ones, the pairs and all together. These laws only place nodes, and the error is estimated in the same way.
 #' 7. The effect given the other rows has a density proportional to \eqn{\varphi(z)\prod_e L_{e,-D}}. `.effect_moments()` averages the
 #'    predictive law of one new estimate over it: the logarithms of both tails, of \eqn{\sqrt{1+m^2}\pm m} for the mean \eqn{m}, whose
 #'    difference is \eqn{2m}, and of the second moment.
@@ -272,20 +275,26 @@
   }
   inside <- match(deleted, rows)
   key <- paste0("part", e, ":", paste(deleted, collapse = ","))
-  if (is.null(law$cache[[key]])) {
-    law$cache[[key]] <- lapply(seq_len(law$n), function(i) {
-      M <- .covariance_slice(law$covariance, i, rows)
-      slope <- t(solve(M[-inside, -inside, drop = FALSE], M[-inside, inside, drop = FALSE]))
-      V <- M[inside, inside, drop = FALSE] - slope %*% M[-inside, inside, drop = FALSE]
-      list(slope = slope, covariance = (V + t(V)) / 2)
-    })
-  }
-  parts <- law$cache[[key]]
   outside <- rows[-inside]
+  if (is.null(law$cache[[key]])) {
+    slope <- array(0, c(law$n, length(inside), length(outside)))
+    # Only the mean changes with the location.
+    args <- lapply(seq_len(law$n), function(i) {
+      M <- .covariance_slice(law$covariance, i, rows)
+      own <- t(solve(M[-inside, -inside, drop = FALSE], M[-inside, inside, drop = FALSE]))
+      V <- M[inside, inside, drop = FALSE] - own %*% M[-inside, inside, drop = FALSE]
+      slope[i, , ] <<- own
+      .cluster_event_args(a, i, deleted, outside, numeric(length(deleted)), (V + t(V)) / 2)
+    })
+    law$cache[[key]] <- list(slope = slope, args = args)
+  }
+  part <- law$cache[[key]]
+  mean <- location[, inside, drop = FALSE]
+  for (j in seq_along(outside)) mean <- mean + matrix(part$slope[draw, , j], length(draw)) * (law$y[outside[j]] - location[, -inside, drop = FALSE][, j])
   .selection_rows(a, law$y[deleted], seq_along(draw), function(i) {
-    part <- parts[[draw[i]]]
-    mean <- location[i, inside] + drop(part$slope %*% (law$y[outside] - location[i, -inside]))
-    .cluster_event_args(a, draw[i], deleted, outside, mean, part$covariance)
+    args <- part$args[[draw[i]]]
+    args[[1L]] <- mean[i, ]
+    args
   }, FALSE)
 }
 
@@ -328,6 +337,9 @@
   level[rows %in% x$absent, ] <- 0
   kept  <- which(colSums(level[match(deleted, rows), , drop = FALSE] != 0) > 0)
   level <- level[, kept, drop = FALSE]
+  # A bound of the rounding error of the design. Dummy variables and the roots of independent levels have none.
+  exact <- all(level == 0 | level == 1)
+  lost  <- if (exact) 0 * level else 16 * .Machine$double.eps * abs(level)
   p <- if (is.null(own)) 1L else own$p
   change <- array(0, c(n, p, p))
   for (h in seq_len(p)) {
@@ -335,7 +347,8 @@
       .Call(C_rm_reconstruct_retained, as.integer(p), own$C_basis, x$weights[draws, , drop = FALSE] + 0, matrix(1, n, p), matrix(as.numeric(seq_len(p) == h), n, p, byrow = TRUE))
     }
   }
-  list(design = lapply(seq_len(p), function(k) if (is.null(own)) level else level * own$Z[rows, k]), change = change, root = root,
+  list(design = lapply(seq_len(p), function(k) if (is.null(own)) level else level * own$Z[rows, k]),
+       rounding = lapply(seq_len(p), function(k) if (is.null(own)) lost else abs(level) * own$rounding[rows, k] + lost * abs(own$Z[rows, k])), change = change, root = root,
        innovation = x$innovation[draws, c(outer((kept - 1L) * p, seq_len(p), `+`)), drop = FALSE])
 }
 
@@ -365,7 +378,8 @@
   if (!length(parts)) return(.with_errors(law, list(base = base, loadings = array(0, c(n, length(rows), 0L))), deleted, rows, draws))
   at <- match(deleted, rows)
   basis <- .Call(C_rm_effect_basis, lapply(parts, function(x) do.call(cbind, x$design)[at, , drop = FALSE] + 0), lapply(parts, function(x) x$root[, at, drop = FALSE] + 0),
-                 lapply(parts, `[[`, "change"))
+                 lapply(parts, `[[`, "change"),
+                 lapply(parts, function(x) if (!is.null(x$rounding)) do.call(cbind, x$rounding)[at, , drop = FALSE] + 0 else array(0, c(length(at), sum(vapply(x$design, ncol, 0L))))))
   loadings <- lapply(parts, .source_loadings)
   loadings <- array(unlist(loadings), c(n, length(rows), dim(basis)[2L]))
   innovation <- do.call(cbind, lapply(parts, `[[`, "innovation"))
@@ -442,7 +456,7 @@
   loading <- matrix(directions$loadings, length(draws))
   out <- BayesTools::bt_averaged_loglik(function(z, draw) {
     evaluate(draws[draw], directions$base[draw, , drop = FALSE] + loading[draw, , drop = FALSE] * z[, 1L])
-  }, standard$residual, standard$loadings, weights)
+  }, standard$residual, standard$loadings, weights, FALSE)
   law$cache$unresolved <- max(law$cache$unresolved, mean(rowSums(out$error > .1) > 0))
   out$values
 }
@@ -455,7 +469,7 @@
   out <- BayesTools::bt_averaged_loglik(function(z, draw) {
     location <- .Call(C_rm_effect_locations, directions$base, directions$loadings, used, draw, z)
     rowSums(.unit_scores(law, rows, present, draws[draw], location))
-  }, sites$residual, sites$loadings, sites$weights)
+  }, sites$residual, sites$loadings, sites$weights, sites$search)
   law$cache$unresolved <- max(law$cache$unresolved, mean(out$error > .1))
   out$values[, 1L]
 }
@@ -519,31 +533,51 @@
     }
     value - slope * step + .5 * curvature * step^2
   }
-  BayesTools::bt_effect_law(ratio, directions$loadings[, at, , drop = FALSE], standard$residual[, at, drop = FALSE], standard$loadings[, at, , drop = FALSE],
-                            law$power[rows[at]] * (rows[at] %in% present), starts = .unpublished_starts(law, rows, at, base, present, draws))
+  BayesTools::bt_effect_law(c(list(ratio), .unpublished_ratios(law, rows, at, base, present, draws, ratio)), directions$loadings[, at, , drop = FALSE], standard$residual[, at, drop = FALSE], standard$loadings[, at, , drop = FALSE],
+                            law$power[rows[at]] * (rows[at] %in% present))
 }
 
-# Locations at which an event is hardly published, as starts of the law of its effects: each event with several deleted estimates, and all of them
-# together. Publication of the best result changes only if all estimates of the event are there.
+# Laws of the effects in the regions where events with several deleted estimates are hardly published, each and together. Publication of the best result
+# changes only if all estimates of an event are there. `ratio` gives the other rows.
 # See `.effect_scores()` for the model and derivation.
-.unpublished_starts <- function(law, rows, at, base, present, draws) {
+.unpublished_ratios <- function(law, rows, at, base, present, draws, ratio) {
   own <- rows[at]
   event <- law$event_of[own]
   several <- names(which(table(event[!own %in% present & lengths(law$events)[event] > 1L]) > 1L))
-  if (!law$selected || !length(several)) return(NULL)
-  # the middle of the z statistics with the smallest weight, where an open interval has the length of six SEs
-  z <- law$a$bias$z
-  m <- length(z)
-  z[c(1L, m)] <- z[c(2L, m - 1L)] + c(6, -6)
+  if (!law$selected || !length(several)) return(list())
+  # the z statistics with the smallest weight
   omega  <- law$omega[draws, , drop = FALSE]
   lowest <- omega == do.call(pmin, as.data.frame(omega))
-  middle <- (z[max.col(lowest, "first")] + z[max.col(lowest, "last") + 1L]) / 2
-  place  <- outer(law$a$bias$sign * middle, law$a$se[own]) - base[, at]
-  sets <- c(as.list(several), if (length(several) > 1L) list(several))
+  z      <- law$a$bias$sign * cbind(law$a$bias$z[max.col(lowest, "first")], law$a$bias$z[max.col(lowest, "last") + 1L])
+  # Intervals are in decreasing order.
+  if (law$a$bias$sign > 0) z <- z[, 2:1, drop = FALSE]
+  # The inverse of the publication probability is large if the probability that the best result is elsewhere is at most of the order of this share,
+  # and decreases slowly outside. A power of the probability that a result is in the interval has such a region.
+  share <- do.call(pmin, as.data.frame(omega)) / do.call(pmax, as.data.frame(omega))
+  power <- .1 * (1 / pmax(share, 1e-8) - 1)
+  sd    <- vapply(own, function(i) {
+    root <- .event_root(law, i)
+    abs(root[draws, 1L, 1L])
+  }, numeric(length(draws)))
+  sd    <- matrix(sd, length(draws))
+  inside <- function(location) {
+    edge <- lapply(1:2, function(side) (outer(z[, side], law$a$se[own]) - location) / sd)
+    # Differences of the smaller tails
+    flip  <- edge[[1L]] > -edge[[2L]]
+    upper <- stats::pnorm(ifelse(flip, -edge[[1L]], edge[[2L]]), log.p = TRUE)
+    lower <- stats::pnorm(ifelse(flip, -edge[[2L]], edge[[1L]]), log.p = TRUE)
+    power * (upper + log1p(-exp(pmin(lower - upper, 0))))
+  }
+  # All sets of events, or those with up to two events and all of them if there are many
+  count <- length(several)
+  sets <- unlist(lapply(if (count <= 4L) seq_len(count) else c(1L, 2L, count), function(size) utils::combn(several, size, simplify = FALSE)), FALSE)
   lapply(sets, function(set) {
-    out <- place
-    out[, !event %in% set] <- NA
-    out
+    here <- event %in% set
+    function(mean, step) {
+      value <- if (all(here)) matrix(0, length(draws), length(at)) else ratio(mean, step)
+      value[, here] <- inside(base[, at, drop = FALSE] + mean + step)[, here]
+      value
+    }
   })
 }
 
@@ -780,7 +814,7 @@
   # Average over the effect of the estimate
   zero <- matrix(0, length(draw), 1L)
   BayesTools::bt_averaged_loglik(function(z, at) parts(location[at, 1L] + own[at] * z[, 1L], sd[at], omega[at, , drop = FALSE], center[at], unit[at]),
-                                 zero, matrix(own / sd), 0)$values
+                                 zero, matrix(own / sd), 0, FALSE)$values
 }
 
 # How the retained effects of a deleted set enter its score: `outer` effects are common to the set, `inner` effects
