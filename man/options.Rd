@@ -130,9 +130,15 @@ publication bias model, the included effects and their parameters using
 normal approximations for each model. This applies to averages over bias
 models for independent estimates, including \code{RoBMA.mv()} when sampling
 errors, integrated random effects and publication groups leave estimates
-independent. Clustered and correlated estimates, a divided total and priors
-that JAGS samples through another parameter, such as the inverse gamma,
-do not use these jumps, nor does \code{"off"}.
+independent. With \code{"auto"} the sampler can also propose study
+effects conditionally on the new parameters for a shared random intercept
+and independent sampling errors. This requires a common SD, the usual nine
+bias models with five cutoffs, unweighted estimates all subject to selection
+and at most 100 combinations of the bias model and inclusion indicators.
+Each combination gets its own approximation. The sampler uses the full
+likelihood for acceptance. Correlated sampling errors, a divided total,
+priors that JAGS samples through another parameter such as the inverse gamma,
+and \code{"off"} disable these jumps.
 A gate move can transport its whole slab between the prior and working
 conditional coordinates. The map uses the current precision, likelihood
 powers and other fitted coefficients. Its determinant enters the

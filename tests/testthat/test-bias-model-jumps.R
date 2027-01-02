@@ -54,7 +54,61 @@ test_that("jumps between bias models preserve their probabilities and parameters
   same(a$draws[, "omega[2]"] * (label == which(kinds == "selection")), cells[, 7L] * (cells[, 2L] == which(kinds == "selection")))
 })
 
-test_that("only averages over bias models of independent estimates jump", {
+test_that("clustered jumps preserve selection probabilities with a negative effect direction", {
+  # Interleaved studies, with signed outcomes for the quadrature below.
+  y <- c(.45, .23, .42, -.14, .25, .02)
+  se <- c(.15, .16, .21, .22, .17, .13)
+  study <- rep(1:2, 3)
+  steps <- c(.025, .05, .5, .95, .975)
+  weights <- lapply(1:6, function(j) c(1, .9, .8, .7, .8, .9)^j)
+  selection <- lapply(weights, function(w) prior_weightfunction("one-sided", steps, wf_fixed(w)))
+  fit <- RoBMA(yi = -y, sei = se, cluster = study, measure = "SMD", effect_direction = "negative",
+               prior_effect = prior("point", list(-.20)), prior_effect_null = NULL,
+               prior_heterogeneity = prior("point", list(.30)), prior_heterogeneity_null = NULL,
+               prior_heterogeneity_allocation = prior("point", list(.60)),
+               prior_bias = c(selection, list(prior_PET("normal", list(0, 1)), prior_PEESE("normal", list(0, 1)))),
+               prior_bias_null = prior_none(), sample = 3000L, chains = 2L, adapt = 500L, burnin = 300L,
+               seed = 227L, parallel = FALSE, silent = TRUE, autofit = FALSE, convergence_checks = NULL)
+  expect_equal(.jump_plan_of(fit)$cluster$sign, -1)
+  # Evidence ratios relative to no bias. Integrate each study intercept
+  # under its Gaussian conditional, with the selection adjustment inside.
+  within <- se^2 + .30^2 * .40
+  between <- .30^2 * .60
+  region <- findInterval(stats::pnorm(-y / se), steps) + 1L
+  cuts <- stats::qnorm(steps, lower.tail = FALSE)
+  selected <- function(w) {
+    ratio <- function(i) {
+      variance <- 1 / (1 / between + sum(1 / within[i]))
+      location <- .20 + variance * sum((y[i] - .20) / within[i])
+      integrand <- function(mu) {
+        density <- stats::dnorm(mu, location, sqrt(variance))
+        for (r in i) {
+          prob <- stats::pnorm(outer(mu, cuts * se[r], "-") / sqrt(within[r]))
+          density <- density * w[region[r]] / drop(w[6] - prob %*% diff(w))
+        }
+        density
+      }
+      stats::integrate(integrand, -Inf, Inf, rel.tol = 1e-8)$value
+    }
+    prod(vapply(split(seq_along(y), study), ratio, 0))
+  }
+  # Gaussian random intercepts and a positive half-normal slope.
+  precision <- solve(diag(within) + between * outer(study, study, "=="))
+  slope <- function(x) {
+    q <- 1 + sum(x * (precision %*% x))
+    t <- sum(x * (precision %*% (y - .20))) / sqrt(q)
+    2 * stats::pnorm(t) * exp(t^2 / 2) / sqrt(q)
+  }
+  probability <- c(1, vapply(weights, selected, 0), slope(se), slope(se^2))
+  probability <- probability / sum(probability)
+  a <- .analysis(fit)
+  for (j in seq_along(probability)) {
+    active <- as.numeric(a$draws[, "bias_indicator"] == j)
+    expect_lt(abs(mean(active) - probability[j]), 5 * BayesTools::bt_mean_mcse(active, a$chain) + .001)
+  }
+})
+
+test_that("jumps between bias models require an eligible observation structure", {
   y <- c(.55, .43, .61, .12, .38, .50, .71, .29)
   se <- c(.20, .17, .25, .09, .16, .22, .30, .12)
   run <- function(f = RoBMA, ...) {
@@ -68,9 +122,26 @@ test_that("only averages over bias models of independent estimates jump", {
   fixed <- run(prior_effect = NULL, prior_heterogeneity = NULL, prior_bias = prior_weightfunction("one-sided", .025, wf_fixed(c(1, .5))))
   expect_null(.jump_plan_of(fixed))
   expect_null(.jump_plan_of(run(bselmodel)))
-  expect_null(.jump_plan_of(run(cluster = rep(1:4, 2))))
+  study <- rep(1:4, 2)
+  clustered <- .jump_plan_of(run(cluster = study))
+  expect_equal(clustered$cluster$group, study)
+  expect_length(clustered$cluster$innovations, 4L)
+  expect_false(any(clustered$cluster$innovations %in% clustered$nodes))
+  expect_null(.jump_plan_of(run(cluster = study, bias_exempt = study == 2L)))
+  expect_null(.jump_plan_of(run(cluster = study, prior_heterogeneity = prior("invgamma", list(2, .3)))))
+  expect_null(.jump_plan_of(run(cluster = study, model_type = "PP")))
+  # Four indicators and nine branches exceed the limit of 100 separate fits.
+  u <- c(.1, -.2, .8, .2, -.8, -.3, .7, .4)
+  expect_null(.jump_plan_of(run(cluster = study, mods = ~ x + u)))
+  expect_length(.jump_plan_of(run(mods = ~ x + u))$switches, 5L)
+  expect_null(.jump_plan_of(run(cluster = study, weights = rep(c(1, 2), 4))))
+  expect_null(.jump_plan_of(run(cluster = study, scale = ~ x, prior_heterogeneity_null = NULL)))
+  expect_null(.jump_plan_of(run(cluster = study, mods = ~ x, prior_mods = prior_R2(),
+                                prior_unit_information_sd = 2)))
 
   d <- data.frame(y, se, x, estimate = seq_along(y), study = rep(1:4, each = 2))
+  nested <- run(RoBMA.mv, random = ~ 1 | study/estimate, data = d)
+  expect_equal(.jump_plan_of(nested)$cluster$group, d$study)
   independent <- run(RoBMA.mv, random = ~ 1 | estimate, data = d)
   expect_length(.jump_plan_of(independent)$switches, 3L)
   pp <- run(RoBMA.mv, random = ~ 1 | estimate, data = d, model_type = "PP")
@@ -100,4 +171,5 @@ test_that("only averages over bias models of independent estimates jump", {
   on.exit(do.call(RoBMA.options, previous))
   RoBMA.options(sampler.joint = "off")
   expect_null(.jump_plan_of(run()))
+  expect_null(.jump_plan_of(run(cluster = study)))
 })

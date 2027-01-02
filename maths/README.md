@@ -488,7 +488,7 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`.marginal_components()`](functions/dot-marginal_components.md) | Integrated variance components |
 | [`.sampled_effects()`](functions/dot-sampled_effects.md) | Retained multivariate selection effects |
 | [`.random_effect_moves()`](functions/dot-random_effect_moves.md) | Study effects and the variance allocation |
-| [`.bias_model_jumps()`](functions/dot-bias_model_jumps.md) | Independent bias models |
+| [`.bias_model_jumps()`](functions/dot-bias_model_jumps.md) | Independent and clustered bias models |
 | [`.declare_samplers()`](functions/dot-declare_samplers.md) | Composition of posterior updates |
 
 ## R/scalar-blocks.R
