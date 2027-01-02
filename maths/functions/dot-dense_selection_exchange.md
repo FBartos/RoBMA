@@ -1,12 +1,12 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # When to use auxiliary observations for selection
 
-Chooses a correction for `.sampler_groups()` from the declared model.
+Chooses a correction for [`.sampler_groups()`](dot-sampler_groups.md) from the declared model.
 
 | | |
 | --- | --- |
 | Function | `.dense_selection_exchange()` in [R/sampler-plan.R](../../R/sampler-plan.R) |
-| Refers to | [`.selection_graph()`](dot-selection_graph.md), [`rm::sel::exchange_correction()`](rm__sel__exchange_correction.md) |
+| Refers to | [`.sampler_groups()`](dot-sampler_groups.md), [`.selection_graph()`](dot-selection_graph.md), [`rm::sel::exchange_correction()`](rm__sel__exchange_correction.md) |
 | Referred to by | none |
 | Name also occurs in | `.sampler_groups()` |
 

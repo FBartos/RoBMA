@@ -23,8 +23,8 @@ Encoding: UTF-8
 LazyData: true
 SystemRequirements: JAGS (>= 5.0.0)
 Depends: R (>= 4.3.0)
-Imports: ps, rjags (>= 5-5), utils, parallel, digest, BayesTools (>= 1.0.0.9025), posterior, stats, graphics, grDevices, ggplot2, grid, loo, Rdpack
-LinkingTo: BayesTools (>= 1.0.0.9025)
+Imports: ps, rjags (>= 5-5), utils, parallel, digest, BayesTools (>= 1.0.0.9026), posterior, stats, graphics, grDevices, ggplot2, grid, loo, Rdpack
+LinkingTo: BayesTools (>= 1.0.0.9026)
 Suggests: coda, testthat (>= 3.3.0), metadat, metafor, vdiffr
 RdMacros: Rdpack
 Roxygen: list(markdown = TRUE, roclets = "rd")
