@@ -31,6 +31,8 @@
 #'    The covariance \eqn{R_{DD}=A_DA_D^\top} and the rows \eqn{A_D} lose a small contrast between two deleted rows by rounding. Therefore `C_rm_effect_basis` finds the
 #'    independent rows from the design \eqn{H_D} times the ratios of the SDs of the sources. Predictors such as .1 or standardized ones have rounding errors, which
 #'    `BayesTools::bt_design_rounding()` bounds. It eliminates with the largest remaining entry as the pivot and these bounds of each entry, and only an entry within its bound is zero (`bt::echelon_rows()` in BayesTools).
+#'    A contrast of deleted rows that is below the rounding error of the stored predictors is therefore zero, for example the cubic trend over half an hour if time is standardized over ten years. LOO has the same value with
+#'    and without such a direction (step 2), and WAIC does not.
 #'    The remaining rows are far from dependent, and their products with \eqn{B_s} are made orthonormal at each draw.
 #'    A single estimate needs one direction, \eqn{M_j=R_{ji}/\sqrt{R_{ii}}}.
 #' 2. The sampled \eqn{c} has its posterior distribution given all data. For every such context Bayes' formula gives
@@ -52,14 +54,16 @@
 #'    positive variance at a draw, `.active_sources()`, and never on the other draws.
 #' 6. `BayesTools::bt_averaged_loglik()` places the nodes of each draw with a normal law. The normal part of the rows has the event covariance
 #'    \eqn{G_e=CC^\top}, which gives independent rows \eqn{C^{-1}(y_e-m_e-M_ez)}. With the deleted rows last in \eqn{C}, the first rows are the law of the
-#'    others. One dimension uses this law, without a search for separate peaks: for given weights the density
-#'    of an event is an exponential family in its location, so that its logarithm is concave. Several dimensions add the publication weights by `BayesTools::bt_effect_law()` in
+#'    others. One dimension uses this law. For given weights the density of a whole event is an exponential family in its location, so that its logarithm is concave and has one peak. The density of the remaining
+#'    estimates of an event with \eqn{m} deleted ones is a concave function plus at most \eqn{m\log(\omega_{\max}/\omega_{\min})} (`.partial_gain()`). The nodes stop where the integrand is
+#'    below \eqn{e^{-20}} of its maximum, so that a separate peak farther outside is negligible unless the sum \eqn{\Gamma} of these gains is large. Draws with \eqn{\Gamma>10} search for separate peaks, and
+#'    those with several dimensions if \eqn{\Gamma>0}. Several dimensions add the publication weights by `BayesTools::bt_effect_law()` in
 #'    `.effect_sites()`: moving the location of row \eqn{i} of an event by \eqn{\delta} changes the normal part by \eqn{g_i\delta-h_i\delta^2/2} with
 #'    \eqn{g=C^{-\top}C^{-1}(y_e-m_e-x_e)} and \eqn{h_i=(C^{-\top}C^{-1})_{ii}}, and the rest of the change is the weights. Both integrals then have their own nodes, and one integral over one dimension has common nodes.
 #'    If only the best result of an event counts for its publication, \eqn{1/E[h_e(Y_e)\mid x]} can be large only where all its estimates are nonsignificant. This region
 #'    can be rare and still hold a relevant part of the integral. For a set \eqn{S} of events with several deleted estimates, `.unpublished_ratios()` replaces
 #'    their rows by \eqn{\rho\log p_i(x)}, where \eqn{p_i(x)} is the probability that estimate \eqn{i} falls in the interval of \eqn{z} statistics with the smallest weight and
-#'    \eqn{\rho=(\omega_{\max}/\omega_{\min}-1)/10}. This is near zero in the region and decreases smoothly outside of it. Each set gives one more normal law: all sets of up to four events,
+#'    \eqn{\rho=(\omega_{\max}/\omega_{\min}-1)/10}, with a ratio of at most \eqn{10^8}. This is near zero in the region and decreases smoothly outside of it. Each set gives one more normal law: all sets of up to four events,
 #'    and of more events the single ones, the pairs and all together. These laws only place nodes, and the error is estimated in the same way.
 #' 7. The effect given the other rows has a density proportional to \eqn{\varphi(z)\prod_e L_{e,-D}}. `.effect_moments()` averages the
 #'    predictive law of one new estimate over it: the logarithms of both tails, of \eqn{\sqrt{1+m^2}\pm m} for the mean \eqn{m}, whose
@@ -447,8 +451,19 @@
   list(residual = residual, loadings = loadings)
 }
 
-# Average of `evaluate(draw, location)` over one effect at `draws`. `rest` has the rows that enter its second column if it has one.
-.average_line <- function(law, directions, rows, evaluate, rest = NULL, draws = seq_len(law$n)) {
+# The most by which the log density of the remaining estimates exceeds a concave function of the effects, by draw, if `deleted` estimates are left out
+# See `.effect_scores()` for the model and derivation.
+.partial_gain <- function(law, deleted, draws) {
+  event <- law$event_of[deleted]
+  count <- sum(tabulate(event, length(law$events))[event] < lengths(law$events)[event])
+  if (!law$selected || !count) return(numeric(length(draws)))
+  omega <- as.data.frame(law$omega[draws, , drop = FALSE])
+  count * (log(do.call(pmax, omega)) - log(do.call(pmin, omega)))
+}
+
+# Average of `evaluate(draw, location)` over one effect at `draws`. `rest` has the rows that enter its second column if it has one, and `gain` is
+# the result of `.partial_gain()`.
+.average_line <- function(law, directions, rows, evaluate, rest = NULL, draws = seq_len(law$n), gain = 0) {
   if (dim(directions$loadings)[3L] == 0L) return(as.matrix(evaluate(draws, directions$base)))
   standard <- .standardized_rows(law, directions, rows, if (is.null(rest)) rows else rest, draws)
   weights <- law$power[rows]
@@ -456,7 +471,7 @@
   loading <- matrix(directions$loadings, length(draws))
   out <- BayesTools::bt_averaged_loglik(function(z, draw) {
     evaluate(draws[draw], directions$base[draw, , drop = FALSE] + loading[draw, , drop = FALSE] * z[, 1L])
-  }, standard$residual, standard$loadings, weights, FALSE)
+  }, standard$residual, standard$loadings, weights, gain > 10)
   law$cache$unresolved <- max(law$cache$unresolved, mean(rowSums(out$error > .1) > 0))
   out$values
 }
@@ -469,7 +484,7 @@
   out <- BayesTools::bt_averaged_loglik(function(z, draw) {
     location <- .Call(C_rm_effect_locations, directions$base, directions$loadings, used, draw, z)
     rowSums(.unit_scores(law, rows, present, draws[draw], location))
-  }, sites$residual, sites$loadings, sites$weights, sites$search)
+  }, sites$residual, sites$loadings, sites$weights, sites$search | .partial_gain(law, setdiff(rows, present), draws) > 0)
   law$cache$unresolved <- max(law$cache$unresolved, mean(out$error > .1))
   out$values[, 1L]
 }
@@ -753,7 +768,7 @@
                                       center[draw, j], unit[draw, j])
       })
       do.call(cbind, c(list(value$full, rest), parts))
-    }, draws = other)
+    }, draws = other, gain = do.call(pmax, lapply(use, function(i) .partial_gain(law, i, other))))
     m <- length(use)
     rest <- out[, 1L + seq_len(m), drop = FALSE]
     score[other, use] <- out[, 1L] - rest
@@ -885,7 +900,7 @@
     value <- .average_line(law, directions, rows, function(draw, location) {
       value <- .row_scores(law, rows, if (length(rest)) list(deleted) else list(), draw, location)
       cbind(value$full, if (length(rest)) value$full - value$part[[1L]])
-    }, if (length(rest)) rest, draws)
+    }, if (length(rest)) rest, draws, .partial_gain(law, deleted, draws))
     if (length(rest)) value[, 1L] - value[, 2L] else value[, 1L]
   })
   unlist(score, use.names = FALSE)

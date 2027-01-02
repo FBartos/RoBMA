@@ -79,7 +79,7 @@
   used <- apply(directions$loadings != 0, 2:3, any)
   out <- BayesTools::bt_averaged_loglik(function(z, draw) {
     evaluate(draws[draw], .Call(C_rm_effect_locations, directions$base, directions$loadings, used, draw, z))
-  }, sites$residual, sites$loadings, columns(sites$weights), isTRUE(sites$search))
+  }, sites$residual, sites$loadings, columns(sites$weights), isTRUE(sites$search) | .partial_gain(law, i, draws) > if (size[3L] > 1L) 0 else 10)
   law$cache$unresolved <- max(law$cache$unresolved, mean(rowSums(out$error > .1) > 0))
   out$values
 }
