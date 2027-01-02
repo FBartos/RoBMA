@@ -132,7 +132,8 @@ crossed or correlated groups, fixed effects, their inclusion, SDs, variance
 shares and correlations also move jointly with these effects, along
 directions that leave the likelihood unchanged. With \code{prior_R2()} and
 constant unit variance, an eligible intercept can still move against retained
-effects while the divided total and its shares stay fixed. A joint inclusion
+effects, and a correlation that leaves the unit variance unchanged with them,
+while the divided total and its shares stay fixed. A joint inclusion
 prior precludes these extra moves. \code{"off"} disables them.
 For moderated \code{RoBMA.mv} fits outside the simple cluster model, with
 the default average over publication bias models, \code{"auto"} can

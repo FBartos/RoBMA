@@ -24,7 +24,8 @@ coefficients.
 2. A divided total makes the residual SD a function of the total and its
    shares. It has no free `tau` site, so [`.variance_tree()`](dot-variance_tree.md) cannot
    rescale effects or trade variances. At constant unit variance the intercept
-   can still move against retained effects at fixed loadings. A covariance
+   can still move against retained effects at fixed loadings, and so can a
+   correlation, which then changes only the covariance factor. A covariance
    change must not also change the residual SD through `unit_variance`.
 3. Exclude joint inclusion priors, modifiers and aliases. The independent
    gate odds or the recorded design columns would otherwise be insufficient.
