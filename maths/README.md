@@ -475,6 +475,16 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | --- | --- |
 | [`.gaussian_inputs()`](functions/dot-gaussian_inputs.md) | Sampling covariance on retained Gaussian rows |
 
+## R/sampler-plan.R
+
+| Name | Computes |
+| --- | --- |
+| [`.sampler_sites()`](functions/dot-sampler_sites.md) | Coordinates of a sampler declaration |
+| [`.location_transport()`](functions/dot-location_transport.md) | Transport of a gated location term |
+| [`.sampler_groups()`](functions/dot-sampler_groups.md) | Conditional updates of the fitted graph |
+| [`.bias_model_jumps()`](functions/dot-bias_model_jumps.md) | Independent bias models |
+| [`.declare_samplers()`](functions/dot-declare_samplers.md) | Composition of posterior updates |
+
 ## R/scalar-blocks.R
 
 | Name | Computes |

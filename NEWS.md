@@ -20,7 +20,7 @@
 - Enable `conditioning_depth = "cluster"` and `"estimate"` z-curves for weight-function selection models, displaying the fitted selected density by default.
 - Sample the coefficients, the heterogeneity and the PET or PEESE slope of normal models jointly, also with clusters.
 - Sample the unadjusted, PET and PEESE models jointly in eligible clustered and multivariate averages over publication bias.
-- Move between models of publication bias together with all their parameters in `RoBMA()`.
+- Move between models of publication bias together with all their parameters in `RoBMA()` and `RoBMA.mv()` with independent estimates.
 - Average LOO, WAIC, `log_lik()` and `rstudent()` over the random effects of the deleted estimates in selection models and in count models with clusters.
 - Leave out the levels of a grouping factor of `random` in LOO and WAIC of the multivariate functions, such as `unit = "study"`.
 - Auxiliary posterior draws now reflect the parameters sampled by each model.
