@@ -1,5 +1,5 @@
 // JAGS distributions, vector functions, RoBMA module, and BayesTools proposal hook.
-#include "selection_event.h"
+#include "selection_exchange.h"
 #include "thread_cache.h"
 #include "tiled_matrix.h"
 #include "jeffreys.h"
@@ -2142,6 +2142,9 @@ extern "C" SEXP rm_tree_work(SEXP study_s, SEXP tip_s, SEXP parent_s, SEXP limit
 //'    limit the integration rules. A nonfinite result or caught domain or
 //'    runtime error sets \eqn{\log\widetilde Z=0} for that event and leaves
 //'    `used_surrogate` set.
+//' 4. For a paired evaluation, pass both unrounded endpoints to
+//'    `exchange_correction()` if either used the surrogate. Otherwise
+//'    both log scores are exact and the correction is zero.
 //'
 //' @section What must not change:
 //' The proposal approximation requires target correction. Never use it
@@ -2151,6 +2154,7 @@ extern "C" SEXP rm_tree_work(SEXP study_s, SEXP tip_s, SEXP parent_s, SEXP limit
 //' None recorded
 //'
 //' @section Checks:
+//' * `tests/testthat/test-selection-exchange.R`
 //' * `tests/testthat/test-corrected-sampler.R`
 //' * `tests/testthat/test-mv-fastpaths.R`
 //' @noRd
@@ -2195,9 +2199,23 @@ extern "C" bt_status_t rm_eval_selection_proposal(
     const Event event{static_cast<int>(len[arg_idx(SelectionArg::kMean)]),
                       static_cast<int>(len[arg_idx(SelectionArg::kWeights)]), sa};
     rm::Surrogate request{{grid->mean_step, grid->var_step, grid->log_weight_step, grid->max_rules}};
+    request.exchange = grid->exchange != 0;
     const double result = event.proposal_logpdf(value, sa, request);
     if (request.used) grid->used_surrogate = 1;
     *out_log_density = result;
+    if (grid->pair && std::isfinite(result)) {
+      auto& pair = *grid->pair;
+      if (pair.struct_size < sizeof(bt_exchange_request_v1) || !pair.previous || !pair.rng ||
+          !pair.uniform || !pair.normal) {
+        throw bt::Error(BT_ERR_ABI_MISMATCH, "Invalid BayesTools exchange request.");
+      }
+      pair.simulated = 0;
+      if (request.used || pair.previous_used_surrogate) {
+        const Args previous(pair.previous, pair.previous + n_parents);
+        const auto from = SelectionArgs::from_args(previous);
+        pair.correction = exchange_correction(value, event, sa, from, result, pair);
+      }
+    }
   });
 }
 

@@ -8,7 +8,7 @@ Base density for [`Event::evaluate()`](rm__sel__Event__evaluate.md) and `Event::
 | Function | `rm::sel::Gaussian::logpdf()` in [src/selection_types.h](../../src/selection_types.h) |
 | Refers to | [`rm::sel::Event::evaluate()`](rm__sel__Event__evaluate.md) |
 | Referred to by | none |
-| Name also occurs in | `src/selection_event.h`, `src/selection_integrals.cpp`, `src/selection_jags.cpp`, `src/selection_r.cpp`, `src/selection_types.h` |
+| Name also occurs in | `src/selection_event.h`, `src/selection_exchange.h`, `src/selection_integrals.cpp`, `src/selection_jags.cpp`, `src/selection_r.cpp`, `src/selection_types.h` |
 
 ## Model and estimand of the unselected block density
 

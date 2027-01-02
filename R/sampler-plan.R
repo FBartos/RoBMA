@@ -218,6 +218,64 @@
 
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
+#' When to use auxiliary observations for selection
+#'
+#' Chooses a correction for `.sampler_groups()` from the declared model.
+#'
+#' @section Model and estimand of the selection sampler:
+#' Given the retained effects, `.selection_graph()` uses Gaussian blocks
+#' with mean \eqn{m} and covariance \eqn{C=V+\sum_j D_j K_j D_j} over the
+#' integrated sources. For product selection, one block contributes
+#' \eqn{\phi_C(y-m)H(y)/E[H(Y)]}, where \eqn{H} multiplies the publication
+#' weights of eligible rows. Preserve this density for every branch.
+#'
+#' @section Derivation:
+#' 1. Require integrated sampling error and at least one product selection
+#'    branch. The selection plan already excludes nonunit case powers for
+#'    dependent rows. Retained effects enter `selectedMean` and can be
+#'    dependent across rows once averaged out.
+#' 2. Keep the ordinary sampler if any block exceeds eight rows. Look for
+#'    one five- to eight-row block with correlated `known` errors, without
+#'    a factor or nested representation and with diagonal integrated
+#'    kernels on those rows. Scaling either axis leaves their zeros intact.
+#' 3. Only corrected normal groups can opt in. In those groups recheck both
+#'    endpoints in `exchange_correction()`, including three- and four-row
+#'    siblings. A shared integrated effect in a sibling still enters its full
+#'    covariance. Integrate ineligible corrections.
+#'
+#' @section What must not change:
+#' Use the partition for the fitted likelihood. A prediction or deletion
+#' conditioning set and the location at which a mean is reported do not
+#' define a sampling block.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-selection-exchange.R`
+#' @noRd
+.dense_selection_exchange <- function(spec) {
+  s <- spec$selection
+  if (is.null(s) || s$sampling ||
+      !any(spec$bias$kind == "selection" & !s$best)) return(FALSE)
+  # The envelope in selection_exchange.h has the same eight-row limit.
+  if (any(lengths(s$partition) > 8L)) return(FALSE)
+  for (rows in s$partition[lengths(s$partition) >= 5L]) {
+    V <- s$known[rows, rows, drop = FALSE]
+    off <- row(V) != col(V)
+    if (!any(V[off] != 0)) next
+    if (any(vapply(s$kernels[s$integrated], function(K) {
+      any(K[rows, rows, drop = FALSE][off] != 0)
+    }, TRUE))) next
+    if (is.null(.publication_factor(V)) && is.null(.publication_nested(V, spec$se[rows]))) {
+      return(TRUE)
+    }
+  }
+  FALSE
+}
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Direct random effect coordinates
 #'
 #' Check the parameterization assumed by the joint effect kernel.
@@ -337,6 +395,7 @@
   policy <- spec$sampler_policy
   if (policy$selection.sampler=="jags.default") return(list())
   corrected <- policy$selection.sampler=="slice.coarse" && .selected(spec) && !policy$all_sources_conditioned
+  exchange <- corrected && spec$family == "normal" && .dense_selection_exchange(spec)
   joint <- policy$sampler.joint
   available <- names(sites)
   roles <- vapply(sites,function(x) x$role,"")
@@ -352,6 +411,7 @@
     coarse <- coarse && !is.null(spec$selection) && any(lengths(spec$selection$partition)>1L)
     groups[[length(groups)+1L]] <<- list(method=method,nodes=keys,coarse=coarse,
                                          scale_share_mode=as.integer(scale_share_mode))
+    if (coarse && exchange) groups[[length(groups)]]$exchange <<- TRUE
     available <<- setdiff(available,keys)
   }
   if (length(trace)) for (key in trace) assign_group("FiniteReadout",key,FALSE)

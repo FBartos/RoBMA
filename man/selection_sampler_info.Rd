@@ -35,6 +35,13 @@ refreshes. \code{probabilities} contains the requested transition-time
 probabilities aligned with the retained draws. The \code{nested_weights}
 attribute describes any shared weight coordinates.
 
+For each corrected sweep, \code{sampling_simulated} counts proposals that
+attempted auxiliary draws for any block, even if an attempt limit led
+to integration. The remaining corrections count as \code{sampling_ordinary}.
+The corresponding accepted counts are \code{sampling_simulated_accepted} and
+\code{sampling_ordinary_accepted}. Column names in \code{details} omit the
+\code{sampling_} prefix. Extra shift and scale moves are excluded.
+
 For fits with discrete model choices the \code{movement} attribute contains
 \code{component}, \code{chain}, \code{state}, \code{draws}, \code{switches}, \code{visited} and
 \code{constant}. Each state's row repeats the switch count for the whole chain
@@ -50,10 +57,12 @@ from \code{proposed} and \code{accepted}. The \code{fallback} and \code{correcte
 distinguish the adaptation decision from assignment to a corrected update.
 Both \code{fallback_samplers} and \code{fallback_low_acceptance} count rows marked as
 fallbacks. The \code{sampling_judged} field sums each judged rate times its
-proposal count. A fit with at least 1000 proposals can trigger
-\code{RoBMA_selection_sampler_low_acceptance} when the overall or minimum judged
-rate falls below \code{min_acceptance}. A missing rate indicates that no
-qualifying proposals were available.
+proposal count. The reported rates include all corrected proposals.
+Auxiliary draws introduce additional variation, so the low acceptance
+warning uses only corrections by integration (\code{sampling_ordinary}).
+With at least 1,000 such proposals, \code{RoBMA_selection_sampler_low_acceptance}
+warns if their overall or minimum judged rate falls below \code{min_acceptance}.
+The minimum again requires 1,000 such proposals per sampler.
 }
 \seealso{
 \code{\link[=selection_cache_info]{selection_cache_info()}}

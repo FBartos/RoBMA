@@ -1502,6 +1502,86 @@ double Event::normalizer_r1(const double* mu, const double* load, const double* 
 
 // MODEL AND ESTIMAND: ask the maintainer before changing them.
 // Record the decision in BayesToolsVerse (.agents/decisions/).
+//' Sequential Gaussian approximation of a publication probability
+//'
+//' Supplies a deterministic denominator to `Event::proposal()`.
+//'
+//' @section Model and estimand of the projected product weight:
+//' For signed observations \eqn{X\sim N(m,v)} at the rounded proposal
+//' coordinates, approximate \eqn{Z=E[\prod_{i\in E}w_i(X_i)]}. Here
+//' `m` starts at `sign` times `mu`, `v` at `cov`, and \eqn{E} contains the
+//' nonzero `region` rows. The approximation only determines the proposal.
+//'
+//' @section Derivation:
+//' 1. At row \eqn{i}, set \eqn{d=\sqrt{v_{ii}}} (`sd`) and
+//'    \eqn{T=(X_i-m_i)/d}. With descending thresholds
+//'    \eqn{z_k=(c_k\,\mathrm{se}_i-m_i)/d}, put \eqn{\Delta_k=w_k-w_{k+1}}.
+//'    The row weight is its bottom value plus
+//'    \eqn{\sum_k\Delta_k 1(T\ge z_k)}. Add the log of its expectation
+//'    \eqn{M} (`mass`) from `eval_active_row()` to `log_mass`.
+//' 2. Integrate \eqn{t\phi(t)=-\phi'(t)} and
+//'    \eqn{(t^2-1)\phi(t)=-(t\phi(t))'} above each threshold. The sums
+//'    `a` and `b` give the weighted first and centered second moments.
+//' \deqn{E_w[T]=a/M,\quad \mathrm{Var}_w(T)=1+b/M-(a/M)^2,\quad a=\sum_k\Delta_k\phi(z_k),\quad b=\sum_k\Delta_k z_k\phi(z_k).}
+//' 3. For remaining rows \eqn{J}, write \eqn{X_J=m_J+v_{Ji}T/d+\epsilon}
+//'    with independent residual covariance \eqn{v_{JJ}-v_{Ji}v_{iJ}/d^2}.
+//'    Weighting affects only \eqn{T}. Thus `shift` and `change` give
+//' \deqn{m'_J=m_J+v_{Ji}a/(Md),\qquad v'_{JJ}=v_{JJ}+v_{Ji}v_{iJ}\{b/(Md^2)-(a/(Md))^2\}.}
+//' 4. Replace this tilted marginal by a Gaussian with those moments and
+//'    repeat. Only the lower triangle is read. Return a failed projection
+//'    to the ordinary proposal rule if the moments cannot be formed.
+//'
+//' @section What must not change:
+//' Keep the cross-covariances and the ordering. The fitted numerator and
+//' the auxiliary law in `exchange_correction()` use the original inputs.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' * `tests/testthat/test-selection-exchange.R`
+//' * `tests/testthat/test-corrected-sampler.R`
+//' * `maths/checks/selection-exchange.py`
+//' @noRd
+static double projected_log_mass(const Event& e, const double* mu, const double* cov) {
+  const int n=e.n;
+  ActiveCuts ac;
+  ac.build(e.cuts,e.weights,e.bins);
+  Vec m(mu,mu+n), v(cov,cov+std::size_t(n)*n);
+  for(double& x:m) x*=e.sign;
+  double log_mass=0.;
+  for(int i=0;i<n;++i) {
+    if(!e.region[i]) continue;
+    const double var=v[i*n+i];
+    if(!(var>0.)) return NAN;
+    const double sd=std::sqrt(var);
+    const double mass=eval_active_row(m[i],e.se[i],sd,ac);
+    if(!(mass>0.) || !std::isfinite(mass)) return NAN;
+    log_mass+=std::log(mass);
+    if(i+1==n) break;
+    // The first and centered second weighted moments of a standard
+    // normal are sums of steps times phi(z) and z*phi(z), respectively.
+    double a=0., b=0.;
+    for(int k=0;k<ac.n_cuts;++k) {
+      const double z=(ac.cuts[k]*e.se[i]-m[i])/sd;
+      const double term=(ac.w[k]-ac.w[k+1])*phi(z);
+      a+=term;
+      b+=z*term;
+    }
+    const double shift=a/(mass*sd);
+    const double change=b/(mass*var)-shift*shift;
+    if(!std::isfinite(shift) || !std::isfinite(change)) return NAN;
+    for(int j=i+1;j<n;++j) {
+      const double c=v[j*n+i];
+      m[j]+=c*shift;
+      for(int k=i+1;k<=j;++k) v[j*n+k]+=c*v[k*n+i]*change;
+    }
+  }
+  return log_mass;
+}
+
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Coarse normalizer for a corrected transition
 //'
 //' Supplies `Event::proposal_logpdf()` alongside the rank-one and nested variants.
@@ -1525,7 +1605,10 @@ double Event::normalizer_r1(const double* mu, const double* load, const double* 
 //'    rows. `proposal_r1` subtracts squared loadings to recover residual
 //'    variance. `proposal_nested` adds the diagonal change divided by squared
 //'    row units to the residual variance and recomputes transition width.
-//' 3. `proposal_integral` tries a factor, then nested representations and
+//' 3. For an eligible product block, use `projected_log_mass()` at the
+//'    rounded inputs, irrespective of the integration budget. If the
+//'    projection fails or is inapplicable, continue with the usual rule.
+//' 4. `proposal_integral` tries a factor, then nested representations and
 //'    `Event::proposal_dense()`. `proposal_factor_integral` uses the
 //'    `Event::factor_integral_ptr()` Hermite sum with one fewer candidate
 //'    rule if the cap exceeds one. A failed coarse calculation can use
@@ -1538,6 +1621,7 @@ double Event::normalizer_r1(const double* mu, const double* load, const double* 
 //' None recorded
 //'
 //' @section Checks:
+//' * `tests/testthat/test-selection-exchange.R`
 //' * `tests/testthat/test-corrected-sampler.R`
 //' * `tests/testthat/test-stageb-proposal.R`
 //'
@@ -1573,6 +1657,10 @@ double Event::proposal(const double* mu,const double* cov,const Gaussian& g,rm::
       anchor.W[int(rank[j])]=w[j];
     }
     anchor.weights=w.data();
+    if(request.exchange && !best && exchange_block(n)) {
+      const double projected=projected_log_mass(anchor,center.data(),variance.data());
+      if(std::isfinite(projected)) return projected;
+    }
     std::string key;
     if(normalizer_cache().enabled()) {
       key=anchor.cache_key(center.data(),variance.data(),&grid);

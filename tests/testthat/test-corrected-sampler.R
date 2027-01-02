@@ -128,21 +128,80 @@ test_that("corrected, ordinary and fallback transitions target the normalized pa
   }
 })
 
-test_that("blocks of five dependent estimates have a proposal close to their target", {
+test_that("both corrections recover the moments of five dependent estimates", {
   previous <- RoBMA.options()
   on.exit(do.call(RoBMA.options, previous), add = TRUE)
   # An autoregressive covariance has no common-factor representation.
   d <- data.frame(y = c(.45, .1, .32, -.05, .28), id = 1:5)
   V <- .04 * .6^abs(outer(1:5, 1:5, "-"))
   tau <- .1
-  fit <- bselmodel.mv(yi = y, V = V, random = ~ 1 | id, data = d, measure = "SMD",
+  run <- function() bselmodel.mv(yi = y, V = V, random = ~ 1 | id, data = d, measure = "SMD",
     prior_effect = prior("normal", list(0, .35)), prior_heterogeneity = prior("point", list(tau)),
     prior_bias = prior_weightfunction("one-sided", .025, wf_fixed(c(1, .3))), effect_direction = "positive",
     chains = 2L, sample = 500L, adapt = 250L, burnin = 0L, thin = 1L, seed = 5L,
     silent = TRUE, convergence_checks = NULL, parallel = FALSE)
-  info <- selection_sampler_info(fit = fit)
-  expect_equal(info$fallback_samplers, 0L)
+
+  uses_exchange <- function(fit) {
+    groups <- .analysis(fit)$model$sampler_plan_spec$groups
+    any(vapply(groups, function(g) isTRUE(g$exchange), TRUE))
+  }
+  # Only the integrated correction measures the proposal error directly.
+  # Exercise that original rule with the same model, seed and grid.
+  integrated <- function() {
+    testthat::local_mocked_bindings(.dense_selection_exchange = function(spec) FALSE,
+                                    .package = "RoBMA")
+    run()
+  }
+  ordinary <- integrated()
+  info <- selection_sampler_info(fit = ordinary)
+  expect_false(uses_exchange(ordinary))
+  expect_true(all(attr(info, "details")$warm > 0))
+  expect_equal(info$sampling_ordinary, info$sampling_proposed)
+  expect_equal(info$sampling_ordinary_accepted, info$sampling_accepted)
   expect_gt(info$acceptance_rate, .95)
+
+  # The default also samples auxiliary observations. These attempts do
+  # not count towards the warm-up fallback. Sampling rejections do count.
+  expect_no_warning(exchange <- run())
+  a <- .analysis(exchange)
+  expect_true(uses_exchange(exchange))
+  info <- selection_sampler_info(fit = exchange)
+  counters <- attr(info, "details")
+  expect_equal(sort(counters$chain), 1:2)
+  expect_true(all(counters$method == "CorrectedSlice" & counters$warm == 0))
+  expect_true(all(counters$proposed == 500))
+  expect_equal(info$sampling_proposed, 1000)
+  expect_equal(info$sampling_simulated, info$sampling_proposed)
+  expect_equal(info$sampling_simulated_accepted, info$sampling_accepted)
+  # Reversing the sign of the projected mean shift lowers acceptance
+  # below .8 on this design even with a correct final ratio.
+  expect_gt(info$acceptance_rate, .825)
+  expect_lt(info$sampling_simulated_accepted, info$sampling_simulated)
+  expect_equal(counters$simulated, counters$proposed)
+  expect_equal(counters$simulated_accepted, counters$accepted)
+  expect_equal(info$sampling_accepted, sum(counters$accepted))
+  expect_equal(info$acceptance_rate, info$sampling_accepted / info$sampling_proposed)
+  expect_equal(info$min_acceptance, .9)
+  # Each chain is below 1,000 proposals. The pooled rate remains visible.
+  expect_true(is.na(info$min_sampler_rate))
+  # The warning judges the corrections by integration alone. Replace the
+  # counts of each chain by 500 of them and 5,000 accepted auxiliary draws.
+  judge <- function(accepted) {
+    counts <- .sampler_details(a)
+    counts$details[c("proposed", "ordinary", "simulated", "simulated_accepted")] <- list(5500, 500, 5000, 5000)
+    counts$details$ordinary_accepted <- accepted
+    counts$details$accepted <- accepted + 5000
+    testthat::local_mocked_bindings(.sampler_details = function(a) counts, .package = "RoBMA")
+    .check_sampler(exchange)
+  }
+  expect_no_warning(judge(c(450, 450)))
+  expect_warning(judge(c(450, 449)), class = "RoBMA_selection_sampler_low_acceptance")
+  for (i in seq_len(nrow(counters))) {
+    x <- a$draws[a$chain == counters$chain[i], "mu_intercept"]
+    rejected <- counters$proposed[i] - counters$accepted[i]
+    # The first transition alone lacks a preceding saved value.
+    expect_true((rejected - sum(diff(x) == 0)) %in% 0:1)
+  }
 
   covariance <- V + diag(tau^2, 5L)
   precision <- solve(covariance)
@@ -154,8 +213,17 @@ test_that("blocks of five dependent estimates have a proposal close to their tar
   }, numeric(1L))
   weight <- exp(log_posterior - max(log_posterior))
   target <- c(sum(grid * weight), sum(grid^2 * weight)) / sum(weight)
-  summary <- .pair_diagnostic(fit)
-  expect_true(all(abs(summary$mean - target) < 5 * summary$mcse + .0005))
+  # At the default spacing an omitted correction can give similar moments.
+  .corrected_cache_policy()
+  coarse <- run()
+  expect_gt(selection_sampler_info(fit = coarse)$sampling_simulated, 0)
+  for (fit in list(ordinary, exchange, coarse)) {
+    expect_equal(selection_sampler_info(fit = fit)$fallback_samplers, 0L)
+    summary <- .pair_diagnostic(fit)
+    expect_lt(summary$mcse[1L], .012)
+    expect_lt(summary$mcse[2L], .004)
+    expect_true(all(abs(summary$mean - target) < 5 * summary$mcse + .0005))
+  }
 })
 
 .publication_normalizer <- function(covariance, se, mu, weight) {

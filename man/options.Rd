@@ -66,10 +66,30 @@ variance and log weight spacings, in units of the largest sampling SE,
 its square and natural log units. Zero retains the original coordinate.
 \code{selection.coarse_max_rules} limits the candidate quadrature rules.
 An unresolved proposal can use a unit normalizer. Each proposal is corrected
-against the declared full target. A sampler with per-direction acceptance
-below \code{selection.coarse_min_acceptance} after 50 correction attempts
-during adaptation uses exact updates thereafter. Width and fallback
-adaptation stop before burn-in.
+against the declared full target.
+
+With product selection, a block of five to eight estimates with dense
+sampling covariance and at most diagonal integrated heterogeneity can
+enable auxiliary draws for corrections. In such fits, dense blocks of
+three to eight estimates can use a Gaussian moment approximation for the
+proposal and auxiliary draws from the original selection model. Rank-one
+and nested covariances retain their ordinary integration rules. If every
+block has fewer than five estimates or any block has more than eight,
+the entire fit uses ordinary integration for the correction.
+Increasing the integration budget does not replace the Gaussian proposal.
+
+A sampler with per-direction acceptance
+below \code{selection.coarse_min_acceptance} after 50 corrections by integration
+during adaptation uses exact updates thereafter. A proposal that attempts
+auxiliary draws for any block is excluded from that count, even if a limit
+on attempts leads to integration. Width and fallback adaptation stop
+before burn-in. Auxiliary draws add variation to the acceptance ratio.
+The low acceptance warning uses only corrections by integration, with at
+least 1,000 such proposals overall or per sampler after adaptation.
+Rare publication events can take longer to simulate than to integrate.
+Switches between no selection and very small selection weights can be
+infrequent. Inspect effective sample sizes and indicator movement with
+the correction counts in \code{\link{selection_sampler_info}}.
 
 \code{sampler.joint} accepts \code{"off"}, \code{"auto"}, \code{"bias"},
 \code{"gaussian"}, \code{"location"}, \code{"clustered"} and

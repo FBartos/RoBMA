@@ -8,7 +8,7 @@ Uses two triangular solves to evaluate the contribution of a covariance block.
 | Function | `jeffreys::dense()` in [src/jeffreys.h](../../src/jeffreys.h) |
 | Refers to | none |
 | Referred to by | [`.jeffreys_code()`](dot-jeffreys_code.md), [`JeffreysCov::logDensity()`](JeffreysCov__logDensity.md), [`rm_jeffreys_cov()`](rm_jeffreys_cov.md) |
-| Name also occurs in | `src/jeffreys.h`, `src/mv_postfit.cpp`, `src/selection_event.h`, `src/selection_integrals.cpp`, `src/selection_jags.cpp`, `src/selection_paths.h`, `src/selection_types.h` |
+| Name also occurs in | `src/jeffreys.h`, `src/mv_postfit.cpp`, `src/selection_event.h`, `src/selection_exchange.h`, `src/selection_integrals.cpp`, `src/selection_jags.cpp`, `src/selection_paths.h`, `src/selection_types.h` |
 
 ## Model and estimand of the dense Jeffreys trace
 

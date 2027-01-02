@@ -8,7 +8,7 @@ Used for dense product events by [`Event::dense()`](rm__sel__Event__dense.md) an
 | Function | `rm::sel::Event::mixture()` in [src/selection_integrals.cpp](../../src/selection_integrals.cpp) |
 | Refers to | [`rm::sel::Event::dense()`](rm__sel__Event__dense.md), [`rm::sel::Event::sequence()`](rm__sel__Event__sequence.md), [`rm::sel::paths::sum()`](rm__sel__paths__sum.md) |
 | Referred to by | [`rm::sel::Event::dense()`](rm__sel__Event__dense.md), [`rm::sel::Event::shifts()`](rm__sel__Event__shifts.md), [`rm::sel::paths::sum()`](rm__sel__paths__sum.md) |
-| Name also occurs in | `.axis_prior()`, `.estimate_result()`, `.scale_probability()`, `.z_unit_rank()`, `src/mv_postfit.cpp`, `src/selection_event.h`, `src/selection_integrals.cpp`, `src/selection_paths.h` |
+| Name also occurs in | `.axis_prior()`, `.estimate_result()`, `.scale_probability()`, `.z_unit_rank()`, `src/mv_postfit.cpp`, `src/selection_event.h`, `src/selection_exchange.h`, `src/selection_integrals.cpp`, `src/selection_paths.h` |
 
 ## Model and estimand of the shifted path integral
 
